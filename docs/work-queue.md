@@ -23,7 +23,10 @@ Parked behind the critical path: the 15 Nov list below, Android NTP rules and ve
 
 1. **Reinstall keeps the music (Documents/Brocast default).** Uninstall on the Pixel (Documents/Brocast stays; the app dir's 1.4 GB re-download is lost), install the current release-signed build, expect the "Found music from an earlier install" card, tap Use it → picker at Documents/Brocast → Allow; expect take-back, 23 sets with no re-download, station QR scan again. Also check: one-time notice on a phone with no Documents/Brocast; Settings › Music folder switching (Documents/Brocast ↔ Another folder ↔ This app only) moves files and restarts once.
 2. **Swarm node labels** show each listener's nym (needs 2+ phones on the station).
-3. **Known gap to fix before test 1:** "Start fresh" then Settings → Documents/Brocast hits the earlier install's unowned files with no take-back.
+3. **Station history (25 Nov):** join two stations; check Documents/Brocast/stations.txt lines, Find › Listened before rows (nym, last date, On now), tap to switch, Share sheet QR scanned by another phone.
+4. **Clock tap:** on internet time, tapping the Brocast clock opens Time signals.
+5. **Beats over Pears:** after station restart with render beats, a phone without .beats gets them and doesn't analyse.
+6. **Fixed 24 Nov (was the known gap):** "Start fresh" then Settings → Documents/Brocast hits the earlier install's unowned files with no take-back.
 
 ## Next session (user, 15 Nov)
 

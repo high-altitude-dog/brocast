@@ -2,7 +2,7 @@
 // catalog, and serves. Prints `READY <catalog key> <station key>`, then a JSON summary on SIGTERM.
 // Usage: node tools/station.js --dir D --seed-file F --library DIR --block-seconds N  (BOOTSTRAP env: JSON host/port list)
 // With --library-json FILE (the server's library.json for those sets), the catalog carries it, so the app's timeline comes over the mesh too.
-// Each set's visual (<id>.viz + <id>.nodes + optional <id>.ft.nodes, from --visuals DIR, default the library folder) goes in the catalog too (engine/visuals.js).
+// Each set's visual (<id>.viz + <id>.nodes + optional <id>.ft.nodes, from --visuals DIR, default the library folder; plus optional <id>.beats + <id>.f32, the renderer's beat grid and features, from --beats DIR, default the visuals dir) goes in the catalog too (engine/visuals.js).
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'hypercore-crypto'
@@ -20,6 +20,7 @@ const dir = arg('dir')
 const seedFile = arg('seed-file')
 const library = arg('library')
 const visuals = arg('visuals', library)
+const beatsDir = arg('beats', visuals)
 // With --artists DIR (<aid>-<crop>-<v>.jpg, the app's names), the photos of the library json's artists go in the catalog too (engine/photos.js).
 const artistsDir = arg('artists')
 const blockSeconds = Number(arg('block-seconds', 4)) // 4 s is the step 0 recommendation
@@ -51,9 +52,9 @@ for (const name of fs.readdirSync(library).filter((f) => f.endsWith('.opus')).so
   const b2 = blake2b(buildOgg(serialOf(core.key), all)) // the hash of the file every phone will build
   const item = { id, title: id, artist: '', blocks: core.length, seconds: core.length * blockSeconds, core: hex(core.key), blake2b: b2 }
   // Its visual, if rendered: a core named by the files' hashes, so a new render is a new core and an old phone's copy is never mixed in.
-  const vis = readVisual(visuals, id)
+  const vis = readVisual(visuals, id, beatsDir)
   if (vis) {
-    const vc = store.get({ name: 'vis/' + id + '/' + vis.meta.viz.blake2b.slice(0, 16) + vis.meta.nodes.blake2b.slice(0, 16) + (vis.meta['ft.nodes']?.blake2b.slice(0, 16) || '') })
+    const vc = store.get({ name: 'vis/' + id + '/' + vis.meta.viz.blake2b.slice(0, 16) + vis.meta.nodes.blake2b.slice(0, 16) + (vis.meta['ft.nodes']?.blake2b.slice(0, 16) || '') + (vis.meta.beats?.blake2b.slice(0, 16) || '') + (vis.meta.f32?.blake2b.slice(0, 16) || '') })
     await vc.ready()
     if (vc.length === 0) await vc.append(vis.blocks)
     item.visual = { core: hex(vc.key), blocks: vc.length, ...vis.meta }

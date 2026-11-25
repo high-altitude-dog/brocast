@@ -156,7 +156,7 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
             SetListButton(state.library, openSetList)   // hand-off 63: replaces the Library bar
         }
         NewsCard()
-        Dial(s, s?.gps ?: state.idleGps, boot, state.localTime, lagUncNs, openSatellites)
+        Dial(s, s?.gps ?: state.idleGps, boot, state.localTime, lagUncNs, openSatellites, openSignals)
         ReceivingBox(state.library, openSwarm, openWhere)
         BeatCounter(state, openBuffer)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
@@ -318,7 +318,7 @@ private fun IconBox(icon: HeaderIcon, onClick: (() -> Unit)?) {
 
 /** The Brocast clock. The design's sub-second dial is left out, because this screen updates once a second. */
 @Composable
-private fun Dial(s: Session?, gps: org.beachsync.proto.GpsTime?, boot: Long, showLocal: Boolean, lagUncNs: Double, openSatellites: () -> Unit) {
+private fun Dial(s: Session?, gps: org.beachsync.proto.GpsTime?, boot: Long, showLocal: Boolean, lagUncNs: Double, openSatellites: () -> Unit, openSignals: () -> Unit) {
     val fit = FlowTime.fit()
     val utc = if (fit != null) fit.utcAt(boot) else null
     val now = utc?.let { Instant.ofEpochSecond(0, it) }
@@ -329,7 +329,8 @@ private fun Dial(s: Session?, gps: org.beachsync.proto.GpsTime?, boot: Long, sho
     val bottom = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = resources.getFont(R.font.jetbrains_mono); textAlign = Paint.Align.CENTER; letterSpacing = 0.08f } }
     val topPath = remember { android.graphics.Path() }
     val bottomPath = remember { android.graphics.Path() }
-    Box(Modifier.fillMaxWidth().height(214.dp), Alignment.Center) {
+    // Tapping the clock opens Time signals whatever the source (user, 25 Nov: on internet time it did nothing); the GPS glyph opens Satellites.
+    Box(Modifier.fillMaxWidth().height(214.dp).clickable(role = Role.Button, onClickLabel = "Time signals", onClick = openSignals), Alignment.Center) {
         Canvas(Modifier.size(214.dp).semantics { contentDescription = "Flowtime error $flowErr" }) {
             val c = center
             fun at(angle: Float, r: Float) = Offset(c.x + r * sin(Math.toRadians(angle.toDouble())).toFloat(), c.y - r * cos(Math.toRadians(angle.toDouble())).toFloat())

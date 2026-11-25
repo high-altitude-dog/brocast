@@ -151,6 +151,9 @@ class LibraryStore private constructor(ctx: Context) : Thread("library") {
     /** Whether this phone holds the set's whole visual. Touches the disk, so call it off the UI thread. */
     fun hasVisual(id: String) = visFile(id, "viz").length() > 0 && visFile(id, "nodes").length() > 0
 
+    /** A set's visual (and the renderer's beat grid with it) arrived over the mesh: forget any grid read earlier so the next look finds it. */
+    fun visualArrived(id: String) { beatCache.remove(id); beatLooked.remove(id) }
+
     private val beatCache = java.util.concurrent.ConcurrentHashMap<String, SetBeats>()
     private val beatLooked = java.util.concurrent.ConcurrentHashMap<String, Long>()
 

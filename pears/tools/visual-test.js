@@ -15,6 +15,9 @@ fs.mkdirSync(src); fs.mkdirSync(dst)
 fs.writeFileSync(path.join(src, 's1.viz'), crypto.randomBytes(1_700_000))
 fs.writeFileSync(path.join(src, 's1.nodes'), crypto.randomBytes(300_001))
 fs.writeFileSync(path.join(src, 's1.ft.nodes'), crypto.randomBytes(350_003)) // s1 has the optional htdemucs_ft stems, s2 does not
+const bsrc = path.join(work, 'bsrc'); fs.mkdirSync(bsrc) // the renderer's beat grid + features live in their own dir (station --beats)
+fs.writeFileSync(path.join(bsrc, 's1.beats'), crypto.randomBytes(30_011))
+fs.writeFileSync(path.join(bsrc, 's1.f32'), crypto.randomBytes(400_009))
 fs.writeFileSync(path.join(src, 's2.viz'), crypto.randomBytes(500_000))
 fs.writeFileSync(path.join(src, 's2.nodes'), crypto.randomBytes(100_007))
 const ok = (c, w) => { console.log((c ? 'PASS ' : 'FAIL ') + w); if (!c) process.exitCode = 1 }
@@ -24,8 +27,8 @@ const node = (n) => new Mesh({ dir: path.join(work, n), seed: crypto.randomBytes
 const topic = crypto.randomBytes(32)
 const A = node('a'); const B = node('b')
 A.swarm.join(topic); await A.swarm.flush()
-for (const [id, exts, nblocks] of [['s1', ['viz', 'nodes', 'ft.nodes'], 36], ['s2', ['viz', 'nodes'], 10]]) {
-  const vis = readVisual(src, id)
+for (const [id, exts, nblocks] of [['s1', ['viz', 'nodes', 'ft.nodes', 'beats'], 37], ['s2', ['viz', 'nodes'], 10]]) {
+  const vis = readVisual(src, id, bsrc)
   ok(vis && vis.blocks.length === nblocks, id + ' readVisual: ' + vis?.blocks.length + ' blocks')
   ok(Object.keys(vis.meta).join() === exts.join(), id + ' catalog parts: ' + Object.keys(vis.meta).join('+'))
   const core = A.store.get({ name: 'vis/' + id }); await core.ready()
@@ -40,7 +43,7 @@ for (const [id, exts, nblocks] of [['s1', ['viz', 'nodes', 'ft.nodes'], 36], ['s
   ok(!haveVisual(dst, id, vis.meta), id + ' B does not have it yet')
   ok(writeVisual(dst, id, vis.meta, got) === 'built', id + ' writeVisual built the files')
   ok(haveVisual(dst, id, vis.meta), id + ' files match the catalog hashes')
-  ok(exts.every((e) => fs.readFileSync(path.join(dst, id + '.' + e)).equals(fs.readFileSync(path.join(src, id + '.' + e)))), id + ' byte-identical')
+  ok(exts.every((e) => fs.readFileSync(path.join(dst, id + '.' + e)).equals(fs.readFileSync(path.join(['beats'].includes(e) ? bsrc : src, id + '.' + e)))), id + ' byte-identical')
   ok(!fs.readdirSync(dst).some((f) => f.endsWith('.tmp')) && fs.existsSync(path.join(dst, id + '.ft.nodes')) === exts.includes('ft.nodes'), id + ' no .tmp left; ft.nodes written only if listed')
   const bad = got.map((b) => Buffer.from(b)); bad[5][0] ^= 1
   ok(writeVisual(path.join(work, 'x' + id), id, vis.meta, bad) === 'mismatch', id + ' tampered block refused')
@@ -48,10 +51,11 @@ for (const [id, exts, nblocks] of [['s1', ['viz', 'nodes', 'ft.nodes'], 36], ['s
     const bf = got.map((b) => Buffer.from(b)); bf[bf.length - 1][0] ^= 1 // a flipped byte inside the ft part alone
     ok(writeVisual(path.join(work, 'xft'), id, vis.meta, bf) === 'mismatch', 'tampered ft.nodes refused')
     ok(writeVisual(path.join(work, 'xl'), id, vis.meta, got.slice(1)) === 'length', 'missing block refused')
-    const old = { viz: vis.meta.viz, nodes: vis.meta.nodes } // an old catalog item: no ft entry, so only viz+nodes are checked
+    const old = { viz: vis.meta.viz, nodes: vis.meta.nodes, 'ft.nodes': vis.meta['ft.nodes'] } // an old catalog item: no ft entry, so only viz+nodes are checked
     fs.mkdirSync(path.join(work, 'xo'))
-    ok(haveVisual(dst, id, old) && writeVisual(path.join(work, 'xo'), id, old, [Buffer.concat(got).subarray(0, old.viz.bytes + old.nodes.bytes)]) === 'built', 'old catalog without ft still verifies and writes viz+nodes')
-    ok(!fs.existsSync(path.join(work, 'xo', id + '.ft.nodes')), 'old catalog writes no ft.nodes')
+    ok(haveVisual(dst, id, old) && writeVisual(path.join(work, 'xo'), id, old, [Buffer.concat(got).subarray(0, old.viz.bytes + old.nodes.bytes + old['ft.nodes'].bytes)]) === 'built', 'catalog without beats/f32 still verifies and writes the older parts')
+    ok(!fs.existsSync(path.join(work, 'xo', id + '.beats')) && !fs.existsSync(path.join(work, 'xo', id + '.f32')), 'old catalog writes no beats/f32')
+    ok(readVisual(src, 's2', bsrc).meta.beats === undefined && !('beats' in readVisual(src, id, src).meta), 'no beats/f32 files, no parts')
   }
 }
 await A.close(); await B.close(); await testnet.destroy()

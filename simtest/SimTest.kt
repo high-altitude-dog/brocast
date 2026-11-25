@@ -1,7 +1,7 @@
 // Desktop tests of the app's pure timing code: NTP parsing, the GPS and NTP fits, and the playout loop.
 // Needs the Kotlin compiler (kotlinc) and the Android SDK's android.jar. From the beachsync-prototype folder:
 //   P=android/app/src/main/java/org/beachsync/proto; J=$ANDROID_HOME/platforms/android-35/android.jar
-//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt $P/Flow.kt $P/Renderer.kt $P/NtpClient.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt
+//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt $P/Flow.kt $P/Renderer.kt $P/NtpClient.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/Nym.kt
 //   java -cp /tmp/simtest:$J:<kotlinc folder>/lib/kotlin-stdlib.jar SimTestKt
 import org.beachsync.proto.*
 import kotlin.math.abs
@@ -18,6 +18,14 @@ fun putNtp(p: ByteArray, i: Int, unixNs: Long) {
     val ns = Math.floorMod(unixNs, 1_000_000_000L)
     putU32(p, i, sec + 2_208_988_800L)
     putU32(p, i + 4, ((ns shl 32) + 500_000_000L) / 1_000_000_000L)
+}
+
+fun testNym() {
+    println("Station nym")
+    val json = java.io.File("pears/engine/nym-words.json").readText()   // run from the beachsync-prototype folder
+    val words = NymWords.parse(json)
+    check(words.colours.size == 64 && words.fruits.size == 64 && words.animals.size == 256, "word lists are 64 / 64 / 256")
+    check(nymOfKey(ByteArray(32) { it.toByte() }, words) == "OPAL BANANA SCALLOP", "key 00 01 .. 1f is OPAL BANANA SCALLOP")
 }
 
 fun testNtp() {
@@ -857,6 +865,7 @@ fun main() {
     testFetchPlan()
     testTickPattern()
     testSoloGate()
+    testNym()
     testNtp(); testGps(); testGpsWeighting(); testGpsEstimate(); testNtpFit(); testPlayout(); testTickTiming(); testChannel(); testChannelSwitch(); testEvents(); testClockCheck(); testLibraryNow(); testNotOnAir(); testBeats(); testBeatGrid(); testNudge()
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
 }

@@ -515,6 +515,8 @@ class MainActivity : ComponentActivity(), BenchActions {
         val privacy = !state.counted   // Be counted as a listener, a setting of its own since hand-off 36
         if (state.library != null && "$key/$privacy" == appliedStation) return
         appliedStation = "$key/$privacy"
+        // Every station switch lands here (scan, link, Find, bench): note it in stations.txt (keeps the link's relay, if it had one).
+        if (key.isNotEmpty()) StationHistory.record(this, key, prefs.getString("relay", ""))
         val lib = LibraryStore.begin(this, state.url.trim(), key)
         state.library = lib
         PearsEngine.use(this, key, lib, privacy)

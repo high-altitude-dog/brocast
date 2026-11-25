@@ -222,7 +222,14 @@ val copyVisualiser by tasks.registering(Sync::class) {
     into(layout.buildDirectory.dir("visualiser/assets/visualiser/looks"))
 }
 android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("visualiser/assets"))
-tasks.named("preBuild") { dependsOn(copyVisualiser) }   // before every task that reads assets, lint included
+// The nym word lists (../pears/engine/nym-words.json), copied in as an asset so the app names stations the same way the engine does.
+val nymWords = rootDir.resolve("../pears/engine/nym-words.json").normalize()
+val copyNymWords by tasks.registering(Sync::class) {
+    from(nymWords)
+    into(layout.buildDirectory.dir("nymwords/assets"))
+}
+android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("nymwords/assets"))
+tasks.named("preBuild") { dependsOn(copyVisualiser, copyNymWords) }   // before every task that reads assets, lint included
 tasks.matching { it.name == "mergeReleaseAssets" }.configureEach {
     doFirst { check(visualiserLooks.resolve("index.html").isFile) { "release build needs the visualiser page at $visualiserLooks" } }
 }

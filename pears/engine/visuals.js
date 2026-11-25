@@ -14,15 +14,17 @@ import path from '#path'
 import { blake2b } from './builder.js'
 
 export const VIS_BLOCK = 64 * 1024
-export const VIS_FILES = ['viz', 'nodes', 'ft.nodes']
+export const VIS_FILES = ['viz', 'nodes', 'ft.nodes', 'beats'] // beats: the station's beat grid, so a phone needn't analyse the set (optional, like ft.nodes). The 7 MB/h .f32 features stay off the wire (user, 25 Nov).
+const FROM_BEATS = ['beats'] // read from the station's --beats DIR (default: the visuals dir)
 const listed = (v) => VIS_FILES.filter((ext) => v[ext])
 
 /** The station side: the visual files of set [id] in [dir], or null if viz or nodes is missing; ft.nodes rides along when present. */
-export function readVisual (dir, id) {
-  const has = (ext) => { const f = path.join(dir, id + '.' + ext); return fs.existsSync(f) && fs.statSync(f).size > 0 }
+export function readVisual (dir, id, beatsDir = dir) {
+  const at = (ext) => path.join(FROM_BEATS.includes(ext) ? beatsDir : dir, id + '.' + ext)
+  const has = (ext) => { const f = at(ext); return fs.existsSync(f) && fs.statSync(f).size > 0 }
   if (!has('viz') || !has('nodes')) return null
   const exts = VIS_FILES.filter(has)
-  const bufs = exts.map((ext) => fs.readFileSync(path.join(dir, id + '.' + ext)))
+  const bufs = exts.map((ext) => fs.readFileSync(at(ext)))
   const all = Buffer.concat(bufs)
   const blocks = []
   for (let i = 0; i < all.length; i += VIS_BLOCK) blocks.push(all.subarray(i, i + VIS_BLOCK))

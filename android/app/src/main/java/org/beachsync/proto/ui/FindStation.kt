@@ -15,6 +15,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.asImageBitmap
+import org.beachsync.proto.StationEntry
+import org.beachsync.proto.StationHistory
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -114,6 +117,13 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
     var found by remember { mutableStateOf<String?>(null) }
     var setCode by remember { mutableStateOf<PassLink?>(null) }
     var bad by remember { mutableStateOf(false) }
+    // Stations listened to before (stations.txt in the music folder). Read in the background; read again once a switch has been written.
+    var history by remember { mutableStateOf<List<StationEntry>>(emptyList()) }
+    var sharing by remember { mutableStateOf<StationEntry?>(null) }
+    LaunchedEffect(currentKey) {
+        delay(400)
+        history = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { StationHistory.load(ctx) }
+    }
     fun scan() = QrScan.start { raw ->
         if (raw != null) {
             val key = parseStationCode(raw)
@@ -165,6 +175,29 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
                     }
                     BasicText("ON NOW", style = Tokens.Text.small.style(Ink.accent))
                 }
+                if (history.isNotEmpty()) {
+                    BasicText("LISTENED BEFORE", style = Tokens.Text.eyebrow.style())
+                    for (e in history) {
+                        val here = e.key == currentKey
+                        Row(
+                            Modifier.fillMaxWidth().border(Tokens.Stroke.card.dp, if (here) Ink.accent else Ink.border, RoundedCornerShape(Tokens.Radius.card.dp))
+                                .clickable(role = Role.Button) {
+                                    if (!here) {
+                                        // Its relay (if its link had one) goes back to the engine's setting, as a scan would do.
+                                        ctx.getSharedPreferences("proto", android.content.Context.MODE_PRIVATE).edit().putString("relay", e.relay ?: "").apply()
+                                        join(e.key)
+                                    }
+                                }.padding(start = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                BasicText(e.nym ?: "Station ${keyShort(e.key)}", style = Tokens.Text.bodyStrong.style())
+                                BasicText((if (here) "On now · " else "") + keyShort(e.key) + " · last " + e.last.take(10), style = Tokens.Text.small.style(Ink.textSecondary))
+                            }
+                            BasicText("Share", Modifier.heightIn(min = Tokens.Space.touchTarget.dp).clickable(role = Role.Button) { sharing = e }.padding(horizontal = 14.dp, vertical = 14.dp), Tokens.Text.bodyStrong.style(Ink.accent))
+                        }
+                    }
+                }
                 BasicText("Every listing is signed by its station's key. Anyone can list a station; stations with the same name show different key words.", style = Tokens.Text.small.style(Ink.muted))
                 BasicText("Test feature: the list of stations on the mesh needs the station directory, which isn't built yet.", style = Tokens.Text.small.style(Ink.muted))
             } else {
@@ -184,6 +217,18 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
                 if (key != currentKey) PillButton("Listen now", true) { found = null; join(key) }
             }
         }
+        sharing?.let { e ->
+            Sheet({ sharing = null }) {
+                BasicText(e.nym ?: "A station", style = Tokens.Text.screenTitle.style())
+                val qr = remember(e.link) { qrBitmap(e.link) }
+                if (qr != null) androidx.compose.foundation.Image(qr.asImageBitmap(), "QR code for this station", Modifier.fillMaxWidth().aspectRatio(1f))
+                BasicText(e.link, style = Tokens.Text.small.style(Ink.textSecondary))
+                PillButton("Share link", true) {
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, e.link)
+                    ctx.startActivity(android.content.Intent.createChooser(send, "Share station").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+        }
         setCode?.let { link ->
             Sheet({ setCode = null }) {
                 BasicText("That's a code for one set, not a station.", style = Tokens.Text.bodyStrong.style())
@@ -192,6 +237,13 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
         }
     }
 }
+
+/** A QR code of [text] as a black-on-white bitmap (ZXing core only, no Google services), with the quiet border scanners need. */
+private fun qrBitmap(text: String): android.graphics.Bitmap? = runCatching {
+    val m = com.google.zxing.qrcode.QRCodeWriter().encode(text, com.google.zxing.BarcodeFormat.QR_CODE, 0, 0, mapOf(com.google.zxing.EncodeHintType.MARGIN to 2))
+    val px = IntArray(m.width * m.height) { if (m.get(it % m.width, it / m.width)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() }
+    android.graphics.Bitmap.createBitmap(px, m.width, m.height, android.graphics.Bitmap.Config.ARGB_8888)
+}.getOrNull()
 
 @Composable
 private fun Radar(modifier: Modifier) {
