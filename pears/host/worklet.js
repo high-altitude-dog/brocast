@@ -1,13 +1,15 @@
 // The engine host for the main app (org.beachsync.proto), in a bare-kit worklet. PearsEngine.kt speaks the commands of
 // docs/engine-api.md over bare-rpc on Bare.IPC: hello, start, subscribe, status, stop. Control, status and events are JSON.
-// Given only the station key, it finds the catalog through the station's DHT record, sends the catalog's library list to
+// Given only the station key, it finds the catalog through the station's signed pointer record (cached on the phone, from the DHT, or
+// from any peer on the station's topic; engine/pointer.js), so it needn't wait on the station itself, sends the catalog's library list to
 // the app (the same format as the server's library.json), fetches the blocks of every set the phone doesn't have yet,
 // builds each set in the library folder with its BLAKE2b check, and keeps sharing what it holds.
 // Adapted from android-test/js/worklet.js (steps 1 and 2), without the measurement log.
 import './globals.js'
 import RPC from 'bare-rpc'
 import b4a from 'b4a'
-import { ENGINE, topic, decodeRecord } from '../engine/index.js'
+import { ENGINE, topic } from '../engine/index.js'
+import { stationTopic, packRecord, StationPointer } from '../engine/pointer.js'
 import { Mesh, hex, isPrivate } from '../engine/mesh.js'
 import { Countries } from '../engine/countries.js'
 import { profile } from '../engine/policy.js'
@@ -33,6 +35,15 @@ Bare.on('uncaughtException', (e) => fail('UNCAUGHT', e)) // an uncaught error wo
 Bare.on('unhandledRejection', (e) => { if (!state.stopping) fail('UNHANDLED', e) })
 
 const state = { started: false, stopping: false, hz: 1 }
+const RESOLVE_FIRST_MS = 30000 // station unreachable this long: look it up again (then doubling, to RESOLVE_MAX_MS)
+const RESOLVE_EARLY_MAX_MS = 60000 // the step for the first RESOLVE_EARLY_FOR_MS of the station's absence (a restart is usually short)
+const RESOLVE_EARLY_FOR_MS = 600000
+const RESOLVE_MAX_MS = 600000 // after that, doubling to hyperswarm's own topic refresh interval
+const SIGHT_FRESH_MS = 30000 // a station sighting younger than this is fresh
+const GOSSIP_JITTER_MS = 10000 // a re-look-up on a neighbour's sighting waits uniform 0-10 s
+const GOSSIP_MIN_MS = 60000 // and happens at most once a minute
+const DIAL_SKIP_PEERS = 2 // with this many neighbours connected to the station, don't dial it
+const jitter = (ms) => Math.round(ms * (0.7 + 0.6 * Math.random())) // ±30%
 let run = null
 
 rpc = new RPC(Bare.IPC, async (req) => {
@@ -102,7 +113,7 @@ function oneSecond (buf, k) {
 const trace = (text) => emit(EV.warning, { code: 'TRACE', text })
 
 class Run {
-  constructor ({ seed, stationKey, dirs, profile: prof = 'balanced', lan = true, relayThrough, share = true, count = true, showCountry = false, countryTable = null, blocked = [], app = '' }) {
+  constructor ({ seed, stationKey, dirs, profile: prof = 'balanced', lan = true, relayThrough, share = true, count = true, showCountry = false, countryTable = null, blocked = [], app = '', bootstrap }) {
     this.p = profile(prof)
     // share: false is receive-only (mobile data without the listener's opt-in): never announced, and each block is cleared once it's in the built
     // file, so there's nothing to upload (step 0's copy and clear: 0 bytes up).
@@ -110,7 +121,7 @@ class Run {
     this.dirs = dirs
     this.stationKey = b4a.from(stationKey, 'hex')
     this.mesh = new Mesh({
-      dir: dirs.store, seed: b4a.from(seed, 'hex'), maxPeers: this.p.maxPeers, lan,
+      dir: dirs.store, seed: b4a.from(seed, 'hex'), maxPeers: this.p.maxPeers, lan, bootstrap, // bootstrap: laptop testnet only; phones use the public DHT
       relayThrough: relayThrough ? b4a.from(relayThrough, 'hex') : null,
       onconn: (r) => trace('conn ' + JSON.stringify({ peer: r.peer, side: r.side, outcome: r.outcome, path: r.path, ms: r.ms, relay: r.relay || undefined }))
     })
@@ -127,7 +138,7 @@ class Run {
     // The hello (hand-off 46): this phone's nym proof, app and engine versions, and how much of the library it holds, refreshed every 10 s.
     this.helloBase = { app: String(app).slice(0, 32), engine: String(ENGINE.version) }
     this.mesh.setHello({ ...this.helloBase, heldPct: null })
-    this.helloTimer = setInterval(() => this.mesh.setHello({ ...this.helloBase, heldPct: this.total ? Math.floor((100 * this.held.size) / this.total) : (this.phase === 'all sets held' ? 100 : null) }), 10000)
+    this.helloTimer = setInterval(() => this.sendHello(), 10000)
     try { this.countries = countryTable ? Countries.load(countryTable) : null } catch (e) { this.countries = null; emit(EV.warning, { code: 'COUNTRIES', text: String(e) }) }
     this.gossip = setInterval(() => this.mesh.gossip(), 2000)
     this.srcTimer = setInterval(() => { for (const s of this.sets ?? []) s.src.flush() }, 5000)
@@ -144,27 +155,43 @@ class Run {
 
   async main () {
     const dht = this.mesh.swarm.dht
-    let r = null
-    let tries = 0
-    await dht.ready().catch(() => {})
-    trace('dht ready: ' + JSON.stringify({ host: dht.host, port: dht.port, firewalled: dht.firewalled, randomized: dht.randomized, share: this.share, relay: !!this.mesh.relayKey }))
-    while (!r && !state.stopping) { // the station's pointer record: the station key is all the phone is given
-      let err = null
-      r = await dht.mutableGet(this.stationKey, { refresh: () => true }).catch((e) => { err = e; return null })
-      if (!r && ++tries % 10 === 1) trace('station record not found yet (try ' + tries + ')' + (err ? ': ' + (err.code || err.message) : ''))
-      if (!r) await new Promise((resolve) => setTimeout(resolve, 1000))
+    // Not awaited: a phone with the record cached and the catalog on it starts at once, network or not.
+    dht.ready().then(() => trace('dht ready: ' + JSON.stringify({ host: dht.host, port: dht.port, firewalled: dht.firewalled, randomized: dht.randomized, share: this.share, relay: !!this.mesh.relayKey })), () => {})
+    // The station's pointer record (user, 28 Nov: peers needn't wait on the station): the phone's cached copy, the DHT's, or any peer's
+    // from its hello. Every copy is checked against the station key's signature (pointer.js) and the newest is kept.
+    this.pointer = new StationPointer(this.stationKey, this.dirs.store + '.station.json')
+    this.recordFound = new Promise((resolve) => { this._recordFound = resolve })
+    this.mesh.onstation = (packed, from) => {
+      const had = !!this.pointer.rec
+      if (!this.pointer.offer(packed, 'peer ' + from.slice(0, 8))) return
+      this.adopt()
+      if (had && !this.stationConnected()) this.soon('a newer station record from ' + from.slice(0, 8)) // the station published, so it's up
     }
-    if (r) trace('station record found after ' + tries + ' misses')
+    // Holders of the record announce on the station's topic; until this phone holds one it looks there as a client.
+    this.stationSession = this.mesh.swarm.join(stationTopic(this.stationKey), { server: false, client: true })
+    if (this.pointer.rec) this.adopt()
+    this.resolves = 0
+    this.stationUpAt = Date.now()
+    this.backoff = RESOLVE_FIRST_MS
+    this.nextResolve = Date.now() + jitter(RESOLVE_FIRST_MS)
+    // Station sightings (28 Nov: phones re-found a restarted station only at their 450 s re-look-up): see heard().
+    this.peerSeen = new Map() // peer key -> { at: when it last knew the station live, up: connected to it now }
+    this.mesh.onhello = (k, m) => this.heard(k, m)
+    this.mesh.swarm.on('connection', (conn) => { if (b4a.equals(conn.remotePublicKey, this.stationKey)) this.sawStation() })
+    this.watchdog = setInterval(() => this.watch(), 5000)
+    this.lookup()
+    await Promise.race([this.recordFound, new Promise((resolve) => { this._stopped = resolve })])
     if (state.stopping) return
-    this.catalog = this.mesh.store.get({ key: b4a.from(decodeRecord(r.value).catalog, 'hex') })
+    this.catalog = this.mesh.store.get({ key: b4a.from(this.pointer.rec.catalog, 'hex') })
     await this.catalog.ready()
     const found = this.mesh.store.findingPeers()
-    this.mesh.swarm.join(topic(this.catalog.key), { server: this.p.announce && this.share, client: true })
+    this.catalogSession = this.mesh.swarm.join(topic(this.catalog.key), { server: this.p.announce && this.share, client: true })
     this.mesh.swarm.flush().then(found)
     this.phase = 'getting the set list'
     trace('joined the catalog topic; waiting for the set list')
     // Wait for the list itself: over a slow path (a relay) the first update can finish before the station has sent any of it (15 Nov).
-    await this.catalog.update({ wait: true })
+    // A catalog already on the phone is read at once, with no network: a newer edition arrives as an append, from the station or a peer.
+    if (this.catalog.length === 0) await this.catalog.update({ wait: true })
     while (this.catalog.length === 0 && !state.stopping) {
       await new Promise((resolve) => setTimeout(resolve, 1000))
       await this.catalog.update({ wait: true }).catch(() => {})
@@ -177,6 +204,104 @@ class Run {
     this.window = Math.max(2, Math.round(16 / this.bs)) // in flight by bytes, about 300 KB
     this.pump = setInterval(() => this.fetchMore(), 50)
     this.fetchMore()
+  }
+
+  /** A newer checked record is in hand: pass it on in the hello, announce as a holder, and let main open the catalog. */
+  adopt () {
+    const r = this.pointer.rec
+    trace('station record ' + r.seq + ' from ' + this.pointer.source + ': catalog ' + r.catalog.slice(0, 8))
+    if (this.catalog && b4a.toString(this.catalog.key, 'hex') !== r.catalog) emit(EV.warning, { code: 'CATALOG_KEY', text: 'the station has a new catalog key; restart to follow it' })
+    this.mesh.setStation(this.pointer.packed())
+    if (this.share && this.p.announce && !this.holding) { this.holding = true; this.stationSession.refresh({ server: true, client: false }).catch(() => {}) }
+    this._recordFound()
+  }
+
+  /** One DHT lookup of the record (refreshing it on the nodes that have it). If the DHT has none or an older one, this phone puts back its own copy, signature and all. */
+  async lookup () {
+    const dht = this.mesh.swarm.dht
+    let err = null
+    const r = await dht.mutableGet(this.stationKey, { refresh: () => true }).catch((e) => { err = e; return null })
+    if (state.stopping) return
+    if (r) { if (this.pointer.offer(packRecord(this.stationKey, r), 'dht')) this.adopt() } else trace('station record not on the DHT' + (err ? ': ' + (err.code || err.message) : ''))
+    const mine = this.pointer.rec
+    if (mine && (!r || r.seq < mine.seq)) {
+      await dht.mutablePut({ publicKey: this.stationKey }, mine.value, { seq: mine.seq, signMutable: () => mine.signature }).catch(() => {})
+      trace('put the station record ' + mine.seq + ' back on the DHT')
+    }
+  }
+
+  stationConnected () { return [...this.mesh.swarm.connections].some((c) => b4a.equals(c.remotePublicKey, this.stationKey)) }
+
+  /** The hello: versions, how much of the library is held, and the station sighting (how long ago, and whether connected to it now). */
+  sendHello () {
+    const heldPct = this.total ? Math.floor((100 * this.held.size) / this.total) : (this.phase === 'all sets held' ? 100 : null)
+    this.mesh.setHello({ ...this.helloBase, heldPct, seen: this.sightingAt ? Date.now() - this.sightingAt : null, up: this.stationKey && this.mesh.swarm ? this.stationConnected() : false })
+  }
+
+  /** This phone is connected to the station: a fresh sighting, said at once if the last one was stale (so a returning station is news). */
+  sawStation () {
+    const t = Date.now()
+    const stale = !this.sightingAt || t - this.sightingAt > SIGHT_FRESH_MS
+    this.sightingAt = t
+    this.stationUpAt = t; this.backoff = RESOLVE_FIRST_MS; this.nextResolve = t + jitter(RESOLVE_FIRST_MS)
+    if (stale) this.sendHello()
+  }
+
+  /**
+   * A neighbour's hello. Its sighting (sent as an age, so phones' clocks needn't agree) is kept per peer; one fresher than this phone's
+   * own, when its own was stale, is news: passed on in this phone's hello at once (only on that stale-to-fresh step, so each return of the
+   * station crosses the mesh once), and, without the station, a re-look-up in 0-10 s at random, so a wave doesn't hit the DHT at once.
+   */
+  heard (k, m) {
+    const ago = Number(m.seen)
+    if (m.seen == null || !Number.isFinite(ago) || ago < 0 || ago > 86400000) return
+    const t = Date.now()
+    const at = t - ago
+    this.peerSeen.set(k, { at, up: m.up === true })
+    if (this.sightingAt && at <= this.sightingAt + 1000) return
+    const stale = !this.sightingAt || t - this.sightingAt > SIGHT_FRESH_MS
+    this.sightingAt = at
+    if (!stale || t - at > SIGHT_FRESH_MS) return
+    this.sendHello()
+    if (!this.stationConnected() && at > this.stationUpAt) this.soon('neighbour ' + k.slice(0, 8) + ' saw the station ' + Math.round(ago / 1000) + ' s ago')
+  }
+
+  /** One re-look-up after a random 0-10 s, at most one a minute from gossip. */
+  soon (why) {
+    if (this.soonTimer || state.stopping || Date.now() - (this.gossipAt ?? 0) < GOSSIP_MIN_MS) return
+    const delay = Math.floor(Math.random() * GOSSIP_JITTER_MS)
+    trace(why + ': looking again in ' + (delay / 1000).toFixed(1) + ' s')
+    this.soonTimer = setTimeout(() => { this.soonTimer = null; this.gossipAt = Date.now(); if (!this.stationConnected()) this.resolve('gossip') }, delay)
+  }
+
+  /**
+   * Recovery without a restart (28 Nov: after a station restart, phones' swarms had dropped it after 4 failed tries and wouldn't look again
+   * for 10 min). While the station isn't connected: after 30 s, then every 60 s for the first 10 min of its absence, then doubling to 10 min,
+   * each step ±30% at random; and sooner on a neighbour's sighting (heard). Reset when the station is back.
+   */
+  watch () {
+    if (state.stopping) return
+    const t = Date.now()
+    if (this.stationConnected()) { this.sightingAt = t; this.stationUpAt = t; this.backoff = RESOLVE_FIRST_MS; this.nextResolve = t + jitter(RESOLVE_FIRST_MS); return }
+    if (t < this.nextResolve) return
+    this.backoff = Math.min(this.backoff * 2, t - this.stationUpAt < RESOLVE_EARLY_FOR_MS ? RESOLVE_EARLY_MAX_MS : RESOLVE_MAX_MS)
+    this.nextResolve = t + jitter(this.backoff)
+    this.resolve('backoff')
+  }
+
+  /**
+   * One DHT lookup of the record and a fresh lookup of the station and catalog topics, which gives the swarm the station's new address.
+   * Skipped while DIAL_SKIP_PEERS or more connected neighbours say they're connected to the station: new editions reach this phone from them
+   * (the catalog is signed, so any copy will do), and the station and the DHT see one dial per few phones, not one per phone.
+   */
+  resolve (why) {
+    const live = new Set([...this.mesh.swarm.connections].map((c) => hex(c.remotePublicKey)))
+    const holders = [...this.peerSeen].filter(([k, s]) => live.has(k) && s.up && Date.now() - s.at < SIGHT_FRESH_MS).length
+    if (holders >= DIAL_SKIP_PEERS) { trace('station via ' + holders + ' neighbours: not dialling it (' + why + ')'); return }
+    this.resolves++
+    trace('station unreachable for ' + Math.round((Date.now() - this.stationUpAt) / 1000) + ' s: looking again (' + this.resolves + ', ' + why + ')')
+    this.lookup()
+    for (const d of [this.stationSession, this.catalogSession]) d?.refresh().catch(() => {})
   }
 
   /** The newest edition: sends its library list to the app and adds any set not seen before. */
@@ -430,6 +555,8 @@ class Run {
       listeners: { estimate: this.mesh.sketch.estimate() },
       phase: this.phase,
       sharing: this.share,
+      // The station's record: where it came from, and whether the station itself is connected; the music doesn't depend on it.
+      station: { record: this.pointer?.source ?? null, seq: this.pointer?.rec?.seq ?? null, connected: [...this.mesh.swarm.connections].some((c) => b4a.equals(c.remotePublicKey, this.stationKey)), resolves: this.resolves ?? 0, seenAgoS: this.sightingAt ? Math.round((Date.now() - this.sightingAt) / 1000) : null },
       profile: { chosen: this.p.name, effective: this.p.name },
       swarm: {
         connected: this.mesh.swarm.connections.size,
@@ -450,6 +577,9 @@ class Run {
     if (state.stopping) return
     state.stopping = true
     clearInterval(this.pump)
+    clearInterval(this.watchdog)
+    clearTimeout(this.soonTimer)
+    this._stopped?.()
     clearInterval(this.statusTimer)
     clearInterval(this.gossip)
     clearInterval(this.helloTimer)

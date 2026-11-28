@@ -93,6 +93,13 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
                 SwitchRow("Flash on each new bar", if (ScreenPrefs.noFlashing) "Off while No flashing is on" else "The beat counter's border flashes on beat 1", ScreenPrefs.flashBar) { if (!ScreenPrefs.noFlashing) ScreenPrefs.set(ctx, barFlash = it) }
             }
         }
+        BasicText("CLOCK", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
+        Card {
+            var every by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(org.beachsync.proto.NtpSettings.intervalMin) }
+            NavRow("Internet time check", "Every $every min · tap to change (1, 5, 10 or 30) · takes effect after the next check") {
+                val n = org.beachsync.proto.NtpSettings.next(); org.beachsync.proto.NtpSettings.setInterval(ctx, n); every = n
+            }
+        }
         // Archive (hand-off 64): only Open Kept for now. In the beta every set is kept, so Keep and Size limit have nothing to set, and there's no Archive screen yet.
         BasicText("ARCHIVE", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
         Card { NavRow("Open Kept", "Every set on this phone · all kept in the beta", openKept) }

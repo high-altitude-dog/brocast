@@ -80,6 +80,7 @@ private const val STILL_NODES = 420
 private val COLOURS = mapOf(
     "kick" to Color(0xFFFF5A36), "snare" to Color(0xFFFFB62E), "hats" to Color(0xFF49D8FF), "bass" to Color(0xFF7C8CFF),
     "vocals" to Color(0xFFFF6FB5), "melodic" to Color(0xFF3FE0A0), "noise" to Color(0xFFB8E04A),
+    "chords" to Color(0xFF3FE0A0), "lead" to Color(0xFFFFF07A), "pad" to Color(0xFFC77DFF),   // Visuals 2.0 split of melodic
 )
 
 internal class SeamNodes(val id: String, val t: FloatArray, val inst: ByteArray, val y: FloatArray, val amp: FloatArray, val seconds: Float, val colours: List<Color>)

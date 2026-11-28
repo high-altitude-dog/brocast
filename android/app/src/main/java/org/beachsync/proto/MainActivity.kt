@@ -142,6 +142,7 @@ class MainActivity : ComponentActivity(), BenchActions {
         super.onCreate(savedInstanceState)
         onRunStopped = runStopped
         org.beachsync.proto.ui.ScreenPrefs.load(this)
+        NtpSettings.load(this)
         News.load(this)
         // The app is always dark, so the bars' icons stay light whatever the phone's own theme is.
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))

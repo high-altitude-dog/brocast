@@ -35,7 +35,7 @@ object TestFeatures {
     var on by mutableStateOf(false)
         private set
     fun load(ctx: Context) { on = ctx.getSharedPreferences("test_features", 0).getBoolean("on", false) }
-    fun set(ctx: Context, v: Boolean) { on = v; ctx.getSharedPreferences("test_features", 0).edit().putBoolean("on", v).apply() }
+    fun set(ctx: Context, v: Boolean) { on = v; org.beachsync.proto.NtpSettings.verbose = v; ctx.getSharedPreferences("test_features", 0).edit().putBoolean("on", v).apply() }
 }
 
 /** A station code: `brocast://station/<64 hex key>`, optionally `?relay=<64 hex key>` (the station's blind relay; critical path gap 5). */

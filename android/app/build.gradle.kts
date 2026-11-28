@@ -82,6 +82,7 @@ val fetchLibcxx by tasks.registering(Exec::class) {
 tasks.named("preBuild") { dependsOn(packEngine, linkAddons, fetchLibcxx) }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     // The engine host. Not used by the timing code.
     implementation("com.github.holepunchto.bare-kit-kotlin:bare-kit-kotlin-android:v0.2.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")

@@ -67,6 +67,11 @@ export class Mesh {
     this.blocked = new Set()
     this.helloChannels = new Set()
     this.reports = null // a Reports (reports.js): its keys ride in the hello
+    // The station's signed pointer record (pointer.js), passed on in the hello as `st`, so a phone with only the station key gets the
+    // catalog key from any peer. onstation(packed, fromKey) hears each peer's; the receiver checks the signature (openRecord).
+    this.station = null
+    this.onstation = null
+    this.onhello = null
     this.closedWire = { rx: 0, tx: 0, packetsRx: 0, packetsTx: 0, retransmits: 0 }
     // Silent reactions (hand-off 53): six emoji, signed by the sender, passed on at most 3 hops. Each id is handled once; a sender faster than
     // one every 3 s is ignored for a minute; blocked senders are dropped. Nothing is kept per sender beyond that rate check.
@@ -166,6 +171,8 @@ export class Mesh {
         onmessage: (m) => {
           if (!k || !m) return
           this.reports?.hear(m) // reportsKey and reports: keys of beat-report cores (older peers send none)
+          if (m.st && this.onstation) { try { this.onstation(m.st, k) } catch {} }
+          if (this.onhello) { try { this.onhello(k, m) } catch {} } // the host's own fields (the station sighting)
           // v2: the nym comes from the key the connection proved, so it needs nothing from the hello.
           let nym = null
           try { nym = nymText(nymOfKey(conn.remotePublicKey)) } catch { nym = null }
@@ -196,7 +203,16 @@ export class Mesh {
   }
 
   /** The hello as sent: the app's fields plus the beat-report core keys. */
-  _helloOut () { return this.reports ? { ...this.hello, ...this.reports.announce() } : this.hello }
+  _helloOut () {
+    const h = this.reports ? { ...this.hello, ...this.reports.announce() } : this.hello
+    return this.station ? { ...h, st: this.station } : h
+  }
+
+  /** The station's pointer record as packRecord gives it, sent from now on in every hello (older peers ignore it). */
+  setStation (packed) {
+    this.station = packed
+    this.refreshHello()
+  }
 
   /** Sends the hello again (new report keys to pass on), at most about twice a second. */
   refreshHello () {

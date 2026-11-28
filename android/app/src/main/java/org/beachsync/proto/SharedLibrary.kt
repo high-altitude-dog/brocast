@@ -222,8 +222,12 @@ object SharedLibrary {
             val f = File(dir, name)
             if (top && (!ours(name) || name == ".building")) continue
             if (r[2] == DocumentsContract.Document.MIME_TYPE_DIR) { collect(ctx, tree, r[0] as String, f, out); continue }
-            if (name.endsWith(".taking") || name.endsWith(".part")) continue
             val readable = f.canRead() && try { f.inputStream().use { it.read() }; true } catch (e: Exception) { false }
+            if (name.endsWith(".taking") || name.endsWith(".part")) {
+                // An earlier install's half-done work can't be resumed or overwritten by path (EACCES every rescan): drop it, the work starts again.
+                if (!readable) try { DocumentsContract.deleteDocument(ctx.contentResolver, DocumentsContract.buildDocumentUriUsingTree(tree, r[0] as String)); Log.i("BeachSync", "Take back: dropped $name") } catch (e: Exception) { Log.w("BeachSync", "Take back: drop $name: $e") }
+                continue
+            }
             if (!readable) out.add(Triple(DocumentsContract.buildDocumentUriUsingTree(tree, r[0] as String), f, r[3] as Long))
         }
     }

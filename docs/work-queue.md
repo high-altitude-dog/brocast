@@ -15,6 +15,8 @@ Where it stands (checked 19 Nov): the in-app scan of a `brocast://station/<key>`
 5. **Relay for a fresh install.** Decided (user 19 Nov): **the station QR carries the relay's key** (e.g. `brocast://station/<key>?relay=<key>`; the relay key stays out of the repo and the APK), and **every peer sees the relay as a peer with its own nym** (it shows in the peer lists and Swarm like any listener, so the relay needs its own identity key and must speak `brocast/hello/1`). Background: a GitHub install has no relay key (adb only). Fine where hole punching works (home Wi-Fi, mobile data). Optional: carry the relay key in the station QR.
 6. **New GitHub release** (release key, scan for server details), then the end-to-end check on a phone with the app removed. User 19 Nov: "yes" to both; still ask before starting the test run itself.
 
+- **Cross-network peers (found 28 Nov).** Motorola on another Wi-Fi (another NAT) reached the laptop station (punched) and the Galaxy (direct) with no relay: the first off-LAN mesh run. But Pixel→Motorola failed 5× with HOLEPUNCH_ABORTED, and the Motorola never dialled the Pixel, so the Pixel's mesh diagram has no Motorola. Engine idea: when a dial to a peer keeps failing, ask that peer (via a shared neighbour's hello or a topic re-announce) to dial back; also check Hyperswarm's refresh so late joiners are found from both sides.
+
 Parked behind the critical path: the 15 Nov list below, Android NTP rules and verbose test-mode NTP log (user 18 Nov), Running Order highlight on the upload page (user 19 Nov; the live page belongs to the visualiser session's copy), hand-offs h59/h60/h62 directory.
 
 - **Music survives an uninstall** (user 24 Nov, option 1 chosen). Today sets, visuals and photos live in `getExternalFilesDir/library` (`LibraryStore`), which Android deletes when the app is uninstalled. Plan: keep them in a shared folder (e.g. `Music/Brocast`) through the Storage Access Framework (`ACTION_OPEN_DOCUMENT_TREE` + a persistable URI grant; AOSP only, no Google Play). After a reinstall the user picks the folder once; the app checks every file against the station's signed catalog and offers it on the mesh again through the proofs-only import (`78668b5`); a file that fails the check is fetched again. Hypercore cores stay in app storage. Open: the engine reads sets by file path, so it needs a URI/fd bridge or a copy step. Optional add-on: `android:hasFragileUserData="true"` (a "keep app data" box at uninstall; not shown on every phone; unclear when the reinstall is signed with a different key).
@@ -27,6 +29,7 @@ Parked behind the critical path: the 15 Nov list below, Android NTP rules and ve
 4. **Clock tap:** on internet time, tapping the Brocast clock opens Time signals.
 5. **Beats over Pears:** after station restart with render beats, a phone without .beats gets them and doesn't analyse.
 6. **Fixed 24 Nov (was the known gap):** "Start fresh" then Settings → Documents/Brocast hits the earlier install's unowned files with no take-back.
+7. **App NTP rounds (28 Nov):** test mode on; logcat tag BrocastNTP shows rounds of nearby stratum-1 servers, IQR rejects, intersection n of m and bound; Settings interval (default 10 min) changes the round spacing; Brocast clock still locks.
 
 ## Next session (user, 15 Nov)
 

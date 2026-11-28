@@ -65,6 +65,7 @@ Reserved for later: `publishHeadsetResult` (design §7).
   profile: { chosen, effective, reason },              // reason e.g. "battery 18%", shown as MESH · LIGHT · battery 18%
   network: { kind: wifi|metered|none, lan: bool },
   sharing: { state: sharing|waiting|paused|off|privacy, why },   // why: not on Wi-Fi | not charging | playing | battery low | mobile cap reached
+  station: { record: cache|dht|'peer <key8>', seq, connected, resolves },   // where the signed pointer record came from (engine/pointer.js); playback never waits on connected
   swarm: {
     connected, relayed, foundNotConnected, shard, shards,
     stations: [{ key, via, rttMs, toYouBps }],

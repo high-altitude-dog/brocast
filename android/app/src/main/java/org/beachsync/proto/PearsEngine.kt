@@ -234,10 +234,12 @@ object PearsEngine {
             if (p.optString("path") == "relayed") relayed++
         }
         // The station counts as offline once it's been gone 10 s while listeners still carry the music; the log says when it's back.
+        // Also when this phone has never reached it (28 Nov: a fresh phone gets the station's record and sets from peers alone): peers on
+        // this station are the mesh, so it's connected, from listeners.
         if (stationsUp > 0) {
-            offlineSinceMs?.let { since -> log("The station is back. Listeners carried it for ${maxOf(1L, (System.currentTimeMillis() - since) / 60_000L)} min.") }
+            offlineSinceMs?.takeIf { stationSeen }?.let { since -> log("The station is back. Listeners carried it for ${maxOf(1L, (System.currentTimeMillis() - since) / 60_000L)} min.") }
             stationSeen = true; stationGoneAt = null; offlineSinceMs = null
-        } else if (stationSeen && listeners > 0) {
+        } else if (listeners > 0) {
             val gone = stationGoneAt ?: nowBoot.also { stationGoneAt = it }
             if (offlineSinceMs == null && nowBoot - gone >= OFFLINE_AFTER_MS) offlineSinceMs = System.currentTimeMillis() - (nowBoot - gone)
         }

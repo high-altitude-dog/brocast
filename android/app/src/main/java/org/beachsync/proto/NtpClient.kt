@@ -1,6 +1,7 @@
 package org.beachsync.proto
 
 import android.os.SystemClock
+import android.util.Log
 import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -9,12 +10,15 @@ import java.security.SecureRandom
 import kotlin.math.roundToLong
 
 /**
- * Asks NPL's stratum-1 servers for the time every 16 s (well inside the one-query-per-4-s rule),
- * feeds the samples to an NtpFitter, and compares each one with GPS flowtime.
+ * NTP in rounds (user, 25 Nov). Each round asks the nearest public stratum 1 servers, 150 ms apart and never one server more
+ * than once per 4 s; keeps each server's lowest-delay answer of its last few (NTP's clock filter); rejects answers outside the
+ * interquartile range; then intersects the rest (Marzullo, see NtpRound.kt) into one sample for the NtpFitter and GPS comparison.
+ * The first round runs at once; a short burst of rounds follows so the fit can measure drift; then one round every
+ * [NtpSettings.intervalMin] minutes. With Test features on, every answer and round goes to logcat under [TAG].
  */
 class NtpClient(private val log: CsvLog?) : Thread("ntp") {
     @Volatile var running = true
-    @Volatile var host = HOSTS[0]
+    @Volatile var host = ""
     @Volatile var stratum = 0
     @Volatile var refId = ""
     @Volatile var rttMs = Double.NaN
@@ -22,30 +26,93 @@ class NtpClient(private val log: CsvLog?) : Thread("ntp") {
     @Volatile var minusGpsUs = Double.NaN
     @Volatile var samples = 0
     @Volatile var lastError: String? = null
-    private val fitter = NtpFitter()
+    private val fitter = NtpFitter(FIT_KEEP_NS)
     private val rnd = SecureRandom()
+    private val candidates = NtpServers.candidates()
+    private val history = HashMap<String, ArrayDeque<Answer>>()
+    private val lastAsked = HashMap<String, Long>()
+
+    class Answer(val host: String, val mid: Long, val off: Long, val rtt: Long, val bound: Double, val stratum: Int, val refId: String)
 
     override fun run() {
-        var i = 0
+        var round = 0
         var fails = 0
         while (running) {
-            val sent = SystemClock.elapsedRealtime()
-            try {
-                query(HOSTS[i]); lastError = null; fails = 0
-            } catch (e: Exception) {
-                lastError = "${HOSTS[i]}: ${e.message ?: e.javaClass.simpleName}"
-                i = (i + 1) % HOSTS.size
-                fails++
+            val ok = try { doRound() } catch (e: Exception) { lastError = e.message ?: e.javaClass.simpleName; false }
+            if (ok) { lastError = null; fails = 0; round++ } else fails++
+            val gap = when {
+                !ok -> minOf(16_000L, 4_000L shl (fails - 1).coerceAtMost(2))          // no answer yet: 4, 8, then 16 s
+                round < BURST_ROUNDS -> minOf(BURST_GAP_MS, NtpSettings.intervalMin * 60_000L)
+                else -> NtpSettings.intervalMin * 60_000L
             }
-            // Until the first answer, try the next server sooner, because nothing can play without a time source:
-            // 4, 8, then 16 s between queries, which stays inside NPL's one-query-per-4-s rule.
-            val gap = if (samples == 0 && fails > 0) minOf(16_000L, 4_000L shl (fails - 1).coerceAtMost(2)) else 16_000L
-            val wait = (gap - (SystemClock.elapsedRealtime() - sent)).coerceAtLeast(1_000L)
-            try { sleep(wait) } catch (_: InterruptedException) { }
+            val until = SystemClock.elapsedRealtime() + gap
+            while (running && SystemClock.elapsedRealtime() < until) {
+                try { sleep(minOf(1_000L, (until - SystemClock.elapsedRealtime()).coerceAtLeast(1L))) } catch (_: InterruptedException) { }
+            }
         }
     }
 
-    private fun query(h: String) {
+    /** The servers for this round: those that have answered, nearest first, topped up from the regional list. */
+    private fun pick(): List<String> {
+        val measured = history.entries.filter { it.value.isNotEmpty() }
+            .sortedBy { e -> e.value.minOf { it.rtt } }.map { it.key }.take(TARGET)
+        val want = if (measured.size < MIN_MEASURED) PROBE else TARGET + 2
+        return (measured + candidates.filter { it !in measured }).take(want)
+    }
+
+    private fun doRound(): Boolean {
+        val servers = pick()
+        val found = java.util.Collections.synchronizedList(ArrayList<Answer>())
+        val threads = servers.mapIndexed { i, h ->
+            Thread({
+                try { sleep(i * SPACING_MS) } catch (_: InterruptedException) { return@Thread }
+                val since = SystemClock.elapsedRealtime() - (synchronized(lastAsked) { lastAsked[h] } ?: -MIN_GAP_MS)
+                if (since < MIN_GAP_MS) { try { sleep(MIN_GAP_MS - since) } catch (_: InterruptedException) { return@Thread } }
+                synchronized(lastAsked) { lastAsked[h] = SystemClock.elapsedRealtime() }
+                try { found.add(query(h)) } catch (e: Exception) {
+                    if (NtpSettings.verbose) Log.i(TAG, "$h no answer: ${e.message ?: e.javaClass.simpleName}")
+                    if (found.isEmpty() && i == servers.size - 1) lastError = "$h: ${e.message ?: e.javaClass.simpleName}"
+                }
+            }, "ntp-$h").also { it.start() }
+        }
+        val deadline = SystemClock.elapsedRealtime() + servers.size * SPACING_MS + 8_000L
+        for (t in threads) t.join((deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1L))
+        val fresh = synchronized(found) { found.toList() }
+        for (a in fresh) {
+            val d = history.getOrPut(a.host) { ArrayDeque() }
+            d.addLast(a); while (d.size > FILTER) d.removeFirst()
+        }
+        val now = SystemClock.elapsedRealtimeNanos()
+        // The clock filter: each server's lowest-delay answer of its last few, not older than MAX_AGE.
+        val best = history.values.mapNotNull { d -> d.filter { now - it.mid < MAX_AGE_NS }.minByOrNull { it.rtt } }
+        if (best.isEmpty()) { if (lastError == null) lastError = "no stratum 1 answers"; return false }
+        val bootRef = best.minOf { it.mid }
+        val base = best[0].off
+        val inputs = best.map { RoundAnswer((it.mid - bootRef) / 1e9, (it.off - base) / 1e9, it.bound / 1e9) }
+        val res = decideRound(inputs) ?: return false
+        val mid = bootRef + (res.sample.t * 1e9).roundToLong()
+        val off = base + (res.sample.off * 1e9).roundToLong()
+        val bound = res.sample.bound * 1e9
+        FlowTime.ntp = fitter.add(NtpFitter.Sample(mid, off, bound))
+        val g = FlowTime.gps
+        minusGpsUs = if (g != null) (off - (g.utcAt(mid) - mid)) / 1e3 else Double.NaN
+        val kept = best.filterIndexed { i, _ -> res.fate[i].startsWith("kept") }.ifEmpty { best }
+        val nearest = kept.minBy { it.rtt }
+        host = nearest.host; stratum = nearest.stratum; refId = nearest.refId
+        rttMs = nearest.rtt / 1e6; boundMs = bound / 1e6; samples++
+        log?.row(mid, off, nearest.rtt, bound.roundToLong(), nearest.stratum, nearest.refId, "${nearest.host} (${res.used} of ${res.of}, ${res.method})", minusGpsUs)
+        if (NtpSettings.verbose) {
+            best.forEachIndexed { i, a ->
+                Log.i(TAG, "${a.host} S${a.stratum} ${a.refId} rtt=${fmt(a.rtt / 1e6)}ms off=${fmt(a.off / 1e6 - base / 1e6)}ms(rel) bound=${fmt(a.bound / 1e6)}ms ${res.fate[i]}")
+            }
+            Log.i(TAG, "round ${res.method} ${res.used} of ${res.of} bound=${fmt(bound / 1e6)}ms nearest=${nearest.host} fresh=${fresh.size} asked=${servers.size}")
+        }
+        return true
+    }
+
+    private fun fmt(v: Double) = String.format(java.util.Locale.US, "%.1f", v)
+
+    private fun query(h: String): Answer {
         val addr = InetAddress.getByName(h)
         val req = ByteArray(48)
         req[0] = 0x23                                  // version 4, client
@@ -59,18 +126,26 @@ class NtpClient(private val log: CsvLog?) : Thread("ntp") {
             s.receive(DatagramPacket(resp, 48))
             val b4 = SystemClock.elapsedRealtimeNanos()
             val r = parseNtp(resp, nonce, b1, b4)
-            val mid = b1 + (b4 - b1) / 2
-            FlowTime.ntp = fitter.add(NtpFitter.Sample(mid, r.off, r.bound))
-            val g = FlowTime.gps
-            minusGpsUs = if (g != null) (r.off - (g.utcAt(mid) - mid)) / 1e3 else Double.NaN
-            host = h; stratum = r.stratum; refId = r.refId
-            rttMs = r.rtt / 1e6; boundMs = r.bound / 1e6; samples++
-            log?.row(mid, r.off, r.rtt, r.bound.roundToLong(), r.stratum, r.refId, h, minusGpsUs)
+            if (r.stratum != 1) {
+                if (NtpSettings.verbose) Log.i(TAG, "$h S${r.stratum} ${r.refId} rejected: not stratum 1")
+                throw IOException("stratum ${r.stratum}, not 1")
+            }
+            return Answer(h, b1 + (b4 - b1) / 2, r.off, r.rtt, r.bound, r.stratum, r.refId)
         }
     }
 
     companion object {
-        val HOSTS = listOf("ntp1.npl.co.uk", "ntp2.npl.co.uk", "ntp3.npl.co.uk")
+        const val TAG = "BrocastNTP"
+        private const val SPACING_MS = 150L
+        private const val MIN_GAP_MS = 4_000L
+        private const val FILTER = 4
+        private const val TARGET = 10
+        private const val PROBE = 14
+        private const val MIN_MEASURED = 8
+        private const val BURST_ROUNDS = 4
+        private const val BURST_GAP_MS = 45_000L
+        private const val MAX_AGE_NS = 20L * 60_000_000_000L
+        private const val FIT_KEEP_NS = 2L * 3600_000_000_000L   // rounds are minutes apart now, so the fit looks back two hours
     }
 }
 

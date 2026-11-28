@@ -10,6 +10,8 @@ import { Mesh, hex } from '../engine/mesh.js'
 import { blocks, FORMAT } from '../engine/blocks.js'
 import { buildOgg, serialOf, blake2b } from '../engine/builder.js'
 import { topic, encodeRecord } from '../engine/index.js'
+import { stationTopic, packRecord } from '../engine/pointer.js'
+import Persistent from 'hyperdht/lib/persistent.js'
 import { EgressGuard, defaultAlert } from '../seeder/egress-guard.js'
 import { readVisual } from '../engine/visuals.js'
 import { readPhotos } from '../engine/photos.js'
@@ -103,6 +105,13 @@ for (const p of artistsDir && libraryJson ? readPhotos(artistsDir, libraryJson.a
 
 const catalog = store.get({ name: 'catalog' })
 await catalog.ready()
+// The pointer record, on the DHT and in every hello (engine/pointer.js): the same signed record either way, so a phone that has only the
+// station key can get it from any peer that holds it, with the station and its DHT record gone.
+async function putRecord () {
+  const value = encodeRecord({ catalog: hex(catalog.key), length: catalog.length, shards: 1 })
+  mesh.setStation(packRecord(mesh.keyPair.publicKey, { seq: catalog.length, value, signature: Persistent.signMutable(catalog.length, value, mesh.keyPair) }))
+  await mesh.swarm.dht.mutablePut(mesh.keyPair, value, { seq: catalog.length })
+}
 // A new edition whenever the sets or the library list change; phones always read the newest.
 let items = []
 async function publish () {
@@ -122,7 +131,7 @@ desk = new BeatDesk({
   publish: async () => {
     if (await publish()) {
       console.log('EDITION', catalog.length)
-      await mesh.swarm.dht.mutablePut(mesh.keyPair, encodeRecord({ catalog: hex(catalog.key), length: catalog.length, shards: 1 }), { seq: catalog.length }).catch(() => {})
+      await putRecord().catch(() => {})
     }
   }
 })
@@ -139,9 +148,10 @@ console.log('PHOTOS', photos.length)
 console.log('VISUALS', items.filter((it) => it.visual).length + ' of ' + items.length + ' sets')
 
 mesh.swarm.join(topic(catalog.key), { server: true, client: false })
+mesh.swarm.join(stationTopic(mesh.keyPair.publicKey), { server: true, client: false }) // where phones with only the station key look for holders
 await mesh.swarm.flush()
-// The pointer record: phones that know only the station key find the catalog through it, even with the station gone.
-await mesh.swarm.dht.mutablePut(mesh.keyPair, encodeRecord({ catalog: hex(catalog.key), length: catalog.length, shards: 1 }), { seq: catalog.length })
+// The pointer record: phones that know only the station key find the catalog through it (or through any peer's copy of it).
+await putRecord()
 const gossip = setInterval(() => mesh.gossip(), 2000)
 if (capBytes) {
   const guard = new EgressGuard({
