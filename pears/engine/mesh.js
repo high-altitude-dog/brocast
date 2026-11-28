@@ -66,6 +66,7 @@ export class Mesh {
     this.connectedAt = new Map()
     this.blocked = new Set()
     this.helloChannels = new Set()
+    this.reports = null // a Reports (reports.js): its keys ride in the hello
     this.closedWire = { rx: 0, tx: 0, packetsRx: 0, packetsTx: 0, retransmits: 0 }
     // Silent reactions (hand-off 53): six emoji, signed by the sender, passed on at most 3 hops. Each id is handled once; a sender faster than
     // one every 3 s is ignored for a minute; blocked senders are dropped. Nothing is kept per sender beyond that rate check.
@@ -156,7 +157,7 @@ export class Mesh {
     if (k) this.connectedAt.set(k, Date.now())
     const hc = Protomux.from(conn).createChannel({
       protocol: 'brocast/hello/1',
-      onopen: () => { if (this.hello) hc.helloMsg.send(this.hello) },
+      onopen: () => { if (this.hello) hc.helloMsg.send(this._helloOut()) },
       onclose: () => { this.helloChannels.delete(hc); if (k) { this.peerInfo.delete(k); this.connectedAt.delete(k) } }
     })
     if (hc) {
@@ -164,6 +165,7 @@ export class Mesh {
         encoding: c.json,
         onmessage: (m) => {
           if (!k || !m) return
+          this.reports?.hear(m) // reportsKey and reports: keys of beat-report cores (older peers send none)
           // v2: the nym comes from the key the connection proved, so it needs nothing from the hello.
           let nym = null
           try { nym = nymText(nymOfKey(conn.remotePublicKey)) } catch { nym = null }
@@ -190,7 +192,16 @@ export class Mesh {
   /** This node's hello: { shuffle, proof (hex), app, engine, heldPct }. Sent to every peer now and to each new one. */
   setHello (hello) {
     this.hello = hello
-    for (const ch of this.helloChannels) ch.helloMsg.send(hello)
+    for (const ch of this.helloChannels) ch.helloMsg.send(this._helloOut())
+  }
+
+  /** The hello as sent: the app's fields plus the beat-report core keys. */
+  _helloOut () { return this.reports ? { ...this.hello, ...this.reports.announce() } : this.hello }
+
+  /** Sends the hello again (new report keys to pass on), at most about twice a second. */
+  refreshHello () {
+    if (!this.hello || this._helloTimer) return
+    this._helloTimer = setTimeout(() => { this._helloTimer = null; for (const ch of this.helloChannels) { try { ch.helloMsg.send(this._helloOut()) } catch {} } }, 500)
   }
 
   /** The listener's blocklist (hex keys): blocked peers are cut off now and refused from then on. */
@@ -261,6 +272,7 @@ export class Mesh {
   }
 
   async close () {
+    clearTimeout(this._helloTimer)
     await this.swarm.destroy()
     await this.store.close()
   }

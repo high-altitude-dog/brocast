@@ -1,4 +1,4 @@
-# UI spec (hand-off 67)
+# UI spec (hand-off 68)
 
 Field names come from Claude Code's "Fields that exist today" table in `feedback.md`, as of 1 Nov 2026. If one has been renamed since, use the new name.
 
@@ -1379,3 +1379,6 @@ The app is **Brocast**; the default station is **Brocast Radio** (tile initials 
 
 ## Web player (hand-off 66, 18 Nov)
 The web player's full spec is `design/handoff-66.md` (badge, notices, tokens, fonts, motion, R1–R6) with the layout replaced by `design/handoff-67.md` (photo-led v2, user 18 Nov). Boards: Web player, Web player · every state, Web player · desktop. Fonts in `design/web-fonts/`.
+
+## Mesh details and the relay peer (hand-off 68, 23 Nov)
+Full spec in `design/handoff-68.md`: the verbose Mesh details screen (this phone, station, connections with path and outcome codes, sets block counts, visuals/photos, traffic by peer and path), Raw trace, pattern hints, ways in (Settings › Advanced, Swarm › Details, Mesh card, Receiving), and how the relay appears as a peer (amber RELAY mark, square node, not counted as a listener). Navigation table addition: Mesh details ← Settings › Advanced › Mesh details; Swarm › Details; Mesh card. Raw trace ← Mesh details › Raw trace.

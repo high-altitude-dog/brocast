@@ -14,6 +14,8 @@ import { EgressGuard, defaultAlert } from '../seeder/egress-guard.js'
 import { readVisual } from '../engine/visuals.js'
 import { readPhotos } from '../engine/photos.js'
 import { nymOfKey, nymText } from '../engine/nym.js'
+import { Reports } from '../engine/reports.js'
+import { BeatDesk } from './beat-desk.js'
 
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d }
 const dir = arg('dir')
@@ -21,6 +23,8 @@ const seedFile = arg('seed-file')
 const library = arg('library')
 const visuals = arg('visuals', library)
 const beatsDir = arg('beats', visuals)
+// Beat reports (docs/beat-reports.md): this many listeners on different keys agreeing applies a correction; corrected copies of .beats go in <dir>/beats-corrected.
+const reportQuorum = Number(arg('report-quorum', 3))
 // With --artists DIR (<aid>-<crop>-<v>.jpg, the app's names), the photos of the library json's artists go in the catalog too (engine/photos.js).
 const artistsDir = arg('artists')
 const blockSeconds = Number(arg('block-seconds', 4)) // 4 s is the step 0 recommendation
@@ -37,7 +41,21 @@ const stationNym = nymText(nymOfKey(mesh.keyPair.publicKey))
 mesh.setHello({ app: 'station', engine: 'station', heldPct: 100 })
 const store = mesh.store.namespace('blocks-' + blockSeconds)
 
-const items = []
+const uploads = new Map()
+const uploadHooks = [] // called on every upload of a served core (the egress guard)
+const served = []
+const serve = (hexKey) => { // counts uploads per peer for every core the station serves, new visual cores included
+  if (served.includes(hexKey)) return
+  served.push(hexKey)
+  store.get({ key: Buffer.from(hexKey, 'hex') }).on('upload', (index, bytes, to) => {
+    const k = hex(to.remotePublicKey).slice(0, 8)
+    uploads.set(k, (uploads.get(k) || 0) + bytes)
+    for (const h of uploadHooks) h()
+  })
+}
+
+// The sets' audio items are built once (hashing every block is slow); the visuals are re-read at each publish, since a corrected .beats is a new visual core.
+const base = []
 for (const name of fs.readdirSync(library).filter((f) => f.endsWith('.opus')).sort()) {
   const id = name.replace(/\.opus$/, '')
   const core = store.get({ name: 'set/' + id })
@@ -50,16 +68,27 @@ for (const name of fs.readdirSync(library).filter((f) => f.endsWith('.opus')).so
   const all = []
   for (let i = 0; i < core.length; i++) all.push(await core.get(i))
   const b2 = blake2b(buildOgg(serialOf(core.key), all)) // the hash of the file every phone will build
-  const item = { id, title: id, artist: '', blocks: core.length, seconds: core.length * blockSeconds, core: hex(core.key), blake2b: b2 }
-  // Its visual, if rendered: a core named by the files' hashes, so a new render is a new core and an old phone's copy is never mixed in.
-  const vis = readVisual(visuals, id, beatsDir)
-  if (vis) {
-    const vc = store.get({ name: 'vis/' + id + '/' + vis.meta.viz.blake2b.slice(0, 16) + vis.meta.nodes.blake2b.slice(0, 16) + (vis.meta['ft.nodes']?.blake2b.slice(0, 16) || '') + (vis.meta.beats?.blake2b.slice(0, 16) || '') + (vis.meta.f32?.blake2b.slice(0, 16) || '') })
-    await vc.ready()
-    if (vc.length === 0) await vc.append(vis.blocks)
-    item.visual = { core: hex(vc.key), blocks: vc.length, ...vis.meta }
+  base.push({ id, title: id, artist: '', blocks: core.length, seconds: core.length * blockSeconds, core: hex(core.key), blake2b: b2 })
+  serve(hex(core.key))
+}
+
+let desk = null
+async function buildItems () {
+  const items = []
+  for (const b of base) {
+    const item = { ...b }
+    // Its visual, if rendered: a core named by the files' hashes, so a new render (or a corrected beat grid) is a new core and an old phone's copy is never mixed in.
+    const vis = readVisual(visuals, b.id, desk ? desk.dirFor(b.id) : beatsDir)
+    if (vis) {
+      const vc = store.get({ name: 'vis/' + b.id + '/' + vis.meta.viz.blake2b.slice(0, 16) + vis.meta.nodes.blake2b.slice(0, 16) + (vis.meta['ft.nodes']?.blake2b.slice(0, 16) || '') + (vis.meta.beats?.blake2b.slice(0, 16) || '') + (vis.meta.f32?.blake2b.slice(0, 16) || '') })
+      await vc.ready()
+      if (vc.length === 0) await vc.append(vis.blocks)
+      item.visual = { core: hex(vc.key), blocks: vc.length, ...vis.meta }
+      serve(item.visual.core)
+    }
+    items.push(item)
   }
-  items.push(item)
+  return items
 }
 
 // Artist photos: one core each, named by the hash; absent flag or no library json = none.
@@ -69,30 +98,45 @@ for (const p of artistsDir && libraryJson ? readPhotos(artistsDir, libraryJson.a
   await pc.ready()
   if (pc.length === 0) await pc.append(p.buf)
   photos.push({ f: p.f, bytes: p.bytes, blake2b: p.blake2b, core: hex(pc.key) })
+  serve(hex(pc.key))
 }
 
 const catalog = store.get({ name: 'catalog' })
 await catalog.ready()
 // A new edition whenever the sets or the library list change; phones always read the newest.
-const last = catalog.length ? JSON.parse(await catalog.get(catalog.length - 1)) : null
-const same = last && JSON.stringify(last.items) === JSON.stringify(items) && JSON.stringify(last.library ?? null) === JSON.stringify(libraryJson) && JSON.stringify(last.photos ?? []) === JSON.stringify(photos)
-if (!same) {
+let items = []
+async function publish () {
+  items = await buildItems()
+  const last = catalog.length ? JSON.parse(await catalog.get(catalog.length - 1)) : null
+  const same = last && JSON.stringify(last.items) === JSON.stringify(items) && JSON.stringify(last.library ?? null) === JSON.stringify(libraryJson) && JSON.stringify(last.photos ?? []) === JSON.stringify(photos)
+  if (same) return false
   await catalog.append(Buffer.from(JSON.stringify({
     edition: catalog.length + 1, start_ns: 0, block_format: FORMAT, block_seconds: blockSeconds, seeds: [hex(mesh.keyPair.publicKey)], items,
     ...(libraryJson ? { library: libraryJson } : {}), ...(photos.length ? { photos } : {})
   })))
+  return true
 }
-
-const uploads = new Map()
-const served = [...items.flatMap((it) => [it.core, ...(it.visual ? [it.visual.core] : [])]), ...photos.map((p) => p.core)]
+// The beat desk: listeners' beat reports, flooded over the mesh, come back here; enough agreement applies a correction and publishes a new edition.
+desk = new BeatDesk({
+  beatsDir, outDir: path.join(dir, 'beats-corrected'), quorum: reportQuorum, overridesFile: path.join(dir, 'beat-overrides.json'),
+  publish: async () => {
+    if (await publish()) {
+      console.log('EDITION', catalog.length)
+      await mesh.swarm.dht.mutablePut(mesh.keyPair, encodeRecord({ catalog: hex(catalog.key), length: catalog.length, shards: 1 }), { seq: catalog.length }).catch(() => {})
+    }
+  }
+})
+const keysFile = path.join(dir, 'report-keys.json')
+const reports = new Reports(mesh, {
+  onreport: (rep, key) => desk.add(rep, key),
+  onlearn: (k) => { try { const ks = new Set(JSON.parse(fs.readFileSync(keysFile, 'utf8'))); ks.add(k); fs.writeFileSync(keysFile, JSON.stringify([...ks])) } catch { fs.writeFileSync(keysFile, JSON.stringify([k])) } }
+})
+await reports.ready()
+try { for (const k of JSON.parse(fs.readFileSync(keysFile, 'utf8'))) reports.learn(k) } catch {}
+await publish()
+desk.watch()
 console.log('PHOTOS', photos.length)
 console.log('VISUALS', items.filter((it) => it.visual).length + ' of ' + items.length + ' sets')
-for (const c of served) {
-  store.get({ key: Buffer.from(c, 'hex') }).on('upload', (index, bytes, to) => {
-    const k = hex(to.remotePublicKey).slice(0, 8)
-    uploads.set(k, (uploads.get(k) || 0) + bytes)
-  })
-}
 
 mesh.swarm.join(topic(catalog.key), { server: true, client: false })
 await mesh.swarm.flush()
@@ -112,7 +156,7 @@ if (capBytes) {
     }
   })
   try { guard.start() } catch { await mesh.close(); process.exit(0) }
-  for (const c of served) store.get({ key: Buffer.from(c, 'hex') }).on('upload', () => guard.check())
+  uploadHooks.push(() => guard.check())
 }
 console.log('READY', hex(catalog.key), hex(mesh.keyPair.publicKey))
 // The station QR (critical path gap 3): brocast://station/<key>, plus ?relay=<key> when --relay KEY is given (gap 5; the relay key stays out of the repo and the APK).
