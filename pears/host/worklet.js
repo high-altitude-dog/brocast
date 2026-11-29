@@ -125,7 +125,7 @@ class Run {
       relayThrough: relayThrough ? b4a.from(relayThrough, 'hex') : null,
       onconn: (r) => trace('conn ' + JSON.stringify({ peer: r.peer, side: r.side, outcome: r.outcome, path: r.path, ms: r.ms, relay: r.relay || undefined }))
     })
-    // The nym, from this phone's own signature (shuffle 0 until the wizard can shuffle), and the listener count: this phone joins the
+    // The nym, derived from this phone's public key (never sent), and the listener count: this phone joins the
     // gossiped sketch unless counting is off (Privacy mode), and passes on what it hears either way.
     const pk = this.mesh.keyPair.publicKey
     this.nym = nymText(nymOfKey(pk))
@@ -135,7 +135,7 @@ class Run {
     // Silent reactions (hand-off 53): the last minute's, summed per emoji; the newest few with their sender's short key, for Swarm's pulses.
     this.reactions = []
     this.mesh.onreaction = (k, e, mine) => { this.reactions.push({ k: k.slice(0, 8), e, at: Date.now(), mine }); if (this.reactions.length > 5000) this.reactions.splice(0, 1000) }
-    // The hello (hand-off 46): this phone's nym proof, app and engine versions, and how much of the library it holds, refreshed every 10 s.
+    // The hello (hand-off 46): app and engine versions, and how much of the library it holds, refreshed every 10 s.
     this.helloBase = { app: String(app).slice(0, 32), engine: String(ENGINE.version) }
     this.mesh.setHello({ ...this.helloBase, heldPct: null })
     this.helloTimer = setInterval(() => this.sendHello(), 10000)

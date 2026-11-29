@@ -630,3 +630,45 @@ Sets, visuals and artist photos will be kept in a shared folder (e.g. Music/Broc
 
 ## Music survives an uninstall: first-run choice (user decision, 24 Nov 2026, replaces the note above)
 The user wants people to choose on first run and understand the trade-offs. Default: a folder the user picks or creates (suggested Documents/Brocast) that stays when the app is removed. Built now as a stopgap screen "Where should your music live?" with three options: A "A folder you choose (recommended)": survives removal, only that folder is visible to the app, after a reinstall pick it again and the app takes the music back in seconds; B "All files access": survives removal, no copy after reinstall, but the app can see all shared files; C "This app only": no permission, removed with the app. Settings shows the choice and lets the user change it (applies on restart). Also a "Taking back your music: n of N files" status. Please design these properly: choice screen, the folder picker hint, the take-back progress, and the "pick a folder inside Documents or Download" error.
+
+## Mesh gossip: listener count and peer country (user decisions, 28 Nov 2026)
+- **Listener count is perspectival:** each phone shows its own estimate from what it sees on the mesh. The station doesn't broadcast an official count. Design question: how does the UI say "as seen from this phone" (and show uncertainty) without implying an authoritative total?
+- **Peers can announce their country** beyond direct neighbours (only when Show my country is on; never in Privacy mode). Swarm and peer lists may show it for distant peers too.
+- **Station "connected" status comes from a station heartbeat relayed by peers about every 2 min** (121 s, randomised), so "station on air" can lag by up to ~2–3 min.
+
+## Derived nym and a future nickname (user decision, 28 Nov 2026)
+- "Nym" is now called the **derived nym**: it comes from the public key, so every phone shows the same one for a given key; there is no shuffle.
+- Users **may later add a nickname** of their own. Design question: how a nickname shows beside the derived nym (self-chosen, unverified, could imitate someone) so the two are never confused, in Swarm, peer lists, station panels and the Share QR.
+
+## New epic idea: Blossom servers as a content store (user, 28 Nov 2026)
+Content (sets, visuals, photos) may also be stored on Nostr Blossom servers over HTTPS, so a phone can fetch it when the station is off and no peers are reachable. Research spike only (blossom-spike/); nothing is designed yet. Early design questions: how Blossom shows as a source in Where it came from / Receiving, whether listeners see or choose servers, and what Privacy mode says (servers see the phone's IP). "Nym" stays the on-screen label (user).
+
+## Blossom: only freely distributable audio (user decision, 28 Nov 2026)
+Only open-source / freely distributable audio goes on Blossom servers. **Publishing a station needs a checkbox** where the user confirms the station's audio is freely distributable. Without it, nothing is uploaded to Blossom (Pears sharing is unaffected). Design question: where it sits in the publish flow (h59/h60 Your own station), its wording, and how a station without it shows Blossom as unavailable.
+
+## Blossom research: design proposals, pending the user's decision (blossom spike, 28 Nov 2026)
+From blossom-spike/docs/blossom-research.md. None of this is decided yet; shared now so design can start thinking.
+- **Source label:** blocks fetched from a Blossom server become a "Blossom" source in Where it came from and the Receiving box, with the server's domain. It's a last resort, so it should read as "fallback", not as a peer.
+- **Privacy mode (proposal): Blossom is off,** because a server is a third party that sees the phone's address and which set it fetched. A possible later switch "Use Blossom servers in Privacy mode" would need a plain warning.
+- **Publish checkbox:** the research suggests recording the audio's licence (e.g. CC BY with attribution), not just a yes/no, so a takedown can be answered. Design question: a licence picker beside the "freely distributable" box.
+- **Servers are mostly the station's choice:** free public servers' terms largely forbid app-CDN use, so stations will likely list self-hosted or volunteer servers. A station settings list ("Blossom servers": add, remove, status per server) is likely; listeners would only see them, not pick them.
+
+## Blossom: push button and Privacy mode (user decisions, 28 Nov 2026)
+- **Pushing to Blossom is a button the publisher clicks**, never automatic. It's available only after the "freely distributable" box is ticked. Design: where the "Push to Blossom" button sits (h59/h60 Your own station), its progress (chunks uploaded per server, e.g. "Set 3: 12 of 16 chunks on 2 of 3 servers"), errors (server full, refused audio, rate-limited), and a later "missing on a server: push again" state. The station never re-uploads by itself.
+- **Privacy mode turns Blossom off** (decided). Wording is needed in the Privacy mode explanation, e.g. that Blossom servers would see the phone's address.
+
+## Blossom design: station buttons and listener settings (blossom spike, 28 Nov 2026)
+From blossom-spike/docs/blossom-design.md §4–5 (design draft, awaiting the user's review). For Your own station (h59/h60) and Settings:
+- **Station buttons:** Push to Blossom (only after "freely distributable" and a licence are set), Check servers (shows missing blobs per server, e.g. "Set 3: 2 chunks missing on b.example"), Push again (missing only), Remove from Blossom. Progress per server and per set; errors in plain words (server full, refuses audio, rate-limited, wants payment).
+- **Licence picker** (proposed as required with the checkbox): CC0, CC BY, CC BY-SA and similar, plus an attribution line.
+- **Server list** in station settings: add or remove a URL, with a status for each server (OK / some missing / refused audio / unreachable).
+- **Listener side:** a "Use Blossom servers" setting (on by default, off in Privacy mode and greyed out there), Blossom bytes counted in the mobile-data allowance, and "Blossom · <domain>" as a source in Where it came from and Receiving.
+
+## Blossom and cost settings in the station manager (user request, 28 Nov 2026; proposal)
+From blossom-spike/docs/station-config.md, not decided yet. The user wants the station manager to say whether the station's cloud host is cheaper or dearer than Blossom. Proposed settings, in groups:
+- **Costs:** station host (flat-rate, or billed per GB with an optional price), the monthly egress cap (exists), Blossom (free or paid), and the order (Automatic / Station first / Blossom first). Show the resulting order as a simple chain, e.g. "Nearby → Listeners → Blossom → Station".
+- **Blossom use:** Low / Normal / High, with a read-only estimate of daily Blossom traffic and the egress saved.
+- **Servers:** a list with on/off, weight, plan, and status from the last Check; "servers needed per set".
+- **What goes up:** the freely distributable box, licence and attribution, visuals on/off, photos on/off, chunk length (advanced).
+- **Pushing:** an upload speed cap, parallel uploads, copy between servers, and a Check-servers reminder (a reminder only; never automatic).
+- **Advanced phone timing:** the hedge window, stall and cold-start times.

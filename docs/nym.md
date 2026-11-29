@@ -43,3 +43,7 @@ Replaces v1's signed proof and shuffle. Any device can show anyone's nym from th
 
 Test vector: key 00 01 … 1f gives `OPAL BANANA SCALLOP`. Code: `pears/engine/nym.js` `nymOfKey`; the web page matches it (`web/src/engine/station-nym.ts`). The hello no longer carries a proof. Anyone could generate keys until one gives a nym that looks like someone else's, as with v1, so the key prefix stays the real identity.
 
+
+## Naming (user, 28 Nov 2026)
+
+Call it the **derived nym** from now on: it is derived from the public key (v2), never sent, and has no shuffle; a different derived nym needs a different key. Users may later be allowed to add a **nickname** of their own. A nickname would be self-chosen and unverified, so the UI must keep it visibly distinct from the derived nym.

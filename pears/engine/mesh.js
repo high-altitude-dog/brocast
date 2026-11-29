@@ -59,7 +59,7 @@ export class Mesh {
     this.showCountry = false
     this.shows = new Map()
     this.flagChannels = new Set()
-    // Swarm listener details (hand-off 46): each side's hello (nym proof, app and engine versions, how much it holds), checked against its key,
+    // Swarm listener details (hand-off 46): each side's hello (app and engine versions, how much it holds), checked against its key,
     // when each peer connected, and the listener's blocklist (they can't connect, and nothing is taken from them).
     this.hello = null
     this.peerInfo = new Map()
