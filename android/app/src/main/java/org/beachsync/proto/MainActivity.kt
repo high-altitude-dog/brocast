@@ -198,7 +198,7 @@ class MainActivity : ComponentActivity(), BenchActions {
                     org.beachsync.proto.ui.scanPassCode(this) { link -> if (link != null) incomingPass = link else android.widget.Toast.makeText(this, "That isn't a Brocast code", android.widget.Toast.LENGTH_SHORT).show() }
                 }
                 Page.PASS_GIVE -> passGive?.let { org.beachsync.proto.ui.PassGiveScreen(state.library, it, state.stationKey.trim().lowercase()) { page = passFrom } }
-                Page.SET_LIST -> org.beachsync.proto.ui.SetListScreen(state, { page = home }, { keptFrom = Page.SET_LIST; page = Page.KEPT }, { id -> whereId = id; whereFrom = Page.SET_LIST; page = Page.WHERE }) { id -> passGive = id; passFrom = Page.SET_LIST; page = Page.PASS_GIVE }
+                Page.SET_LIST -> org.beachsync.proto.ui.SetListScreen(state, { page = home }, { keptFrom = Page.SET_LIST; page = Page.KEPT }, { id -> whereId = id; whereFrom = Page.SET_LIST; page = Page.WHERE }, { id -> passGive = id; passFrom = Page.SET_LIST; page = Page.PASS_GIVE }, { visFromSeam = false; page = Page.VIS })
                 Page.PASS_RECEIVE -> incomingPass?.let { link -> org.beachsync.proto.ui.PassReceiveScreen(state.library, link, state.stationKey.trim().lowercase(), { st -> state.stationKey = st; save(); applyStation() }) { incomingPass = null; page = home } }
                 Page.CALIBRATION -> CalibrationPage(state, this, { page = home }, { resetEarcup(); page = Page.EARCUP })
                 Page.EARCUP -> EarcupPage(state, this) { page = Page.CALIBRATION }
@@ -230,7 +230,7 @@ class MainActivity : ComponentActivity(), BenchActions {
             if (state.musicFound) { BackHandler {}; org.beachsync.proto.ui.FoundMusicScreen(state.musicChoiceError, ::answerFoundMusic) }
             else if (state.musicChoiceOpen) {
                 BackHandler { closeMusicChoice() }
-                org.beachsync.proto.ui.MusicChoiceScreen(state.musicChoice, state.musicChoiceError, ::chooseMusicPlace) { closeMusicChoice() }
+                org.beachsync.proto.ui.MusicChoiceScreen(state.musicChoice, state.musicChoiceError, state.musicFolderText, ::chooseMusicPlace) { closeMusicChoice() }
             }
             org.beachsync.proto.ui.QrScanHost()   // the in-app QR scanner, over whichever page asked for it
             org.beachsync.proto.ui.SyncNudgeOverlays(state, this)   // the Sync view's Keep-it toast and sheet, over whichever page it left for
@@ -390,17 +390,23 @@ class MainActivity : ComponentActivity(), BenchActions {
         val tree = r.data?.data
         if (r.resultCode != RESULT_OK || tree == null) return@registerForActivityResult
         val path = SharedLibrary.pathFromTree(tree)
-        if (path == null || !SharedLibrary.pickable(tree)) { state.musicChoiceError = "Please pick a folder inside Documents or Download"; pickMusicFolder.launch(SharedLibrary.pickerIntent(pickAtBrocast)); return@registerForActivityResult }
-        try { contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } catch (e: Exception) { state.musicChoiceError = "Android would not keep that folder. Please pick another"; return@registerForActivityResult }
+        if (path == null || !SharedLibrary.pickable(tree)) { state.musicChoiceError = "Android doesn't let apps keep files there. Pick a folder inside Documents or Download."; launchPicker(pickAtBrocast); return@registerForActivityResult }
+        try { contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } catch (e: Exception) { state.musicChoiceError = "Android wouldn't keep access to that folder. Pick another one inside Documents or Download."; return@registerForActivityResult }
         SharedLibrary.setChoice(this, SharedLibrary.FOLDER, tree, path)
         finishMusicChoice()
+    }
+
+    /** Our hint over the system picker (hand-off 69). */
+    private fun launchPicker(atBrocast: Boolean) {
+        android.widget.Toast.makeText(this, "Tap Use this folder. Brocast only sees this folder.", android.widget.Toast.LENGTH_LONG).show()
+        pickMusicFolder.launch(SharedLibrary.pickerIntent(atBrocast))
     }
 
     override fun chooseMusicPlace(choice: String) {
         state.musicChoiceError = ""
         when (choice) {
-            SharedLibrary.FOLDER -> { pickAtBrocast = false; pickMusicFolder.launch(SharedLibrary.pickerIntent()) }
-            SharedLibrary.DOCS -> if (SharedLibrary.docsNeedsGrant(this)) { pickAtBrocast = true; pickMusicFolder.launch(SharedLibrary.pickerIntent(true)) }
+            SharedLibrary.FOLDER -> { pickAtBrocast = false; launchPicker(false) }
+            SharedLibrary.DOCS -> if (SharedLibrary.docsNeedsGrant(this)) { pickAtBrocast = true; launchPicker(true) }
                 else { SharedLibrary.setChoice(this, SharedLibrary.DOCS); finishMusicChoice() }
             SharedLibrary.ALL -> { SharedLibrary.setChoice(this, SharedLibrary.ALL); leftForFilesAccess = true; startActivity(SharedLibrary.settingsIntent(this)) }
             else -> { SharedLibrary.setChoice(this, SharedLibrary.APP); finishMusicChoice() }
@@ -411,7 +417,7 @@ class MainActivity : ComponentActivity(), BenchActions {
 
     override fun answerFoundMusic(use: Boolean) {
         state.musicChoiceError = ""
-        if (use) { pickAtBrocast = true; pickMusicFolder.launch(SharedLibrary.pickerIntent(true)); return }
+        if (use) { pickAtBrocast = true; launchPicker(true); return }
         SharedLibrary.setChoice(this, SharedLibrary.APP)
         android.widget.Toast.makeText(this, "Starting fresh in app storage. The old Documents/Brocast folder is left untouched.", android.widget.Toast.LENGTH_LONG).show()
         finishMusicChoice()

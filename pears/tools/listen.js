@@ -59,7 +59,7 @@ if (mode === 'privacy') {
   mesh.allow = (k) => b4a.equals(k, stationKey)
   mesh.swarm.joinPeer(stationKey)
 } else {
-  mesh.swarm.join(topic(catalog.key), { server: share && p.announce, client: true })
+  mesh.swarm.join(topic(catalog.key), { server: share, client: true } // every sharer announces (policy.js announcing))
 }
 mesh.swarm.flush().then(found)
 await catalog.update({ wait: true })

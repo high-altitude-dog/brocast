@@ -37,13 +37,9 @@ import java.util.Locale
 internal fun countryName(code: String): String =
     Locale.Builder().setRegion(code).build().getDisplayCountry(Locale.ENGLISH).ifEmpty { code }
 
-/** An ISO code in a small bordered box. */
+/** The country's 4:3 flag (hand-off 71); nothing for a code with no flag. */
 @Composable
-internal fun CountryChip(code: String) {
-    Box(Modifier.border(Tokens.Stroke.card.dp, Ink.border, RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
-        BasicText(code, style = Tokens.Text.badge.style(Ink.text))
-    }
-}
+internal fun CountryChip(code: String, w: androidx.compose.ui.unit.Dp = 23.dp, h: androidx.compose.ui.unit.Dp = 17.dp) = FlagRect(code, w, h)
 
 /** The list column: a chip, or `not shown` / `unknown` in muted mono. Nothing from an engine that doesn't say. */
 @Composable
@@ -51,7 +47,10 @@ internal fun CountryCell(country: String?, modifier: Modifier = Modifier) {
     Box(modifier, Alignment.Center) {
         when {
             country == null -> {}
-            country.length == 2 -> CountryChip(country)
+            country.length == 2 -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                CountryChip(country, 19.dp, 14.dp)
+                BasicText(countryName(country), style = Tokens.Text.small.style(Ink.textSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             else -> BasicText(if (country == "hidden") "not shown" else "unknown", style = Tokens.Text.badge.style(Ink.muted))
         }
     }
@@ -118,11 +117,12 @@ internal fun CountriesCard(listeners: List<MeshPeer>, source: String?) {
 /** The Mesh card's fourth line: up to five codes, most listeners first. */
 @Composable
 internal fun CountriesLine(listeners: List<MeshPeer>) {
-    val codes = topCountries(listeners).take(5).map { it.first }
+    val all = topCountries(listeners).map { it.first }
+    val codes = all.take(5)
     if (codes.isEmpty()) return
     Row(Modifier.semantics { contentDescription = "Countries: " + codes.joinToString { countryName(it) } }, verticalAlignment = Alignment.CenterVertically) {
         BasicText("Countries", Modifier.width(76.dp), Tokens.Text.small.style(Ink.textSecondary))
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { for (c in codes) CountryChip(c) }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { for (c in codes) CountryChip(c, 21.dp, 16.dp); if (all.size > 5) BasicText("+${all.size - 5}", style = Tokens.Text.small.style(Ink.textSecondary)) }
     }
 }
 

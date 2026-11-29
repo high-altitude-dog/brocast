@@ -75,7 +75,7 @@ internal fun DrawScope.monoText(text: String, x: Float, y: Float, sizeSp: Float,
 
 /** A bottom sheet over a dimmed screen. Tap outside, swipe the handle down or press Back to close. */
 @Composable
-internal fun Sheet(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun Sheet(onClose: () -> Unit, container: Color = Ink.surface, content: @Composable ColumnScope.() -> Unit) {
     val close by rememberUpdatedState(onClose)
     BackHandler { close() }
     BoxWithConstraints(
@@ -84,7 +84,7 @@ internal fun Sheet(onClose: () -> Unit, content: @Composable ColumnScope.() -> U
     ) {
         val shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
         Column(
-            Modifier.fillMaxWidth().heightIn(max = maxHeight * 0.9f).background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.border, shape)
+            Modifier.fillMaxWidth().heightIn(max = maxHeight * 0.9f).background(container, shape).border(Tokens.Stroke.card.dp, Ink.border, shape)
                 .pointerInput(Unit) { detectTapGestures { } }.navigationBarsPadding(),
         ) {
             var dragged by remember { mutableFloatStateOf(0f) }
@@ -278,6 +278,8 @@ object DemoSharing {
     var custom by mutableStateOf(PRESETS.getValue(BALANCED))
     var shareOn by mutableStateOf(true)
     var shareMobile by mutableStateOf(false)
+    /** Wi-Fi Direct on mobile data (hand-off 69): on by default, stops below 20% battery. Demo state until the engine has a Wi-Fi Direct path. */
+    var shareDirectMobile by mutableStateOf(true)
     var mobileCap by mutableIntStateOf(2)
     var shareWhilePlaying by mutableStateOf(true)
     var partiesOnly by mutableStateOf(false)
@@ -361,6 +363,16 @@ fun DataSharingScreen(back: () -> Unit, openLog: () -> Unit, openAdvanced: () ->
                     if (d.shareMobile) "Stops at the cap until midnight. Data Saver always wins." else "Never uses your mobile data to share. Includes hotspots and paid Wi-Fi.",
                     "today ↓ 120 MB\nshared ↑ 0 MB", Modifier.weight(1f).fillMaxHeight(),
                 )
+            }
+            Card {
+                SwitchRow("Share over Wi-Fi Direct on mobile data", "Phones nearby get sets straight from yours. Uses no data, only battery. Stops below 20% battery.", d.shareDirectMobile) { d.shareDirectMobile = it }
+                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        BasicText("Share over the internet on mobile data", style = Tokens.Text.bodyStrong.style())
+                        BasicText("Off: on mobile data this phone only receives from the internet.", style = Tokens.Text.small.style(Ink.textSecondary))
+                    }
+                    BasicText("Off · fixed", Modifier.padding(start = 10.dp), Tokens.Text.body.style(Ink.muted))
+                }
             }
             Card {
                 SwitchRow(

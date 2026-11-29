@@ -25,6 +25,24 @@ class NtpClient(private val log: CsvLog?) : Thread("ntp") {
     @Volatile var boundMs = Double.NaN
     @Volatile var minusGpsUs = Double.NaN
     @Volatile var samples = 0
+    /** The last good round: wall time (for display), boot time in ms, servers used. Read by the screens only. */
+    @Volatile var lastRoundWallMs = 0L
+    @Volatile var lastRoundBootMs = 0L
+    @Volatile var lastUsed = 0
+    @Volatile private var roundNowFlag = false
+    /** The last few rounds, newest last: (wall ms, servers used, of how many asked, ± ms). */
+    val rounds: List<List<Double>> get() = synchronized(roundList) { roundList.toList() }
+    private val roundList = ArrayList<List<Double>>()
+
+    /** "Round now": the wait loop sees it within a second. */
+    fun roundNow() { roundNowFlag = true }
+
+    /** Only-when-needed mode: satellites aren't in charge and the ± is past 5 ms, or the phone clock jumped. Never on the audio thread. */
+    private fun needed(jumped: Boolean): Boolean {
+        val n = FlowTime.ntp
+        val sinceMs = SystemClock.elapsedRealtime() - lastRoundBootMs
+        return jumped || (sinceMs > 60_000L && FlowTime.chosen != Source.GPS && (n == null || n.errAt(SystemClock.elapsedRealtimeNanos()) > 5e6))
+    }
     @Volatile var lastError: String? = null
     private val fitter = NtpFitter(FIT_KEEP_NS)
     private val rnd = SecureRandom()
@@ -42,11 +60,18 @@ class NtpClient(private val log: CsvLog?) : Thread("ntp") {
             if (ok) { lastError = null; fails = 0; round++ } else fails++
             val gap = when {
                 !ok -> minOf(16_000L, 4_000L shl (fails - 1).coerceAtMost(2))          // no answer yet: 4, 8, then 16 s
-                round < BURST_ROUNDS -> minOf(BURST_GAP_MS, NtpSettings.intervalMin * 60_000L)
+                round < BURST_ROUNDS -> minOf(BURST_GAP_MS, NtpSettings.intervalMin.takeIf { it > 0 }?.times(60_000L) ?: BURST_GAP_MS)
+                NtpSettings.intervalMin == NtpSettings.ONLY_WHEN_NEEDED -> Long.MAX_VALUE / 4
                 else -> NtpSettings.intervalMin * 60_000L
             }
             val until = SystemClock.elapsedRealtime() + gap
+            var skew = System.currentTimeMillis() - SystemClock.elapsedRealtime()
+            roundNowFlag = false
             while (running && SystemClock.elapsedRealtime() < until) {
+                val now = System.currentTimeMillis() - SystemClock.elapsedRealtime()
+                val jumped = kotlin.math.abs(now - skew) > 1_000L
+                skew = now
+                if (roundNowFlag || (ok && NtpSettings.intervalMin == NtpSettings.ONLY_WHEN_NEEDED && needed(jumped))) break
                 try { sleep(minOf(1_000L, (until - SystemClock.elapsedRealtime()).coerceAtLeast(1L))) } catch (_: InterruptedException) { }
             }
         }
@@ -100,6 +125,8 @@ class NtpClient(private val log: CsvLog?) : Thread("ntp") {
         val nearest = kept.minBy { it.rtt }
         host = nearest.host; stratum = nearest.stratum; refId = nearest.refId
         rttMs = nearest.rtt / 1e6; boundMs = bound / 1e6; samples++
+        lastRoundWallMs = System.currentTimeMillis(); lastRoundBootMs = SystemClock.elapsedRealtime(); lastUsed = res.used
+        synchronized(roundList) { roundList.add(listOf(lastRoundWallMs.toDouble(), res.used.toDouble(), res.of.toDouble(), bound / 1e6)); while (roundList.size > 6) roundList.removeAt(0) }
         log?.row(mid, off, nearest.rtt, bound.roundToLong(), nearest.stratum, nearest.refId, "${nearest.host} (${res.used} of ${res.of}, ${res.method})", minusGpsUs)
         if (NtpSettings.verbose) {
             best.forEachIndexed { i, a ->

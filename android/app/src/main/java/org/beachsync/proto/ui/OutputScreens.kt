@@ -125,12 +125,13 @@ internal fun HeadphonesNameCard(onContinue: () -> Unit, notNow: () -> Unit) {
     }
 }
 
-/** Said once: where the music is kept by default. */
+/** Said once, on Now playing (hand-off 69): where the music is kept. Change opens Settings › Music folder. */
 @Composable
-internal fun MusicNoticeCard(ok: () -> Unit) {
+internal fun MusicNoticeCard(change: () -> Unit, ok: () -> Unit) {
     Card {
-        BasicText("Your music is kept in Documents/Brocast, so it stays if you remove the app. Change this in Settings.", style = Tokens.Text.body.style())
-        PillButton("OK", true, ok)
+        BasicText("Your music is kept in Documents/Brocast", style = Tokens.Text.screenTitle.style())
+        BasicText("It stays there if you remove the app, so a reinstall takes it back in seconds instead of downloading it again.", style = Tokens.Text.body.style(Ink.textSecondary))
+        ButtonPair("Change", "Got it", change, ok)
     }
 }
 

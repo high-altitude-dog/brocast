@@ -11,12 +11,18 @@ object ScreenPrefs {
         private set
     var barFlash by mutableStateOf(false)
         private set
+    /** Settings › Show beat reports (hand-off 69). Nothing shows others' reports yet, so this only remembers the choice. */
+    var showBeatReports by mutableStateOf(true)
+    var showOnAirToday by mutableStateOf(false)
+        private set
+    fun setShowOnAirToday(ctx: Context, on: Boolean) { showOnAirToday = on; ctx.getSharedPreferences("screen", Context.MODE_PRIVATE).edit().putBoolean("onAirToday", on).apply() }
+    fun setShowBeatReports(ctx: Context, on: Boolean) { showBeatReports = on; ctx.getSharedPreferences("screen", Context.MODE_PRIVATE).edit().putBoolean("beatReports", on).apply() }
     private var loaded = false
 
     fun load(ctx: Context) {
         if (loaded) return
         val p = ctx.getSharedPreferences("screen", Context.MODE_PRIVATE)
-        noFlashing = p.getBoolean("noFlashing", false); barFlash = p.getBoolean("barFlash", false)
+        showBeatReports = p.getBoolean("beatReports", true); showOnAirToday = p.getBoolean("onAirToday", false); noFlashing = p.getBoolean("noFlashing", false); barFlash = p.getBoolean("barFlash", false)
         screenLagMs = p.getFloat("screenLagMs", 0f).toDouble(); cardDpi = p.getFloat("cardDpi", 0f); loaded = true
     }
 

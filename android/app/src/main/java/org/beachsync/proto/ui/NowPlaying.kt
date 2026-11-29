@@ -31,6 +31,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -51,6 +53,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.delay
 import org.beachsync.proto.FlowTime
 import org.beachsync.proto.aheadSeconds
@@ -113,16 +117,28 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
     val everythingHere = lib != null && playing != null && !dueMissing && ahead == null
     val chUi = rememberChannelUi()
     val seam = rememberSeam(lib, TestFeatures.on && s != null)
+    var shareOpen by remember { mutableStateOf(false) }
+    var qrLink by remember { mutableStateOf<String?>(null) }
     Box(Modifier.fillMaxSize()) {
     Column(
         Modifier.fillMaxSize().background(Ink.bg).safeDrawingPadding().verticalScroll(rememberScrollState())
             .padding(top = Tokens.Space.screenPaddingTop.dp, start = Tokens.Space.screenPaddingSide.dp, end = Tokens.Space.screenPaddingSide.dp, bottom = Tokens.Space.screenPaddingBottom.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Masthead(s, openBench, openSwarm, openSettings, openSignals, openCalibration, openFind)
+        Masthead(s, openBench, openSwarm, openSettings, openSignals, openCalibration, openFind) { shareOpen = true }
         val mesh = org.beachsync.proto.PearsEngine.view
         mesh?.moments?.takeIf { !it.firstMusicDone }?.let { FirstListenCard(it, openSwarm) }
-        if (state.musicNotice) MusicNoticeCard(actions::dismissMusicNotice)
+        // Station away (hand-off 69): the header says where the music comes from; cyan, not a warning.
+        mesh?.moments?.stationOfflineSinceMs?.let { since ->
+            val pill = RoundedCornerShape(Tokens.Radius.pill.dp)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                BasicText("● From listeners", Modifier.border(Tokens.Stroke.control.dp, Ink.border, pill).padding(horizontal = 12.dp, vertical = 6.dp), Tokens.Text.small.style(Ink.cyan))
+                BasicText("${mesh.listenerPeers.size} connected · station away since " + java.time.format.DateTimeFormatter.ofPattern("HH:mm").format(java.time.Instant.ofEpochMilli(since).atZone(java.time.ZoneId.systemDefault())), style = Tokens.Text.small.style(Ink.textSecondary))
+            }
+        }
+        // Taking back an earlier install's music (hand-off 69). The engine only reports files done of all, not matched / visuals / photos.
+        Regex("Taking back your music: (\\d+) of (\\d+) files").find(lib?.status.orEmpty())?.let { TakingBackCard(it.groupValues[1].toInt(), it.groupValues[2].toInt()) }
+        if (state.musicNotice) MusicNoticeCard({ actions.dismissMusicNotice(); state.musicChoiceOpen = true }, actions::dismissMusicNotice)
         if (state.headphonesNameOffer && out.icon.bluetooth && !out.named) HeadphonesNameCard(actions::askHeadphonesName, actions::notNowHeadphonesName)
         // The Now Playing box (hand-off 54): photo, title, artist with flag (hand-off 56) and set, the Stereo and Kept pills, and the SET LIST button.
         val cardShape = RoundedCornerShape(14.dp)
@@ -130,7 +146,7 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
             BasicText("NOW PLAYING", style = Tokens.Text.cardLabel.style().copy(fontSize = 10.sp))
             Row(Modifier.fillMaxWidth().height(96.dp)) {
                 // The track and artist come from the library file the timeline has at the ear; the station name stands in before that.
-                ArtistThumb(lib, playing?.first, 96.dp, openArtist)
+                ArtistThumb(lib, playing?.first, 96.dp, playing?.first?.let { lib.artistOf(it.id)?.second }.orEmpty(), openArtist)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     ScrollingName(playing?.first?.title?.ifEmpty { null } ?: s?.stream?.manifest?.source?.ifEmpty { null } ?: "Brocast Radio", Tokens.Text.screenTitle.style().copy(fontSize = 20.sp))
@@ -138,11 +154,16 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
                     else playing?.first?.let { item ->
                         val reg = lib.artistOf(item.id)
                         val artist = item.artist.ifEmpty { reg?.first ?: "" }
-                        val flags = reg?.second.orEmpty().joinToString("") { org.beachsync.proto.flagOf(it) }
-                        val from = reg?.second.orEmpty().joinToString(" and ") { java.util.Locale("", it).getDisplayCountry(java.util.Locale.UK) }
-                        val line = artist
-                        if (line.isNotEmpty()) BasicText((if (flags.isNotEmpty() && artist.isNotEmpty()) "$flags " else "") + line, Modifier.semantics { contentDescription = artist + if (from.isNotEmpty()) ", from $from" else "" },
-                            style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val codes = reg?.second.orEmpty()
+                        val from = codes.joinToString(" and ") { java.util.Locale("", it).getDisplayCountry(java.util.Locale.UK) }
+                        if (artist.isNotEmpty()) Row(Modifier.semantics(mergeDescendants = true) { contentDescription = artist + if (from.isNotEmpty()) ", from $from" else "" }, verticalAlignment = Alignment.CenterVertically) {
+                            // Flag before the artist name (hand-off 71); flags are not read out, the country is said once.
+                            if (codes.isNotEmpty()) { Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { codes.take(2).forEach { FlagRect(it, 19.dp, 14.dp) } }; Spacer(Modifier.width(6.dp)) }
+                            BasicText(artist, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        // `FRANCE · SET NAME` caps line (hand-off 71).
+                        val caps = listOfNotNull(from.uppercase().takeIf { it.isNotEmpty() }, item.title.uppercase().takeIf { it.isNotEmpty() }).joinToString(" · ")
+                        if (caps.isNotEmpty()) BasicText(caps, Modifier.clearAndSetSemantics {}, Tokens.Text.small.style(Ink.muted).copy(fontSize = 11.sp, letterSpacing = 0.14.em), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Spacer(Modifier.weight(1f))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -155,6 +176,7 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
             LiveSeam(seam, lib, openVisual)
             SetListButton(state.library, openSetList)   // hand-off 63: replaces the Library bar
         }
+        if (ScreenPrefs.showOnAirToday) OnAirToday(state.library, playing?.first, openSetList)
         NewsCard()
         Dial(s, s?.gps ?: state.idleGps, boot, state.localTime, lagUncNs, openSatellites, openSignals)
         ReceivingBox(state.library, openSwarm, openWhere)
@@ -172,7 +194,7 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
         }
         SyncCard(s, boot, lagUncNs, out.kind.label.lowercase(), out.external, openSignals)
         NudgeRow(state, openNudge, SECOND_MS)
-        mesh?.let { MeshCard(it, openSwarm) }
+        mesh?.let { MeshCard(it, openSwarm, lib?.editions?.lastOrNull()?.let { e -> (e.startNs / 1_000_000L) + e.totalSeconds * 1000L }) }
         mesh?.let { ReactionTray(it, state.library) }
         Row(Modifier.fillMaxWidth().height(IntrinsicTile), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val gpsNow = s?.gps ?: state.idleGps
@@ -203,6 +225,9 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
     // Asked once, as first listen folds away (hand-off 38).
     if (state.countryOffer && org.beachsync.proto.PearsEngine.view?.moments?.firstMusicDone == true) CountryAskSheet(actions::answerCountry)
     SeamPortalLayer(seam)
+    // Share the station (hand-off 74 §5): the sheet, then the white QR sheet with the web link.
+    if (shareOpen) StationShareSheet(state.stationKey, lib, playing?.first, silentS, { shareOpen = false }) { link -> shareOpen = false; qrLink = link }
+    qrLink?.let { WebQrSheet(it) { qrLink = null } }
     }
 }
 
@@ -243,7 +268,7 @@ private fun PlayStopButton(playing: Boolean, disabled: Boolean, onClick: () -> U
 
 /** Holding the station name opens the test bench: the developer way in, with nothing on screen for listeners to trip over. */
 @Composable
-private fun Masthead(s: Session?, openBench: () -> Unit, openSwarm: () -> Unit, openSettings: () -> Unit, openSignals: () -> Unit, openCalibration: () -> Unit, openFind: () -> Unit = {}) {
+private fun Masthead(s: Session?, openBench: () -> Unit, openSwarm: () -> Unit, openSettings: () -> Unit, openSignals: () -> Unit, openCalibration: () -> Unit, openFind: () -> Unit = {}, openShare: () -> Unit = {}) {
     // Live from the Pears engine when a station key is set; demo values otherwise.
     val live = org.beachsync.proto.PearsEngine.view
     val nym = live?.nym?.ifEmpty { null } ?: DemoMesh.NYM
@@ -255,6 +280,7 @@ private fun Masthead(s: Session?, openBench: () -> Unit, openSwarm: () -> Unit, 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (icon in listOf(HeaderIcon.SETTINGS, HeaderIcon.TIME, HeaderIcon.CALIBRATION, HeaderIcon.ARCHIVE))
                         IconBox(icon, when (icon) { HeaderIcon.SETTINGS -> openSettings; HeaderIcon.TIME -> openSignals; HeaderIcon.CALIBRATION -> openCalibration; else -> null })
+                    ShareIconButton(openShare)   // hand-off 74: right of Archive
                 }
                 Spacer(Modifier.weight(1f))
                 FindButton(openFind)
@@ -414,6 +440,13 @@ private fun SyncBadge(s: Session?, boot: Long, lagUncNs: Double, downloadPct: In
         val from = s?.tighteningFromNs() ?: Double.NaN
         val fit = FlowTime.fit()
         if (!from.isNaN() && fit != null) TighteningLine(from, fit.errAt(boot))
+        // On internet time the ± grows between rounds, so say how old the last round is (hand-off 69).
+        if (s != null && FlowTime.chosen == Source.NTP && s.ntp.lastRoundBootMs > 0) {
+            val ago = ((android.os.SystemClock.elapsedRealtime() - s.ntp.lastRoundBootMs) / 60_000L).toInt()
+            val every = org.beachsync.proto.NtpSettings.intervalMin
+            val next = if (every > 0) " · next in ${(every - ago).coerceAtLeast(0)} min" else ""
+            BasicText("$ago min since the last round$next", style = Tokens.Text.small.style(Ink.warn))
+        }
     }
 }
 

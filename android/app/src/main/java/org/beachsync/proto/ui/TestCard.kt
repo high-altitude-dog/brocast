@@ -36,7 +36,8 @@ import java.time.format.DateTimeFormatter
  * It reads flowtime and the beat grid only; it never touches the audio thread.
  */
 
-class TestCardSetup(val label: String, val channel: Int, val flashOn: Int, val click: Boolean)   // flashOn: 0 every beat, 1 beat 1 only, 2 every second
+// flashOn: 0 every beat, 1 beat 1 only, 2 every second. ticksOn (hand-off 74): a 2 kHz tick on each beat 1 of the set on air, no flash, for the web player's Measure.
+class TestCardSetup(val label: String, val channel: Int, val flashOn: Int, val click: Boolean, val ticksOn: Boolean = false)
 
 private val CARD_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss.SSS").withZone(ZoneId.of("Europe/London"))
 
@@ -46,6 +47,7 @@ fun TestCardSetupScreen(state: BenchState, actions: BenchActions, back: () -> Un
     var channel by remember { mutableIntStateOf(listOf(Renderer.LEFT, Renderer.BOTH, Renderer.RIGHT).indexOf(state.channel).coerceAtLeast(1)) }
     var flashOn by remember { mutableIntStateOf(2) }
     var click by remember { mutableStateOf(true) }
+    var ticksOn by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { ScreenPrefs.load(ctx) }
     val labels = listOf("L", "R", "A", "B", "Name")
@@ -59,9 +61,10 @@ fun TestCardSetupScreen(state: BenchState, actions: BenchActions, back: () -> Un
             Choice(listOf("Left", "Stereo", "Right"), channel, { channel = it })
             BasicText("FLASH ON", style = Tokens.Text.cardLabel.style())
             Choice(listOf("Every beat", "Beat 1 only", "Every second"), flashOn, { flashOn = it })
-            SwitchRow("Click", if (flashOn == 2) "A 10 ms click at each flash: Left 2 kHz, Right 3 kHz" else "With music, the kick drum is the sound to time; no click", click && flashOn == 2) { click = it }
+            SwitchRow("Ticks on", "A 2 kHz tick on each beat 1 of the set on air, through the speaker, with no flash. The web player's Measure listens for it.", ticksOn) { ticksOn = it }
+            if (!ticksOn) SwitchRow("Click", if (flashOn == 2) "A 10 ms click at each flash: Left 2 kHz, Right 3 kHz" else "With music, the kick drum is the sound to time; no click", click && flashOn == 2) { click = it }
         }
-        Card {
+        if (!ticksOn) Card {
             BasicText("BRIGHT FLASHES", style = Tokens.Text.cardLabel.style(Ink.warn))
             BasicText("The whole screen flashes white up to 3 times a second. Don't use it if flashing light affects you." +
                 if (ScreenPrefs.noFlashing) " No flashing is on: starting turns it off for the test, and it comes back on when the card closes." else "", style = Tokens.Text.small.style(Ink.textSecondary))
@@ -72,7 +75,7 @@ fun TestCardSetupScreen(state: BenchState, actions: BenchActions, back: () -> Un
         }
         Row { PillButton("Start test card", true) {
             val c = listOf(Renderer.LEFT, Renderer.BOTH, Renderer.RIGHT)[channel]
-            start(TestCardSetup(if (label == 4) (org.beachsync.proto.PearsEngine.view?.nym?.ifEmpty { null } ?: DemoMesh.NYM) else labels[label], c, flashOn, click && flashOn == 2))
+            start(TestCardSetup(if (label == 4) (org.beachsync.proto.PearsEngine.view?.nym?.ifEmpty { null } ?: DemoMesh.NYM) else labels[label], c, if (ticksOn) 1 else flashOn, click && flashOn == 2 && !ticksOn, ticksOn))
         } }
     }
 }
@@ -102,16 +105,18 @@ fun TestCardScreen(state: BenchState, actions: BenchActions, setup: TestCardSetu
         }
     }
     // Every second with a click: a tick run (the app's per-second click), at the channel's pitch. It ends when the card closes.
-    DisposableEffect(setup.click) {
+    // Ticks on is the same tick run at 2 kHz, told by the loop below to click only on beat 1s.
+    val ticking = setup.click || setup.ticksOn
+    DisposableEffect(ticking) {
         val before = Triple(state.stream, state.pitch, state.session != null)
-        if (setup.click) {
+        if (ticking) {
             if (state.session != null) actions.startOrStop()
             state.stream = false
-            state.pitch = if (setup.channel == Renderer.RIGHT) "3000" else "2000"
+            state.pitch = if (setup.channel == Renderer.RIGHT && !setup.ticksOn) "3000" else "2000"
             actions.listen(clicks = true)
         }
         onDispose {
-            if (setup.click) {
+            if (ticking) {
                 if (state.session != null) actions.startOrStop()
                 state.stream = before.first; state.pitch = before.second
             }
@@ -126,14 +131,28 @@ fun TestCardScreen(state: BenchState, actions: BenchActions, setup: TestCardSetu
     var lastEvent by remember { mutableLongStateOf(0L) }
     var sync by remember { mutableStateOf<String?>(null) }
     var lastFrame by remember { mutableLongStateOf(0L) }
+    var tickRenderer by remember { mutableStateOf<Renderer?>(null) }
+    var onesAt by remember { mutableLongStateOf(0L) }
     LaunchedEffect(setup) {
         while (true) withFrameNanos { frame ->
             val period = if (lastFrame > 0) frame - lastFrame else 0L
             lastFrame = frame
             if (lit > 0) lit--
+            // Ticks on: a new tick run starts silent at once (no whole-second click), then gets the next beat 1s every 200 ms.
+            if (setup.ticksOn) state.session?.renderer?.let { r -> if (r !== tickRenderer) { r.beatOnes = LongArray(0); tickRenderer = r; onesAt = 0L } }
             val fit = FlowTime.fit() ?: return@withFrameNanos
             val boot = frame + monoToBoot
             val utc = fit.utcAt(boot)
+            if (setup.ticksOn) {
+                val r = tickRenderer
+                val lib = state.library
+                if (r != null && lib != null && frame - onesAt >= 200_000_000L) { onesAt = frame; r.beatOnes = beatOnes(lib, utc) }
+                val p = lib?.let { libraryBeat(it, utc, libraryPos(it, utc)) }
+                beatLine = if (p == null) "NO BEAT DATA · NO TICKS" else "BEAT ${p.beatInBar + 1} · BAR ${p.bar + 1}"
+                if (p != null && p.beatInBar == 0) shownUtc = utc - (p.sinceBeatSamples / 48000.0 * 1e9).toLong()
+                sync = state.session?.syncErrorNs(boot)?.takeIf { !it.isNaN() && it > 5e6 }?.let { "OUT OF SYNC ±${(it / 1e6).toInt()} ms" }
+                return@withFrameNanos
+            }
             val s = state.session
             sync = s?.syncErrorNs(boot)?.takeIf { !it.isNaN() && it > 5e6 }?.let { "OUT OF SYNC ±${(it / 1e6).toInt()} ms" }
             // The most recent event at or before this frame: a flowtime second, or a beat from the playing set's grid.
@@ -172,7 +191,7 @@ fun TestCardScreen(state: BenchState, actions: BenchActions, setup: TestCardSetu
             }
         },
     ) {
-        BasicText("${listOf("STEREO", "LEFT", "RIGHT")[setup.channel]}${if (setup.click) " · CLICK ${if (setup.channel == Renderer.RIGHT) 3 else 2} kHz" else ""}",
+        BasicText(if (setup.ticksOn) "TICKS ON · 2 kHz · BEAT 1" else "${listOf("STEREO", "LEFT", "RIGHT")[setup.channel]}${if (setup.click) " · CLICK ${if (setup.channel == Renderer.RIGHT) 3 else 2} kHz" else ""}",
             Modifier.align(Alignment.TopStart).padding(16.dp), Tokens.Text.valueSmall.style(fg.copy(alpha = 0.4f)).copy(fontSize = 11.sp))
         BasicText(sync ?: (org.beachsync.proto.PearsEngine.view?.nym?.ifEmpty { null } ?: DemoMesh.NYM).lowercase(), Modifier.align(Alignment.TopEnd).padding(16.dp),
             Tokens.Text.valueSmall.style(if (sync != null) Ink.warn else fg.copy(alpha = 0.4f)).copy(fontSize = 11.sp))
@@ -192,4 +211,23 @@ fun TestCardScreen(state: BenchState, actions: BenchActions, setup: TestCardSetu
             BasicText("Hold 2 s anywhere to leave", Modifier.padding(bottom = 24.dp), Tokens.Text.small.style(fg.copy(alpha = 0.4f)))
         }
     }
+}
+
+/** The library timeline's stream position (in samples) heard at flowtime [utc]: sample n is heard at STREAM_EPOCH + n / 48000 s + D. */
+private fun libraryPos(lib: org.beachsync.proto.LibraryStore, utc: Long): Double =
+    (utc - org.beachsync.proto.STREAM_EPOCH_NS - lib.dMs * 1_000_000L).toDouble() * 48000.0 / 1e9
+
+/** Ticks on: the flowtimes of the set's beat 1s, heard from 100 ms ago to 3 s ahead, ascending; empty without beat data. */
+private fun beatOnes(lib: org.beachsync.proto.LibraryStore, utc: Long): LongArray {
+    val out = ArrayList<Long>(8)
+    var t = utc - 100_000_000L
+    for (step in 0 until 24) {
+        if (t > utc + 3_000_000_000L) break
+        val p = libraryBeat(lib, t, libraryPos(lib, t)) ?: break
+        if (p.bpm <= 0.0) break
+        val start = t - (p.sinceBeatSamples / 48000.0 * 1e9).toLong()
+        if (p.beatInBar == 0 && start >= utc - 100_000_000L && (out.isEmpty() || start > out.last())) out.add(start)
+        t = start + (1.5 * 60e9 / p.bpm).toLong()   // the middle of the next beat
+    }
+    return out.toLongArray()
 }

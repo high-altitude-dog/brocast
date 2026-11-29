@@ -1,6 +1,10 @@
 package org.beachsync.proto.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -89,17 +93,14 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
         BasicText("SCREEN", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
         Card {
             SwitchRow("No flashing", "Nothing on screen ever flashes, whatever else is set", ScreenPrefs.noFlashing) { ScreenPrefs.set(ctx, noFlashing = it) }
+            SwitchRow("On air today card", "Countries on air today, on Now playing", ScreenPrefs.showOnAirToday) { ScreenPrefs.setShowOnAirToday(ctx, it) }
+            SwitchRow("Show beat reports", "When other listeners report the beats where you are", ScreenPrefs.showBeatReports) { ScreenPrefs.setShowBeatReports(ctx, it) }
             Column(Modifier.alpha(if (ScreenPrefs.noFlashing) 0.4f else 1f)) {
                 SwitchRow("Flash on each new bar", if (ScreenPrefs.noFlashing) "Off while No flashing is on" else "The beat counter's border flashes on beat 1", ScreenPrefs.flashBar) { if (!ScreenPrefs.noFlashing) ScreenPrefs.set(ctx, barFlash = it) }
             }
         }
-        BasicText("CLOCK", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
-        Card {
-            var every by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(org.beachsync.proto.NtpSettings.intervalMin) }
-            NavRow("Internet time check", "Every $every min · tap to change (1, 5, 10 or 30) · takes effect after the next check") {
-                val n = org.beachsync.proto.NtpSettings.next(); org.beachsync.proto.NtpSettings.setInterval(ctx, n); every = n
-            }
-        }
+        BasicText("TIME", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
+        InternetTimeCard(state.session?.ntp)
         // Archive (hand-off 64): only Open Kept for now. In the beta every set is kept, so Keep and Size limit have nothing to set, and there's no Archive screen yet.
         BasicText("ARCHIVE", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
         Card { NavRow("Open Kept", "Every set on this phone · all kept in the beta", openKept) }
@@ -152,5 +153,43 @@ internal fun NavRow(title: String, detail: String, onClick: () -> Unit) {
             BasicText(detail, style = Tokens.Text.small.style(Ink.textSecondary), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         BasicText("›", Modifier.padding(start = 10.dp), Tokens.Text.screenTitle.style(Ink.textSecondary))
+    }
+}
+
+/** Settings › Time › Internet time (hand-off 69): how often the phone asks the time servers, the last round, and Round now. */
+@Composable
+private fun InternetTimeCard(ntp: org.beachsync.proto.NtpClient?) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var every by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(org.beachsync.proto.NtpSettings.intervalMin) }
+    val tick = rememberTick(1000L).value
+    Card {
+        BasicText("Internet time", style = Tokens.Text.screenTitle.style())
+        BasicText("Ask the time servers", style = Tokens.Text.body.style(Ink.textSecondary))
+        val labels = listOf("1 min", "5 min", "10 min", "30 min", "Only when needed")
+        val shape = RoundedCornerShape(Tokens.Radius.control.dp)
+        Row(Modifier.fillMaxWidth().border(Tokens.Stroke.control.dp, Ink.border, shape).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            org.beachsync.proto.NtpSettings.CHOICES_MIN.forEachIndexed { i, m ->
+                val on = m == every
+                Box(
+                    Modifier.weight(if (i == 4) 1.5f else 1f).heightIn(min = Tokens.Space.touchTarget.dp).background(if (on) Ink.track else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(Tokens.Radius.control.dp - 3.dp))
+                        .selectable(on, role = Role.RadioButton) { org.beachsync.proto.NtpSettings.setInterval(ctx, m); every = m },
+                    Alignment.Center,
+                ) { BasicText(labels[i], style = Tokens.Text.small.style(if (on) Ink.text else Ink.muted).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center)) }
+            }
+        }
+        BasicText(
+            if (every == org.beachsync.proto.NtpSettings.ONLY_WHEN_NEEDED) "Only when needed: when satellites aren't in charge and the ± passes 5 ms, or the phone's clock jumps. A round is 8 small packets, about 1 KB."
+            else "$every min${if (every == 10) " (default)" else ""}: a round is 8 small packets, about 1 KB.",
+            style = Tokens.Text.small.style(Ink.textSecondary),
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            val last = ntp?.lastRoundWallMs ?: 0L
+            BasicText(
+                if (last == 0L) "no round yet" else "last round " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(last)) +
+                    " · ${ntp?.lastUsed} servers · ±" + org.beachsync.proto.fmtMillis(ntp?.boundMs ?: 0.0),
+                Modifier.weight(1f), Tokens.Text.valueSmall.style(Ink.textSecondary),
+            )
+            Box(Modifier.width(112.dp)) { PillButton("Round now", false) { ntp?.roundNow() } }
+        }
     }
 }

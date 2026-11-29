@@ -1410,3 +1410,28 @@ Full spec in `design/handoff-73.md`.
 - **Blossom:**
   - Your station › Blossom: licence (checkbox, licence, attribution), servers, a manual Push with progress, Check, Push again, Remove, and plain-word errors;
   - listeners: a dotted "Blossom · domain" fallback source and a "Use Blossom servers" setting, off in Privacy mode.
+
+## Web player v3, Share the station, station costs (hand-off 74)
+Full spec in `design/handoff-74.md`.
+- **Web v3 (desktop first):**
+  - The right column adds the beat counter, a Sync card (green / grey / amber by size of ±, not by source), Later today with a Running order link, a co-listener line, and a footer with Headphones · Sync test · Share.
+  - The clock sheet becomes the Sync sheet.
+  - New tools: Measure against a phone (by microphone), headphone calibration, and a filmable Sync test.
+  - Calmer Opening/Waiting; distinct Off air / Offline / Allowance. All nine polish points are accepted.
+  - Phases: v3.0 / v3.1 / v3.2.
+- **App:** a Share button right of Archive opens a sheet (link preview, link + Copy, Share…, QR code). The web Share works the same way.
+- **Station manager:** a "Costs and Blossom" settings proposal (verdict line, resulting fetch order, Blossom use, servers, what goes up, pushing, phone timing).
+
+## How the clock is set (app), station chat in Keet, Blossom defaults (hand-off 75)
+Full spec in `design/handoff-75.md`.
+- **How the clock is set (app):**
+  - The web's round sheet, reworked for the app. It opens from the Now playing ± and inline in Time signals › NTP servers.
+  - Each row shows the host and city, and the server's best of its last 4 answers.
+  - GPS is shown as a narrow row: the safety check.
+  - A "Now, between rounds" sawtooth shows how the ± grows until the next round.
+- **Station chat:** a Chat chip on Now playing's station line opens the station's Keet room (`keet://chat/` from the signed catalog).
+  - A one-time explainer comes first.
+  - States: Get Keet, a Privacy mode warning, or hidden when there's no link.
+  - Hosts add an optional "Chat room link" in Start a station › Review.
+- **Blossom defaults** are decided (120/15/30 s, Blossom first when the host has no price, Monthly reminder, mirror off).
+- **On air today card:** optional, in Settings › Screen, off by default.

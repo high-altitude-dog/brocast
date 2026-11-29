@@ -672,3 +672,11 @@ From blossom-spike/docs/station-config.md, not decided yet. The user wants the s
 - **What goes up:** the freely distributable box, licence and attribution, visuals on/off, photos on/off, chunk length (advanced).
 - **Pushing:** an upload speed cap, parallel uploads, copy between servers, and a Check-servers reminder (a reminder only; never automatic).
 - **Advanced phone timing:** the hedge window, stall and cold-start times.
+
+## Station Costs and Blossom: defaults decided (29 Nov 2026, blossom-spike; user: "do what's optimal")
+For h74 §6: phone timing 120 s / 15 s / 30 s (not 30 s / 4 s / 10 min); a per-GB host with no price → Blossom first (not Station first); upload cap 4 MB/s until the uplink is measured, then half; reminder Monthly; Copy between servers Off (untested). Reasons: blossom-spike/docs/station-config.md §5. Also h73 §9's "Blossom after 30 s failing or set due in under 10 min" should read: after 15 s with no progress on a block needed within 2 min, or 30 s with no peer at all.
+
+## 29 Nov (main, user decisions)
+- **Derived nym is 3 words** (colour · fruit · animal), not 4. Please update the lamppost sticker (h73 §5) and any other screen that shows 4.
+- **Sticker download line:** the GitHub latest-release page (github.com/high-altitude-dog/brocast/releases/latest) replaces brocast.example.
+- **Beacons on:** a receive-only phone (mobile data) alone for 60 s announces on the station topic, serving record/catalog/gossip only, no audio. Worth a line in the Mesh card if you want to show it.

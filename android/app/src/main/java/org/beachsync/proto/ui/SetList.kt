@@ -4,6 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -105,12 +107,19 @@ private fun gb(b: Long) = if (b >= 1_000_000_000) "%.1f GB".format(b / 1e9) else
 private fun setColour(item: LibraryItem): Color =
     runCatching { Color(android.graphics.Color.parseColor(item.color.trim().let { if (it.startsWith("#")) it else "#$it" })) }.getOrNull() ?: Ink.track
 
-/** Flag and artist, from the artist registry when the station has one. */
-private fun artistLine(lib: LibraryStore, item: LibraryItem): String {
-    val reg = lib.artistOf(item.id)
-    val artist = item.artist.ifEmpty { reg?.first ?: "" }
-    val flags = reg?.second.orEmpty().joinToString("") { org.beachsync.proto.flagOf(it) }
-    return if (flags.isNotEmpty() && artist.isNotEmpty()) "$flags $artist" else artist
+/** The artist, from the artist registry when the station has one. The flag is drawn separately (hand-off 71). */
+private fun artistLine(lib: LibraryStore, item: LibraryItem): String = item.artist.ifEmpty { lib.artistOf(item.id)?.first ?: "" }
+
+/** The 36 dp flag column of a Set list row: one 23x17 flag, or a duo as two 16x12 flags. Empty when no country is set, so names line up. */
+@Composable
+private fun FlagColumn(lib: LibraryStore, item: LibraryItem) {
+    val codes = lib.artistOf(item.id)?.second.orEmpty()
+    Box(Modifier.width(36.dp), Alignment.Center) {
+        when {
+            codes.size == 1 -> FlagRect(codes[0], 23.dp, 17.dp)
+            codes.size >= 2 -> Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { FlagRect(codes[0], 16.dp, 12.dp); FlagRect(codes[1], 16.dp, 12.dp) }
+        }
+    }
 }
 
 private enum class Have { HERE, ARRIVING, NOT_YET }
@@ -121,21 +130,23 @@ private fun have(lib: LibraryStore, item: LibraryItem): Have = when {
     else -> Have.NOT_YET
 }
 
-/** Whether set [id]'s visual is on this phone, behind Test features. Looked at again every 5 s, so a visual that arrives shows up. */
+/** Whether set [id]'s visual is on this phone (hand-off 73 §3: shown to everyone). Looked at again every 5 s, so a visual that arrives shows up. */
 @Composable
 private fun rememberHasVisual(lib: LibraryStore, id: String): Boolean {
     val here by produceState(false, lib, id) {
         while (true) { value = withContext(Dispatchers.IO) { lib.hasVisual(id) }; delay(5000) }
     }
-    return TestFeatures.on && here
+    return here
 }
 
-/** Marks a set that has a visual. */
+/** Marks a set whose visual is Ready (hand-off 73 §3): accent text on a 16 % accent fill. Arriving n % and At the station need visual progress the engine doesn't expose yet. */
 @Composable
-private fun VisualChip() {
+private fun VisualChip(onClick: (() -> Unit)? = null) {
     BasicText(
         "VISUALS",
-        Modifier.border(1.dp, Ink.accent, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
+        Modifier.clip(RoundedCornerShape(4.dp)).background(Ink.accent.copy(alpha = 0.16f))
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .padding(horizontal = 5.dp, vertical = 1.dp),
         Tokens.Text.cardLabel.style(Ink.accent).copy(fontSize = 10.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
         maxLines = 1,
     )
@@ -174,7 +185,7 @@ internal fun SetListButton(lib: LibraryStore?, open: () -> Unit) {
 }
 
 @Composable
-fun SetListScreen(state: BenchState, back: () -> Unit, openKept: () -> Unit, whereFrom: (String) -> Unit, passOn: (String) -> Unit) {
+fun SetListScreen(state: BenchState, back: () -> Unit, openKept: () -> Unit, whereFrom: (String) -> Unit, passOn: (String) -> Unit, openVisual: () -> Unit = {}) {
     rememberTick(1000L).value
     val lib = state.library
     val utcNow = FlowTime.fit()?.utcAt(Session.nowBoot()) ?: (System.currentTimeMillis() * 1_000_000L)
@@ -195,6 +206,10 @@ fun SetListScreen(state: BenchState, back: () -> Unit, openKept: () -> Unit, whe
             ScreenHeader("Now playing", back)
             BasicText("SET LIST", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
             BasicText(PearsEngine.STATION_NAME, style = Tokens.Text.screenTitle.style().copy(fontSize = 28.sp))
+            // Hand-off 71: the day's first five artist flags, in play order.
+            val dayFlags = order?.let { o -> (o.earlier.map { it.item } + listOfNotNull(o.now?.item) + o.next.map { it.item }) }.orEmpty()
+                .mapNotNull { lib?.artistOf(it.id)?.second?.firstOrNull() }.take(5)
+            if (dayFlags.isNotEmpty()) FlagRow(dayFlags, 23.dp, 17.dp, gap = 5.dp, max = 5)
             if (lib == null || all.isEmpty()) {
                 BasicText(lib?.status ?: "No set list yet: the station hasn't sent one.", style = Tokens.Text.body.style(Ink.textSecondary))
                 return@Screen
@@ -262,7 +277,7 @@ fun SetListScreen(state: BenchState, back: () -> Unit, openKept: () -> Unit, whe
         }
         sheet?.let { id -> all.firstOrNull { it.id == id } }?.let { item ->
             val slot = order?.let { o -> (listOfNotNull(o.now) + o.next).firstOrNull { it.item.id == item.id } }
-            SetSheet(lib!!, item, slot?.startNs?.let(::hm), bpm[item.id], { sheet = null }, { sheet = null; openKept() }, { sheet = null; whereFrom(item.id) }) { sheet = null; passOn(item.id) }
+            SetSheet(lib!!, item, slot?.startNs?.let(::hm), bpm[item.id], { sheet = null }, { sheet = null; openKept() }, { sheet = null; whereFrom(item.id) }, { sheet = null; openVisual() }) { sheet = null; passOn(item.id) }
         }
     }
 }
@@ -300,8 +315,10 @@ private fun SetRow(lib: LibraryStore, item: LibraryItem, time: String?, bpm: Int
             BasicText(time, Modifier.width(52.dp), Tokens.Text.valueSmall.style(fade).copy(fontSize = 14.sp))
             Box(Modifier.padding(end = 10.dp).width(4.dp).height(40.dp).background(setColour(item), RoundedCornerShape(2.dp)))
         }
-        ArtistThumb(lib, item, 44.dp, onClick)
-        Spacer(Modifier.width(12.dp))
+        ArtistThumb(lib, item, 44.dp, open = onClick)
+        Spacer(Modifier.width(8.dp))
+        Box(if (dim) Modifier.alpha(0.55f) else Modifier) { FlagColumn(lib, item) }   // hand-off 71: only a played row dims its flag
+        Spacer(Modifier.width(6.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             if (now) BasicText(nowLabel!!, style = Tokens.Text.cardLabel.style(Ink.accent).copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
             BasicText(item.title, style = Tokens.Text.bodyStrong.style(fade), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -312,7 +329,10 @@ private fun SetRow(lib: LibraryStore, item: LibraryItem, time: String?, bpm: Int
                 if (visual) VisualChip()
             }
             else {
-                if (artist.isNotEmpty()) BasicText(artist, style = Tokens.Text.small.style(Ink.textSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // Hand-off 71: the artist line carries the country, `Artist · Country`.
+                val country = lib.artistOf(item.id)?.second.orEmpty().take(2).joinToString(" and ") { countryName(it) }
+                val sub = listOf(artist, country).filter { it.isNotEmpty() }.joinToString(" · ")
+                if (sub.isNotEmpty()) BasicText(sub, style = Tokens.Text.small.style(Ink.textSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     BasicText(detail, Modifier.weight(1f, fill = false), Tokens.Text.valueSmall.style(Ink.textSecondary).copy(fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (visual) VisualChip()
@@ -354,7 +374,7 @@ private fun StatusMark(status: Have, pct: Int, byTime: String?) {
 
 /** Tap a set: what it is, when it plays and whether it's here. Nothing in it jumps the radio ahead. */
 @Composable
-private fun SetSheet(lib: LibraryStore, item: LibraryItem, playsAt: String?, bpm: Int?, close: () -> Unit, openKept: () -> Unit, whereFrom: () -> Unit, passOn: () -> Unit) {
+private fun SetSheet(lib: LibraryStore, item: LibraryItem, playsAt: String?, bpm: Int?, close: () -> Unit, openKept: () -> Unit, whereFrom: () -> Unit, openVisual: () -> Unit, passOn: () -> Unit) {
     Sheet(close) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -377,12 +397,41 @@ private fun SetSheet(lib: LibraryStore, item: LibraryItem, playsAt: String?, bpm
                 style = Tokens.Text.small.style(if (status == Have.HERE) Ink.accent else Ink.textSecondary),
             )
             if (rememberHasVisual(lib, item.id)) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                VisualChip()
+                BasicText("Visuals", style = Tokens.Text.cardLabel.style())
+                VisualChip(openVisual)
                 BasicText("Ready on this phone", style = Tokens.Text.small.style(Ink.textSecondary))
             }
             NavRow("Keep", "Kept already: every set stays on this phone in the beta", openKept)
             if (status != Have.NOT_YET) NavRow("Where it came from", "Which listener sent each block", whereFrom)
             if (status == Have.HERE) NavRow("Pass it on", "Show a code for the person next to you", passOn)
         }
+    }
+}
+
+/**
+ * On air today (hand-off 71): the running order's countries as a row of flags in play order, the playing one outlined in the station colour.
+ * Shown when three or more different countries are set. Tap opens the Set list. Reads the library and the playing set only.
+ */
+@Composable
+internal fun OnAirToday(lib: LibraryStore?, playing: LibraryItem?, open: () -> Unit) {
+    lib ?: return
+    val ed = editionAt(lib.editions, org.beachsync.proto.FlowTime.fit()?.utcAt(org.beachsync.proto.Session.nowBoot()) ?: (System.currentTimeMillis() * 1_000_000L)) ?: return
+    val order = ed.items.mapNotNull { it to (lib.artistOf(it.id)?.second?.firstOrNull() ?: return@mapNotNull null) }
+    val n = order.map { it.second }.toSet().size
+    if (n < 3) return
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        Modifier.fillMaxWidth().background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.border, shape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = open).padding(12.dp)
+            .semantics(mergeDescendants = true) { contentDescription = "On air today: artists from $n countries. Open the set list" },
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        BasicText("ON AIR TODAY", style = Tokens.Text.cardLabel.style().copy(fontSize = 10.sp))
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            for ((it, code) in order.take(9)) {
+                val on = it.id == playing?.id
+                Box(Modifier.then(if (on) Modifier.border(1.5.dp, Ink.accent, RoundedCornerShape(5.dp)).padding(2.dp) else Modifier.padding(3.5.dp))) { FlagRect(code, 27.dp, 20.dp) }
+            }
+        }
+        BasicText("Artists from $n countries · ${ed.items.size} sets, one running order, everyone at the same second", style = Tokens.Text.small.style(Ink.textSecondary))
     }
 }

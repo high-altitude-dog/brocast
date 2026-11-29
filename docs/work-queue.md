@@ -30,6 +30,15 @@ Parked behind the critical path: the 15 Nov list below, Android NTP rules and ve
 5. **Beats over Pears:** after station restart with render beats, a phone without .beats gets them and doesn't analyse.
 6. **Fixed 24 Nov (was the known gap):** "Start fresh" then Settings → Documents/Brocast hits the earlier install's unowned files with no take-back.
 7. **App NTP rounds (28 Nov):** test mode on; logcat tag BrocastNTP shows rounds of nearby stratum-1 servers, IQR rejects, intersection n of m and bound; Settings interval (default 10 min) changes the round spacing; Brocast clock still locks.
+8. **h73 Kept stats + VISUALS chip (28 Nov):** on a narrow phone the Kept stats row never wraps (16 px fallback, `112 h`, `43 m`); a set sheet for a set with visuals shows "Visuals" and its Ready chip opens the visualiser (on the set at the ear for now). Not built: Arriving n% and At the station (engine only reports arrival).
+9. **h71 flags (28 Nov):** Swarm with two phones (one Show my country on, one off) plus a relayed peer: round flag / grey disc with nym letters / `··`; 4:3 flags on Set list rows, Now playing artist row and full-screen artist photo; no emoji flags left.
+10. **h70 visualiser (28 Nov):** full screen keeps clear of the gesture bar. The dock itself waits on the visualiser session's page change.
+11. **h71 flag gaps (29 Nov):** Show my country on, on a public network: own round badge on the centre phone; off or Privacy mode hides it (absent when the DHT reports no public host). Station with 3+ countries: On air today card, playing set outlined, tap opens Set list. Now playing: 35x27 corner flag overhangs cleanly, duo shows two, COUNTRY · SET caps line on one line.
+12. **h71 gap fixes (29 Nov):** Swarm nym halos, 64° top gap, TalkBack per node; full-screen artist photo caps flag line + "heard with listeners in N countries"; Set list header flags, `Artist · Country`, played flag dimmed; Where it came from has no emoji flags.
+13. **Announce policy (29 Nov):** two phones on metered/hotspot Wi-Fi, station on then off: logcat `announce:` lines, each lists the other as a peer; repeat with one phone sharing on unmetered Wi-Fi.
+14. **h74 Share (29 Nov, needs `web.player.url` in local.properties):** button right of Archive fits on the Galaxy A16; preview, Copy, Share… and QR open the web player on the station.
+15. **h74 Ticks on (29 Nov, sound: Go + 10 s countdown):** 2 kHz ticks land on beat 1; a set with no beat data gives "NO BEAT DATA · NO TICKS" and silence; music returns after the card closes.
+16. **Sticker (29 Nov):** print or show `sticker-a6.pdf` from a station run; the phone's in-app scan joins the station.
 
 ## Next session (user, 15 Nov)
 
@@ -40,6 +49,10 @@ Parked behind the critical path: the 15 Nov list below, Android NTP rules and ve
 4. **Peers as blind relays** (user, 15 Nov). Hyperswarm only relays through a node that runs a blind relay and whose key the phones know, and the wider Pears network has no shared relay pool, so on 15 Nov the VM relayed. Instead, a peer outside the isolating network (home station, phone with an open NAT) runs `blind-relay` in the engine and advertises its key (catalog or hello); phones that can't punch pick a relay peer before the VM. Costs the relaying peer data and battery: opt-in, Wi-Fi or unmetered only, with a byte cap.
 
 Context: on 15 Nov, on client-isolated public Wi-Fi, station → Galaxy → Motorola (station off) worked through a blind relay on the test server, byte-identical. A set took about 70 s through the relay; relayed bytes count as the server's egress, so relay tests stay at one set.
+
+## Waiting on Desktop design
+
+- **Station Chat → Keet room** (user 29 Nov, via pears-spike): optional `chat` field in the signed catalog (station flow + `tools/station.js`), ACTION_VIEW intent accepting only `keet:`, "Get Keet" fallback, Privacy-mode warning. Brief `comms/keet-chat-request.md` (git-ignored; holds a test invite, never commit). Desktop REQUEST sent 29 Nov 03:09.
 
 ## Claude Desktop hand-offs 69–73 (arrived 28 Nov), in build order
 
@@ -53,7 +66,10 @@ Proposed by main 28 Nov (user may reorder). Screens built on data we already hav
 6. **h73 §6 Mesh gossip UI:** after the engine build of `docs/mesh-gossip-design.md`.
 7. **h72 Start a station, music first** (MP3/Opus pick → sets → name and colour from artwork → review → mandatory 24-word backup → on air). Largest: needs phone station keys, catalog writer and Opus encoding on the phone (h59/h60 engine work). Replaces h59's steps as the main way in.
 8. **h73 §7 Derived nym + nickname:** the nickname is a possible future feature (user 28 Nov); build only once the user says so.
-9. **h73 §8–9 Blossom (station + listeners):** after the Blossom spike (`../blossom-spike/`) and the user's go.
+9. **h73 §8–9 Blossom (station + listeners):** engine + station module copied in 29 Nov (`pears/engine/{nostr,blobs,blossom}.js`, `tools/station-blossom.js`; tests 123/123, 116/116). Left for main: worklet fetchMore, PearsEngine/app UI, admin UI, station.js hooks (`docs/blossom-station-hooks.md`).
+10. **h74 (29 Nov) for main:** Share button + share sheet (app; URL `#s=<station>&c=<catalog>` from web), Sync test "Ticks on" (2 kHz tick on beat 1, for web Measure), station Costs + Blossom screens. `design/handoff-74.md`.
+11. **h69 remainder (29 Nov):** §4 beat reports on the station head, §5, §7 nym labels partial; §6 skipped (no station page: see station head ask to web, 24 Nov).
+12. **On air today card optional (user 29 Nov, to-desktop DECISION 03:16):** Settings toggle, default OFF. Small; do with h71 follow-ups.
 
 ## Claude Desktop hand-offs, in build order (user, 15 Nov: "do them in whichever order you prefer")
 

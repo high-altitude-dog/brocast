@@ -133,7 +133,7 @@ private fun rate(kbps: Int) = if (kbps >= 8000) "%.1f MB/s".format(kbps / 8000.0
  * offline it takes the accent border and tint, in place of the banner Mesh moments had. Shown only while the engine runs.
  */
 @Composable
-fun MeshCard(v: MeshView, openSwarm: () -> Unit) {
+fun MeshCard(v: MeshView, openSwarm: () -> Unit, orderEndMs: Long? = null) {
     val phase by rememberInfiniteTransition(label = "meshcard").animateFloat(0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart), label = "t")
     val m = v.moments
     val offline = m?.stationOfflineSinceMs != null
@@ -141,7 +141,7 @@ fun MeshCard(v: MeshView, openSwarm: () -> Unit) {
     val starting = m != null && !m.firstMusicDone
     val (status, statusColor) = when {
         starting -> "STARTING" to Ink.accent
-        offline -> "FROM LISTENERS" to Ink.accent
+        offline -> "FROM LISTENERS" to Ink.cyan   // cyan, not a warning, while listeners hold the sets (hand-off 69)
         !v.sharing -> "RECEIVE-ONLY" to Ink.textSecondary
         listeners.isNotEmpty() -> "SHARING" to Ink.accent
         else -> "RECEIVING" to Ink.accent
@@ -166,8 +166,8 @@ fun MeshCard(v: MeshView, openSwarm: () -> Unit) {
     val passed = "${v.upBytes / 1_000_000L} MB" + (m?.let { " since " + SINCE.format(Instant.ofEpochMilli(it.startedMs).atZone(ZoneId.systemDefault())) } ?: " today")
     val shape = RoundedCornerShape(Tokens.Radius.card.dp)
     Column(
-        Modifier.fillMaxWidth().background(if (offline) Ink.accent.copy(alpha = 0.10f) else Ink.surface, shape)
-            .border(if (offline) 1.dp else Tokens.Stroke.card.dp, if (offline) Ink.accent else Ink.border, shape)
+        Modifier.fillMaxWidth().background(if (offline) Ink.cyan.copy(alpha = 0.10f) else Ink.surface, shape)
+            .border(if (offline) 1.dp else Tokens.Stroke.card.dp, if (offline) Ink.cyan else Ink.border, shape)
             .clickable(role = Role.Button, onClick = openSwarm).padding(12.dp)
             .semantics { contentDescription = "Mesh, $status. Connected $connected. In $inLine. Passed on $passed. Opens Swarm." },
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -175,6 +175,18 @@ fun MeshCard(v: MeshView, openSwarm: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             BasicText("MESH", Modifier.weight(1f), Tokens.Text.cardLabel.style())
             BasicText("● $status", style = Tokens.Text.cardLabel.style(statusColor))
+        }
+        if (offline) {
+            val hm = DateTimeFormatter.ofPattern("HH:mm")
+            fun at(ms: Long) = hm.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+            BasicText("Playing from listeners", style = Tokens.Text.bodyStrong.style())
+            BasicText("The station is offline" + (m?.stationOfflineSinceMs?.let { " (since ${at(it)})" } ?: "") + ". " +
+                (orderEndMs?.let { "The published order runs to ${at(it)}." } ?: "Listeners carry the music."), style = Tokens.Text.body.style(Ink.textSecondary))
+            // Amber only 30 minutes before the order runs out.
+            if (orderEndMs != null && orderEndMs - System.currentTimeMillis() < 30 * 60_000L) {
+                val e = at(orderEndMs)
+                NoticeCard(false, "Nothing published after $e", "The station hasn't published past then. Playing stops at $e unless it comes back; Kept sets still play.")
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Canvas(Modifier.size(104.dp, 62.dp)) {

@@ -5,6 +5,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +36,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.beachsync.proto.FlowTime
@@ -69,11 +75,12 @@ private fun initials(text: String): String =
 
 /** A 52 px artist photo beside the title; with no photo yet, the artist's initials. Opens the full-screen viewer. */
 @Composable
-internal fun ArtistThumb(lib: LibraryStore?, item: LibraryItem?, size: androidx.compose.ui.unit.Dp = 52.dp, open: () -> Unit) {
+internal fun ArtistThumb(lib: LibraryStore?, item: LibraryItem?, size: androidx.compose.ui.unit.Dp = 52.dp, flags: List<String> = emptyList(), open: () -> Unit) {
     val pf = item?.let { lib?.photo(it.id) }
     val photo = rememberPhoto(pf, 320)
     val shape = RoundedCornerShape(if (size > 60.dp) 12.dp else 10.dp)
     val label = item?.artist?.ifEmpty { null } ?: item?.title ?: "Artist"
+    Box(Modifier.size(size)) {
     Box(
         Modifier.size(size).clip(shape).background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.border, shape)
             .clickable(enabled = item != null, role = Role.Button, onClick = open).semantics { contentDescription = "Photo of $label. Opens full screen." },
@@ -81,6 +88,11 @@ internal fun ArtistThumb(lib: LibraryStore?, item: LibraryItem?, size: androidx.
     ) {
         if (photo != null) Image(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else BasicText(initials(label), style = Tokens.Text.bodyStrong.style(Ink.textSecondary))
+    }
+    // The artist's flag (hand-off 71): 35x27 on the photo's bottom-right corner, a 3 dp card-colour ring, 8 dp overhang; two artists side by side.
+    if (flags.isNotEmpty()) Row(Modifier.align(Alignment.BottomEnd).offset(8.dp, 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        flags.take(2).forEach { c -> Box(Modifier.background(Ink.surface, RoundedCornerShape(5.dp)).padding(3.dp)) { FlagRect(c, 35.dp, 27.dp) } }
+    }
     }
 }
 
@@ -106,10 +118,21 @@ fun ArtistPhotoScreen(state: BenchState, itemId: String? = null, back: () -> Uni
         ) { BasicText("×", style = Tokens.Text.screenTitle.style(Color.White)) }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().safeDrawingPadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (item?.id == playing?.id) BasicText("NOW PLAYING", style = Tokens.Text.eyebrow.style(Color.White.copy(alpha = 0.7f)))
-            BasicText(item?.artist?.ifEmpty { null } ?: item?.title ?: "", style = Tokens.Text.screenTitle.style(Color.White).copy(fontSize = 30.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            // Where the artist is from (hand-off 56): flag and country name, nothing when unknown.
-            item?.let { lib?.artistOf(it.id) }?.second?.takeIf { it.isNotEmpty() }?.let { cs ->
-                BasicText(cs.joinToString("  ") { org.beachsync.proto.flagOf(it) + " " + java.util.Locale("", it).getDisplayCountry(java.util.Locale.UK) }, style = Tokens.Text.body.style(Color.White.copy(alpha = 0.85f)))
+            // Hand-off 71: the artist's flag and country in .2em caps above a 26 sp name; nothing when unknown. Read once as "from <country>".
+            val cs = item?.let { lib?.artistOf(it.id) }?.second.orEmpty()
+            val from = cs.take(2).joinToString(" and ") { countryName(it) }
+            if (cs.isNotEmpty()) Row(Modifier.clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                cs.take(2).forEach { FlagRect(it, 45.dp, 34.dp) }
+                BasicText(cs.take(2).joinToString(" · ") { countryName(it).uppercase() }, style = Tokens.Text.eyebrow.style(Color.White.copy(alpha = 0.85f)).copy(letterSpacing = 0.2.em))
+            }
+            val name = item?.artist?.ifEmpty { null } ?: item?.title ?: ""
+            BasicText(name, Modifier.semantics { contentDescription = name + if (from.isNotEmpty()) ", from $from" else "" }, Tokens.Text.screenTitle.style(Color.White).copy(fontSize = 26.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // "heard with listeners in N countries": connected listeners who share their country, up to 5 flags; hidden when none.
+            val heard = org.beachsync.proto.PearsEngine.view?.listenerPeers?.let { topCountries(it) }.orEmpty()
+            if (heard.isNotEmpty()) Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                BasicText("heard with listeners in ${heard.size} countr${if (heard.size == 1) "y" else "ies"}", style = Tokens.Text.small.style(Color.White.copy(alpha = 0.75f)))
+                Spacer(Modifier.width(2.dp))
+                heard.take(5).forEach { (c, _) -> FlagRect(c, 16.dp, 12.dp) }
             }
             if (item?.artist?.isNotEmpty() == true) BasicText(item.title, style = Tokens.Text.body.style(Color.White.copy(alpha = 0.8f)), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }

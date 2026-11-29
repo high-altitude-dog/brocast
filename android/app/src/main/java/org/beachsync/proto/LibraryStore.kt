@@ -1,5 +1,7 @@
 package org.beachsync.proto
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -41,11 +43,12 @@ class LibraryStore private constructor(ctx: Context) : Thread("library") {
     /** The station colour (hand-off 43) from its announcement, or null for Lime. */
     @Volatile var colour: StationColourSpec? = null
     @Volatile var url = ""
-    @Volatile var status = "Library not downloaded yet"
-    @Volatile var haveSets = 0
-    @Volatile var totalSets = 0
+    // Snapshot state, not plain fields: Compose skips unchanged inputs, so the Set list button and the cards must see these change.
+    var status by androidx.compose.runtime.mutableStateOf("Library not downloaded yet")
+    var haveSets by androidx.compose.runtime.mutableIntStateOf(0)
+    var totalSets by androidx.compose.runtime.mutableIntStateOf(0)
     /** How much of the file being downloaded has arrived, 0 to 100; -1 when nothing is downloading. */
-    @Volatile var partPct = -1
+    var partPct by androidx.compose.runtime.mutableIntStateOf(-1)
     // The set arriving now, for the Receiving box (hand-off 57): its name, bytes so far and in all, and whether listeners are sending it.
     @Volatile var partTitle = ""
     @Volatile var partId = ""

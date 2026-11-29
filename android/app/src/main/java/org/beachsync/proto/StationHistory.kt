@@ -50,6 +50,35 @@ object StationHistory {
         runCatching { if (f.isFile) parse(f.readText(), nymOf) else emptyList() }.getOrDefault(emptyList())
     }
 
+    /** Takes a station out of the list (swipe left): rewrites stations.txt without it. */
+    fun remove(ctx: Context, key: String) {
+        val app = ctx.applicationContext
+        synchronized(lock) {
+            runCatching {
+                val dir = SharedLibrary.dir(app)
+                val f = File(dir, FILE)
+                if (!f.isFile) return
+                val keep = parse(f.readText()) { x: String -> nym(app, x) }.filter { it.key != key.lowercase() }
+                val tmp = File(dir, "$FILE.tmp")
+                tmp.writeText(keep.joinToString("\n", postfix = if (keep.isEmpty()) "" else "\n") { "${it.link}  ${it.nym ?: "-"}  last ${it.last}  first ${it.first}" })
+                if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+            }
+        }
+    }
+
+    /** "last Friday", "yesterday", "today" or "12 Nov" for a stored "yyyy-MM-dd[ HH:mm]" stamp. */
+    fun lastWords(stamp: String): String = runCatching {
+        val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(stamp.take(10))!!
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()))!!
+        val days = ((today.time - day.time) / 86_400_000L).toInt()
+        when {
+            days <= 0 -> "today"
+            days == 1 -> "yesterday"
+            days < 7 -> "last " + SimpleDateFormat("EEEE", Locale.getDefault()).format(day)
+            else -> SimpleDateFormat("d MMM", Locale.getDefault()).format(day)
+        }
+    }.getOrDefault(stamp.take(10))
+
     /** Notes that this station is being listened to now: moves it to the top, keeps its first date, keeps a relay if the link had one. Runs in the background. */
     fun record(ctx: Context, key: String, relay: String?) {
         val k = key.trim().lowercase()

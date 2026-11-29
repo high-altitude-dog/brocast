@@ -10,6 +10,7 @@ User, 24 Nov: "Stations always have a head with good UI." Today a station is a h
   - `READY <corestore key> <station key>`
   - `STATION-URL brocast://station/<key>[?relay=<key>]`, plus a terminal QR
   - `QR-PNG <path>`
+  - `STICKER-PDF <path>`, twice: the lamppost sticker (h73 §5) at A6 (`sticker-a6.pdf`) and A5 (`sticker-a5.pdf`). Also `node tools/sticker.js --url URL | --dir D [--name NAME]`.
   - `NAT {json}`
   - `CONN {peer, side, outcome, path (lan / holepunch / relay), ms, remote, punches, relaying}`
   - `AUTOSTOP after n min`

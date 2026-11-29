@@ -7,20 +7,51 @@
 
 export const PRESETS = {
   light: {
-    low: 120, high: 900, maxPeers: 4, announce: false, ramMB: 24, allowanceMB: 1024,
+    low: 120, high: 900, maxPeers: 4, ramMB: 24, allowanceMB: 1024,
     wifi: { share: 'charging', whilePlaying: true, uploadKbps: 1000 },
     mobile: { downloadCapMB: 100, share: false, shareCapMB: 0 }
   },
   balanced: {
-    low: 300, high: 7200, maxPeers: 8, announce: true, ramMB: 64, allowanceMB: 4096,
+    low: 300, high: 7200, maxPeers: 8, ramMB: 64, allowanceMB: 4096,
     wifi: { share: 'battery-ok', whilePlaying: true, uploadKbps: 4000 },
     mobile: { downloadCapMB: 500, share: false, shareCapMB: 0 }
   },
   generous: {
-    low: 1800, high: 86400, maxPeers: 24, announce: true, ramMB: 192, allowanceMB: 10240,
+    low: 1800, high: 86400, maxPeers: 24, ramMB: 192, allowanceMB: 10240,
     wifi: { share: 'always', whilePlaying: true, uploadKbps: Infinity },
     mobile: { downloadCapMB: Infinity, share: false, shareCapMB: 0 }
   }
+}
+
+/**
+ * Who announces on the DHT (work queue, 15 Nov finding: two phones that only looked couldn't find each other once the station was gone).
+ * Two clients on a topic never meet; someone has to announce. User rule (28 Nov): peers play and stay connected without the station.
+ *  - Sharing (unmetered, or opted in on mobile): the catalog topic always, and the station topic once it holds the checked record, in every
+ *    profile. A sharer nobody can find shares nothing, and an announce is one DHT refresh per ~10 min (hyperswarm's interval), so the profile
+ *    doesn't gate it (it used to: Light never announced).
+ *  - Receive-only (mobile data without opt-in): looks only, except as a beacon. With the record held and no mesh neighbour (the station
+ *    doesn't count) for beaconAfterMs, it announces on the station topic only, so a crowd that is all on mobile data (a beach) still links
+ *    up. Once it has beaconStopPeers neighbours for beaconStopAfterMs it stops: beacons are self-limiting, so DHT load and paid data stay
+ *    with isolated phones. A beacon serves no blocks (receive-only clears them), only the record, catalog and gossip.
+ *  - Privacy mode: never.
+ */
+// beaconLookMs: while a beacon is still alone it looks again (announce and lookup are one query) after this, doubling to beaconLookMaxMs, since
+// two beacons that started together each looked before the other had announced.
+export const ANNOUNCE = { beaconAfterMs: 60000, beaconStopPeers: 2, beaconStopAfterMs: 5 * 60000, beaconLookMs: 60000, beaconLookMaxMs: 10 * 60000 }
+
+/**
+ * [s]: { share, privacy, holdsRecord, beacon (on now), aloneMs (time with no mesh neighbour, 0 if it has one), crowdedMs (time with
+ * beaconStopPeers or more, 0 if fewer) }. Returns { catalog, station, beacon, why }.
+ */
+export function announcing (s, opts = ANNOUNCE) {
+  const o = { ...ANNOUNCE, ...opts }
+  if (s.privacy) return { catalog: false, station: false, beacon: false, why: 'privacy' }
+  if (s.share) return { catalog: true, station: !!s.holdsRecord, beacon: false, why: 'sharing' }
+  if (!s.holdsRecord) return { catalog: false, station: false, beacon: false, why: 'receive-only, no record yet' }
+  let beacon = !!s.beacon
+  if (!beacon && s.aloneMs >= o.beaconAfterMs) beacon = true
+  else if (beacon && s.crowdedMs >= o.beaconStopAfterMs) beacon = false
+  return { catalog: false, station: beacon, beacon, why: beacon ? 'receive-only beacon: no neighbours' : 'receive-only' }
 }
 
 /** Hard floors no setting can go below, so a profile can never starve playback. */

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -304,7 +305,7 @@ private fun SatCard(s: Sat, rateKmS: Double?, close: () -> Unit) {
             BasicText("● ", style = Tokens.Text.bodyStrong.style(if (s.used) Ink.accent else Ink.muted))
             BasicText(s.label, style = Tokens.Text.bodyStrong.style())
             BasicText("  ${s.systemName}", style = Tokens.Text.small.style(Ink.textSecondary))
-            fleet?.countries?.forEach { (code, _) -> BasicText(" " + org.beachsync.proto.flagOf(code), style = Tokens.Text.body.style()) }
+            fleet?.countries?.forEach { (code, _) -> Row { Spacer(Modifier.width(6.dp)); FlagRect(code, 19.dp, 14.dp) } }
             BasicText(" · ${if (s.used) "in use" else "in view, not used"}", Modifier.weight(1f), Tokens.Text.small.style(Ink.textSecondary))
             BasicText("×", Modifier.clickable(onClick = close).padding(8.dp), Tokens.Text.bodyStrong.style())
         }

@@ -1,6 +1,7 @@
 package org.beachsync.proto.ui
 
 import android.graphics.Paint
+import org.beachsync.proto.fmtMillis
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -430,6 +431,12 @@ fun TimeSignalsScreen(state: BenchState, actions: BenchActions, openSatellites: 
                 BasicText(fmtDuration(ntp.rttMs * 1e6), Modifier.padding(horizontal = 8.dp), Tokens.Text.valueSmall.style())
                 BasicText(fmtSigned(ntp.minusGpsUs * 1e3), style = Tokens.Text.valueSmall.style())
             }
+            // Each round (hand-off 69): time, servers that agreed, and the ± it ended with. The server-by-server offsets aren't kept.
+            val fmt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+            if (ntp != null) for (r in ntp.rounds.asReversed()) BasicText(
+                "round ${fmt.format(java.util.Date(r[0].toLong()))} · ${r[1].toInt()} of ${r[2].toInt()} servers · ±${fmtMillis(r[3])}",
+                style = Tokens.Text.valueSmall.style(Ink.textSecondary).copy(fontSize = 11.sp),
+            )
         }
         Card {
             val us = s?.ntp?.minusGpsUs ?: Double.NaN

@@ -41,6 +41,11 @@ class Renderer(
         private set
     @Volatile var tickFromUtc = Long.MAX_VALUE    // the tick pattern's sounding window; silent until something sets it
     @Volatile var tickUntilUtc = Long.MIN_VALUE
+    /**
+     * Ticks on (hand-off 74): when set, tick mode clicks only at these flowtimes as heard (the set's beat 1s, ascending), not on
+     * every second. The UI replaces the whole array; the audio thread reads the reference once a chunk and never allocates.
+     */
+    @Volatile var beatOnes: LongArray? = null
     private var integral = 0.0
     private var segN = Long.MIN_VALUE
     private var seg: ShortArray? = null
@@ -50,11 +55,25 @@ class Renderer(
     /** Tick mode: a 5 ms tone burst starting exactly on every whole second of flowtime, as heard. */
     fun ticks(buf: FloatArray, frames: Int, earUtc0: Long) {
         if (tickPattern != PATTERN_OFF) return patternTicks(buf, frames, earUtc0)
+        val ones = beatOnes
+        if (ones != null) return beatTicks(buf, frames, earUtc0, ones)
         val phase0 = Math.floorMod(earUtc0, NS_PER_S).toDouble()
         for (i in 0 until frames) {
             var t = phase0 + i * NS_PER_FRAME
             if (t >= 1e9) t -= 1e9
             val v = click(t, clickHz)
+            buf[2 * i] = v
+            buf[2 * i + 1] = v
+        }
+    }
+
+    /** Ticks on: the same click as [ticks], starting exactly on each flowtime in [ones] (ascending) as heard; silence elsewhere. */
+    private fun beatTicks(buf: FloatArray, frames: Int, earUtc0: Long, ones: LongArray) {
+        var k = -1   // the last beat 1 at or before the frame
+        for (i in 0 until frames) {
+            val t = earUtc0 + (i * NS_PER_FRAME).toLong()
+            while (k + 1 < ones.size && ones[k + 1] <= t) k++
+            val v = if (k >= 0) click((t - ones[k]).toDouble(), clickHz) else 0f
             buf[2 * i] = v
             buf[2 * i + 1] = v
         }

@@ -62,7 +62,9 @@ class MeshMoments(
 /** What the screens show of the mesh, parsed once per status (once a second). Null while the engine isn't running. */
 class MeshView(val nym: String, val listeners: Int, val peers: List<MeshPeer>, val foundNotConnected: Int, val upBytes: Long, val downBytes: Long, val sharing: Boolean, val counted: Boolean = true, val moments: MeshMoments? = null, val countrySource: String? = null,
     /** Silent reactions (hand-off 53): the last minute's count per emoji, and the last 5 s one by one. */
-    val reactCounts: IntArray = IntArray(6), val reactRecent: List<Reaction> = emptyList()) {
+    val reactCounts: IntArray = IntArray(6), val reactRecent: List<Reaction> = emptyList(),
+    /** Our own country (hand-off 71), only when Show my country is on; null when unknown. Never from GPS. */
+    val ownCountry: String? = null) {
     val stations get() = peers.filter { it.station }
     val listenerPeers get() = peers.filter { !it.station }
     /** Other listeners: the estimate counts this phone too unless it's switched out of the count. */
@@ -87,6 +89,7 @@ class MeshView(val nym: String, val listeners: Int, val peers: List<MeshPeer>, v
                 s.optJSONObject("countries")?.optString("source")?.ifEmpty { null },
                 s.optJSONObject("reactions")?.optJSONArray("counts")?.let { a -> IntArray(6) { a.optInt(it) } } ?: IntArray(6),
                 s.optJSONObject("reactions")?.optJSONArray("recent")?.let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { r -> Reaction(r.optString("k"), r.optInt("e"), r.optLong("ago"), r.optBoolean("mine")) } } }.orEmpty(),
+                s.optJSONObject("me")?.takeIf { !it.isNull("country") }?.optString("country")?.takeIf { it.length == 2 && counted },
             )
         }
     }

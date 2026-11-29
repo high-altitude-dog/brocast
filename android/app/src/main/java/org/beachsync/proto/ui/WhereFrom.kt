@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
@@ -35,7 +36,6 @@ import org.beachsync.proto.BlockSources
 import org.beachsync.proto.FlowTime
 import org.beachsync.proto.LibraryStore
 import org.beachsync.proto.Session
-import org.beachsync.proto.flagOf
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -68,10 +68,10 @@ private fun groups(src: BlockSources, view: Int): List<Group> {
     val peers = src.sources.withIndex().filter { !it.value.station }
     val station = src.sources.withIndex().filter { it.value.station }.map { it.index + 1 }.toSet()
     val raw: List<Group> = when (view) {
-        0 -> peers.map { (i, s) -> Group(s.key, s.nym?.let(::nymCase) ?: "A listener · ${s.key.take(4)}", s.country.takeIf { it.length == 2 }?.let(::flagOf), whereRouteWords(s.route), setOf(i + 1), counts[i + 1], false) } +
+        0 -> peers.map { (i, s) -> Group(s.key, s.nym?.let(::nymCase) ?: "A listener · ${s.key.take(4)}", s.country.takeIf { it.length == 2 }, whereRouteWords(s.route), setOf(i + 1), counts[i + 1], false) } +
             listOfNotNull(if (counts[255] > 0) Group("more", "More listeners", null, "past the first 254", setOf(255), counts[255], false) else null)
         1 -> peers.groupBy { it.value.country }.map { (c, l) ->
-            Group(c, whereCountryName(c), c.takeIf { it.length == 2 }?.let(::flagOf), "${l.size} listener${if (l.size == 1) "" else "s"}", l.map { it.index + 1 }.toSet(), l.sumOf { counts[it.index + 1] }, false)
+            Group(c, whereCountryName(c), c.takeIf { it.length == 2 }, "${l.size} listener${if (l.size == 1) "" else "s"}", l.map { it.index + 1 }.toSet(), l.sumOf { counts[it.index + 1] }, false)
         }
         else -> peers.groupBy { whereRouteWords(it.value.route) }.map { (r, l) ->
             Group(r, r.replaceFirstChar { it.uppercase() }, null, "${l.size} listener${if (l.size == 1) "" else "s"}", l.map { it.index + 1 }.toSet(), l.sumOf { counts[it.index + 1] }, false)
@@ -250,9 +250,14 @@ private fun BlockMap(s: BlockSources, seconds: Int, gs: List<Group>, colourOf: I
                     val name = when {
                         src == null -> if (v == 255) "One of many listeners" else if (whole) "On this phone before peer-to-peer" else "Not here yet"
                         src.station -> "The station"
-                        else -> listOfNotNull(src.country.takeIf { it.length == 2 }?.let(::flagOf), src.nym?.let(::nymCase) ?: "A listener · ${src.key.take(4)}").joinToString(" ")
+                        else -> src.nym?.let(::nymCase) ?: "A listener · ${src.key.take(4)}"
                     }
-                    BasicText(name, style = Tokens.Text.bodyStrong.style(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // Hand-off 71: a 4:3 flag image (19x14) replaces the emoji flag; none for an unknown code.
+                    val code = src?.takeIf { !it.station }?.country?.takeIf { it.length == 2 }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (code != null && Flags.run { init(androidx.compose.ui.platform.LocalContext.current); get(code) } != null) { FlagRect(code, 19.dp, 14.dp); Spacer(Modifier.width(6.dp)) }
+                        BasicText(name, style = Tokens.Text.bodyStrong.style(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                     val at = startNs?.let { "plays " + HMS.format(Date(it / 1_000_000L + p * 1000L)) } ?: "+%d:%02d:%02d".format(p / 3600, p / 60 % 60, p % 60)
                     val ms = s.msOf(b)?.let { if (it >= 1020) "≥ 1 s" else "$it ms" }
                     BasicText(listOfNotNull(at, ms, if (src != null) "✓ checked" else null).joinToString(" · "), style = Tokens.Text.valueSmall.style(Ink.textSecondary).copy(fontSize = 12.sp), maxLines = 1)
@@ -282,7 +287,10 @@ private fun LegendRow(g: Group, total: Int, lit: String?, onTap: () -> Unit) {
         Swatch(g)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            BasicText(listOfNotNull(g.flag, g.name).joinToString(" "), style = Tokens.Text.body.style(Ink.text.copy(alpha = a)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (g.flag != null && Flags.run { init(androidx.compose.ui.platform.LocalContext.current); get(g.flag) } != null) { FlagRect(g.flag, 19.dp, 14.dp, Modifier.alpha(a)); Spacer(Modifier.width(6.dp)) }
+                BasicText(g.name, style = Tokens.Text.body.style(Ink.text.copy(alpha = a)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             BasicText(g.sub, style = Tokens.Text.small.style(Ink.textSecondary.copy(alpha = a)))
         }
         BasicText("%,d".format(g.blocks), Modifier.width(64.dp), Tokens.Text.valueSmall.style(Ink.textSecondary.copy(alpha = a)).copy(textAlign = androidx.compose.ui.text.style.TextAlign.End))

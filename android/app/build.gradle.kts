@@ -21,6 +21,8 @@ android {
         // The default station news feed (hand-off 47). The BBC URL carries a key, so it comes from local.properties (gitignored), never this file.
         val local = Properties().apply { rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
         buildConfigField("String", "NEWS_BBC_URL", "\"" + (local.getProperty("news.bbc.url") ?: "") + "\"")
+        // The web player's address for Share (hand-off 74), e.g. https://<host>/ ; from local.properties like the news feed, so the host stays out of git.
+        buildConfigField("String", "WEB_PLAYER_URL", "\"" + (local.getProperty("web.player.url") ?: "") + "\"")
     }
 
     // The Pears engine's native add-ons and the C++ runtime they need, made by the tasks below.

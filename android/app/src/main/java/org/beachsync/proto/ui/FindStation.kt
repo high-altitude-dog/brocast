@@ -26,6 +26,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.sp
 
 /**
  * Features under test (user, 17 Nov): one switch on the Test bench, off by default, remembered. Release builds too (19 Nov).
@@ -176,26 +179,20 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
                     BasicText("ON NOW", style = Tokens.Text.small.style(Ink.accent))
                 }
                 if (history.isNotEmpty()) {
-                    BasicText("LISTENED BEFORE", style = Tokens.Text.eyebrow.style())
-                    for (e in history) {
+                    // Newest first; the current station shows as "now" (hand-off 69). Listening time isn't recorded, so rows show the date only.
+                    BasicText("LISTENED BEFORE · ${history.size}", style = Tokens.Text.eyebrow.style())
+                    for (e in history) key(e.key) {
                         val here = e.key == currentKey
-                        Row(
-                            Modifier.fillMaxWidth().border(Tokens.Stroke.card.dp, if (here) Ink.accent else Ink.border, RoundedCornerShape(Tokens.Radius.card.dp))
-                                .clickable(role = Role.Button) {
-                                    if (!here) {
-                                        // Its relay (if its link had one) goes back to the engine's setting, as a scan would do.
-                                        ctx.getSharedPreferences("proto", android.content.Context.MODE_PRIVATE).edit().putString("relay", e.relay ?: "").apply()
-                                        join(e.key)
-                                    }
-                                }.padding(start = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                BasicText(e.nym ?: "Station ${keyShort(e.key)}", style = Tokens.Text.bodyStrong.style())
-                                BasicText((if (here) "On now · " else "") + keyShort(e.key) + " · last " + e.last.take(10), style = Tokens.Text.small.style(Ink.textSecondary))
+                        HistoryRow(e, here, openStation = {
+                            if (!here) {
+                                // Its relay (if its link had one) goes back to the engine's setting, as a scan would do.
+                                ctx.getSharedPreferences("proto", android.content.Context.MODE_PRIVATE).edit().putString("relay", e.relay ?: "").apply()
+                                join(e.key)
                             }
-                            BasicText("Share", Modifier.heightIn(min = Tokens.Space.touchTarget.dp).clickable(role = Role.Button) { sharing = e }.padding(horizontal = 14.dp, vertical = 14.dp), Tokens.Text.bodyStrong.style(Ink.accent))
-                        }
+                        }, share = { sharing = e }, remove = {
+                            history = history.filter { it.key != e.key }
+                            Thread { StationHistory.remove(ctx, e.key) }.start()
+                        })
                     }
                 }
                 BasicText("Every listing is signed by its station's key. Anyone can list a station; stations with the same name show different key words.", style = Tokens.Text.small.style(Ink.muted))
@@ -217,18 +214,7 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
                 if (key != currentKey) PillButton("Listen now", true) { found = null; join(key) }
             }
         }
-        sharing?.let { e ->
-            Sheet({ sharing = null }) {
-                BasicText(e.nym ?: "A station", style = Tokens.Text.screenTitle.style())
-                val qr = remember(e.link) { qrBitmap(e.link) }
-                if (qr != null) androidx.compose.foundation.Image(qr.asImageBitmap(), "QR code for this station", Modifier.fillMaxWidth().aspectRatio(1f))
-                BasicText(e.link, style = Tokens.Text.small.style(Ink.textSecondary))
-                PillButton("Share link", true) {
-                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, e.link)
-                    ctx.startActivity(android.content.Intent.createChooser(send, "Share station").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
-            }
-        }
+        sharing?.let { e -> ShareQrSheet(e) { sharing = null } }
         setCode?.let { link ->
             Sheet({ setCode = null }) {
                 BasicText("That's a code for one set, not a station.", style = Tokens.Text.bodyStrong.style())
@@ -238,9 +224,91 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
     }
 }
 
+/** One Listened-before row: tile, name, the four nym words, last listened, a 44 px QR button. Swipe left to remove. */
+@Composable
+private fun HistoryRow(e: StationEntry, here: Boolean, openStation: () -> Unit, share: () -> Unit, remove: () -> Unit) {
+    val shape = RoundedCornerShape(Tokens.Radius.card.dp)
+    val tint = if (here) Ink.accent else Ink.textSecondary
+    var dx by remember { mutableFloatStateOf(0f) }
+    val limit = with(androidx.compose.ui.platform.LocalDensity.current) { 96.dp.toPx() }
+    Row(
+        Modifier.fillMaxWidth().offset { androidx.compose.ui.unit.IntOffset(dx.toInt(), 0) }
+            .pointerInput(Unit) { detectHorizontalDragGestures(onDragEnd = { if (dx < -limit) remove() else dx = 0f }, onDragCancel = { dx = 0f }) { _, d -> dx = (dx + d).coerceAtMost(0f) } }
+            .background(Ink.surface, shape).border(if (here) Tokens.Stroke.emphasis.dp else Tokens.Stroke.card.dp, if (here) Ink.accent else Ink.border, shape)
+            .clickable(role = Role.Button, onClick = openStation).padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val words = (e.nym ?: "").lowercase().split(' ').filter { it.isNotEmpty() }
+        Box(Modifier.size(48.dp).background(tint.copy(alpha = 0.15f), RoundedCornerShape(Tokens.Radius.tile.dp)).border(Tokens.Stroke.card.dp, tint.copy(alpha = 0.4f), RoundedCornerShape(Tokens.Radius.tile.dp)), Alignment.Center) {
+            BasicText(words.take(2).joinToString("") { it.take(1) }.uppercase().ifEmpty { "··" }, style = Tokens.Text.badge.style(tint))
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            BasicText(if (e.nym != null) nymCase(e.nym) else "Station ${keyShort(e.key)}", style = Tokens.Text.bodyStrong.style(), maxLines = 1)
+            if (words.isNotEmpty()) BasicText(words.joinToString(" · "), style = Tokens.Text.valueSmall.style(tint).copy(fontSize = 11.sp), maxLines = 1)
+            BasicText(if (here) "now" else "last " + StationHistory.lastWords(e.last).removePrefix("last "), style = Tokens.Text.small.style(Ink.muted))
+        }
+        Box(
+            Modifier.size(Tokens.Space.touchTarget.dp).border(Tokens.Stroke.control.dp, Ink.border, RoundedCornerShape(Tokens.Radius.control.dp))
+                .clickable(role = Role.Button, onClick = share).semantics { contentDescription = "Show QR code" },
+            Alignment.Center,
+        ) { QrGlyph(Ink.text) }
+    }
+}
+
+/** A small QR-like mark: three finder squares and a few dots. */
+@Composable
+private fun QrGlyph(color: androidx.compose.ui.graphics.Color) {
+    Canvas(Modifier.size(20.dp)) {
+        val u = size.width / 5f; val st = Stroke(1.5.dp.toPx())
+        for ((x, y) in listOf(0f to 0f, 3f to 0f, 0f to 3f)) drawRect(color, Offset(x * u + st.width / 2, y * u + st.width / 2), androidx.compose.ui.geometry.Size(2 * u - st.width, 2 * u - st.width), style = st)
+        for ((x, y) in listOf(3f to 3f, 4f to 4f, 3f to 4f)) drawRect(color, Offset(x * u, y * u), androidx.compose.ui.geometry.Size(u, u))
+    }
+}
+
+/** The share sheet (hand-off 69): a white sheet with a black code, 250 dp, 4-module quiet zone, error correction Q. Screen brightness goes to full while it is open. */
+@Composable
+internal fun ShareQrSheet(e: StationEntry, close: () -> Unit) {
+    val ctx = LocalContext.current
+    val ink = androidx.compose.ui.graphics.Color.Black
+    val dim = ink.copy(alpha = 0.6f)
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val w = (ctx as? android.app.Activity)?.window
+        val before = w?.attributes?.screenBrightness ?: -1f
+        w?.attributes = w?.attributes?.also { it.screenBrightness = 1f }
+        onDispose { w?.attributes = w?.attributes?.also { it.screenBrightness = before } }
+    }
+    Sheet(close, container = androidx.compose.ui.graphics.Color.White) {
+        val words = (e.nym ?: "").lowercase().split(' ').filter { it.isNotEmpty() }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(48.dp).background(Ink.accent.copy(alpha = 0.25f), RoundedCornerShape(Tokens.Radius.tile.dp)), Alignment.Center) {
+                BasicText(words.take(2).joinToString("") { it.take(1) }.uppercase().ifEmpty { "··" }, style = Tokens.Text.badge.style(ink))
+            }
+            Column(Modifier.padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                BasicText(if (e.nym != null) nymCase(e.nym) else "A station", style = Tokens.Text.screenTitle.style(ink))
+                if (words.isNotEmpty()) BasicText(words.joinToString(" · "), style = Tokens.Text.valueSmall.style(dim))
+            }
+        }
+        val qr = remember(e.link) { qrBitmap(e.link) }
+        if (qr != null) Box(Modifier.fillMaxWidth(), Alignment.Center) { androidx.compose.foundation.Image(qr.asImageBitmap(), "QR code for this station", Modifier.size(250.dp), filterQuality = androidx.compose.ui.graphics.FilterQuality.None) }
+        BasicText("Includes the station's relay · works on any Wi-Fi", Modifier.fillMaxWidth(), Tokens.Text.body.style(dim).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center))
+        val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val pill = RoundedCornerShape(Tokens.Radius.pill.dp)
+            Box(Modifier.weight(1f).heightIn(min = 52.dp).border(Tokens.Stroke.control.dp, dim, pill).clickable(role = Role.Button) {
+                clip.setText(androidx.compose.ui.text.AnnotatedString(e.link)); android.widget.Toast.makeText(ctx, "Link copied", android.widget.Toast.LENGTH_SHORT).show()
+            }, Alignment.Center) { BasicText("Copy link", style = Tokens.Text.bodyStrong.style(ink)) }
+            Box(Modifier.weight(1.4f).heightIn(min = 52.dp).background(ink, pill).clickable(role = Role.Button) {
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, e.link)
+                ctx.startActivity(android.content.Intent.createChooser(send, "Share station").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }, Alignment.Center) { BasicText("Share", style = Tokens.Text.bodyStrong.style(androidx.compose.ui.graphics.Color.White)) }
+        }
+        BasicText("Screen brightness goes to full while this is open", Modifier.fillMaxWidth(), Tokens.Text.small.style(dim).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center))
+    }
+}
+
 /** A QR code of [text] as a black-on-white bitmap (ZXing core only, no Google services), with the quiet border scanners need. */
-private fun qrBitmap(text: String): android.graphics.Bitmap? = runCatching {
-    val m = com.google.zxing.qrcode.QRCodeWriter().encode(text, com.google.zxing.BarcodeFormat.QR_CODE, 0, 0, mapOf(com.google.zxing.EncodeHintType.MARGIN to 2))
+internal fun qrBitmap(text: String): android.graphics.Bitmap? = runCatching {
+    val m = com.google.zxing.qrcode.QRCodeWriter().encode(text, com.google.zxing.BarcodeFormat.QR_CODE, 0, 0, mapOf(com.google.zxing.EncodeHintType.MARGIN to 4, com.google.zxing.EncodeHintType.ERROR_CORRECTION to com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.Q))
     val px = IntArray(m.width * m.height) { if (m.get(it % m.width, it / m.width)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() }
     android.graphics.Bitmap.createBitmap(px, m.width, m.height, android.graphics.Bitmap.Config.ARGB_8888)
 }.getOrNull()

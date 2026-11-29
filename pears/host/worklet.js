@@ -12,7 +12,7 @@ import { ENGINE, topic } from '../engine/index.js'
 import { stationTopic, packRecord, StationPointer } from '../engine/pointer.js'
 import { Mesh, hex, isPrivate } from '../engine/mesh.js'
 import { Countries } from '../engine/countries.js'
-import { profile } from '../engine/policy.js'
+import { profile, announcing, ANNOUNCE } from '../engine/policy.js'
 import { SetBuilder, serialOf } from '../engine/builder.js'
 import { hedge } from '../engine/hedge.js'
 import { SourceLog } from '../engine/sources.js'
@@ -113,11 +113,15 @@ function oneSecond (buf, k) {
 const trace = (text) => emit(EV.warning, { code: 'TRACE', text })
 
 class Run {
-  constructor ({ seed, stationKey, dirs, profile: prof = 'balanced', lan = true, relayThrough, share = true, count = true, showCountry = false, countryTable = null, blocked = [], app = '', bootstrap }) {
+  constructor ({ seed, stationKey, dirs, profile: prof = 'balanced', lan = true, relayThrough, share = true, count = true, privacy, announce = {}, showCountry = false, countryTable = null, blocked = [], app = '', bootstrap }) {
     this.p = profile(prof)
     // share: false is receive-only (mobile data without the listener's opt-in): never announced, and each block is cleared once it's in the built
     // file, so there's nothing to upload (step 0's copy and clear: 0 bytes up).
     this.share = share
+    // Privacy mode: the app sends count: false for it (PearsEngine.kt), so that's the default. announce: beacon timings, laptop tests only.
+    this.privacy = privacy ?? !count
+    this.annOpts = { ...ANNOUNCE, ...announce }
+    this.ann = { catalog: false, station: false, beacon: false, why: 'starting' }
     this.dirs = dirs
     this.stationKey = b4a.from(stationKey, 'hex')
     this.mesh = new Mesh({
@@ -167,7 +171,7 @@ class Run {
       this.adopt()
       if (had && !this.stationConnected()) this.soon('a newer station record from ' + from.slice(0, 8)) // the station published, so it's up
     }
-    // Holders of the record announce on the station's topic; until this phone holds one it looks there as a client.
+    // Holders of the record that share announce on the station's topic (receive-only ones only as a beacon: applyAnnounce); until then, it looks.
     this.stationSession = this.mesh.swarm.join(stationTopic(this.stationKey), { server: false, client: true })
     if (this.pointer.rec) this.adopt()
     this.resolves = 0
@@ -185,7 +189,8 @@ class Run {
     this.catalog = this.mesh.store.get({ key: b4a.from(this.pointer.rec.catalog, 'hex') })
     await this.catalog.ready()
     const found = this.mesh.store.findingPeers()
-    this.catalogSession = this.mesh.swarm.join(topic(this.catalog.key), { server: this.p.announce && this.share, client: true })
+    this.applyAnnounce()
+    this.catalogSession = this.mesh.swarm.join(topic(this.catalog.key), { server: this.ann.catalog, client: true })
     this.mesh.swarm.flush().then(found)
     this.phase = 'getting the set list'
     trace('joined the catalog topic; waiting for the set list')
@@ -206,14 +211,47 @@ class Run {
     this.fetchMore()
   }
 
-  /** A newer checked record is in hand: pass it on in the hello, announce as a holder, and let main open the catalog. */
+  /** A newer checked record is in hand: pass it on in the hello, announce as a holder (applyAnnounce), and let main open the catalog. */
   adopt () {
     const r = this.pointer.rec
     trace('station record ' + r.seq + ' from ' + this.pointer.source + ': catalog ' + r.catalog.slice(0, 8))
     if (this.catalog && b4a.toString(this.catalog.key, 'hex') !== r.catalog) emit(EV.warning, { code: 'CATALOG_KEY', text: 'the station has a new catalog key; restart to follow it' })
     this.mesh.setStation(this.pointer.packed())
-    if (this.share && this.p.announce && !this.holding) { this.holding = true; this.stationSession.refresh({ server: true, client: false }).catch(() => {}) }
+    this.applyAnnounce()
     this._recordFound()
+  }
+
+  /**
+   * Who this phone announces as (policy.js announcing: every sharer, in any profile; a receive-only phone only as a beacon while it has no
+   * neighbours), applied to the topics when that changes. On each new record and every 5 s from watch().
+   */
+  applyAnnounce () {
+    if (state.stopping) return
+    const t = Date.now()
+    const n = [...this.mesh.swarm.connections].filter((c) => !b4a.equals(c.remotePublicKey, this.stationKey)).length
+    this.aloneSince = n === 0 ? (this.aloneSince ?? t) : null
+    this.crowdedSince = n >= this.annOpts.beaconStopPeers ? (this.crowdedSince ?? t) : null
+    const was = this.ann
+    const a = announcing({
+      share: this.share, privacy: this.privacy, holdsRecord: !!this.pointer?.rec, beacon: was.beacon,
+      aloneMs: this.aloneSince == null ? 0 : t - this.aloneSince, crowdedMs: this.crowdedSince == null ? 0 : t - this.crowdedSince
+    }, this.annOpts)
+    this.ann = a
+    if (a.station !== was.station && this.stationSession) {
+      // A sharing holder stops looking there (it finds peers on the catalog topic); a receive-only phone keeps looking, beacon or not.
+      this.stationSession.refresh({ server: a.station, client: !(this.share && a.station) }).catch(() => {})
+    }
+    if (a.catalog !== was.catalog) this.catalogSession?.refresh({ server: a.catalog, client: true }).catch(() => {})
+    // A beacon still alone looks again on a doubling step: its first query may have run before another beacon had announced.
+    if (!a.beacon || n > 0) this.beaconLookAt = null
+    else if (!was.beacon || this.beaconLookAt == null) { this.beaconStep = this.annOpts.beaconLookMs; this.beaconLookAt = t + jitter(this.beaconStep) }
+    else if (t >= this.beaconLookAt) {
+      this.beaconStep = Math.min(this.beaconStep * 2, this.annOpts.beaconLookMaxMs)
+      this.beaconLookAt = t + jitter(this.beaconStep)
+      trace('beacon alone: looking again on the station topic')
+      this.stationSession?.refresh().catch(() => {})
+    }
+    if (a.station !== was.station || a.catalog !== was.catalog) trace('announce: ' + JSON.stringify({ catalog: a.catalog, station: a.station, why: a.why, neighbours: n }))
   }
 
   /** One DHT lookup of the record (refreshing it on the nodes that have it). If the DHT has none or an older one, this phone puts back its own copy, signature and all. */
@@ -228,6 +266,15 @@ class Run {
       await dht.mutablePut({ publicKey: this.stationKey }, mine.value, { seq: mine.seq, signMutable: () => mine.signature }).catch(() => {})
       trace('put the station record ' + mine.seq + ' back on the DHT')
     }
+  }
+
+  /** Our own country for the Swarm badge: only with Show my country on, from the public address the DHT found for us, in the same table as peers' (no GPS, no outside service). Null when unknown. */
+  ownCountry () {
+    try {
+      const h = this.mesh.swarm.dht.host
+      if (!this.mesh.showCountry || !this.countries || !h || isPrivate(h)) return null
+      return this.countries.lookup(h) ?? null
+    } catch { return null }
   }
 
   stationConnected () { return [...this.mesh.swarm.connections].some((c) => b4a.equals(c.remotePublicKey, this.stationKey)) }
@@ -281,6 +328,7 @@ class Run {
    */
   watch () {
     if (state.stopping) return
+    this.applyAnnounce()
     const t = Date.now()
     if (this.stationConnected()) { this.sightingAt = t; this.stationUpAt = t; this.backoff = RESOLVE_FIRST_MS; this.nextResolve = t + jitter(RESOLVE_FIRST_MS); return }
     if (t < this.nextResolve) return
@@ -549,12 +597,13 @@ class Run {
     return {
       at: { uptimeSec: Math.round(now() / 1000) },
       engine: { version: ENGINE.version, api: 1, wire: ENGINE.wire, storage: ENGINE.storage },
-      me: { publicKey: hex(this.mesh.keyPair.publicKey), nym: this.nym, showCountry: this.mesh.showCountry },
+      me: { publicKey: hex(this.mesh.keyPair.publicKey), nym: this.nym, showCountry: this.mesh.showCountry, country: this.ownCountry() },
       countries: this.countries ? { source: 'DB-IP ' + this.countries.source } : null,
       reactions: this.reactionSummary(),
       listeners: { estimate: this.mesh.sketch.estimate() },
       phase: this.phase,
       sharing: this.share,
+      announce: { catalog: this.ann.catalog, station: this.ann.station, why: this.ann.why },
       // The station's record: where it came from, and whether the station itself is connected; the music doesn't depend on it.
       station: { record: this.pointer?.source ?? null, seq: this.pointer?.rec?.seq ?? null, connected: [...this.mesh.swarm.connections].some((c) => b4a.equals(c.remotePublicKey, this.stationKey)), resolves: this.resolves ?? 0, seenAgoS: this.sightingAt ? Math.round((Date.now() - this.sightingAt) / 1000) : null },
       profile: { chosen: this.p.name, effective: this.p.name },

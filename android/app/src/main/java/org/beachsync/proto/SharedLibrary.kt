@@ -77,6 +77,13 @@ object SharedLibrary {
     /** Whether an earlier install left a Documents/Brocast folder (it is visible even when its files aren't): a fresh install asks before using it. */
     fun earlierInstallFolder(): Boolean = File(DOCS_PATH).isDirectory
 
+    /** What an earlier install left in Documents/Brocast: (sets, bytes, last modified ms), or null when Android hides the files from this install. */
+    fun earlierInstallSummary(): Triple<Int, Long, Long>? {
+        val files = File(DOCS_PATH).listFiles()?.filter { ID_FILE.matches(it.name) }.orEmpty()
+        if (files.isEmpty()) return null
+        return Triple(files.map { it.name.substringBefore('.') }.distinct().size, files.sumOf { it.length() }, files.maxOf { it.lastModified() })
+    }
+
     private fun allFilesDir(): File? = if (permitted()) File(ALL_PATH).takeIf { usable(it) } else null
 
     private fun pickedDir(ctx: Context): File? {

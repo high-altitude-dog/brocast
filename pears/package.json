@@ -7,6 +7,9 @@
     "run0": "node tools/run.js"
   },
   "dependencies": {
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "@scure/base": "2.4.0",
     "b4a": "1.9.0",
     "bare-buffer": "3.7.1",
     "bare-fs": "4.8.4",
@@ -14,6 +17,7 @@
     "bare-rpc": "1.5.0",
     "compact-encoding": "3.6.0",
     "corestore": "7.16.1",
+    "flat-tree": "1.13.0",
     "hypercore-crypto": "3.7.0",
     "hyperdht": "6.36.0",
     "hyperswarm": "4.17.2",

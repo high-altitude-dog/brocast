@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -145,9 +146,10 @@ fun KeptScreen(state: BenchState, back: () -> Unit, openArtist: (String) -> Unit
                 BasicText("Sets and tracks appear here once they're whole and verified on this phone. The first usually lands within minutes of pressing Play.", style = Tokens.Text.small.style(Ink.textSecondary))
             }
         } else {
+            val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 330
             Row(Modifier.fillMaxWidth()) {
-                Stat("KEPT", "${kept.size}", "${kept.size} sets", Modifier.weight(1f))
-                Stat("LISTENING", kept.sumOf { it.seconds }.let { "${it / 3600} h ${it % 3600 / 60} m" }, "all play offline", Modifier.weight(1f))
+                Stat("KEPT", "${kept.size}", "${kept.size} sets", Modifier.weight(0.8f))
+                Stat("LISTENING", kept.sumOf { it.seconds }.let { listeningText(it, narrow) }, "all play offline", Modifier.weight(1.3f))
                 Stat("STORAGE", mb(kept.sumOf { lib!!.file(it.id).length() }), "on this phone", Modifier.weight(1f))
             }
             if (allBpm.isNotEmpty()) Card {
@@ -181,12 +183,35 @@ fun KeptScreen(state: BenchState, back: () -> Unit, openArtist: (String) -> Unit
     }
 }
 
+/** Hand-off 73 §2: "14 h 43 m", "43 m"; over 99 h on a narrow screen hours only ("112 h"). */
+private fun listeningText(sec: Long, narrow: Boolean): String {
+    val h = sec / 3600; val m = sec % 3600 / 60
+    return if (h == 0L) "$m m" else if (h > 99 && narrow) "$h h" else "$h h $m m"
+}
+
+/** The value in mono 18 with its units as words in the text face, 12 px T3 (hand-off 73 §2). Never wraps; drops to 16 if it doesn't fit. */
 @Composable
 private fun Stat(label: String, value: String, detail: String, modifier: Modifier) {
+    var size by remember(value) { mutableStateOf(18.sp) }
+    val unitStyle = Tokens.Text.small.style(Ink.muted).toSpanStyle().copy(fontSize = 12.sp)
+    val shown = androidx.compose.ui.text.buildAnnotatedString {
+        val parts = Regex("(\\d+)( ?[hm]\\b)?").findAll(value).toList()
+        if (parts.none { it.groupValues[2].isNotEmpty() } && parts.size == 1 && parts[0].value == value) append(value)
+        else {
+            var i = 0
+            for (r in parts) {
+                append(value.substring(i, r.range.first)); append(r.groupValues[1])
+                if (r.groupValues[2].isNotEmpty()) withStyle(unitStyle) { append(" " + r.groupValues[2].trim()) }
+                i = r.range.last + 1
+            }
+            append(value.substring(i))
+        }
+    }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        BasicText(label, style = Tokens.Text.cardLabel.style())
-        BasicText(value, style = Tokens.Text.value.style().copy(fontSize = 22.sp))
-        BasicText(detail, style = Tokens.Text.small.style(Ink.textSecondary))
+        BasicText(label, style = Tokens.Text.cardLabel.style(), maxLines = 1)
+        BasicText(shown, style = Tokens.Text.value.style().copy(fontSize = size), maxLines = 1, softWrap = false,
+            onTextLayout = { if (it.didOverflowWidth && size > 16.sp) size = 16.sp })
+        BasicText(detail, style = Tokens.Text.small.style(Ink.textSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

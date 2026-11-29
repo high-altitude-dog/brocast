@@ -48,6 +48,8 @@ object Ink {
     val onAccent = Color(Tokens.Colors.onAccent)
     val warn = Color(Tokens.Colors.warn)
     val danger = Color(Tokens.Colors.danger)
+    /** Cyan: the net lane colour, used for "from listeners" (calm, not a warning). */
+    val cyan = Color(Tokens.Colors.laneNet)
 }
 
 fun Lane.color() = Color(

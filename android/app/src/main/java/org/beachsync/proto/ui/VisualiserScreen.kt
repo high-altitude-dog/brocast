@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.systemGestures
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -136,8 +139,9 @@ fun VisualiserScreen(state: BenchState, query: String, fromSeam: Boolean = false
         }
     }
 
+    // Full screen (hand-off 70): the page's bottom dock clears the gesture bar, so the bottom gesture inset is kept.
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView(modifier = Modifier.fillMaxSize().then(if (full) Modifier.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.displayCutout) else Modifier.safeDrawingPadding()), factory = { c ->
+        AndroidView(modifier = Modifier.fillMaxSize().then(if (full) Modifier.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.displayCutout.union(androidx.compose.foundation.layout.WindowInsets.Companion.systemGestures.only(androidx.compose.foundation.layout.WindowInsetsSides.Bottom))) else Modifier.safeDrawingPadding()), factory = { c ->
             WebView.setWebContentsDebuggingEnabled(true)
             WebView(c).apply {
                 setBackgroundColor(android.graphics.Color.BLACK)

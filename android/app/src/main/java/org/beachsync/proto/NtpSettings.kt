@@ -6,7 +6,9 @@ import java.util.TimeZone
 
 /** How often NTP rounds run, and whether the test-mode NTP log is on. Kept on the phone. */
 object NtpSettings {
-    val CHOICES_MIN = listOf(1, 5, 10, 30)
+    /** Minutes between rounds; [ONLY_WHEN_NEEDED] (0) asks only when satellites aren't in charge and the ± passes 5 ms, or the phone clock jumps. */
+    const val ONLY_WHEN_NEEDED = 0
+    val CHOICES_MIN = listOf(1, 5, 10, 30, ONLY_WHEN_NEEDED)
     @Volatile var intervalMin = 10
         private set
     /** Mirrors Test features: every answer and round goes to logcat under BrocastNTP. */
@@ -22,8 +24,7 @@ object NtpSettings {
         ctx.getSharedPreferences("ntp", Context.MODE_PRIVATE).edit().putInt("intervalMin", min).apply()
     }
 
-    fun next(): Int = CHOICES_MIN[(CHOICES_MIN.indexOf(intervalMin) + 1) % CHOICES_MIN.size]
-}
+    }
 
 /**
  * Public stratum 1 servers by region. Leap-smearing services (Google, Facebook, AWS, Apple, Microsoft) are left out on purpose:

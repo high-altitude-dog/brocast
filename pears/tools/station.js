@@ -189,6 +189,11 @@ console.log('NYM', stationNym)
     `<div style="background:#fff;border-radius:16px;padding:12px;width:min(80vw,420px);margin:auto">${svg}</div>` +
     `<p style="font:12px ui-monospace,monospace;opacity:.7;word-break:break-all;max-width:420px;margin:1em auto">${esc(stationUrl)}</p></div></body>`)
   console.log('QR-PAGE', page)
+  // Lamppost sticker (h73 §5): A6 and A5 PDFs of the same QR, next to the PNG.
+  const { writeStickers } = await import('./sticker.js')
+  const st = writeStickers({ url: stationUrl, name: arg('name'), outDir: dir })
+  console.log('STICKER-PDF', st.a6)
+  console.log('STICKER-PDF', st.a5)
 }
 console.log('NAT', JSON.stringify(mesh.nat()))
 // Auto-stop (user, 7 Nov): a seed server stops itself after --minutes, so none is left running by mistake; 60 by default. The laptop

@@ -107,6 +107,37 @@ private fun DrawScope.label(text: String, x: Float, y: Float, size: Float, color
     }
 }
 
+/**
+ * A node's label (hand-off 69): 9.5 px, centred, at most 2 lines of 80 dp, broken between words, never cut inside a word (if a line still
+ * doesn't fit, the last word ends with …). A key not yet checked shows its first four hex in mono and grey.
+ */
+private fun DrawScope.nodeLabel(text: String, x: Float, y: Float, color: Color, mono: Boolean) {
+    drawIntoCanvas { c ->
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 9.5f.sp.toPx(); this.color = color.toArgb(); textAlign = Paint.Align.CENTER
+            typeface = if (mono) android.graphics.Typeface.MONOSPACE else android.graphics.Typeface.SANS_SERIF
+        }
+        val max = 80.dp.toPx()
+        val lines = ArrayList<String>()
+        var cur = ""
+        for (w in text.split(' ').filter { it.isNotEmpty() }) {
+            val t = if (cur.isEmpty()) w else "$cur $w"
+            if (cur.isNotEmpty() && p.measureText(t) > max) { lines.add(cur); cur = w } else cur = t
+        }
+        if (cur.isNotEmpty()) lines.add(cur)
+        var shown = lines.take(2).toMutableList()
+        if (lines.size > 2) shown[1] = shown[1] + " " + lines.drop(2).joinToString(" ")
+        if (shown.isNotEmpty() && p.measureText(shown.last()) > max) {
+            var l = shown.last().dropLast(1)
+            while (l.isNotEmpty() && p.measureText("$l…") > max) l = l.dropLast(1)
+            shown[shown.lastIndex] = "$l…"
+        }
+        // Hand-off 71: a 3 dp background-colour halo so link lines can pass behind the nym (paint-order: stroke).
+        val halo = Paint(p).apply { style = Paint.Style.STROKE; strokeWidth = 6.dp.toPx(); strokeJoin = Paint.Join.ROUND; this.color = Ink.bg.toArgb() }
+        shown.forEachIndexed { i, l -> c.nativeCanvas.drawText(l, x, y + i * 11.5f.sp.toPx(), halo); c.nativeCanvas.drawText(l, x, y + i * 11.5f.sp.toPx(), p) }
+    }
+}
+
 /** A made-up but steady loudness curve, so the waveform looks like music and never changes between frames. */
 private fun loudness(i: Int): Float {
     val a = (sin(i * 0.37) * 0.5 + 0.5).toFloat()
@@ -121,6 +152,8 @@ private class SwarmPeer(val key: String, val path: String?, val toYouKbps: Int, 
     /** What the swarm calls this listener (user, 24 Nov: every node carries its nym): the checked nym, else the key's first four. */
     val name: String get() = full?.nym?.let { nymCase(it) } ?: key.take(4)
     val relayed get() = path == "relayed"
+    /** A live listener whose nym hasn't checked out yet. */
+    val unchecked get() = full != null && full.nym == null
     val lan get() = path == "lan"
 }
 
@@ -140,6 +173,7 @@ private val SINCE_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm"
 fun SwarmScreen(back: () -> Unit) {
     val phase by rememberInfiniteTransition(label = "swarm").animateFloat(0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart), label = "t")
     val live = org.beachsync.proto.PearsEngine.view
+    Flags.init(androidx.compose.ui.platform.LocalContext.current)
     val moments = live?.moments
     val receiveOnly = live != null && !live.sharing
     // Same-Wi-Fi listeners first, so they sit nearest you.
@@ -207,11 +241,11 @@ fun SwarmScreen(back: () -> Unit) {
                 val hit = nodeHits.minByOrNull { (it.second - tap).getDistance() }
                 if (hit != null && (hit.second - tap).getDistance() <= 22.dp.toPx()) openKey = hit.first
             }
-        }.semantics { contentDescription = "The swarm: you in the centre, $connected listeners round you and $stationCount station servers above." + (if (stationOffline != null) " The station is offline." else "") + if (live == null) " Demo data." else "" }) {
+        }.semantics { contentDescription = "The swarm: you in the centre, $connected listeners round you and $stationCount station servers above." + drawn.joinToString("") { p -> " " + listOfNotNull(p.name, p.country?.takeIf { !p.relayed && it.length == 2 }?.let(::countryName), if (p.relayed) "relayed" else null, if (p.toYouKbps > 0) "sending to you" else null).joinToString(", ") + "." } + (if (stationOffline != null) " The station is offline." else "") + if (live == null) " Demo data." else "" }) {
             val me = Offset(size.width / 2f, (if (sparse) 170 else 190).dp.toPx())
             nodeHits.clear()
             val rx = size.width * (if (sparse) 0.30f else 0.40f); val ry = (if (sparse) 60 else 100).dp.toPx()
-            val node = (if (sparse) 13 else 9).dp.toPx()
+            val node = (if (sparse) 14 else if (peers.size >= 8) 11 else 14).dp.toPx()   // hand-off 71: flag nodes 28 dp, 22 dp at 8+
             fun lane(from: Offset, to: Offset, perp: Float, active: Boolean, relayed: Boolean, filled: Boolean, k: Int, startGap: Float = 24.dp.toPx(), weight: Float = 1f, moving: Boolean = true) {
                 val dx = to.x - from.x; val dy = to.y - from.y; val len = hypot(dx, dy)
                 val ux = dx / len; val uy = dy / len
@@ -257,17 +291,26 @@ fun SwarmScreen(back: () -> Unit) {
             }
             val slots = drawn.size + if (rest.isEmpty()) 0 else 1
             drawn.forEachIndexed { i, p ->
-                val a = if (sparse) Math.toRadians(if (connected == 1) 20.0 else if (i == 0) 20.0 else 160.0) else Math.toRadians(-90.0 + 15.0 + i * (330.0 / slots))
+                val a = if (sparse) Math.toRadians(if (connected == 1) 20.0 else if (i == 0) 20.0 else 160.0) else Math.toRadians(-90.0 + 32.0 + i * (296.0 / slots))
                 val w = if (rest.isEmpty()) 1f else 0.3f + 0.7f * rateOf(p.key) / maxRate
                 val moving = rest.isEmpty() || p.key in top3
                 val near = if (p.lan && !sparse) 0.72f else 1f
                 val pos = Offset(me.x + rx * near * cos(a).toFloat(), me.y + ry * near * sin(a).toFloat())
                 lane(pos, me, 3.dp.toPx(), p.toYouKbps > 0, p.relayed, true, i, node + 3.dp.toPx(), w, moving)           // inner lane: to you
                 if (!receiveOnly) lane(me, pos, -3.dp.toPx(), p.fromYouKbps > 0, p.relayed, false, i + 5, 24.dp.toPx(), w, moving) // outer lane: from you
-                drawCircle(if (p.lan) Ink.accent.copy(alpha = 0.15f) else Ink.surface, node, pos)
-                drawCircle(if (p.lan) Ink.accent else Ink.textSecondary, node, pos, style = Stroke(1.5.dp.toPx()))
-                if (p.lan) wifiMark(pos, node * 0.55f)
-                label(p.name, pos.x, pos.y + node + 13.dp.toPx(), 9f, Ink.textSecondary)
+                // Node = the listener's round flag (hand-off 71) when they share their country; else a grey disc with two letters of the nym,
+                // or `··` when relayed (country never guessed). A background ring keeps the lines off it.
+                drawCircle(Ink.bg, node + 2.5.dp.toPx(), pos)
+                val flagged = !p.relayed && p.country?.length == 2 && drawFlagRound(p.country, pos, node)
+                if (!flagged) {
+                    drawCircle(Ink.track, node, pos)
+                    drawCircle(Ink.faint, node, pos, style = Stroke(1.2.dp.toPx()))
+                    val letters = if (p.relayed || p.unchecked) "··" else p.name.split(' ').let { w -> if (w.size > 1) "${w.first().take(1)}${w.last().take(1)}" else w[0].take(2) }.uppercase()
+                    label(letters, pos.x, pos.y + 3.dp.toPx(), 9f, Ink.muted)
+                }
+                if (p.toYouKbps > 0) drawCircle(Ink.accent, node + 4.5.dp.toPx(), pos, style = Stroke(1.6.dp.toPx()))   // music is coming to you
+                if (p.unchecked) nodeLabel(p.key.take(4) + "…", pos.x, pos.y + node + 13.dp.toPx(), Ink.muted, true)
+                else nodeLabel(p.name, pos.x, pos.y + node + 13.dp.toPx(), Ink.textSecondary, false)
                 p.full?.let { f -> nodeHits.add(f.key to pos); if (f.key == openKey) { drawCircle(Ink.text, node + 6.dp.toPx(), pos, style = Stroke(2.dp.toPx())); drawCircle(Ink.text.copy(alpha = 0.3f), node + 11.dp.toPx(), pos, style = Stroke(1.dp.toPx())) } }
                 if (p.lan) label("same Wi-Fi", pos.x, pos.y - node - 6.dp.toPx(), 9f, Ink.accent)   // above the peer, clear of your halo
                 // A reaction from them (hand-off 53): a ring and a small emoji floating up for about a second.
@@ -278,7 +321,7 @@ fun SwarmScreen(back: () -> Unit) {
             }
             if (rest.isNotEmpty()) {
                 // +N: everyone not drawn, as one dashed node with their total rate.
-                val a = Math.toRadians(-90.0 + 15.0 + drawn.size * (330.0 / slots))
+                val a = Math.toRadians(-90.0 + 32.0 + drawn.size * (296.0 / slots))
                 val pos = Offset(me.x + rx * cos(a).toFloat(), me.y + ry * sin(a).toFloat())
                 drawLine(Ink.faint, pos, me, 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
                 drawCircle(Ink.bg, node + 4.dp.toPx(), pos)
@@ -288,7 +331,19 @@ fun SwarmScreen(back: () -> Unit) {
             }
             drawCircle(Ink.accent.copy(alpha = 0.18f), (if (sparse) 30 else 24).dp.toPx(), me)
             drawCircle(Ink.accent, (if (sparse) 15 else 12).dp.toPx(), me)
+            // Your own flag, a 16 dp badge bottom-right of the phone, only when Show my country is on and a country is known (hand-off 71).
+            live?.ownCountry?.let { c -> val b = Offset(me.x + (if (sparse) 11 else 9).dp.toPx(), me.y + (if (sparse) 11 else 9).dp.toPx()); drawCircle(Ink.bg, 10.5.dp.toPx(), b); drawFlagRound(c, b, 8.dp.toPx()) }
             label("YOU", me.x, me.y + (if (sparse) 36 else 30).dp.toPx(), 9f, Ink.text)
+        }
+        // Together line (hand-off 71): only listeners who show their country count; hidden when nobody does.
+        live?.let { lv ->
+            val tc = topCountries(lv.listenerPeers)
+            if (tc.isNotEmpty()) Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { for ((c, _) in tc.take(10)) FlagRect(c, 23.dp, 17.dp) }
+                BasicText(if (tc.size == 1) "Listening together in ${countryName(tc[0].first)}" else "Listening together from ${tc.size} countries", style = Tokens.Text.bodyStrong.style())
+                val shown = tc.sumOf { it.second.size }; val n = lv.listenerPeers.size
+                BasicText("of $n listener${if (n == 1) "" else "s"} you're connected to · ${n - shown} not shown", style = Tokens.Text.small.style(Ink.textSecondary))
+            }
         }
         live?.let { KeptHeadline(it) }
         // One line in words for the sparse states and the all-relayed one (hand-offs 35 and 36).
@@ -363,7 +418,7 @@ fun SwarmScreen(back: () -> Unit) {
                         BasicText(p.full?.nym?.let { nymCase(it) } ?: p.key, style = if (p.full?.nym != null) Tokens.Text.bodyStrong.style() else Tokens.Text.valueSmall.style(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         BasicText((if (p.full?.nym != null) "${p.key.take(4)} · " else "") + pathWords(p.path), style = Tokens.Text.small.style(if (p.lan) Ink.accent else Ink.textSecondary))
                     }
-                    if (live != null) CountryCell(p.country, Modifier.width(76.dp))
+                    if (live != null) CountryCell(p.country, Modifier.width(112.dp))
                     BasicText(if (live != null) "↓${kBs(p.toYouKbps)}  ↑${if (receiveOnly) "—" else kBs(p.fromYouKbps)}" else "↓${p.toYouKbps}  ↑${p.fromYouKbps} kb/s", style = Tokens.Text.small.style(Ink.textSecondary))
                 }
             }
@@ -437,7 +492,7 @@ private fun PeerSheet(p: org.beachsync.proto.MeshPeer, leftAtMs: Long?, receiveO
                 p.country == "hidden" -> { BasicText("Not shown", style = Tokens.Text.body.style()); BasicText("They keep Show my country off.", style = Tokens.Text.small.style(Ink.textSecondary)) }
                 p.countryCode == null -> { BasicText("Unknown", style = Tokens.Text.body.style()); BasicText(if (p.path == "relayed") "Relayed: the address is the relay's, so it's never guessed." else "Not in the country table.", style = Tokens.Text.small.style(Ink.textSecondary)) }
                 else -> {
-                    BasicText("${org.beachsync.proto.flagOf(p.countryCode!!)}  ${java.util.Locale("", p.countryCode!!).getDisplayCountry(java.util.Locale.UK)}", style = Tokens.Text.body.style())
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { FlagRect(p.countryCode, 19.dp, 14.dp); BasicText(java.util.Locale("", p.countryCode!!).getDisplayCountry(java.util.Locale.UK), style = Tokens.Text.body.style()) }
                     BasicText(if (p.path == "lan") "Same Wi-Fi as you, so your country." else "From their internet address, looked up on this phone. They allow it.", style = Tokens.Text.small.style(Ink.textSecondary))
                 }
             }

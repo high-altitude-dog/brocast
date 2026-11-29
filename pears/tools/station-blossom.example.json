@@ -1,0 +1,44 @@
+{
+  "_notes": [
+    "Example only. Copy it outside the repo (or to a git-ignored path) and pass it as --blossom FILE. Real server addresses never go in the repo.",
+    "Keys starting with _ are notes and are ignored. Defaults are in station-blossom.js DEFAULTS; anything left out takes its default.",
+    "free: true only when every set on this station is freely distributable (D). Without free and a licence nothing is pushed and the edition carries no blossom field.",
+    "licence: an SPDX id (CC0-1.0, CC-BY-4.0, CC-BY-SA-4.0, ...). attribution: one line, shown on the station page.",
+    "servers: url (https only), on (pushed to and offered to phones), weight 1-5 (only sent when serverProfiles is true), plan free|paid (C).",
+    "serversPerSet: a set is offered to phones only once this many switched-on servers verified every blob of it (C).",
+    "visuals, photos: also push each set's visual (inside its chunk 0) and the artist photos (plain JPEGs) (D).",
+    "chunkSeconds: [min, max] chunk length in seconds (D, advanced). uploadMbps: station-wide upload cap in Mbit/s, 0 = none (E).",
+    "parallelPerServer: uploads in flight per server, 1-4 (E). mirror: server-to-server copy; read but not used yet (untested) (E).",
+    "remindDays: the Check servers reminder shown in status(), 0 = off; a date only, never a timer (E).",
+    "costs (A): station flat|billed, stationPricePerGB, blossom free|paid, blossomPricePerGB, order auto|station-first|blossom-first, mobileFirst.",
+    "use (B): low|normal|high = k 1|3|5. phone (F): hedgeWindowS, stallS, coldStartS. Both go to phones in the signed edition's blossom.policy.",
+    "serverProfiles: false = servers as plain URLs (handoff-main s3); true = { u, w, f } objects (blossom-protocol s2, a proposal)."
+  ],
+  "free": false,
+  "licence": "CC-BY-4.0",
+  "attribution": "Station name, https://example.invalid",
+  "servers": [
+    { "url": "https://one.example.invalid", "on": true, "weight": 3, "plan": "free" },
+    { "url": "https://two.example.invalid", "on": true, "weight": 2, "plan": "free" },
+    { "url": "https://three.example.invalid", "on": false, "weight": 1, "plan": "paid" }
+  ],
+  "serversPerSet": 2,
+  "visuals": true,
+  "photos": true,
+  "chunkSeconds": [32, 180],
+  "uploadMbps": 32,
+  "parallelPerServer": 2,
+  "mirror": true,
+  "remindDays": 30,
+  "costs": {
+    "station": "billed",
+    "stationPricePerGB": null,
+    "blossom": "free",
+    "blossomPricePerGB": null,
+    "order": "auto",
+    "mobileFirst": false
+  },
+  "use": "normal",
+  "phone": { "hedgeWindowS": 120, "stallS": 15, "coldStartS": 30 },
+  "serverProfiles": false
+}

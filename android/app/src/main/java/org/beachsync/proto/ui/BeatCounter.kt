@@ -55,7 +55,7 @@ fun BeatCounter(state: BenchState, open: () -> Unit) {
     // Mark bar 1 (user, 15 Nov): press and hold the card, then tap 8 times, once on each bar's first beat. Each tap snaps to the nearest
     // beat; if at least 6 land on the same beat of the grid's bar, one bar apart, that beat becomes bar 1 from the last change in the music
     // to the next. 8 taps that agree can't come from a pocket.
-    val mark = remember { object { var on by mutableStateOf(false); var taps by mutableStateOf(listOf<Triple<Int, Long, Int>>()); var lastAt = 0L; var note by mutableStateOf<Pair<String, Long>?>(null) } }
+    val mark = remember { object { var on by mutableStateOf(false); var taps by mutableStateOf(listOf<Triple<Int, Long, Int>>()); var menu by mutableStateOf(false); var lastAt = 0L; var note by mutableStateOf<Pair<String, Long>?>(null) } }
     val nowMs = android.os.SystemClock.uptimeMillis()
     if (mark.on && mark.taps.isNotEmpty() && nowMs - mark.lastAt > 6000) { mark.on = false; mark.taps = emptyList(); mark.note = "Marking stopped: no tap for 6 s" to nowMs }
     fun tap() {
@@ -71,13 +71,13 @@ fun BeatCounter(state: BenchState, open: () -> Unit) {
         val beat = if (up) (raw.beatInBar + 1) % 4 else raw.beatInBar
         val bar = raw.bar + if (up && raw.beatInBar == 3) 1 else 0
         mark.taps = mark.taps + Triple(beat, bar, g.windowOf(smp)); mark.lastAt = android.os.SystemClock.uptimeMillis()
-        if (mark.taps.size < 8) return
+        if (mark.taps.size < MARK_TAPS) return
         val taps = mark.taps; mark.on = false; mark.taps = emptyList()
         val (b, hits) = taps.groupingBy { it.first }.eachCount().maxBy { it.value }
         val on = taps.filter { it.first == b }
         val steady = on.zipWithNext().all { (x, y) -> y.second - x.second in 1..2 }
-        mark.note = (if (hits < 6 || !steady) "The taps didn't line up with one beat. Try again: one tap on each bar's first beat"
-        else { lib.addBarFix(item.id, taps.last().third, b); if (b == 0) "Bar 1 was already right here. Thank you" else "Bar 1 moved to what was beat ${b + 1}, until the music next changes" }) to android.os.SystemClock.uptimeMillis()
+        mark.note = (if (hits < MARK_TAPS - 1 || !steady) "The taps didn't line up with one beat. Try again: one tap on each bar's first beat, a bar apart"
+        else { lib.addBarFix(item.id, taps.last().third, b); if (b == 0) "Bar 1 was already right here. Thank you" else "Bar 1 is ${b} beat${if (b == 1) "" else "s"} later than shown, from here until the music next changes. Kept on this phone; nothing was sent" }) to android.os.SystemClock.uptimeMillis()
     }
     // A new tempo shows in accent for one bar.
     val seen = remember { object { var bpm = 0; var accentBar = Long.MIN_VALUE } }
@@ -93,9 +93,9 @@ fun BeatCounter(state: BenchState, open: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().background(Ink.surface, shape)
             .border(if (flash || p?.realigned == true) 2.dp else Tokens.Stroke.card.dp, if (flash || p?.realigned == true) Ink.accent else Ink.border, shape)
-            .pointerInput(item.id) { detectTapGestures(onLongPress = { if (lib.beats(item.id) != null) { mark.on = true; mark.taps = emptyList(); mark.note = null } }, onTap = { if (mark.on) tap() else mark.note = "Press and hold to mark bar 1. Buffer is on the AHEAD tile" to android.os.SystemClock.uptimeMillis() }) }
+            .pointerInput(item.id) { detectTapGestures(onLongPress = { if (lib.beats(item.id) != null) { mark.menu = true; mark.on = false; mark.taps = emptyList(); mark.note = null } }, onTap = { if (mark.on) tap() else mark.note = "Press and hold to report a wrong beat. Buffer is on the AHEAD tile" to android.os.SystemClock.uptimeMillis() }) }
             .padding(horizontal = 14.dp, vertical = 12.dp)
-            .semantics { contentDescription = if (p != null) "Bar ${p.bar + 1}, beat ${p.beatInBar + 1}, $bpm beats per minute. Press and hold to mark bar 1." else if (grid == null) "Working out the beats, $working percent" else "No steady beat" },
+            .semantics { contentDescription = if (p != null) "Bar ${p.bar + 1}, beat ${p.beatInBar + 1}, $bpm beats per minute. Press and hold to report a wrong beat." else if (grid == null) "Working out the beats, $working percent" else "No steady beat" },
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -114,11 +114,37 @@ fun BeatCounter(state: BenchState, open: () -> Unit) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             for (i in 0..3) BeatCell(i, p, Modifier.weight(if (i == 0) 1.35f else 1f))
         }
-        if (mark.on) BasicText("Tap on every bar's first beat · ${mark.taps.size} of 8", style = Tokens.Text.small.style(Ink.accent).copy(fontSize = 12.sp))
-        else mark.note?.takeIf { nowMs - it.second < 8000 }?.let { BasicText(it.first, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 12.sp)) }
-            ?: BasicText("Bar 1 wrong? Press and hold here, then tap each bar's first beat 8 times", style = Tokens.Text.small.style(Ink.muted).copy(fontSize = 11.sp))
+        if (mark.menu) {
+            // "What's off?" (hand-off 69): the hold opens the reasons. Only the bar-1 one can be acted on today.
+            BasicText("What's off?", style = Tokens.Text.bodyStrong.style())
+            for ((i, o) in listOf("Bar 1 is on the wrong beat" to "Tap along to show where it really is", "The tempo drifts" to "Beats slide away from the music over time", "There's no beat here" to "Talk, ambient or a break: stop counting").withIndex()) {
+                val r = RoundedCornerShape(Tokens.Radius.control.dp)
+                Column(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).border(Tokens.Stroke.card.dp, if (i == 0) Ink.accent else Ink.border, r)
+                    .clickable(role = Role.Button) { mark.menu = false; if (i == 0) { mark.on = true; mark.taps = emptyList() } else mark.note = "Thanks. Tempo and no-beat reports can't be sent yet, so nothing was recorded" to android.os.SystemClock.uptimeMillis() }
+                    .padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    BasicText(o.first, style = Tokens.Text.bodyStrong.style())
+                    BasicText(o.second, style = Tokens.Text.small.style(Ink.textSecondary))
+                }
+            }
+            BasicText("Cancel", Modifier.heightIn(min = Tokens.Space.touchTarget.dp).clickable(role = Role.Button) { mark.menu = false }.padding(vertical = 12.dp), Tokens.Text.body.style(Ink.textSecondary))
+        } else if (mark.on) {
+            BasicText("Tap with the kick on the real bar 1", style = Tokens.Text.bodyStrong.style())
+            Box(Modifier.fillMaxWidth(), Alignment.Center) {
+                Box(Modifier.size(140.dp).border(Tokens.Stroke.emphasis.dp, Ink.accent, androidx.compose.foundation.shape.CircleShape).clickable(role = Role.Button) { tap() }, Alignment.Center) {
+                    BasicText("TAP", style = Tokens.Text.badge.style())
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                for (i in 0 until MARK_TAPS) Box(Modifier.padding(3.dp).size(10.dp).background(if (i < mark.taps.size) Ink.accent else Ink.faint, androidx.compose.foundation.shape.CircleShape))
+            }
+            BasicText("$MARK_TAPS taps on bar 1, a bar apart", style = Tokens.Text.small.style(Ink.textSecondary))
+            BasicText("Cancel", Modifier.heightIn(min = Tokens.Space.touchTarget.dp).clickable(role = Role.Button) { mark.on = false; mark.taps = emptyList() }.padding(vertical = 12.dp), Tokens.Text.body.style(Ink.textSecondary))
+        } else mark.note?.takeIf { nowMs - it.second < 8000 }?.let { BasicText(it.first, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 12.sp)) }
+            ?: BasicText("Beat wrong? Press and hold here", style = Tokens.Text.small.style(Ink.muted).copy(fontSize = 11.sp))
     }
 }
+
+private const val MARK_TAPS = 4
 
 @Composable
 private fun BeatCell(i: Int, p: org.beachsync.proto.SetBeats.Pos?, modifier: Modifier) {
