@@ -41,6 +41,20 @@ Parked behind the critical path: the 15 Nov list below, Android NTP rules and ve
 
 Context: on 15 Nov, on client-isolated public Wi-Fi, station → Galaxy → Motorola (station off) worked through a blind relay on the test server, byte-identical. A set took about 70 s through the relay; relayed bytes count as the server's egress, so relay tests stay at one set.
 
+## Claude Desktop hand-offs 69–73 (arrived 28 Nov), in build order
+
+Proposed by main 28 Nov (user may reorder). Screens built on data we already have come first; features needing new engine work come last.
+
+1. **h69** (finish existing stopgaps): music folder + reinstall card, Stations listened before + QR share sheet, Time rounds, Station away (FROM LISTENERS), beat reports (phone + station head), nym labels.
+2. **h71 flags:** round flags for Swarm nodes only, 4:3 everywhere else (flag-icons, MIT), bigger artist flag + On air today card.
+3. **h70 Visualiser bottom dock:** roll, caption and settings; Look picker at the bottom of Settings.
+4. **h73 §1–4 small items:** 3–7 beats per bar, Kept stats wrap, VISUALS chip, in-app QR scanner (camera denied card). Check §1 against the beat engine.
+5. **h73 §5 Lamppost sticker / A6** (print output of the station QR).
+6. **h73 §6 Mesh gossip UI:** after the engine build of `docs/mesh-gossip-design.md`.
+7. **h72 Start a station, music first** (MP3/Opus pick → sets → name and colour from artwork → review → mandatory 24-word backup → on air). Largest: needs phone station keys, catalog writer and Opus encoding on the phone (h59/h60 engine work). Replaces h59's steps as the main way in.
+8. **h73 §7 Derived nym + nickname:** the nickname is a possible future feature (user 28 Nov); build only once the user says so.
+9. **h73 §8–9 Blossom (station + listeners):** after the Blossom spike (`../blossom-spike/`) and the user's go.
+
 ## Claude Desktop hand-offs, in build order (user, 15 Nov: "do them in whichever order you prefer")
 
 Done: h61 Time signals on the beat (`deb628a`).

@@ -1382,3 +1382,31 @@ The web player's full spec is `design/handoff-66.md` (badge, notices, tokens, fo
 
 ## Mesh details and the relay peer (hand-off 68, 23 Nov)
 Full spec in `design/handoff-68.md`: the verbose Mesh details screen (this phone, station, connections with path and outcome codes, sets block counts, visuals/photos, traffic by peer and path), Raw trace, pattern hints, ways in (Settings › Advanced, Swarm › Details, Mesh card, Receiving), and how the relay appears as a peer (amber RELAY mark, square node, not counted as a listener). Navigation table addition: Mesh details ← Settings › Advanced › Mesh details; Swarm › Details; Mesh card. Raw trace ← Mesh details › Raw trace.
+
+## Music folder, stations before, time rounds, station away, beat reports (hand-off 69, 23–28 Nov)
+Full spec in `design/handoff-69.md`. Default music folder Documents/Brocast with a one-time notice; reinstall card "Found music from an earlier install"; Settings › Music folder (folder you choose / All files access / This app only). Find a station › Listened before rows with a QR share sheet (also the flashmob "Show my QR"). Settings › Time › Internet time rounds (1/5/10/30 min / Only when needed, default 10) with honest ± between rounds. Station away: "From listeners" (cyan) on the header and mesh card. Beat reports: hold the beat strip → What's off?; others-reported banner; station-head review with auto-correct at 3 agreeing. Swarm nym labels; Share over Wi-Fi Direct on mobile data (on). Navigation additions: Settings › Music folder; Settings › Time › Internet time; Find a station › Listened before › QR; Now playing › hold beat strip › report.
+
+## Visualiser bottom dock (hand-off 70, user 28 Nov)
+Full spec in `design/handoff-70.md`. Roll, caption and Settings in one bottom dock (nothing floats over the roll); caption left (set, track) and right (time, bar); Settings as a 44 px icon button in the dock's header; the Look picker (Nodes and the prototypes) is the last group in Settings.
+
+## Country flags (hand-off 71, user 28 Nov: "emphasise global unity"; revised: "round flags only for nodes")
+Full spec in `design/handoff-71.md`. Round flags (circle-flags, MIT) are used **only for Swarm graph nodes**. Everywhere else flags are rectangular 4:3 (flag-icons, MIT); both sets are bundled, and they replace the emoji flags and mono country codes. Swarm: each listener node is their country flag when they share it (grey disc with nym letters otherwise, `··` when relayed), plus a "Listening together from N countries" line with a row of 4:3 flags. The countries card and mesh card use 4:3 flags. Artist: 35×27 flag on the Now playing photo, flag + country caps line, a new "On air today · Artists from N countries" card (tap → Set list), 45×34 flag on the full-screen photo, a flag column in the Set list, and the flag in the notification artwork and at the Minimal level. Supersedes the "name only" rules of hand-off 56 for Minimal and the notification.
+
+## Start a station, music first (hand-off 72, user 28 Nov)
+Full spec in `design/handoff-72.md`. Replaces Name → Key → Music → Order (hand-offs 59–60) as the main way in: 1 Pick MP3/Opus files → 2 Your sets (list order = running order; tags, artwork, conversion and beats in the background) → 3 Name and colour (suggested from the music and the artwork) → 4 Review and publish → 5 Going on air (countdown, share, backup reminder) → Your station. Opus ≤ 160 kbps is kept as is; everything else is converted to Opus 160 on the phone. The 24-word backup is required before the first publish (user 28 Nov: "mandatory for people starting a station"); Review's button is "Back up 24 words, then publish". The older step screens remain under More options and for editing.
+
+## Backlog and 28 Nov items (hand-off 73)
+Full spec in `design/handoff-73.md`.
+- **Beat counter** shows 3–7 cells with a metre tag, an ODD BAR tag for a single odd bar, and a `4/4?` tag when the metre is unsure. Settings › Screen › Always count in 4 (off by default).
+- **Kept stats:** small unit words and wider middle column, so the figures never wrap.
+- **VISUALS chip** has three states: Ready, Arriving and At the station. Everyone sees it.
+- **In-app QR scanner:** an explainer before the system prompt, torch at night, a Found sheet with the station's four words, Denied and wrong-code states.
+- **Lamppost sticker:** A6 with a 62 mm QR at error correction H. Your station › Share › Print a sticker.
+- **Mesh gossip:**
+  - the count is shown as "≈ N listening · seen from here";
+  - countries are split into LINKED and HEARD, and heard-about peers get a dashed-ring flag;
+  - station heartbeat: on air for 3 min, quiet from 3 to 6 min, then away.
+- **Derived nym and nickname:** the nickname is always in quotes with a SELF-NAMED tag and never shown alone. The Swarm graph shows the derived nym only.
+- **Blossom:**
+  - Your station › Blossom: licence (checkbox, licence, attribution), servers, a manual Push with progress, Check, Push again, Remove, and plain-word errors;
+  - listeners: a dotted "Blossom · domain" fallback source and a "Use Blossom servers" setting, off in Privacy mode.
