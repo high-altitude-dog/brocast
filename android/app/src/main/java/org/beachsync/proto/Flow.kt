@@ -214,6 +214,8 @@ class NtpFitter(private val keepNs: Long = 900_000_000_000L) {
     class Sample(val boot: Long, val off: Long, val bound: Double)
 
     private val list = ArrayList<Sample>()
+    /** Samples in the window, for the event log's detail. */
+    val size get() = list.size
     var lastLine: Line? = null
         private set
 

@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 
 /** Only the LISTENING section for now: the design's other sections have nothing behind them yet. */
 @Composable
-fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, openCalibration: () -> Unit, openSatellites: () -> Unit, openSync: () -> Unit, openBeat: () -> Unit, openStereo: () -> Unit, openData: () -> Unit, openIdentity: (step: Int, role: Int) -> Unit, openKept: () -> Unit, openWhereFrom: () -> Unit, openTestCard: () -> Unit = {}, openNews: () -> Unit = {}) {
+fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, openCalibration: () -> Unit, openSatellites: () -> Unit, openSync: () -> Unit, openBeat: () -> Unit, openStereo: () -> Unit, openData: () -> Unit, openIdentity: (step: Int, role: Int) -> Unit, openKept: () -> Unit, openWhereFrom: () -> Unit, openTestCard: () -> Unit = {}, openRealign: () -> Unit = {}, openNews: () -> Unit = {}) {
     rememberTick(SETTINGS_TICK_MS).value    // the output's name can change during a run
     val s = state.session
     Column(
@@ -101,6 +101,8 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
         }
         BasicText("TIME", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
         InternetTimeCard(state.session?.ntp)
+        // Flowtime realignment (user, 29 Nov): was the Stream gap card on Now playing. Auto or Manual, and the period a gap closes over.
+        Card { NavRow("Flowtime realignment", realignSummary(state), openRealign) }
         // Archive (hand-off 64): only Open Kept for now. In the beta every set is kept, so Keep and Size limit have nothing to set, and there's no Archive screen yet.
         BasicText("ARCHIVE", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
         Card { NavRow("Open Kept", "Every set on this phone · all kept in the beta", openKept) }
@@ -143,6 +145,19 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
 }
 
 private const val SETTINGS_TICK_MS = 1000L
+
+/** One grey line for the Flowtime realignment row: the mode, then the held gap and what is happening to it. */
+private fun realignSummary(state: BenchState): String {
+    val mode = if (state.nudgeMode == org.beachsync.proto.NudgeMode.MANUAL) "Manual" else "Auto"
+    val n = state.session?.nudge ?: return "$mode · closes any gap when flowtime moves"
+    val boot = org.beachsync.proto.Session.nowBoot()
+    val gap = n.gapAt(boot)
+    return when {
+        gap == 0L -> "$mode · in step"
+        n.state.closing -> "$mode · realigning ${org.beachsync.proto.fmtSigned(gap.toDouble())}, ${org.beachsync.proto.fmtDuration(n.secondsLeft(boot) * 1e9)} left"
+        else -> "$mode · ${org.beachsync.proto.gapWord(gap).lowercase()} ${org.beachsync.proto.fmtDuration(gap.toDouble())} · waiting for Go"
+    }
+}
 
 /** A 60 px row that opens another screen: title, one grey line and a chevron. */
 @Composable

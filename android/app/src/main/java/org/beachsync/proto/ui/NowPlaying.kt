@@ -50,6 +50,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -143,7 +144,8 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
         // The Now Playing box (hand-off 54): photo, title, artist with flag (hand-off 56) and set, the Stereo and Kept pills, and the SET LIST button.
         val cardShape = RoundedCornerShape(14.dp)
         Column(Modifier.fillMaxWidth().background(Ink.surface, cardShape).border(Tokens.Stroke.card.dp, Ink.border, cardShape).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            BasicText("NOW PLAYING", style = Tokens.Text.cardLabel.style().copy(fontSize = 10.sp))
+            // The visible "NOW PLAYING" label is gone (user, 29 Nov); screen readers still get the heading.
+            Box(Modifier.size(1.dp).semantics { heading(); contentDescription = "Now playing" })
             Row(Modifier.fillMaxWidth().height(96.dp)) {
                 // The track and artist come from the library file the timeline has at the ear; the station name stands in before that.
                 ArtistThumb(lib, playing?.first, 96.dp, playing?.first?.let { lib.artistOf(it.id)?.second }.orEmpty(), openArtist)
@@ -193,7 +195,7 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
             else -> EventRow(state.eventLog, SECOND_MS, openLog)
         }
         SyncCard(s, boot, lagUncNs, out.kind.label.lowercase(), out.external, openSignals)
-        NudgeRow(state, openNudge, SECOND_MS)
+        // Flowtime realignment (was the Stream gap row) lives in Settings › Time now (user, 29 Nov); the slim bar above BAR · BEAT · BPM shows one in progress.
         mesh?.let { MeshCard(it, openSwarm, lib?.editions?.lastOrNull()?.let { e -> (e.startNs / 1_000_000L) + e.totalSeconds * 1000L }) }
         mesh?.let { ReactionTray(it, state.library) }
         Row(Modifier.fillMaxWidth().height(IntrinsicTile), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

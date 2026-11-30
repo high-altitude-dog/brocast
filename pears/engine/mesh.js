@@ -79,6 +79,11 @@ export class Mesh {
     this.reactSeen = new Map()
     this.reactLast = new Map()
     this.onreaction = null
+    // Reactions carry the sender's wall clock and are refused more than 10 min off ours, so a phone whose own clock is wrong (no network
+    // time) dropped everyone's and had its own dropped (Motorola, 29 Nov). The app sets this to flowtime (NTP) minus the phone's clock.
+    this.clockOffsetMs = 0
+    this.reactDrops = { clock: 0, rate: 0, sig: 0, blocked: 0, bad: 0 }
+    this.ondrop = null // (reason, senderKey8, skewMs) for each refused reaction, for the trace
     this.proofs = new Proofs() // sets that came over HTTP, proved by peers and then served (proofs.js)
     this.swarm.on('connection', (conn) => this._onconnection(conn))
   }
@@ -236,9 +241,9 @@ export class Mesh {
   react (e) {
     if (!Number.isInteger(e) || e < 0 || e > 5) return false
     const k = hex(this.keyPair.publicKey)
-    const t = Date.now()
+    const t = this._now()
     const last = this.reactLast.get(k)
-    if (last && t - last.at < 3000) return false
+    if (last && Math.abs(t - last.at) < 3000) return false // abs: a clock offset that moves back doesn't hold the next one
     this.reactLast.set(k, { at: t, muted: 0 })
     const m = { k, e, t, h: 0, s: hex(crypto.sign(reactBody(k, e, t), this.keyPair.secretKey)) }
     this.reactSeen.set(k + ':' + t, t)
@@ -247,19 +252,31 @@ export class Mesh {
     return true
   }
 
+  /** Wall-clock ms corrected by the app's flowtime offset (clockOffsetMs). */
+  _now () { return Date.now() + this.clockOffsetMs }
+
+  /** The app's flowtime minus the phone's clock, in ms (0 until flowtime is ready). */
+  setClockOffset (ms) { if (Number.isFinite(ms) && Math.abs(ms) < 366 * 86400000) this.clockOffsetMs = Math.round(ms) }
+
+  _drop (reason, m, skew = null) {
+    this.reactDrops[reason]++
+    if (this.ondrop) { try { this.ondrop(reason, typeof m?.k === 'string' ? m.k.slice(0, 8) : null, skew) } catch {} }
+  }
+
   _reaction (m, from) {
-    const t = Date.now()
-    if (!m || typeof m.k !== 'string' || !/^[0-9a-f]{64}$/.test(m.k) || !Number.isInteger(m.e) || m.e < 0 || m.e > 5) return
-    if (!Number.isFinite(m.t) || Math.abs(t - m.t) > 600000 || !Number.isInteger(m.h) || m.h < 0 || m.h > 3) return
+    const t = this._now()
+    if (!m || typeof m.k !== 'string' || !/^[0-9a-f]{64}$/.test(m.k) || !Number.isInteger(m.e) || m.e < 0 || m.e > 5) return this._drop('bad', m)
+    if (!Number.isFinite(m.t) || !Number.isInteger(m.h) || m.h < 0 || m.h > 3) return this._drop('bad', m)
+    if (Math.abs(t - m.t) > 600000) return this._drop('clock', m, t - m.t)
     const id = m.k + ':' + m.t
     if (this.reactSeen.has(id)) return
     if (this.reactSeen.size > 4000) for (const [x, at] of this.reactSeen) if (t - at > 120000) this.reactSeen.delete(x)
     this.reactSeen.set(id, t)
-    if (this.blocked.has(m.k)) return
+    if (this.blocked.has(m.k)) return this._drop('blocked', m)
     const last = this.reactLast.get(m.k)
-    if (last && last.muted > t) return
-    if (last && m.t - last.sent < 2800) { last.muted = t + 60000; return }
-    try { if (!crypto.verify(reactBody(m.k, m.e, m.t), b4a.from(String(m.s), 'hex'), b4a.from(m.k, 'hex'))) return } catch { return }
+    if (last && last.muted > t) return this._drop('rate', m)
+    if (last && Math.abs(m.t - last.sent) < 2800) { last.muted = t + 60000; return this._drop('rate', m) }
+    try { if (!crypto.verify(reactBody(m.k, m.e, m.t), b4a.from(String(m.s), 'hex'), b4a.from(m.k, 'hex'))) return this._drop('sig', m) } catch { return this._drop('sig', m) }
     this.reactLast.set(m.k, { at: t, sent: m.t, muted: 0 })
     if (this.reactLast.size > 4000) for (const [x, v] of this.reactLast) if (t - v.at > 120000) this.reactLast.delete(x)
     if (this.onreaction) this.onreaction(m.k, m.e, false)

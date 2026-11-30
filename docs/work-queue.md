@@ -39,6 +39,10 @@ Parked behind the critical path: the 15 Nov list below, Android NTP rules and ve
 14. **h74 Share (29 Nov, needs `web.player.url` in local.properties):** button right of Archive fits on the Galaxy A16; preview, Copy, Share… and QR open the web player on the station.
 15. **h74 Ticks on (29 Nov, sound: Go + 10 s countdown):** 2 kHz ticks land on beat 1; a set with no beat data gives "NO BEAT DATA · NO TICKS" and silence; music returns after the card closes.
 16. **Sticker (29 Nov):** print or show `sticker-a6.pdf` from a station run; the phone's in-app scan joins the station.
+17. **Beat counter starts when heard (29 Nov, sound: Go + 10 s countdown):** speaker then Bluetooth; counter shows "—" until music is heard, first lit beat matches the kick, idle on mute and back on unmute; BAR · BEAT · BPM line above a shorter card; no visible "Now Playing" text, TalkBack reads the heading.
+18. **Verbose event log + log timeline (29 Nov, sound: Go + 10 s countdown):** play with satellites on for 15 min, unplug/replug headphones once; Event log shows NTP rounds, satellite fix, tightened, route change and resample entries with detail lines; timeline ticks 1 s to 1 h with shapes + legend; events.csv has kind and detail columns.
+19. **Flowtime realignment (29 Nov, sound: Go + 10 s countdown):** Settings › Time › Flowtime realignment opens; no Stream gap row on Now playing; in Manual, wait for a gap, press Go: slim bar above BAR · BEAT · BPM shows "Realigning ±x ms" and empties with no layout jump.
+20. **Motorola reactions (29 Nov):** cause confirmed: the Motorola clock is 3571 s (~1 h) ahead of the laptop, so reactions were dropped (>10 min skew). After install, reactions pass both ways Motorola ↔ Pixel/Galaxy once flowtime is ready; logcat has no `reaction dropped ... clock` lines.
 
 ## Next session (user, 15 Nov)
 

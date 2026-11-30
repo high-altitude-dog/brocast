@@ -44,6 +44,8 @@ class NtpClient(private val log: CsvLog?) : Thread("ntp") {
         return jumped || (sinceMs > 60_000L && FlowTime.chosen != Source.GPS && (n == null || n.errAt(SystemClock.elapsedRealtimeNanos()) > 5e6))
     }
     @Volatile var lastError: String? = null
+    /** The last good round, whole, for the event log. Replaced, never changed. */
+    @Volatile var lastRound: NtpRoundInfo? = null
     private val fitter = NtpFitter(FIT_KEEP_NS)
     private val rnd = SecureRandom()
     private val candidates = NtpServers.candidates()
@@ -118,6 +120,8 @@ class NtpClient(private val log: CsvLog?) : Thread("ntp") {
         val mid = bootRef + (res.sample.t * 1e9).roundToLong()
         val off = base + (res.sample.off * 1e9).roundToLong()
         val bound = res.sample.bound * 1e9
+        val prev = FlowTime.ntp
+        val residual = if (prev != null) (off - (prev.utcAt(mid) - mid)).toDouble() else Double.NaN
         FlowTime.ntp = fitter.add(NtpFitter.Sample(mid, off, bound))
         val g = FlowTime.gps
         minusGpsUs = if (g != null) (off - (g.utcAt(mid) - mid)) / 1e3 else Double.NaN
@@ -125,6 +129,8 @@ class NtpClient(private val log: CsvLog?) : Thread("ntp") {
         val nearest = kept.minBy { it.rtt }
         host = nearest.host; stratum = nearest.stratum; refId = nearest.refId
         rttMs = nearest.rtt / 1e6; boundMs = bound / 1e6; samples++
+        lastRound = NtpRoundInfo(samples, servers.size, fresh.size, res.used, res.of, res.method, bound, residual,
+            (best.maxOf { it.off } - best.minOf { it.off }).toDouble(), nearest.host, nearest.stratum, nearest.refId, nearest.rtt, fitter.size)
         lastRoundWallMs = System.currentTimeMillis(); lastRoundBootMs = SystemClock.elapsedRealtime(); lastUsed = res.used
         synchronized(roundList) { roundList.add(listOf(lastRoundWallMs.toDouble(), res.used.toDouble(), res.of.toDouble(), bound / 1e6)); while (roundList.size > 6) roundList.removeAt(0) }
         log?.row(mid, off, nearest.rtt, bound.roundToLong(), nearest.stratum, nearest.refId, "${nearest.host} (${res.used} of ${res.of}, ${res.method})", minusGpsUs)

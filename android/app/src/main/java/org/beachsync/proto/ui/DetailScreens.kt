@@ -93,7 +93,6 @@ import kotlin.math.log2
 import kotlin.math.pow
 
 private const val SCREEN_TICK_MS = 1000L
-private const val TIMELINE_NS = 15 * 60 * 1_000_000_000L
 private const val SAFETY_LIMIT_US = 50_000.0    // 50 ms, from the badge rules in design/ui-spec.md
 
 /** The back arrow and title every detail screen shares, with room for one icon button. */
@@ -136,7 +135,7 @@ fun EventLogScreen(state: BenchState, lane: Lane?, back: () -> Unit) {
             Canvas(
                 Modifier.size(Tokens.Space.touchTarget.dp).border(Tokens.Stroke.card.dp, Ink.border, RoundedCornerShape(Tokens.Radius.control.dp))
                     .clickable(role = Role.Button) {
-                        clipboard.setText(AnnotatedString(all.joinToString("\n") { "${eventTime(it)} ${it.lane.name} ${it.text}" }))
+                        clipboard.setText(AnnotatedString(all.joinToString("\n") { "${eventTime(it)} ${it.kind.glyph} ${it.kind.label.uppercase()} [${it.lane.name}] ${it.text}" + if (it.detail.isNotEmpty()) "\n    ${it.detail}" else "" }))
                     }.padding(14.dp).semantics { contentDescription = "Copy the log" },
             ) {
                 val w = size.width
@@ -157,8 +156,16 @@ fun EventLogScreen(state: BenchState, lane: Lane?, back: () -> Unit) {
             for (e in shown) {
                 Row {
                     BasicText(eventTime(e), Modifier.width(64.dp), Tokens.Text.valueSmall.style(Ink.muted))
-                    BasicText("${e.lane.mark()} ${e.lane.name}", Modifier.width(72.dp), Tokens.Text.valueSmall.style(e.lane.color()).copy(fontSize = 10.sp, letterSpacing = 1.sp))
-                    BasicText(e.text, Modifier.weight(1f), Tokens.Text.body.style())
+                    Row(Modifier.width(80.dp), verticalAlignment = Alignment.CenterVertically) {
+                        KindMark(e.kind, e.markColor(), 10.dp)
+                        Spacer(Modifier.width(4.dp))
+                        BasicText(e.kind.label.uppercase(), style = Tokens.Text.valueSmall.style(e.markColor()).copy(fontSize = 10.sp, letterSpacing = 1.sp))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        BasicText(e.text, style = Tokens.Text.body.style())
+                        // How it happened, for developers: sources, figures, thresholds and what was applied.
+                        if (e.detail.isNotEmpty()) BasicText(e.detail, Modifier.padding(top = 2.dp, bottom = 6.dp), Tokens.Text.valueSmall.style(Ink.textSecondary).copy(fontSize = 10.sp, lineHeight = 13.sp))
+                    }
                 }
             }
         }
@@ -182,47 +189,77 @@ private fun Chip(label: String, on: Boolean, lane: Lane?, onClick: () -> Unit) {
     }
 }
 
-/** The design's marks for the last 15 minutes. Its error trace, tapping and pinching need history the app doesn't keep yet. */
+/**
+ * The run's events on a logarithmic time axis (user, 29 Nov): now on the right, 1 h on the left, so the last seconds spread out and
+ * older events crowd together. Ticks at 1 s, 10 s, 1 min, 10 min and 1 h; anything older sits on the left edge. One row per lane;
+ * each kind of event has its own shape (the legend below), so the type reads without colour.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun Timeline(events: List<org.beachsync.proto.Event>, boot: Long) {
     Card {
-        BasicText("TIMELINE · 15 MIN", style = Tokens.Text.cardLabel.style())
+        BasicText("TIMELINE · LOG TIME · 1 S TO 1 H", style = Tokens.Text.cardLabel.style())
         Row {
             Column(Modifier.width(62.dp)) {
                 for (l in Lane.entries) Box(Modifier.height(22.dp), Alignment.CenterStart) {
                     BasicText(l.name, style = Tokens.Text.valueSmall.style(l.color()).copy(fontSize = 10.sp, letterSpacing = 1.sp))
                 }
+                Spacer(Modifier.height(16.dp))
             }
-            Canvas(Modifier.weight(1f).height(88.dp)) {
-                val row = size.height / Lane.entries.size
-                Lane.entries.forEachIndexed { i, _ ->
+            val labelColor = Ink.muted.toArgb()
+            Canvas(Modifier.weight(1f).height(104.dp).semantics { contentDescription = "Event timeline, logarithmic time, newest on the right" }) {
+                val lanes = Lane.entries.size
+                val plotH = size.height - 16.dp.toPx()
+                val row = plotH / lanes
+                for (i in 0 until lanes) {
                     val y = row * (i + 0.5f)
                     drawLine(Ink.track, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
                 }
-                val r = 4.dp.toPx()
-                for (e in events) {
-                    val age = boot - e.boot
-                    if (age < 0 || age > TIMELINE_NS) continue
-                    val at = Offset(size.width * (1f - age.toFloat() / TIMELINE_NS), row * (e.lane.ordinal + 0.5f))
-                    laneMark(e.lane, at, r)
+                val paint = Paint().apply { isAntiAlias = true; color = labelColor; textSize = 9.sp.toPx(); textAlign = Paint.Align.CENTER }
+                for ((ns, label) in TIMELINE_TICKS) {
+                    val x = size.width * (1f - logAge(ns))
+                    drawLine(Ink.grid, Offset(x, 0f), Offset(x, plotH), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 4f)))
+                    paint.textAlign = when { x < 12.dp.toPx() -> Paint.Align.LEFT; x > size.width - 12.dp.toPx() -> Paint.Align.RIGHT; else -> Paint.Align.CENTER }
+                    drawIntoCanvas { it.nativeCanvas.drawText(label, x, size.height - 3.dp.toPx(), paint) }
                 }
+                val r = 4.dp.toPx()
+                // Oldest first, so the newest mark is drawn on top where several meet.
+                for (i in events.indices.reversed()) {
+                    val e = events[i]
+                    val age = boot - e.boot
+                    if (age < 0) continue
+                    val x = (size.width * (1f - logAge(age))).coerceIn(r, size.width - r)
+                    kindShape(e.kind, Offset(x, row * (e.lane.ordinal + 0.5f)), r, e.markColor())
+                }
+            }
+        }
+        // The legend: every kind's shape, so the timeline reads in greyscale too.
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.fillMaxWidth().padding(top = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            for (k in org.beachsync.proto.Kind.entries) Row(verticalAlignment = Alignment.CenterVertically) {
+                KindMark(k, if (k == org.beachsync.proto.Kind.ERROR) Ink.danger else Ink.textSecondary, 10.dp)
+                Spacer(Modifier.width(4.dp))
+                BasicText(k.label, style = Tokens.Text.small.style(Ink.textSecondary))
             }
         }
     }
 }
 
-/** Marks, not only colours, tell the lanes apart. */
-private fun DrawScope.laneMark(lane: Lane, at: Offset, r: Float) {
-    val c = lane.color()
-    when (lane) {
-        Lane.CLOCK -> drawCircle(c, r, at)
-        Lane.AUDIO -> drawRect(c, Offset(at.x - r, at.y - r), Size(r * 2, r * 2))
-        Lane.NET -> drawPath(Path().apply { moveTo(at.x, at.y - r); lineTo(at.x + r, at.y + r); lineTo(at.x - r, at.y + r); close() }, c)
-        Lane.OUTPUT -> drawCircle(c, r, at, style = Stroke(1.5.dp.toPx()))
-    }
+/** Where an age falls on the timeline: 0 at 1 s or less (the right edge), 1 at 1 h or more (the left edge). */
+private fun logAge(ageNs: Long): Float {
+    val s = (ageNs / 1e9).coerceIn(TIMELINE_MIN_S, TIMELINE_MAX_S)
+    return (log10(s / TIMELINE_MIN_S) / log10(TIMELINE_MAX_S / TIMELINE_MIN_S)).toFloat()
 }
 
-// ---- Stream gap ----
+private const val TIMELINE_MIN_S = 1.0
+private const val TIMELINE_MAX_S = 3600.0
+private val TIMELINE_TICKS = listOf(
+    1_000_000_000L to "1 s", 10_000_000_000L to "10 s", 60_000_000_000L to "1 m", 600_000_000_000L to "10 m", 3_600_000_000_000L to "1 h",
+)
+
+// ---- Flowtime realignment (was "Stream gap"; user, 29 Nov: now opened from Settings › Time) ----
 
 private fun periodToProgress(s: Double) = (ln(s / NudgeControl.MIN_PERIOD_S) / ln(NudgeControl.MAX_PERIOD_S / NudgeControl.MIN_PERIOD_S)).toFloat()
 
@@ -239,7 +276,7 @@ fun StreamGapScreen(state: BenchState, actions: BenchActions, back: () -> Unit) 
     val period = if (n != null && gap != 0L) n.effectivePeriodS(abs(gap)) else state.nudgePeriodS ?: NudgeControl.RECOMMENDED_S
     val rate = if (closing) n.state.rate else if (gap != 0L) gap / (period * 1e9) else 0.0   // signed: positive speeds the audio up
     Screen {
-        ScreenHeader("Stream gap", back)
+        ScreenHeader("Flowtime realignment", back)
         Card {
             BasicText("HELD GAP", style = Tokens.Text.cardLabel.style())
             BasicText(if (gap == 0L) "In step" else fmtDuration(gap.toDouble()), style = Tokens.Text.hero.style())

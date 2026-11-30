@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -51,7 +52,15 @@ fun BeatCounter(state: BenchState, open: () -> Unit) {
     val (item, block) = segmentAt(lib.editions, n) ?: return
     val grid = lib.beats(item.id)
     val sample = block * 48000.0 + (pos - n * 48000.0)
-    val p = grid?.at(sample)
+    val raw = grid?.at(sample)
+    // Idle until the music is heard (user, 29 Nov): the audio thread publishes the ear time of the first audible frame of this stretch of
+    // sound ([org.beachsync.proto.Playout.heardFromBoot]); read the end first, then the start (the order the audio thread writes them).
+    // Also idle before the grid's first beat (a silent or beatless intro, bar < 0).
+    val lastHeard = s.play.lastHeardBoot
+    val heardFrom = s.play.heardFromBoot
+    val heard = frame >= heardFrom && frame - lastHeard <= org.beachsync.proto.Playout.HEARD_GAP_NS
+    val idle = !heard || (raw != null && raw.bar < 0)
+    val p = if (idle) null else raw
     // Mark bar 1 (user, 15 Nov): press and hold the card, then tap 8 times, once on each bar's first beat. Each tap snaps to the nearest
     // beat; if at least 6 land on the same beat of the grid's bar, one bar apart, that beat becomes bar 1 from the last change in the music
     // to the next. 8 taps that agree can't come from a pocket.
@@ -89,28 +98,38 @@ fun BeatCounter(state: BenchState, open: () -> Unit) {
     val flash = ScreenPrefs.flashBar && p != null && p.beatInBar == 0 && p.sinceBeatSamples < 0.12 * 48000   // a setting, off by default (hand-offs 27, 29)
     val shape = RoundedCornerShape(Tokens.Radius.card.dp)
     val working = SetBeatAnalyser.current()?.working?.takeIf { it.first == item.title }?.second ?: 0
-    // Full width (hand-off 43): BAR and BPM on a line above, the four cells across the whole card.
+    // Full width (hand-off 43): the four cells across the whole card. Bar, beat and BPM sit on one compact line above the card
+    // (user, 29 Nov), so the card is shorter. Idle shows dimmed dashes.
+    val dim = if (idle && grid != null) Ink.muted else Ink.text
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    RealignBar(s, frame)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
+        // For two bars after the bar start moved (a DJ mixed the next record in off the bar), the label says so, in accent.
+        BasicText(if (grid == null) "BEATS" else if (p?.realigned == true) "BAR ↻" else "BAR", style = Tokens.Text.cardLabel.style(if (p?.realigned == true) Ink.accent else Ink.textSecondary).copy(fontSize = 9.5.sp))
+        Spacer(Modifier.width(6.dp))
+        BasicText(if (grid == null) "$working%" else p?.let { "${it.bar + 1}" } ?: "—", style = Tokens.Text.value.style(dim).copy(fontSize = 14.sp))
+        if (grid != null) {
+            Spacer(Modifier.width(14.dp))
+            BasicText("BEAT", style = Tokens.Text.cardLabel.style(Ink.textSecondary).copy(fontSize = 9.5.sp))
+            Spacer(Modifier.width(6.dp))
+            BasicText(p?.let { "${it.beatInBar + 1}" } ?: "—", style = Tokens.Text.value.style(dim).copy(fontSize = 14.sp))
+        }
+        Spacer(Modifier.weight(1f))
+        if (p == null) BasicText(if (grid == null) "working them out" else if (idle) "starts when you hear the music" else "no steady beat", style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 11.sp))
+        else {
+            BasicText("BPM", style = Tokens.Text.cardLabel.style().copy(fontSize = 9.5.sp))
+            Spacer(Modifier.width(6.dp))
+            BasicText("$bpm", style = Tokens.Text.value.style(if (p.bar == seen.accentBar) Ink.accent else Ink.text).copy(fontSize = 14.sp))
+        }
+    }
     Column(
         Modifier.fillMaxWidth().background(Ink.surface, shape)
             .border(if (flash || p?.realigned == true) 2.dp else Tokens.Stroke.card.dp, if (flash || p?.realigned == true) Ink.accent else Ink.border, shape)
             .pointerInput(item.id) { detectTapGestures(onLongPress = { if (lib.beats(item.id) != null) { mark.menu = true; mark.on = false; mark.taps = emptyList(); mark.note = null } }, onTap = { if (mark.on) tap() else mark.note = "Press and hold to report a wrong beat. Buffer is on the AHEAD tile" to android.os.SystemClock.uptimeMillis() }) }
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-            .semantics { contentDescription = if (p != null) "Bar ${p.bar + 1}, beat ${p.beatInBar + 1}, $bpm beats per minute. Press and hold to report a wrong beat." else if (grid == null) "Working out the beats, $working percent" else "No steady beat" },
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .semantics { contentDescription = if (idle && grid != null) "Beat counter waiting for the music to be heard" else if (p != null) "Bar ${p.bar + 1}, beat ${p.beatInBar + 1}, $bpm beats per minute. Press and hold to report a wrong beat." else if (grid == null) "Working out the beats, $working percent" else "No steady beat" },
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            // For two bars after the bar start moved (a DJ mixed the next record in off the bar), the label says so, in accent.
-            BasicText(if (grid == null) "BEATS" else if (p?.realigned == true) "BAR ↻" else "BAR", style = Tokens.Text.cardLabel.style(if (p?.realigned == true) Ink.accent else Ink.textSecondary).copy(fontSize = 9.5.sp))
-            Spacer(Modifier.width(8.dp))
-            BasicText(if (grid == null) "$working%" else p?.let { "${it.bar + 1}" } ?: "—", style = Tokens.Text.value.style().copy(fontSize = 14.sp))
-            Spacer(Modifier.weight(1f))
-            if (p == null) BasicText(if (grid == null) "working them out" else "no steady beat", style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 11.sp))
-            else {
-                BasicText("BPM", style = Tokens.Text.cardLabel.style().copy(fontSize = 9.5.sp))
-                Spacer(Modifier.width(8.dp))
-                BasicText("$bpm", style = Tokens.Text.value.style(if (p.bar == seen.accentBar) Ink.accent else Ink.text).copy(fontSize = 14.sp))
-            }
-        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             for (i in 0..3) BeatCell(i, p, Modifier.weight(if (i == 0) 1.35f else 1f))
         }
@@ -142,6 +161,7 @@ fun BeatCounter(state: BenchState, open: () -> Unit) {
         } else mark.note?.takeIf { nowMs - it.second < 8000 }?.let { BasicText(it.first, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 12.sp)) }
             ?: BasicText("Beat wrong? Press and hold here", style = Tokens.Text.small.style(Ink.muted).copy(fontSize = 11.sp))
     }
+    }
 }
 
 private const val MARK_TAPS = 4
@@ -152,7 +172,7 @@ private fun BeatCell(i: Int, p: org.beachsync.proto.SetBeats.Pos?, modifier: Mod
     val played = p != null && i < p.beatInBar
     val r = 7.dp
     Box(
-        modifier.height(44.dp).drawBehind {
+        modifier.height(34.dp).drawBehind {
             val cr = CornerRadius(r.toPx())
             when {
                 p == null -> drawRoundRect(Ink.faint, cornerRadius = cr, style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
@@ -184,3 +204,34 @@ internal fun beatHere(state: BenchState, utc: Long): BeatHere? {
     val grid = lib.beats(item.id)
     return BeatHere(grid?.at(block * 48000.0 + (pos - n * 48000.0)), grid != null)
 }
+
+/**
+ * Flowtime realignment in progress (user, 29 Nov): a slim bar above BAR · BEAT · BPM while a held gap closes, i.e. while
+ * [org.beachsync.proto.NudgeControl] slews the stream back onto flowtime by resampling. It reads the one volatile, immutable
+ * [org.beachsync.proto.NudgeState] the audio thread also reads; its methods don't allocate. The bar empties as the gap closes.
+ * The row's height is always reserved, so nothing below moves when it appears; a paused or zero gap leaves it blank.
+ */
+@Composable
+private fun RealignBar(s: Session, frame: Long) {
+    val st = s.nudge.state
+    val held = st.heldAt(frame)
+    val active = st.closing && held != 0L && st.held0 != 0L
+    val left = if (active) (abs(held).toDouble() / abs(st.held0).toDouble()).toFloat().coerceIn(0f, 1f) else 0f
+    val caption = if (active) "Realigning " + org.beachsync.proto.fmtSigned(held.toDouble()) else ""
+    Row(
+        Modifier.fillMaxWidth().height(REALIGN_ROW_DP.dp).padding(horizontal = 4.dp)
+            .then(if (active) Modifier.semantics { contentDescription = "Flowtime realignment in progress, ${org.beachsync.proto.fmtDuration(abs(held).toDouble())} left to correct" } else Modifier.clearAndSetSemantics {}),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (!active) return@Row
+        BasicText(caption, style = Tokens.Text.small.style(Ink.accent).copy(fontSize = 10.sp), maxLines = 1)
+        Spacer(Modifier.width(8.dp))
+        Canvas(Modifier.weight(1f).height(3.dp)) {
+            val y = size.height / 2
+            drawLine(Ink.track, Offset(0f, y), Offset(size.width, y), size.height, StrokeCap.Round)
+            if (left > 0f) drawLine(Ink.accent, Offset(0f, y), Offset(size.width * left, y), size.height, StrokeCap.Round)
+        }
+    }
+}
+
+private const val REALIGN_ROW_DP = 14

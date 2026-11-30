@@ -13,11 +13,24 @@ interface BlockSupply {
     fun opus(n: Long): ByteArray
     /** True at the first block of a file: there's nothing before it for the decoder to settle on. */
     fun startsFile(n: Long): Boolean
+    /** Where the last block came from ("file", "mesh", "HTTP", "silence"), for the event log. Written on the stream thread only. */
+    val counts: BlockCounts get() = BlockCounts.NONE
+}
+
+/** How many blocks came from each place. Counters only: bumped on the stream thread, read by the event thread. */
+class BlockCounts {
+    @Volatile var last: String? = null
+    @Volatile var file = 0
+    @Volatile var mesh = 0
+    @Volatile var http = 0
+    @Volatile var silent = 0
+    companion object { val NONE = BlockCounts() }
 }
 
 class HttpSupply(private val baseUrl: String) : BlockSupply {
+    override val counts = BlockCounts()
     override fun manifest() = get("/manifest.json")
-    override fun opus(n: Long) = get("/seg/$n.opus")
+    override fun opus(n: Long) = get("/seg/$n.opus").also { counts.http++; counts.last = "HTTP" }
     override fun startsFile(n: Long) = false
 
     fun get(path: String): ByteArray {
@@ -52,6 +65,8 @@ class StreamClient(private val supply: BlockSupply, private val lagNs: Long) : T
     @Volatile var buffered = 0
     @Volatile var serverMinusFlowMs = Double.NaN
     @Volatile var fetchMs = Double.NaN
+    /** Where the blocks came from, for the event log. */
+    val blockCounts get() = supply.counts
     private var fetchEstNs = 300_000_000L   // how long a segment takes to arrive; used only on this thread
 
     override fun segment(n: Long): ShortArray? {

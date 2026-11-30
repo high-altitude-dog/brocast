@@ -16,6 +16,8 @@ class Settings(
     val url: String, val stream: Boolean, val policy: Policy, val pitchHz: Double, val lagMs: Double, val channel: Int,
     val nudgeMode: NudgeMode, val nudgePeriodS: Double?, val tickPattern: Int = Renderer.PATTERN_OFF,
     val soloSlot: Int = 0, val soloCount: Int = 0, val library: Boolean = false,
+    /** Where [lagMs] came from ("table", "earcup", "adjusted by ear", "typed" ...) and its ±, NaN if not known. For the event log. */
+    val lagSource: String = "typed", val lagPlusMinusMs: Double = Double.NaN,
 )
 
 /** A run of text in the status grid. Live numbers are [mono], so their digits don't jitter as they update. */
@@ -39,11 +41,11 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
     val ntp = NtpClient(ntpLog)
     val stream = if (s.stream) StreamClient(if (s.library) LocalSupply(LibraryStore.get(ctx)) else HttpSupply(s.url), lagNs) else null
     val renderer = Renderer(s.pitchHz, stream, s.channel, s.tickPattern, s.soloSlot, s.soloCount)
-    val nudge = NudgeControl(s.nudgeMode, s.nudgePeriodS) { note(Lane.AUDIO, it) }
+    val nudge = NudgeControl(s.nudgeMode, s.nudgePeriodS) { note(Lane.AUDIO, it, Kind.SYNC, nudgeDetail()) }
     val play = Playout(renderer, stream, lagNs, nudge)
     val folder: String = dir.absolutePath
-    private val eventCsv = CsvLog(File(dir, "$name-events.csv"), "boot_ns,flow_utc_ns,lane,text")
-    val events = EventLog { e -> eventCsv.row(e.boot, e.utc, e.lane, "\"" + e.text.replace("\"", "\"\"") + "\"") }
+    private val eventCsv = CsvLog(File(dir, "$name-events.csv"), "boot_ns,flow_utc_ns,lane,kind,text,detail")
+    val events = EventLog { e -> eventCsv.row(e.boot, e.utc, e.lane, e.kind, quote(e.text), quote(e.detail)) }
     private val detector = EventDetector()
     @Volatile private var watching = true
 
@@ -70,7 +72,10 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
     fun start() {
         FlowTime.beginRun(s.policy)   // fits already running stay, so Play never leaves flowtime without a source
         File(dir, "$name-info.txt").writeText(info())
-        note(Lane.CLOCK, "Run started: time source setting ${s.policy}, satellites ${if (satellitesOn) "on" else "off"}")
+        note(Lane.CLOCK, "Run started: time source setting ${s.policy}, satellites ${if (satellitesOn) "on" else "off"}", Kind.YOU,
+            "${Build.MANUFACTURER} ${Build.MODEL}, API ${Build.VERSION.SDK_INT}; GNSS chip ${gps.chip}, raw clocks ${gps.reportsRaw}; " +
+                "NTP: stratum 1 only, nearest first, clock filter then Marzullo intersection (IQR mean when no majority), every ${NtpSettings.intervalMin} min after a 4-round burst; " +
+                "${info().lineSequence().first { it.startsWith("mode:") }}; ${outputDetail(outputInfo(), null)}")
         if (satellitesOn) gps.start()
         ntp.start()
         stream?.start()
@@ -94,7 +99,7 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
         watching = false
         control.interrupt(); control.join(500)
         watcher.interrupt(); watcher.join(500)
-        note(Lane.CLOCK, "Run stopped")
+        note(Lane.CLOCK, "Run stopped", Kind.YOU, "underruns ${play.underruns}, jumps ${renderer.jumps}, missing frames ${renderer.missingFrames}, source switches ${FlowTime.switches}, NTP rounds ${ntp.samples}")
         statusLog.close(); gpsLog.close(); ntpLog.close(); eventCsv.close()
     }
 
@@ -105,7 +110,8 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
     fun setSatellites(on: Boolean) {
         if (on == gps.active) return
         if (on) gps.start() else gps.stop()
-        note(Lane.CLOCK, "Satellites turned ${if (on) "on" else "off"} by you")
+        note(Lane.CLOCK, "Satellites turned ${if (on) "on" else "off"} by you", Kind.YOU,
+            if (on) "GNSS measurements + status registered; a fresh GPS fit starts, the last one runs as holdover meanwhile" else "GNSS unregistered; FlowTime keeps the last GPS fit as holdover: ${fitDetail(FlowTime.gps, nowBoot())}")
     }
 
     /**
@@ -114,7 +120,8 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
      */
     fun setDiagnosticOffsetMs(ms: Double) {
         play.extraLagNs = keptNs + Math.round(ms * 1e6)
-        note(Lane.AUDIO, if (ms == 0.0) "Diagnostic audio offset cleared" else "Diagnostic audio offset set to %+.0f ms (%s)".format(java.util.Locale.ROOT, ms, if (ms > 0) "plays earlier" else "plays later"))
+        note(Lane.AUDIO, if (ms == 0.0) "Diagnostic audio offset cleared" else "Diagnostic audio offset set to %+.0f ms (%s)".format(java.util.Locale.ROOT, ms, if (ms > 0) "plays earlier" else "plays later"),
+            Kind.YOU, "extraLagNs = by-ear ${keptNs / 1e6} ms + diagnostic $ms ms, read by the audio thread on its next 5 ms chunk. ${outputDetail(outputInfo(), outputName())}")
     }
     val diagnosticOffsetMs get() = (play.extraLagNs - keptNs) / 1e6
 
@@ -124,7 +131,7 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
     /** The diagnostic offset becomes kept lag. The audio thread's value doesn't change, so the sound doesn't move. */
     fun keepDiagnostic() {
         keptNs = play.extraLagNs
-        note(Lane.AUDIO, "Lag adjusted by ear: the audio offset is kept as calibration")
+        note(Lane.AUDIO, "Lag adjusted by ear: the audio offset is kept as calibration", Kind.YOU, outputDetail(outputInfo(), outputName()))
     }
 
     /** Kept lag added after the diagnostic offset was already removed (the Sync view's Keep-it toast), so the sound goes back to where it was nudged. */
@@ -132,16 +139,47 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
         val diag = play.extraLagNs - keptNs
         keptNs += Math.round(ms * 1e6)
         play.extraLagNs = keptNs + diag
-        note(Lane.AUDIO, "Lag adjusted by ear: %+.0f ms kept as calibration".format(java.util.Locale.ROOT, ms))
+        note(Lane.AUDIO, "Lag adjusted by ear: %+.0f ms kept as calibration".format(java.util.Locale.ROOT, ms), Kind.YOU, outputDetail(outputInfo(), outputName()))
     }
     val lagInUseMs get() = s.lagMs + keptNs / 1e6
 
     /** From the UI thread: the channel chip's change, for the event log. */
-    fun logChannel(text: String) = note(Lane.AUDIO, text)
+    fun logChannel(text: String) = note(Lane.AUDIO, text, Kind.YOU, "Renderer channel map ${channelName()}: the next 5 ms chunk crossfades from the old L/R mapping to the new one")
 
-    private fun note(lane: Lane, text: String) {
+    private fun note(lane: Lane, text: String, kind: Kind = Kind.of(lane), detail: String = "") {
         val boot = nowBoot()
-        events.add(Event(boot, FlowTime.fit()?.utcAt(boot), lane, text))
+        events.add(Event(boot, FlowTime.fit()?.utcAt(boot), lane, text, detail, kind))
+    }
+
+    /** The nudge's state, for its own lines. Runs on the control thread, inside NudgeControl's lock. */
+    private fun nudgeDetail(): String {
+        val boot = nowBoot()
+        val st = nudge.state
+        return "Nudge ${nudge.mode}: fit change ≤ 0.1 ms is absorbed by the renderer; above 20 ms Auto steps; between, slew by resampling at |gap| / period " +
+            "(capped 900 ppm); held gap now ${fmtSigned(st.heldAt(boot).toDouble())}, rate %+.1f ppm; renderer at %+.1f ppm, position error %s. Clock: %s".format(
+                Locale.ROOT, st.rateAt(boot) * 1e6, (renderer.ratio - 1) * 1e6, fmtSigned(renderer.posErrUs * 1e3), fitDetail(FlowTime.fit(), boot))
+    }
+
+    private fun outputInfo() = OutputInfo(
+        s.lagMs, s.lagPlusMinusMs, s.lagSource, keptNs / 1e6, diagnosticOffsetMs, play.aheadMs, play.stampDevUs,
+        try { play.track?.bufferSizeInFrames ?: 0 } catch (_: Exception) { 0 },
+    )
+
+    private fun gpsInfo(): GpsInfo {
+        val g = gps
+        val sats = g.sats
+        val by = sats.filter { it.used }.groupingBy { it.letter }.eachCount().entries.sortedByDescending { it.value }.joinToString(" ") { "${it.key}${it.value}" }
+        return GpsInfo(g.used, g.seen, g.gold, g.rmsNs, g.biasUncNs, g.erUncNs, g.fitN, g.rejected, g.resets, g.deliveryMs, g.chip, by,
+            sats.maxOfOrNull { it.cn0DbHz } ?: 0f, g.accuracyM)
+    }
+
+    private fun audioInfo(boot: Long): AudioInfo {
+        val st = stream
+        val c = st?.blockCounts
+        val held = nudge.state
+        return AudioInfo((renderer.ratio - 1) * 1e6, renderer.posErrUs, held.heldAt(boot), held.rateAt(boot) * 1e6, nudge.mode.name,
+            st?.manifest?.source?.ifEmpty { null }, c?.last, c?.file ?: 0, c?.mesh ?: 0, c?.http ?: 0, c?.silent ?: 0,
+            st?.buffered ?: 0, st?.fetchMs ?: Double.NaN, st?.manifest?.dMs ?: 0L)
     }
 
     /** Runs on the watcher thread only. It reads the counters the status grid already shows. */
@@ -158,6 +196,8 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
                 if (g != null && n != null) (n.utcAt(boot) - g.utcAt(boot)).toDouble() else Double.NaN
             },
             ntpErrNs = FlowTime.ntp?.errAt(boot) ?: Double.NaN,
+            gpsFit = FlowTime.gps, ntpFit = FlowTime.ntp, policy = FlowTime.policy, switches = FlowTime.switches,
+            ntpRound = ntp.lastRound, gps = if (gps.active) gpsInfo() else null, out = outputInfo(), audio = audioInfo(boot),
         ))
         for (e in found) events.add(e)
     }
@@ -304,6 +344,7 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
             "held_gap_ns,gap_rate_ppm,buffered_s,fetch_ms"
 
         private fun fmtMs(ms: Double) = fmtDuration(ms * 1e6)
+        private fun quote(t: String) = "\"" + t.replace("\"", "\"\"") + "\""
 
         fun nowBoot() = SystemClock.elapsedRealtimeNanos()
     }

@@ -188,7 +188,7 @@ object PearsEngine {
     private fun halt() {
         val w = worklet ?: return
         val r = rpc
-        worklet = null; ipc = null; rpc = null; status = null; view = null
+        worklet = null; ipc = null; rpc = null; status = null; view = null; sentOffsetMs = null
         r?.request(CMD_STOP, ByteArray(0)) { }
         scope.launch { kotlinx.coroutines.delay(2000); w.terminate() }
     }
@@ -196,13 +196,16 @@ object PearsEngine {
     private fun onEvent(ev: Int, body: ByteArray) {
         val text = String(body)
         when (ev) {
-            EV_STATUS -> JSONObject(text).let { s -> status = s; view = MeshView.of(s, sharing, counted, moments(s)); library?.meshProgress(s); app?.let { a -> view?.let { v -> KeptLedger.update(a, v, library) } } }
+            EV_STATUS -> JSONObject(text).let { s -> status = s; pushClockOffset(); view = MeshView.of(s, sharing, counted, moments(s)); library?.meshProgress(s); app?.let { a -> view?.let { v -> KeptLedger.update(a, v, library) } } }
             EV_CATALOG -> { Log.i("BeachSync", "Mesh: catalog edition ${JSONObject(text).opt("edition")}"); JSONObject(text).optJSONObject("library")?.let { library?.fromMesh(it.toString()) } }
             EV_BUILT -> library?.meshBuilt()
             EV_VISUAL -> JSONObject(text).optString("setId").let { Log.i("BeachSync", "Mesh: visual for $it built"); library?.visualArrived(it) }
             EV_PHOTO -> library?.photosArrived()
             EV_WARNING -> Log.w("BeachSync", "Mesh: $text")
-            EV_FATAL -> { error = JSONObject(text).optString("text").lineSequence().firstOrNull() ?: "engine stopped"; Log.e("BeachSync", "Mesh: $text") }
+            EV_FATAL -> {
+                error = JSONObject(text).optString("text").lineSequence().firstOrNull() ?: "engine stopped"; Log.e("BeachSync", "Mesh: $text")
+                log("Mesh engine stopped: $error", "Bare worklet sent a fatal event; mesh blocks stop until it restarts. Engine text: ${text.take(400)}", Kind.ERROR)
+            }
         }
     }
 
@@ -222,12 +225,6 @@ object PearsEngine {
         val held = lib?.optInt("held") ?: 0
         val total = lib?.optInt("total") ?: 0
         val allHeld = phase == "all sets held"
-        if (stages[0] == null && phase != "finding station" && phase.isNotEmpty()) stages[0] = t
-        if (stages[1] == null && (phase == "fetching" || allHeld)) stages[1] = t
-        if (stages[2] == null && stages[1] != null && (held >= FIRST_MUSIC_BLOCKS || allHeld)) {
-            stages[2] = t; log("Started $STATION_NAME in ${"%.1f".format(t)} s")
-        }
-        if (stages[3] == null && allHeld) { stages[3] = t; if (total > 0) log("All sets held · ${t.roundToLong()} s") }
         val peers = s.optJSONObject("swarm")?.optJSONArray("peers")
         var stationsUp = 0; var listeners = 0; var relayed = 0; var n = 0
         for (i in 0 until (peers?.length() ?: 0)) {
@@ -236,11 +233,23 @@ object PearsEngine {
             if (p.optString("role") == "station-seed") stationsUp++ else listeners++
             if (p.optString("path") == "relayed") relayed++
         }
+        fun how() = "Pears/Hyperswarm: phase \"$phase\"; peers $n (station seeds $stationsUp, listeners $listeners; $relayed via blind relay, ${n - relayed} direct); " +
+            "blocks held $held of $total; first music needs $FIRST_MUSIC_BLOCKS blocks; ${"%.1f".format(t)} s since the engine started"
+        if (n != meshPeers || relayed != meshRelayed) {
+            if (meshPeers >= 0) log("Mesh peers: $n (${stationsUp} station, $listeners listeners, $relayed relayed)", how())
+            meshPeers = n; meshRelayed = relayed
+        }
+        if (stages[0] == null && phase != "finding station" && phase.isNotEmpty()) stages[0] = t
+        if (stages[1] == null && (phase == "fetching" || allHeld)) stages[1] = t
+        if (stages[2] == null && stages[1] != null && (held >= FIRST_MUSIC_BLOCKS || allHeld)) {
+            stages[2] = t; log("Started $STATION_NAME in ${"%.1f".format(t)} s", how())
+        }
+        if (stages[3] == null && allHeld) { stages[3] = t; if (total > 0) log("All sets held · ${t.roundToLong()} s", how()) }
         // The station counts as offline once it's been gone 10 s while listeners still carry the music; the log says when it's back.
         // Also when this phone has never reached it (28 Nov: a fresh phone gets the station's record and sets from peers alone): peers on
         // this station are the mesh, so it's connected, from listeners.
         if (stationsUp > 0) {
-            offlineSinceMs?.takeIf { stationSeen }?.let { since -> log("The station is back. Listeners carried it for ${maxOf(1L, (System.currentTimeMillis() - since) / 60_000L)} min.") }
+            offlineSinceMs?.takeIf { stationSeen }?.let { since -> log("The station is back. Listeners carried it for ${maxOf(1L, (System.currentTimeMillis() - since) / 60_000L)} min.", how()) }
             stationSeen = true; stationGoneAt = null; offlineSinceMs = null
         } else if (listeners > 0) {
             val gone = stationGoneAt ?: nowBoot.also { stationGoneAt = it }
@@ -254,9 +263,11 @@ object PearsEngine {
 
     private val pending = ArrayList<Event>()
     /** To the run's event log, or held for the next run's when nothing is playing yet (first listen usually ends before Play). */
-    @Synchronized private fun log(text: String) {
+    private var meshPeers = -1
+    private var meshRelayed = 0
+    @Synchronized private fun log(text: String, detail: String = "", kind: Kind = Kind.MESH) {
         val boot = android.os.SystemClock.elapsedRealtimeNanos()
-        val e = Event(boot, FlowTime.fit()?.utcAt(boot), Lane.NET, text)
+        val e = Event(boot, FlowTime.fit()?.utcAt(boot), Lane.NET, text, detail, kind)
         MainActivity.eventLog?.takeIf { MainActivity.session != null }?.add(e) ?: run { pending.add(e); if (pending.size > 20) pending.removeAt(0) }
     }
     @Synchronized fun flushTo(log: EventLog) { pending.forEach(log::add); pending.clear() }
@@ -307,7 +318,23 @@ object PearsEngine {
 
     /** Sends a silent reaction (0–5) over the mesh. The engine refuses one sooner than 3 s after the last. */
     fun react(emoji: Int) {
-        if (worklet != null) call(CMD_REACT, JSONObject().put("e", emoji)) {}
+        if (worklet != null) call(CMD_REACT, JSONObject().put("e", emoji).apply { clockOffsetMs()?.let { put("clockOffsetMs", it) } }) {}
+    }
+
+    /** Flowtime (NTP or GPS) minus the phone's own clock, in ms, or null before flowtime is ready. Reactions are stamped and checked with it:
+     *  the engine refuses one more than 10 min off, so a phone with a wrong clock (no network time) dropped all of them (Motorola, 29 Nov). */
+    private fun clockOffsetMs(): Long? = FlowTime.fit()?.let { it.utcAt(Session.nowBoot()) / 1_000_000L - System.currentTimeMillis() }
+    private var sentOffsetMs: Long? = null
+    private var sentOffsetAt = 0L
+
+    /** Tells the engine the offset when it first appears, whenever it moves by more than a second, and every 30 s (on each status). */
+    private fun pushClockOffset() {
+        val o = clockOffsetMs() ?: return
+        val last = sentOffsetMs
+        val t = android.os.SystemClock.elapsedRealtime()
+        if (last != null && kotlin.math.abs(o - last) < 1000 && t - sentOffsetAt < 30_000) return
+        sentOffsetMs = o; sentOffsetAt = t
+        if (worklet != null) call(CMD_PREFS, JSONObject().put("clockOffsetMs", o)) {}
     }
 
     fun setShowCountry(on: Boolean) {

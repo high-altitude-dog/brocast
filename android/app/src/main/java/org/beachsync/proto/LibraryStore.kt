@@ -410,6 +410,7 @@ class LibraryStore private constructor(ctx: Context) : Thread("library") {
  * A set still arriving over the Pears mesh plays from the engine's blocks (MeshSupply), the same bytes the built file will hold.
  */
 class LocalSupply(private val store: LibraryStore) : BlockSupply {
+    override val counts = BlockCounts()
     private val open = HashMap<String, OpusFile>()
 
     private fun now() = FlowTime.fit()?.utcAt(SystemClock.elapsedRealtimeNanos()) ?: (System.currentTimeMillis() * 1_000_000L)
@@ -429,11 +430,11 @@ class LocalSupply(private val store: LibraryStore) : BlockSupply {
 
     override fun opus(n: Long): ByteArray {
         if (store.editions.isEmpty()) throw IOException("Library not downloaded yet")
-        val (item, block) = segmentAt(store.editions, n) ?: return OpusFile.silentBlock()   // before the first edition
+        val (item, block) = segmentAt(store.editions, n) ?: return OpusFile.silentBlock().also { counts.silent++; counts.last = "silence" }   // before the first edition
         val f = store.file(item.id)
-        if (!f.exists()) return PearsEngine.block(item.id, block) ?: throw IOException("Downloading ${item.title}")
+        if (!f.exists()) return (PearsEngine.block(item.id, block) ?: throw IOException("Downloading ${item.title}")).also { counts.mesh++; counts.last = "mesh" }
         if (open.size > 2 && item.id !in open) { open.values.forEach { it.close() }; open.clear() }
-        return open.getOrPut(item.id) { OpusFile(f) }.block(block)
+        return open.getOrPut(item.id) { OpusFile(f) }.block(block).also { counts.file++; counts.last = "file" }
     }
 
     override fun startsFile(n: Long) = segmentAt(store.editions, n)?.second == 0L

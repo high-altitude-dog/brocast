@@ -213,7 +213,7 @@ class MainActivity : ComponentActivity(), BenchActions {
                 Page.WHERE_PICK -> org.beachsync.proto.ui.WhereFromPickScreen(state.library, { page = Page.SETTINGS }) { id -> whereId = id; whereFrom = Page.WHERE_PICK; page = Page.WHERE }
                 Page.BUFFER -> BufferScreen(state, { page = home }) { page = Page.SWARM }
                 Page.SATELLITES -> SatellitesScreen(state, this, { page = home }, { page = Page.SIGNALS })
-                Page.SETTINGS -> SettingsPage(state, this, { page = home }, { page = Page.CALIBRATION }, { page = Page.SATELLITES }, { page = Page.SYNC }, { page = Page.BEAT }, { page = Page.STEREO }, { page = Page.DATA }, { step, role -> identityAt = step to role; page = Page.IDENTITY }, { keptFrom = Page.SETTINGS; page = Page.KEPT }, { page = Page.WHERE_PICK }, { page = Page.CARD_SETUP }) { page = Page.NEWS }
+                Page.SETTINGS -> SettingsPage(state, this, { page = home }, { page = Page.CALIBRATION }, { page = Page.SATELLITES }, { page = Page.SYNC }, { page = Page.BEAT }, { page = Page.STEREO }, { page = Page.DATA }, { step, role -> identityAt = step to role; page = Page.IDENTITY }, { keptFrom = Page.SETTINGS; page = Page.KEPT }, { page = Page.WHERE_PICK }, { page = Page.CARD_SETUP }, openRealign = { from = Page.SETTINGS; page = Page.NUDGE }) { page = Page.NEWS }
                 Page.CARD_SETUP -> TestCardSetupScreen(state, this, { page = Page.SETTINGS }) { cardSetup = it; page = Page.CARD }
                 Page.CARD -> cardSetup?.let { TestCardScreen(state, this, it) { page = Page.CARD_SETUP } }
                 Page.NEWS -> NewsSettingsScreen(state.library) { page = Page.SETTINGS }
@@ -287,6 +287,8 @@ class MainActivity : ComponentActivity(), BenchActions {
             soloSlot = intent?.getIntExtra("soloSlot", 0) ?: 0,
             soloCount = intent?.getIntExtra("soloCount", 0) ?: 0,
             library = fromLibrary,
+            lagSource = if (listenLag != null) state.lagSource else "typed",
+            lagPlusMinusMs = if (listenLag != null) output().let { savedCalibration(it) ?: tableCalibration(it) }.plusMinusMs else Double.NaN,
         )
         listenLag = null
         stopIdle()   // the run brings its own time sources; the fits they inherit carry on

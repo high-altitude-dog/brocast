@@ -79,9 +79,11 @@ rpc = new RPC(Bare.IPC, async (req) => {
       if (!run) refuse('NOT_STARTED', 'start first')
       if ('showCountry' in body) run.mesh.setShowCountry(body.showCountry)
       if (Array.isArray(body.blocked)) run.mesh.setBlocked(body.blocked.map(String))
+      if ('clockOffsetMs' in body) run.mesh.setClockOffset(Number(body.clockOffsetMs))
       return reply({})
     case CMD.react: // a silent reaction from this listener (hand-off 53)
       if (!run) refuse('NOT_STARTED', 'start first')
+      if ('clockOffsetMs' in body) run.mesh.setClockOffset(Number(body.clockOffsetMs))
       return reply({ sent: run.mesh.react(body.e | 0) })
     case CMD.want: { // Pass it on (hand-off 53): connect straight to the giver by key, and fetch their set first
       if (!run) refuse('NOT_STARTED', 'start first')
@@ -139,6 +141,15 @@ class Run {
     // Silent reactions (hand-off 53): the last minute's, summed per emoji; the newest few with their sender's short key, for Swarm's pulses.
     this.reactions = []
     this.mesh.onreaction = (k, e, mine) => { this.reactions.push({ k: k.slice(0, 8), e, at: Date.now(), mine }); if (this.reactions.length > 5000) this.reactions.splice(0, 1000) }
+    // A refused reaction is traced (at most once a minute per reason and sender), so a wrong phone clock shows in logcat.
+    this.dropTraced = new Map()
+    this.mesh.ondrop = (reason, k, skew) => {
+      const id = reason + ':' + k; const t = Date.now()
+      if (t - (this.dropTraced.get(id) || 0) < 60000) return
+      this.dropTraced.set(id, t)
+      if (this.dropTraced.size > 500) this.dropTraced.clear()
+      trace('reaction dropped ' + JSON.stringify({ reason, from: k, skewMs: skew, clockOffsetMs: this.mesh.clockOffsetMs }))
+    }
     // The hello (hand-off 46): app and engine versions, and how much of the library it holds, refreshed every 10 s.
     this.helloBase = { app: String(app).slice(0, 32), engine: String(ENGINE.version) }
     this.mesh.setHello({ ...this.helloBase, heldPct: null })
@@ -562,7 +573,7 @@ class Run {
     this.reactions = this.reactions.filter((r) => t - r.at < 60000)
     const counts = [0, 0, 0, 0, 0, 0]
     for (const r of this.reactions) counts[r.e]++
-    return { counts, recent: this.reactions.filter((r) => t - r.at < 5000).map((r) => ({ k: r.k, e: r.e, ago: t - r.at, mine: r.mine })) }
+    return { counts, drops: { ...this.mesh.reactDrops }, clockOffsetMs: this.mesh.clockOffsetMs, recent: this.reactions.filter((r) => t - r.at < 5000).map((r) => ({ k: r.k, e: r.e, ago: t - r.at, mine: r.mine })) }
   }
 
   /** A subset of the status snapshot of docs/engine-api.md §6. */

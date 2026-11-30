@@ -498,7 +498,9 @@ internal fun EventRow(log: EventLog?, tickMs: Long = STATUS_MS, openLog: () -> U
         } else {
             BasicText(eventTime(last), style = Tokens.Text.valueSmall.style(Ink.muted))
             Spacer(Modifier.width(8.dp))
-            BasicText("${last.lane.mark()} ${last.lane.name}", style = Tokens.Text.valueSmall.style(last.lane.color()).copy(fontSize = 10.sp, letterSpacing = 1.sp))
+            KindMark(last.kind, last.markColor(), 10.dp)
+            Spacer(Modifier.width(4.dp))
+            BasicText(last.kind.label.uppercase(), style = Tokens.Text.valueSmall.style(last.markColor()).copy(fontSize = 10.sp, letterSpacing = 1.sp))
             Spacer(Modifier.width(8.dp))
             BasicText(last.text, Modifier.weight(1f).padding(vertical = 8.dp), Tokens.Text.body.style())
         }

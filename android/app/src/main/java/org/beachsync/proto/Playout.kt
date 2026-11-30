@@ -34,6 +34,14 @@ class Playout(
     /** The music's level, 0..1, for news over the music (hand-off 47). Set from the news thread, never read in the loop: AudioTrack applies it. */
     @Volatile var gain = 1f
         set(v) { field = v; if (!muted) track?.setVolume(v) }
+    /**
+     * When the listener actually hears music (user, 29 Nov: the beat counter starts then, not on Play), on the boot clock at the ear:
+     * the first audible frame's output time stamp plus the headphone lag. [heardFromBoot] is the start of the current stretch of sound
+     * (reset after [HEARD_GAP_NS] of silence or mute), [lastHeardBoot] the last audible frame written. Written in that order, so a reader
+     * that reads [lastHeardBoot] first never sees a new stretch's end with an old start. Long.MAX_VALUE / MIN_VALUE until there is sound.
+     */
+    @Volatile var heardFromBoot = Long.MAX_VALUE
+    @Volatile var lastHeardBoot = Long.MIN_VALUE
 
     override fun run() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
@@ -87,6 +95,7 @@ class Playout(
                         renderer.ticks(buf, CHUNK, ear - held); state = "ticking"
                     } else {
                         renderer.stream(buf, CHUNK, ear, m.startNs, m.dMs * 1_000_000L, held, hold.rateAt(bootOut)); state = "streaming"
+                        if (!muted) markHeard(buf, bootOut + lagNs + extraLagNs)
                     }
                 }
                 t.write(buf, 0, buf.size, AudioTrack.WRITE_BLOCKING)
@@ -97,6 +106,26 @@ class Playout(
             track = null
             t.pause(); t.flush(); t.release()
         }
+    }
+
+    /**
+     * After rendering, before the write: finds the chunk's first and last frames above [HEARD_LEVEL] and turns them into ear times.
+     * Reads the buffer only (two short loops over 240 frames, no allocation), so the timing path is unchanged. [earBoot0] is frame 0's ear time.
+     */
+    private fun markHeard(buf: FloatArray, earBoot0: Long) {
+        var first = -1
+        var last = -1
+        for (i in 0 until CHUNK) {
+            if (abs(buf[2 * i]) > HEARD_LEVEL || abs(buf[2 * i + 1]) > HEARD_LEVEL) { first = i; break }
+        }
+        if (first < 0) return
+        for (i in CHUNK - 1 downTo first) {
+            if (abs(buf[2 * i]) > HEARD_LEVEL || abs(buf[2 * i + 1]) > HEARD_LEVEL) { last = i; break }
+        }
+        val a = earBoot0 + first * 1_000_000_000L / Renderer.RATE
+        val prev = lastHeardBoot
+        if (prev == Long.MIN_VALUE || a - prev > HEARD_GAP_NS) heardFromBoot = a
+        lastHeardBoot = earBoot0 + last * 1_000_000_000L / Renderer.RATE
     }
 
     private fun makeTrack(): AudioTrack {
@@ -119,7 +148,11 @@ class Playout(
             .build()
     }
 
-    companion object { const val CHUNK = 240 }   // 5 ms at 48 kHz
+    companion object {
+        const val CHUNK = 240   // 5 ms at 48 kHz
+        const val HEARD_LEVEL = 0.001f              // -60 dBFS: below this a frame counts as silence
+        const val HEARD_GAP_NS = 1_500_000_000L     // this much silence ends a stretch of sound; the beat counter goes idle
+    }
 }
 
 /**
