@@ -382,11 +382,28 @@ object PearsEngine {
         f
     }.getOrNull()
 
-    /** Wi-Fi to mobile or back: the engine restarts, so it never shares on a metered network. */
+    /**
+     * Wi-Fi to mobile or back: the engine restarts, so it never shares on a metered network. Any other change of the default network, or
+     * of its addresses (a new Wi-Fi, the same Wi-Fi with a new address), is sent to the engine, which suspends and resumes its swarm so its
+     * sockets are bound again (2 Dec: a Pixel with a cellular interface stayed connected to nobody until force-stopped).
+     */
     private fun watchNetwork() {
         val ctx = app ?: return
         val cm = ctx.getSystemService(ConnectivityManager::class.java)
         val cb = object : ConnectivityManager.NetworkCallback() {
+            private var net: Network? = null
+            private var addrs: Set<String>? = null
+            override fun onAvailable(network: Network) {
+                val was = net
+                net = network; addrs = null
+                if (was != null && was != network) netChanged("default network changed")
+            }
+            override fun onLinkPropertiesChanged(network: Network, lp: android.net.LinkProperties) {
+                val now = lp.linkAddresses.map { it.toString() }.toSet()
+                val was = addrs
+                addrs = now
+                if (network == net && was != null && was != now) netChanged("addresses changed")
+            }
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                 val share = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
                 synchronized(this@PearsEngine) { if (worklet != null && share != sharing) { halt(); begin(fresh = false) } }
@@ -394,6 +411,24 @@ object PearsEngine {
         }
         cm.registerDefaultNetworkCallback(cb)
         watching = cb
+    }
+
+    /** Tells the engine the network changed (a restart for metered or not already starts it afresh). Not before it has started. */
+    @Synchronized
+    private fun netChanged(why: String) {
+        val r = rpc ?: return
+        if (worklet == null) return
+        Log.i("BeachSync", "Mesh: network: $why")
+        log("network: $why", kind = Kind.MESH)
+        r.request(CMD_NETWORK, JSONObject().put("why", why).toString().toByteArray()) { }
+    }
+
+    /** The Swarm screen was opened: the engine looks for the station and neighbours now (it throttles repeats itself). */
+    @Synchronized
+    fun lookNow() {
+        val r = rpc ?: return
+        if (worklet == null) return
+        r.request(CMD_LOOK_NOW, ByteArray(0)) { }
     }
 
     private fun metered(ctx: Context): Boolean {
@@ -424,6 +459,8 @@ object PearsEngine {
     private const val CMD_WANT = 9
     private const val CMD_TIME_ASK = 10
     private const val CMD_TIME_ANSWER = 11
+    private const val CMD_NETWORK = 12
+    private const val CMD_LOOK_NOW = 13
     private const val EV_STATUS = 100
     private const val EV_BUILT = 102
     private const val EV_WARNING = 103

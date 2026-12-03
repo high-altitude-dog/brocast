@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -68,6 +69,7 @@ import java.nio.ByteOrder
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
@@ -77,13 +79,14 @@ import kotlin.math.sqrt
  */
 private const val SPAN_S = 3.2
 private const val STILL_NODES = 420
+// Instrument lane colours: not in design/tokens.json, so mirrored from the visualiser page (visualiser/looks/look-nodes.js `insts`, and the dock in design/handoff-70.md).
 private val COLOURS = mapOf(
     "kick" to Color(0xFFFF5A36), "snare" to Color(0xFFFFB62E), "hats" to Color(0xFF49D8FF), "bass" to Color(0xFF7C8CFF),
     "vocals" to Color(0xFFFF6FB5), "melodic" to Color(0xFF3FE0A0), "noise" to Color(0xFFB8E04A),
     "chords" to Color(0xFF3FE0A0), "lead" to Color(0xFFFFF07A), "pad" to Color(0xFFC77DFF),   // Visuals 2.0 split of melodic
 )
 
-internal class SeamNodes(val id: String, val t: FloatArray, val inst: ByteArray, val y: FloatArray, val amp: FloatArray, val seconds: Float, val colours: List<Color>)
+internal class SeamNodes(val id: String, val t: FloatArray, val inst: ByteArray, val y: FloatArray, val amp: FloatArray, val seconds: Float, val colours: List<Color>, val ref: FloatArray)
 
 /** The nodes the strip needs, or null unless the file is complete: a file still being copied has arrays that run past its end. */
 private fun loadSeamNodes(id: String, f: File): SeamNodes? = runCatching {
@@ -106,14 +109,24 @@ private fun loadSeamNodes(id: String, f: File): SeamNodes? = runCatching {
     val names = header.getJSONArray("instruments")
     val colours = List(names.length()) { COLOURS[names.getJSONObject(it).getString("name")] ?: Color.White }
     val (ot, oi, oxyz, oa) = listOf("t", "inst", "xyz", "amp").map { offsets.getValue(it) }
+    val inst = ByteArray(n) { raw[oi + it] }
+    val amp = FloatArray(n) { (b.getShort(oa + it * 2).toInt() and 0xFFFF) / ampScale }
+    // Each instrument's loud level in this set (90th percentile, dBFS), as the page's roll uses, so quiet passages fade out.
+    val ref = FloatArray(colours.size) { ii ->
+        val d = ArrayList<Float>()
+        for (j in 0 until n) if (inst[j].toInt() == ii) d.add(20f * kotlin.math.log10(max(1e-6f, amp[j])))
+        d.sort()
+        if (d.isEmpty()) 0f else d[((d.size - 1) * 0.9).toInt()]
+    }
     SeamNodes(
         id,
         FloatArray(n) { b.getFloat(ot + it * 4) },
-        ByteArray(n) { raw[oi + it] },
+        inst,
         FloatArray(n) { (b.getShort(oxyz + it * 6 + 2) / xyzScale).coerceIn(-1f, 1f) },
-        FloatArray(n) { (b.getShort(oa + it * 2).toInt() and 0xFFFF) / ampScale },
+        amp,
         header.getDouble("seconds").toFloat(),
         colours,
+        ref,
     )
 }.getOrNull()
 
@@ -128,6 +141,9 @@ internal object SeamPortal {
 internal class SeamState(val still: Boolean) {
     var nodes by mutableStateOf(SeamPortal.cache)
     var flow by mutableDoubleStateOf(0.0)
+    var bpm by mutableDoubleStateOf(0.0)      // from the set's beat grid at flow; 0 with no grid
+    var toBar by mutableDoubleStateOf(0.0)    // seconds to the next bar line
+    var bar by mutableLongStateOf(0L)         // number of the bar now playing
     var bounds by mutableStateOf<Rect?>(null)
     val reveal = Animatable(if (SeamPortal.returning || still) 1f else 0f)
     val portal = Animatable(if (SeamPortal.returning) 1f else 0f)
@@ -156,8 +172,8 @@ internal fun rememberSeam(lib: LibraryStore?, playing: Boolean): SeamState {
         while (true) {
             val id = earAt(lib, Session.nowBoot())?.first?.id
             val ready = id != null && lib.hasVisual(id)
-            // Settings > Stems in the visualiser (reported through the bridge): the strip follows the page when the set has an ft render.
-            val ft = ready && ctx.getSharedPreferences("visualiser", 0).getString("stems", null) == "htdemucs_ft" && lib.visFile(id!!, "ft.nodes").let { it.exists() && it.length() > 0 }
+            // Visuals 2.0 (ft.nodes) is the default whenever the set has it; only an explicit "htdemucs" in Settings > Stems (reported through the bridge) keeps the older render.
+            val ft = ready && ctx.getSharedPreferences("visualiser", 0).getString("stems", null) != "htdemucs" && lib.visFile(id!!, "ft.nodes").let { it.exists() && it.length() > 0 }
             val key = if (ft) "$id.ft" else id
             when {
                 !ready -> seam.nodes = null
@@ -184,7 +200,17 @@ internal fun rememberSeam(lib: LibraryStore?, playing: Boolean): SeamState {
     }
     LaunchedEffect(lib, shownId) {
         if (lib == null || shownId == null) return@LaunchedEffect
-        while (true) withFrameNanos { earAt(lib, Session.nowBoot())?.let { seam.flow = it.second } }
+        while (true) withFrameNanos {
+            earAt(lib, Session.nowBoot())?.let {
+                seam.flow = it.second
+                val pos = lib.beats(shownId)?.at(it.second * SetBeats.RATE)
+                if (pos != null && pos.bpm > 0.0) {
+                    seam.bpm = pos.bpm
+                    seam.toBar = ((4 - pos.beatInBar) - pos.beatFrac) * 60.0 / pos.bpm
+                    seam.bar = pos.bar
+                } else { seam.bpm = 0.0; seam.toBar = 0.0 }
+            }
+        }
     }
     // Coming back from the visualiser: fold into the strip, or simply fade if the strip has gone.
     LaunchedEffect(Unit) {
@@ -224,6 +250,66 @@ private fun DrawScope.drawNodes(n: SeamNodes, flow: Double, reveal: Float, still
     }
 }
 
+/**
+ * The dock's roll in small (design/handoff-70.md): one lane per instrument in its colour, bar lines (stronger every 4), a white playhead,
+ * scrolling with flowtime. A cell is one node: brightness is how loud it is against its instrument's loud level in this set; played cells 35%,
+ * coming ones 65-100%. The node file has no note length or hit/held flag, so every cell is a short tick of a sixteenth of a beat or more.
+ * Still mode draws the set's first two bars and does not move.
+ */
+private fun DrawScope.drawRoll(n: SeamNodes, flowNow: Double, bpm: Double, toBar: Double, bar: Long, reveal: Float, still: Boolean, area: Rect) {
+    val ni = n.colours.size
+    if (ni == 0) return
+    val flow = if (still) 0.0 else flowNow
+    val beat = if (bpm > 0.0) 60.0 / bpm else 0.5
+    val span = 8 * beat                                   // two bars across
+    val head = if (still) 0.0 else 0.3                    // the playhead sits 30% in
+    val t0 = flow - head * span
+    val laneH = area.height / ni
+    val dp = 1.dp.toPx()
+    val grid = Ink.grid
+    clipRect(area.left, area.top, area.left + area.width * reveal, area.bottom) {
+        for (ii in 0 until ni step 2) drawRect(grid.copy(alpha = 0.18f), Offset(area.left, area.top + ii * laneH), Size(area.width, laneH))
+        // Cells.
+        var lo = 0
+        var hi = n.t.size
+        val from = (t0 - beat).toFloat()
+        while (lo < hi) { val m = (lo + hi) ushr 1; if (n.t[m] < from) lo = m + 1 else hi = m }
+        val cellS = beat / 4
+        var i = lo
+        while (i < n.t.size && n.t[i] <= t0 + span) {
+            val ii = n.inst[i].toInt()
+            if (ii in 0 until ni) {
+                val db = 20f * kotlin.math.log10(max(1e-6f, n.amp[i]))
+                val lv = (1f + (db - n.ref[ii]) / 24f).coerceIn(0f, 1f).pow(1.4f)
+                if (lv >= 0.03f) {
+                    val x = area.left + area.width * ((n.t[i] - t0) / span).toFloat()
+                    val w = max(1.5f * dp, area.width * (cellS / span).toFloat() - dp)
+                    val near = if (n.t[i] < flow) 0.35f else 0.65f + 0.35f * kotlin.math.exp(-((n.t[i] - flow) / span).toFloat() * 2f)
+                    val h = laneH * (0.4f + 0.45f * lv)
+                    drawRect(n.colours[ii].copy(alpha = (0.1f + 0.9f * lv) * near), Offset(x, area.top + ii * laneH + (laneH - h) / 2), Size(w, h))
+                }
+            }
+            i++
+        }
+        // Bar lines: every bar, stronger every 4th. Without a beat grid there are none.
+        if (bpm > 0.0 && !still) {
+            var k = 0
+            var t = flow + toBar
+            while (t > t0 && k < 12) { t -= 4 * beat; k++ }   // back to the first bar line on screen
+            var b = bar + 1 - (k - 1)
+            t = flow + toBar - (k - 1) * 4 * beat
+            while (t <= t0 + span) {
+                val x = area.left + area.width * ((t - t0) / span).toFloat()
+                drawLine(grid, Offset(x, area.top), Offset(x, area.bottom), dp, alpha = if ((b - 1) % 4 == 0L) 0.9f else 0.35f)
+                t += 4 * beat; b++
+            }
+        }
+        val px = area.left + area.width * head.toFloat()
+        drawLine(Color.White.copy(alpha = 0.9f), Offset(px, area.top - 1 * dp), Offset(px, area.bottom + 1 * dp), 1.3f * dp)
+    }
+    drawLine(grid, Offset(area.left, area.bottom), Offset(area.right, area.bottom), dp, alpha = 0.5f)
+}
+
 /** The strip itself; it takes no room until the set at the ear has its whole visual. */
 @Composable
 internal fun LiveSeam(seam: SeamState, lib: LibraryStore?, open: () -> Unit) {
@@ -248,7 +334,7 @@ internal fun LiveSeam(seam: SeamState, lib: LibraryStore?, open: () -> Unit) {
     AnimatedVisibility(seam.nodes != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         val shape = RoundedCornerShape(10.dp)
         Box(
-            Modifier.fillMaxWidth().height(44.dp).onGloballyPositioned { seam.bounds = it.boundsInRoot() }
+            Modifier.fillMaxWidth().height(76.dp).onGloballyPositioned { seam.bounds = it.boundsInRoot() }
                 .clip(shape).background(Color.Black, shape).border(Tokens.Stroke.card.dp, Ink.grid, shape)
                 .pointerInput(Unit) {
                     var pulled = 0f
@@ -261,16 +347,22 @@ internal fun LiveSeam(seam: SeamState, lib: LibraryStore?, open: () -> Unit) {
                 .semantics { contentDescription = "Enter the set. Opens the visualiser for the music playing now" },
         ) {
             Canvas(Modifier.fillMaxSize()) {
-                seam.nodes?.let { drawNodes(it, seam.flow, seam.reveal.value, seam.still, Rect(Offset.Zero, size)) }
+                seam.nodes?.let {
+                    val top = 22.dp.toPx()   // header row above the roll
+                    val pad = 10.dp.toPx()
+                    drawRoll(it, seam.flow, seam.bpm, seam.toBar, seam.bar, seam.reveal.value, seam.still, Rect(pad, top, size.width - pad, size.height - 8.dp.toPx()))
+                }
             }
-            Box(
-                Modifier.align(Alignment.CenterEnd).height(44.dp)
-                    .background(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f), Color.Black)))
-                    .padding(start = 28.dp, end = 12.dp),
-                Alignment.Center,
-            ) {
-                BasicText("ENTER THE SET ↑", style = Tokens.Text.cardLabel.style().copy(color = Ink.text, fontSize = 10.sp))
-            }
+            BasicText(
+                "ENTER THE SET ↑",
+                Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 5.dp),
+                style = Tokens.Text.cardLabel.style().copy(color = Ink.text, fontSize = 10.sp),
+            )
+            if (seam.bpm > 0.0) BasicText(
+                "${seam.bpm.roundToInt()} BPM",
+                Modifier.align(Alignment.TopEnd).padding(end = 10.dp, top = 5.dp),
+                style = Tokens.Text.cardLabel.style().copy(color = Ink.textSecondary, fontSize = 10.sp),
+            )
         }
     }
 }

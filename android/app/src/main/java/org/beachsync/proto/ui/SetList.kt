@@ -139,6 +139,25 @@ private fun rememberHasVisual(lib: LibraryStore, id: String): Boolean {
     return here
 }
 
+/** Whether set [id] has a Visuals 2.0 render (<id>.ft.nodes, htdemucs_ft stems). Disk read off the UI thread; looked at again every 5 s, so one that arrives shows up. */
+@Composable
+private fun rememberHasV2(lib: LibraryStore, id: String): Boolean {
+    val here by produceState(false, lib, id) {
+        while (true) { value = withContext(Dispatchers.IO) { lib.visFile(id, "ft.nodes").length() > 0 }; delay(5000) }
+    }
+    return here
+}
+
+/** Small "2.0" marker beside the VISUALS chip: this set has the Visuals 2.0 render. */
+@Composable
+private fun V2Chip() {
+    BasicText(
+        "2.0",
+        Modifier.clip(RoundedCornerShape(4.dp)).border(1.dp, Ink.accent, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
+        Tokens.Text.cardLabel.style(Ink.accent).copy(fontSize = 10.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+    )
+}
+
 /** Marks a set whose visual is Ready (hand-off 73 §3): accent text on a 16 % accent fill. Arriving n % and At the station need visual progress the engine doesn't expose yet. */
 @Composable
 private fun VisualChip(onClick: (() -> Unit)? = null) {
@@ -304,10 +323,11 @@ private fun SetRow(lib: LibraryStore, item: LibraryItem, time: String?, bpm: Int
     }
     val status = have(lib, item)
     val visual = rememberHasVisual(lib, item.id)
+    val v2 = rememberHasV2(lib, item.id)
     val detail = lengthText(item.seconds) + (bpm?.let { " · $it BPM" } ?: "")
     Row(
         Modifier.fillMaxWidth().then(box).clickable(role = Role.Button, onClick = onClick).padding(horizontal = if (compact) 0.dp else 12.dp, vertical = if (compact) 8.dp else 12.dp)
-            .semantics { contentDescription = listOfNotNull(time?.let { "Plays $it" }, nowLabel, item.title, item.artist.ifEmpty { null }, detail, when (status) { Have.HERE -> "on this phone"; Have.ARRIVING -> "arriving, ${lib.partPct}%"; Have.NOT_YET -> "not on this phone yet" }, if (visual) "visuals available" else null).joinToString(", ") },
+            .semantics { contentDescription = listOfNotNull(time?.let { "Plays $it" }, nowLabel, item.title, item.artist.ifEmpty { null }, detail, when (status) { Have.HERE -> "on this phone"; Have.ARRIVING -> "arriving, ${lib.partPct}%"; Have.NOT_YET -> "not on this phone yet" }, if (v2) "Visuals 2.0" else if (visual) "visuals available" else null).joinToString(", ") },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val fade = if (dim) Ink.textSecondary else Ink.text
@@ -326,7 +346,7 @@ private fun SetRow(lib: LibraryStore, item: LibraryItem, time: String?, bpm: Int
             if (compact) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 BasicText(listOf(artist, lengthText(item.seconds)).filter { it.isNotEmpty() }.joinToString(" · ") + if (outOfOrder) " · not in today's order" else "",
                     Modifier.weight(1f, fill = false), Tokens.Text.small.style(Ink.textSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (visual) VisualChip()
+                if (visual) { VisualChip(); if (v2) V2Chip() }
             }
             else {
                 // Hand-off 71: the artist line carries the country, `Artist · Country`.
@@ -335,7 +355,7 @@ private fun SetRow(lib: LibraryStore, item: LibraryItem, time: String?, bpm: Int
                 if (sub.isNotEmpty()) BasicText(sub, style = Tokens.Text.small.style(Ink.textSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     BasicText(detail, Modifier.weight(1f, fill = false), Tokens.Text.valueSmall.style(Ink.textSecondary).copy(fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (visual) VisualChip()
+                    if (visual) { VisualChip(); if (v2) V2Chip() }
                 }
             }
         }
@@ -399,6 +419,7 @@ private fun SetSheet(lib: LibraryStore, item: LibraryItem, playsAt: String?, bpm
             if (rememberHasVisual(lib, item.id)) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BasicText("Visuals", style = Tokens.Text.cardLabel.style())
                 VisualChip(openVisual)
+                if (rememberHasV2(lib, item.id)) V2Chip()
                 BasicText("Ready on this phone", style = Tokens.Text.small.style(Ink.textSecondary))
             }
             NavRow("Keep", "Kept already: every set stays on this phone in the beta", openKept)

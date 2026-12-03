@@ -173,6 +173,7 @@ private val SINCE_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm"
 fun SwarmScreen(back: () -> Unit) {
     val phase by rememberInfiniteTransition(label = "swarm").animateFloat(0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart), label = "t")
     val live = org.beachsync.proto.PearsEngine.view
+    androidx.compose.runtime.LaunchedEffect(Unit) { org.beachsync.proto.PearsEngine.lookNow() }
     Flags.init(androidx.compose.ui.platform.LocalContext.current)
     val moments = live?.moments
     val receiveOnly = live != null && !live.sharing

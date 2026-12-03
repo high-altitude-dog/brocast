@@ -219,10 +219,23 @@ tasks.named("preBuild") { dependsOn(generateTokens, copyGnssTable) }
 // The visualiser (../../visualiser): the page for the Visualiser screen, in every build (user, 19 Nov: the critical path needs it in
 // the GitHub release). A debug build skips it when the visualiser folder isn't next to this repo; a release build refuses to.
 val visualiserLooks = rootDir.resolve("../../visualiser/looks").normalize()
-val copyVisualiser by tasks.registering(Sync::class) {
+// Only the visualiser's COMMITTED page (git HEAD of that repo) goes in, never its working tree (user, 2 Dec: half-finished, uncommitted
+// work shipped to phones and left the visualiser black). The other session commits when its page is ready; this build follows.
+val visualiserRepo = visualiserLooks.parentFile
+val copyVisualiser by tasks.registering {
     onlyIf { visualiserLooks.isDirectory }
-    from(visualiserLooks)
-    into(layout.buildDirectory.dir("visualiser/assets/visualiser/looks"))
+    val out = layout.buildDirectory.dir("visualiser/assets/visualiser").get().asFile
+    outputs.dir(out)
+    outputs.upToDateWhen { false }   // cheap, and HEAD can move without any file here changing
+    doLast {
+        out.deleteRecursively(); out.mkdirs()
+        val archive = ProcessBuilder("git", "-C", visualiserRepo.path, "archive", "--format=tar", "HEAD", "looks").redirectError(ProcessBuilder.Redirect.INHERIT).start()
+        val untar = ProcessBuilder("tar", "-x", "-C", out.path).redirectError(ProcessBuilder.Redirect.INHERIT).start()
+        archive.inputStream.use { i -> untar.outputStream.use { o -> i.copyTo(o) } }
+        check(archive.waitFor() == 0 && untar.waitFor() == 0) { "could not take the visualiser page from git HEAD of $visualiserRepo" }
+        val head = ProcessBuilder("git", "-C", visualiserRepo.path, "rev-parse", "--short", "HEAD").start().inputStream.bufferedReader().readText().trim()
+        logger.lifecycle("visualiser page from commit $head")
+    }
 }
 android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("visualiser/assets"))
 // The nym word lists (../pears/engine/nym-words.json), copied in as an asset so the app names stations the same way the engine does.
@@ -234,5 +247,5 @@ val copyNymWords by tasks.registering(Sync::class) {
 android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("nymwords/assets"))
 tasks.named("preBuild") { dependsOn(copyVisualiser, copyNymWords) }   // before every task that reads assets, lint included
 tasks.matching { it.name == "mergeReleaseAssets" }.configureEach {
-    doFirst { check(visualiserLooks.resolve("index.html").isFile) { "release build needs the visualiser page at $visualiserLooks" } }
+    doFirst { check(layout.buildDirectory.file("visualiser/assets/visualiser/looks/index.html").get().asFile.isFile) { "release build needs the visualiser page (git HEAD of $visualiserRepo)" } }
 }

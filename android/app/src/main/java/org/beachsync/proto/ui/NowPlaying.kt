@@ -119,7 +119,7 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
     val ahead = lib?.let { l -> editionAt(l.editions, utcNow - l.dMs * 1_000_000L)?.let { ed -> playing?.let { aheadSeconds(ed, it.first, it.second) { item -> l.file(item.id).exists() } } } }
     val everythingHere = lib != null && playing != null && !dueMissing && ahead == null
     val chUi = rememberChannelUi()
-    val seam = rememberSeam(lib, TestFeatures.on && s != null)
+    val seam = rememberSeam(lib, s != null)   // the Enter the set bar for everyone (user, 2 Dec), not only with Test features
     var shareOpen by remember { mutableStateOf(false) }
     var qrLink by remember { mutableStateOf<String?>(null) }
     val keet = rememberKeetChat()   // station chat in Keet (handoff-75 §2)

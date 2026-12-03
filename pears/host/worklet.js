@@ -24,7 +24,7 @@ import { haveVisual, writeVisual } from '../engine/visuals.js'
 import { havePhoto, writePhoto } from '../engine/photos.js'
 import { chatLink } from '../engine/chat.js'
 
-const CMD = { hello: 1, start: 2, subscribe: 3, status: 4, stop: 5, block: 6, prefs: 7, react: 8, want: 9, timeAsk: 10, timeAnswer: 11 }
+const CMD = { hello: 1, start: 2, subscribe: 3, status: 4, stop: 5, block: 6, prefs: 7, react: 8, want: 9, timeAsk: 10, timeAnswer: 11, network: 12, lookNow: 13 }
 const EV = { status: 100, built: 102, warning: 103, fatal: 104, catalog: 105, visual: 106, photo: 107, timeRequest: 108, timeAnswer: 109 }
 
 const t0 = Date.now()
@@ -44,6 +44,15 @@ const SIGHT_FRESH_MS = 30000 // a station sighting younger than this is fresh
 const GOSSIP_JITTER_MS = 10000 // a re-look-up on a neighbour's sighting waits uniform 0-10 s
 const GOSSIP_MIN_MS = 60000 // and happens at most once a minute
 const DIAL_SKIP_PEERS = 2 // with this many neighbours connected to the station, don't dial it
+// Recovery from a stuck swarm (2 Dec: a Pixel found record 21 on the DHT after 2 h 15 min away, yet connected to nobody, not even the
+// Galaxy beside it, until force-stopped). Topic look-ups alone hadn't helped, so the ladder is: dial the station's key, then rebuild.
+const DIAL_AFTER_MS = 10000 // a record or look-up and still no station after this: dial its key, clearing hyperswarm's backoff for it
+const DIAL_HOLD_MS = 60000 // the station stays an explicit peer this long per dial, then goes back to topic discovery
+const RESTART_AFTER_ROUNDS = 3 // this many look-ups in a row without the station: start the swarm's discovery afresh
+const RESTART_MIN_MS = 300000 // and at most once in this long at first (a network change doesn't wait)
+const RESTART_MAX_MS = 1800000 // the gap doubles after each such restart up to this, and drops back once the station connects (user, 2 Dec: keep DHT load down)
+const LOOK_NOW_MIN_MS = 15000 // the Swarm screen's look-up (CMD.lookNow) runs at most once in this long
+const NET_SETTLE_MS = 2000 // a default-network change: rebind once it has settled
 const jitter = (ms) => Math.round(ms * (0.7 + 0.6 * Math.random())) // ±30%
 let run = null
 
@@ -99,6 +108,12 @@ rpc = new RPC(Bare.IPC, async (req) => {
     case CMD.timeAnswer: // the app's answer to a peer's question: its UDP time port (the timed exchange is direct UDP, stamped in the app)
       if (!run) refuse('NOT_STARTED', 'start first')
       return reply({ sent: run.mesh.answerTime(body.token, body) })
+    case CMD.network: // the phone's default network changed (PearsEngine.kt): rebind the swarm's sockets and look again
+      run?.networkChanged(String(body.why || 'network change'))
+      return reply({})
+    case CMD.lookNow: // the Swarm screen was opened (PearsEngine.kt): look for the station and neighbours now, not at the backoff's time
+      run?.lookNow()
+      return reply({})
     case CMD.stop:
       if (run) await run.stop()
       reply({})
@@ -240,6 +255,7 @@ class Run {
     this.mesh.setStation(this.pointer.packed())
     this.applyAnnounce()
     this._recordFound()
+    this.dialLater('station record ' + r.seq)
   }
 
   /**
@@ -311,7 +327,9 @@ class Run {
     const t = Date.now()
     const stale = !this.sightingAt || t - this.sightingAt > SIGHT_FRESH_MS
     this.sightingAt = t
-    this.stationUpAt = t; this.backoff = RESOLVE_FIRST_MS; this.nextResolve = t + jitter(RESOLVE_FIRST_MS)
+    this.stationUpAt = t; this.backoff = RESOLVE_FIRST_MS; this.nextResolve = t + jitter(RESOLVE_FIRST_MS); this.missRounds = 0; this.restartGap = RESTART_MIN_MS
+    if (this.dialing) trace('station connected after dialling (' + this.dialing + ')')
+    this.dialing = null
     if (stale) this.sendHello()
   }
 
@@ -351,7 +369,10 @@ class Run {
     if (state.stopping) return
     this.applyAnnounce()
     const t = Date.now()
-    if (this.stationConnected()) { this.sightingAt = t; this.stationUpAt = t; this.backoff = RESOLVE_FIRST_MS; this.nextResolve = t + jitter(RESOLVE_FIRST_MS); return }
+    if (this.stationConnected()) { this.sightingAt = t; this.stationUpAt = t; this.backoff = RESOLVE_FIRST_MS; this.nextResolve = t + jitter(RESOLVE_FIRST_MS); this.missRounds = 0; this.restartGap = RESTART_MIN_MS; return }
+    // Date.now is the wall clock: if it steps back, the next look-up must not wait for the old time to come round again.
+    if (this.stationUpAt > t) this.stationUpAt = t
+    if (this.nextResolve - t > 2 * RESOLVE_MAX_MS) this.nextResolve = t + jitter(this.backoff)
     if (t < this.nextResolve) return
     this.backoff = Math.min(this.backoff * 2, t - this.stationUpAt < RESOLVE_EARLY_FOR_MS ? RESOLVE_EARLY_MAX_MS : RESOLVE_MAX_MS)
     this.nextResolve = t + jitter(this.backoff)
@@ -367,10 +388,137 @@ class Run {
     const live = new Set([...this.mesh.swarm.connections].map((c) => hex(c.remotePublicKey)))
     const holders = [...this.peerSeen].filter(([k, s]) => live.has(k) && s.up && Date.now() - s.at < SIGHT_FRESH_MS).length
     if (holders >= DIAL_SKIP_PEERS) { trace('station via ' + holders + ' neighbours: not dialling it (' + why + ')'); return }
+    if (this.restarting) return
     this.resolves++
+    this.missRounds = (this.missRounds ?? 0) + 1
     trace('station unreachable for ' + Math.round((Date.now() - this.stationUpAt) / 1000) + ' s: looking again (' + this.resolves + ', ' + why + ')')
     this.lookup()
+    if (this.missRounds >= RESTART_AFTER_ROUNDS && Date.now() - (this.restartAt ?? 0) >= (this.restartGap ?? RESTART_MIN_MS)) {
+      this.restartGap = Math.min((this.restartGap ?? RESTART_MIN_MS) * 2, RESTART_MAX_MS)
+      this.restartSwarm(this.missRounds + ' look-ups without the station', false)
+      return
+    }
     for (const d of [this.stationSession, this.catalogSession]) d?.refresh().catch(() => {})
+    this.dialLater('look-up ' + this.resolves)
+  }
+
+  /** How many connected neighbours say they're connected to the station now (see resolve). */
+  holders () {
+    const live = new Set([...this.mesh.swarm.connections].map((c) => hex(c.remotePublicKey)))
+    return [...this.peerSeen ?? []].filter(([k, s]) => live.has(k) && s.up && Date.now() - s.at < SIGHT_FRESH_MS).length
+  }
+
+  /** In DIAL_AFTER_MS, if the station still isn't connected, dial its key (one pending check at a time). */
+  dialLater (why) {
+    if (this.dialCheck || state.stopping) return
+    this.dialCheck = setTimeout(() => { this.dialCheck = null; this.dial(why) }, DIAL_AFTER_MS)
+  }
+
+  /**
+   * Connect to the station by its key, not only through the topics. A topic look-up hands the station to hyperswarm only as a found peer,
+   * and hyperswarm gives up on a peer after 4 failed tries (peer-info.js: attempts > 3 is never requeued) and on an explicit one at 5, so
+   * after a long absence it could hold the station's address and still never try it. Its PeerInfo's backoff and any ban are cleared here
+   * (its own fields and ban()), then joinPeer dials it; it goes back to topic discovery after DIAL_HOLD_MS (leavePeer keeps a live link).
+   */
+  dial (why) {
+    const swarm = this.mesh.swarm
+    if (state.stopping || this.restarting || swarm.destroyed || swarm.suspended || this.stationConnected()) return
+    const holders = this.holders()
+    if (holders >= DIAL_SKIP_PEERS) return
+    const pi = swarm.peers.get(hex(this.stationKey))
+    const was = pi ? { attempts: pi.attempts, banned: pi.banned, queued: pi.queued, waiting: pi.waiting, explicit: pi.explicit } : null
+    if (pi) { pi.ban(false); pi.attempts = 0 }
+    trace('dialling the station (' + why + '): ' + JSON.stringify({ peer: was, connecting: swarm.connecting, connections: swarm.connections.size }))
+    this.dialing = why
+    try { swarm.joinPeer(this.stationKey) } catch (e) { trace('dial failed: ' + (e?.message || e)) }
+    clearTimeout(this.dialHold)
+    this.dialHold = setTimeout(() => {
+      this.dialHold = null
+      if (state.stopping) return
+      if (!this.stationConnected() && this.dialing) trace('dialling the station got no connection (' + this.dialing + ')')
+      this.dialing = null
+      try { swarm.leavePeer(this.stationKey) } catch {}
+    }, DIAL_HOLD_MS)
+  }
+
+  /**
+   * The Swarm screen was opened: look for peers at once. Station not connected: the look-up, a fresh station dial (ban and tries cleared in
+   * dial) and a topic refresh, and the backoff starts again from its first step. Connected: just the topic refresh, for more neighbours.
+   * At most once per LOOK_NOW_MIN_MS; never a swarm restart (that stays with resolve/watch).
+   */
+  lookNow () {
+    const t = Date.now()
+    if (state.stopping || this.restarting || !this.mesh?.swarm || this.mesh.swarm.destroyed || t - (this.lookNowAt ?? 0) < LOOK_NOW_MIN_MS) return
+    this.lookNowAt = t
+    trace('look-up: swarm screen opened')
+    if (!this.stationConnected()) {
+      this.backoff = RESOLVE_FIRST_MS
+      this.nextResolve = t + jitter(RESOLVE_FIRST_MS)
+      this.lookup()
+      this.dial('swarm screen')
+    }
+    for (const d of [this.stationSession, this.catalogSession]) d?.refresh().catch(() => {})
+    this.mesh.swarm.flush().catch(() => {})
+  }
+
+  /** The phone's default network changed: rebind after it settles, and look for the station again from the first step. */
+  networkChanged (why) {
+    if (state.stopping) return
+    clearTimeout(this.netTimer)
+    this.netTimer = setTimeout(() => {
+      this.netTimer = null
+      const t = Date.now()
+      this.backoff = RESOLVE_FIRST_MS
+      this.nextResolve = t + jitter(RESOLVE_FIRST_MS)
+      this.restartSwarm(why, true)
+    }, NET_SETTLE_MS)
+  }
+
+  /**
+   * Start the swarm afresh without a restart of the engine (what a force-stop did). rebind, or no connection to lose: suspend and resume the
+   * whole swarm (hyperswarm's own API: every connection and stuck attempt is closed, the connect queue and retry timers are reset, the DHT
+   * sockets are bound again and every topic looked up again). Otherwise, with neighbours still connected (they keep the music coming), only
+   * the two topics are left and joined again, with fresh discovery. Then the station's key is dialled.
+   */
+  async restartSwarm (why, rebind) {
+    if (this.restarting || state.stopping) return
+    const swarm = this.mesh.swarm
+    this.restarting = true
+    this.restartAt = Date.now()
+    this.missRounds = 0
+    const n = swarm.connections.size
+    const full = rebind || n === 0
+    trace('swarm restart (' + why + '): ' + JSON.stringify({ full, connections: n, connecting: swarm.connecting, peers: swarm.peers.size }))
+    try {
+      if (full) {
+        await swarm.suspend()
+        if (state.stopping) return
+        // suspend() swaps in an empty connect queue but leaves each peer that was in the old one marked queued, and a queued peer is never
+        // queued again (peer-info.js _updatePriority), so those marks and the backoff counts are cleared before resuming.
+        for (const pi of swarm.peers.values()) { pi.queued = false; pi.attempts = 0 }
+        await swarm.resume()
+      } else {
+        const st = stationTopic(this.stationKey)
+        await swarm.leave(st)
+        if (state.stopping) return
+        this.stationSession = swarm.join(st, { server: this.ann.station, client: !(this.share && this.ann.station) })
+        if (this.catalogSession && this.catalog) {
+          const ct = topic(this.catalog.key)
+          await swarm.leave(ct)
+          if (state.stopping) return
+          this.catalogSession = swarm.join(ct, { server: this.ann.catalog, client: true })
+        }
+      }
+      trace('swarm restarted (' + why + ')')
+    } catch (e) {
+      trace('swarm restart failed: ' + (e?.message || e))
+      if (swarm.suspended && !state.stopping) swarm.resume().catch(() => {})
+    } finally {
+      this.restarting = false
+    }
+    if (state.stopping) return
+    this.lookup()
+    this.dialLater('after swarm restart')
   }
 
   /** The newest edition: sends its library list to the app and adds any set not seen before. */
@@ -650,6 +798,9 @@ class Run {
     clearInterval(this.pump)
     clearInterval(this.watchdog)
     clearTimeout(this.soonTimer)
+    clearTimeout(this.dialCheck)
+    clearTimeout(this.dialHold)
+    clearTimeout(this.netTimer)
     this._stopped?.()
     clearInterval(this.statusTimer)
     clearInterval(this.gossip)
