@@ -197,6 +197,7 @@ private fun InternetTimeCard(ntp: org.beachsync.proto.NtpClient?) {
             else "$every min${if (every == 10) " (default)" else ""}: a round is 8 small packets, about 1 KB.",
             style = Tokens.Text.small.style(Ink.textSecondary),
         )
+        ClockSheetLink()   // hand-off 75: under the round interval
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val last = ntp?.lastRoundWallMs ?: 0L
             BasicText(

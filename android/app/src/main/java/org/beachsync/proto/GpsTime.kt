@@ -147,6 +147,7 @@ class GpsTime(ctx: Context, private val log: CsvLog?) {
         fitN = line?.n ?: 0
         rejected = fitter.rejected; resets = fitter.resets
         lastBoot = boot
+        FlowTime.gpsSampleBoot = boot
         deliveryMs = (arrival - boot) / 1e6
         status = if (FlowTime.gps == null) "collecting samples" else "tracking"
         log?.row(boot, off, isGold, biasUnc, erUnc, leap, c.hasLeapSecond(), resid,

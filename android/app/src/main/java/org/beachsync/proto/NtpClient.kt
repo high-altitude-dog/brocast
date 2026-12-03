@@ -11,8 +11,9 @@ import kotlin.math.roundToLong
 
 /**
  * NTP in rounds (user, 25 Nov). Each round asks the nearest public stratum 1 servers, 150 ms apart and never one server more
- * than once per 4 s; keeps each server's lowest-delay answer of its last few (NTP's clock filter); rejects answers outside the
- * interquartile range; then intersects the rest (Marzullo, see NtpRound.kt) into one sample for the NtpFitter and GPS comparison.
+ * than once per 4 s; keeps each server's lowest-delay answer of its last few (NTP's clock filter); then (decideRound, NtpRound.kt)
+ * Marzullo-intersects them to drop falsetickers, rejects survivors outside the IQR fences and averages the rest into one sample
+ * for the NtpFitter and GPS comparison. Each round is published whole as [lastSnapshot].
  * The first round runs at once; a short burst of rounds follows so the fit can measure drift; then one round every
  * [NtpSettings.intervalMin] minutes. With Test features on, every answer and round goes to logcat under [TAG].
  */
@@ -46,6 +47,8 @@ class NtpClient(private val log: CsvLog?) : Thread("ntp") {
     @Volatile var lastError: String? = null
     /** The last good round, whole, for the event log. Replaced, never changed. */
     @Volatile var lastRound: NtpRoundInfo? = null
+    /** The last good round server by server, for the clock explainer sheet. Replaced, never changed. */
+    @Volatile var lastSnapshot: NtpRoundSnapshot? = null
     private val fitter = NtpFitter(FIT_KEEP_NS)
     private val rnd = SecureRandom()
     private val candidates = NtpServers.candidates()
@@ -60,6 +63,8 @@ class NtpClient(private val log: CsvLog?) : Thread("ntp") {
         while (running) {
             val ok = try { doRound() } catch (e: Exception) { lastError = e.message ?: e.javaClass.simpleName; false }
             if (ok) { lastError = null; fails = 0; round++ } else fails++
+            FlowTime.ntpFails = fails
+            FlowTime.ntpStaleAfterNs = FlowTime.ntpStaleAfter(NtpSettings.intervalMin)
             val gap = when {
                 !ok -> minOf(16_000L, 4_000L shl (fails - 1).coerceAtMost(2))          // no answer yet: 4, 8, then 16 s
                 round < BURST_ROUNDS -> minOf(BURST_GAP_MS, NtpSettings.intervalMin.takeIf { it > 0 }?.times(60_000L) ?: BURST_GAP_MS)
@@ -69,11 +74,14 @@ class NtpClient(private val log: CsvLog?) : Thread("ntp") {
             val until = SystemClock.elapsedRealtime() + gap
             var skew = System.currentTimeMillis() - SystemClock.elapsedRealtime()
             roundNowFlag = false
+            var netWas = FlowTime.netUp
             while (running && SystemClock.elapsedRealtime() < until) {
                 val now = System.currentTimeMillis() - SystemClock.elapsedRealtime()
                 val jumped = kotlin.math.abs(now - skew) > 1_000L
                 skew = now
-                if (roundNowFlag || (ok && NtpSettings.intervalMin == NtpSettings.ONLY_WHEN_NEEDED && needed(jumped))) break
+                val netBack = !netWas && FlowTime.netUp   // the network came back: ask now rather than wait out the interval
+                netWas = FlowTime.netUp
+                if (roundNowFlag || netBack || (ok && NtpSettings.intervalMin == NtpSettings.ONLY_WHEN_NEEDED && needed(jumped))) break
                 try { sleep(minOf(1_000L, (until - SystemClock.elapsedRealtime()).coerceAtLeast(1L))) } catch (_: InterruptedException) { }
             }
         }
@@ -105,6 +113,9 @@ class NtpClient(private val log: CsvLog?) : Thread("ntp") {
         val deadline = SystemClock.elapsedRealtime() + servers.size * SPACING_MS + 8_000L
         for (t in threads) t.join((deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1L))
         val fresh = synchronized(found) { found.toList() }
+        // No server answered this round (offline): it failed. Before 2 Dec the clock filter below re-used answers up to 20 min old, so an
+        // offline round still "succeeded" and NTP stayed in charge, live, with nothing new.
+        if (fresh.isEmpty()) { if (lastError == null) lastError = "no answers this round"; return false }
         for (a in fresh) {
             val d = history.getOrPut(a.host) { ArrayDeque() }
             d.addLast(a); while (d.size > FILTER) d.removeFirst()
@@ -125,20 +136,31 @@ class NtpClient(private val log: CsvLog?) : Thread("ntp") {
         FlowTime.ntp = fitter.add(NtpFitter.Sample(mid, off, bound))
         val g = FlowTime.gps
         minusGpsUs = if (g != null) (off - (g.utcAt(mid) - mid)) / 1e3 else Double.NaN
-        val kept = best.filterIndexed { i, _ -> res.fate[i].startsWith("kept") }.ifEmpty { best }
+        val kept = best.filterIndexed { i, _ -> res.fate[i] == NtpFate.KEPT }.ifEmpty { best }
         val nearest = kept.minBy { it.rtt }
         host = nearest.host; stratum = nearest.stratum; refId = nearest.refId
         rttMs = nearest.rtt / 1e6; boundMs = bound / 1e6; samples++
         lastRound = NtpRoundInfo(samples, servers.size, fresh.size, res.used, res.of, res.method, bound, residual,
-            (best.maxOf { it.off } - best.minOf { it.off }).toDouble(), nearest.host, nearest.stratum, nearest.refId, nearest.rtt, fitter.size)
+            (best.maxOf { it.off } - best.minOf { it.off }).toDouble(), nearest.host, nearest.stratum, nearest.refId, nearest.rtt, fitter.size, res.agreeing)
+        val rel = { x: Double -> (x - res.sample.off) * 1e9 }
+        val o = res.overlap
+        val rows = best.indices.map { i ->
+            val a = best[i]; val r = rel(inputs[i].off); val w = res.widened[i] * 1e9
+            NtpServerRow(a.host, a.stratum, a.refId, a.rtt, a.off, r, a.bound, w, r - w, r + w, res.fate[i])
+        }.sortedBy { it.rttNs }
+        lastSnapshot = NtpRoundSnapshot(samples, System.currentTimeMillis(), mid, res.method, servers.size, fresh.size, rows,
+            o != null, o?.let { rel(it.lo) } ?: Double.NaN, o?.let { rel(it.hi) } ?: Double.NaN, res.agreeing,
+            res.fences?.let { rel(it.first) } ?: Double.NaN, res.fences?.let { rel(it.second) } ?: Double.NaN,
+            res.used, res.of, off, bound)
         lastRoundWallMs = System.currentTimeMillis(); lastRoundBootMs = SystemClock.elapsedRealtime(); lastUsed = res.used
+        FlowTime.ntpGoodBoot = SystemClock.elapsedRealtimeNanos(); FlowTime.ntpFails = 0
         synchronized(roundList) { roundList.add(listOf(lastRoundWallMs.toDouble(), res.used.toDouble(), res.of.toDouble(), bound / 1e6)); while (roundList.size > 6) roundList.removeAt(0) }
         log?.row(mid, off, nearest.rtt, bound.roundToLong(), nearest.stratum, nearest.refId, "${nearest.host} (${res.used} of ${res.of}, ${res.method})", minusGpsUs)
         if (NtpSettings.verbose) {
             best.forEachIndexed { i, a ->
                 Log.i(TAG, "${a.host} S${a.stratum} ${a.refId} rtt=${fmt(a.rtt / 1e6)}ms off=${fmt(a.off / 1e6 - base / 1e6)}ms(rel) bound=${fmt(a.bound / 1e6)}ms ${res.fate[i]}")
             }
-            Log.i(TAG, "round ${res.method} ${res.used} of ${res.of} bound=${fmt(bound / 1e6)}ms nearest=${nearest.host} fresh=${fresh.size} asked=${servers.size}")
+            Log.i(TAG, "round ${res.method} overlap ${res.agreeing} of ${res.of}, ${res.used} kept after IQR, bound=${fmt(bound / 1e6)}ms nearest=${nearest.host} fresh=${fresh.size} asked=${servers.size}")
         }
         return true
     }
@@ -179,6 +201,28 @@ class NtpClient(private val log: CsvLog?) : Thread("ntp") {
         private const val BURST_GAP_MS = 45_000L
         private const val MAX_AGE_NS = 20L * 60_000_000_000L
         private const val FIT_KEEP_NS = 2L * 3600_000_000_000L   // rounds are minutes apart now, so the fit looks back two hours
+    }
+}
+
+/**
+ * Whether the phone has any network (the default network's callbacks). Without one NTP can't be live, so flowtime shows HOLD at once
+ * instead of waiting for the next scheduled round to fail. Started once from MainActivity; never touches the audio thread.
+ */
+object NetWatch {
+    @Volatile private var started = false
+
+    fun start(ctx: android.content.Context) {
+        if (started) return
+        val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        started = true
+        FlowTime.netUp = cm.activeNetwork != null
+        try {
+            cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                @Volatile var current: android.net.Network? = null
+                override fun onAvailable(network: android.net.Network) { current = network; FlowTime.netUp = true }
+                override fun onLost(network: android.net.Network) { if (network == current || current == null) { current = null; FlowTime.netUp = false } }
+            })
+        } catch (e: Exception) { FlowTime.netUp = true; started = false }   // no callback: fall back to round failures alone
     }
 }
 

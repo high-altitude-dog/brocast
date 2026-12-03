@@ -123,6 +123,7 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
     // Stations listened to before (stations.txt in the music folder). Read in the background; read again once a switch has been written.
     var history by remember { mutableStateOf<List<StationEntry>>(emptyList()) }
     var sharing by remember { mutableStateOf<StationEntry?>(null) }
+    val keet = rememberKeetChat()   // the station's Keet room (handoff-75 §2)
     LaunchedEffect(currentKey) {
         delay(400)
         history = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { StationHistory.load(ctx) }
@@ -178,6 +179,7 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
                     }
                     BasicText("ON NOW", style = Tokens.Text.small.style(Ink.accent))
                 }
+                KeetStationRow(keet, privacy = !state.counted)
                 if (history.isNotEmpty()) {
                     // Newest first; the current station shows as "now" (hand-off 69). Listening time isn't recorded, so rows show the date only.
                     BasicText("LISTENED BEFORE · ${history.size}", style = Tokens.Text.eyebrow.style())
@@ -221,6 +223,7 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
                 PillButton("Open it in Pass it on", true) { setCode = null; openPass(link) }
             }
         }
+        KeetChatSheets(keet)
     }
 }
 

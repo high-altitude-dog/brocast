@@ -198,6 +198,7 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
             ntpErrNs = FlowTime.ntp?.errAt(boot) ?: Double.NaN,
             gpsFit = FlowTime.gps, ntpFit = FlowTime.ntp, policy = FlowTime.policy, switches = FlowTime.switches,
             ntpRound = ntp.lastRound, gps = if (gps.active) gpsInfo() else null, out = outputInfo(), audio = audioInfo(boot),
+            peerFit = FlowTime.peer, peerNym = FlowTime.peerNym,
         ))
         for (e in found) events.add(e)
     }
@@ -236,10 +237,11 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
         )
     }
 
-    /** The source line above the status grid, such as "GPS (holdover)". */
+    /** The source line above the status grid, such as "GPS (holdover)" or "PEER (from <derived nym>)". */
     fun sourceName(boot: Long): String {
         val src = FlowTime.chosen ?: return "No source"
-        return if (src == Source.GPS && boot - gps.lastBoot > 3_000_000_000L) "GPS (holdover)" else src.name
+        val name = if (src == Source.PEER) peerSourceName() else src.name
+        return if (FlowTime.mode(boot) == ClockMode.HOLD) "$name (holdover)" else name
     }
 
     /** The sync error shown to the listener: flowtime and the output lag's uncertainty combined, plus any gap being held, which is real sync error. */

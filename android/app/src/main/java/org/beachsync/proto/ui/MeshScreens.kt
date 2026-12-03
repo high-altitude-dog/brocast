@@ -317,6 +317,7 @@ fun DataSharingScreen(back: () -> Unit, openLog: () -> Unit, openAdvanced: () ->
     val d = DemoSharing
     val s = d.settings
     var capSheet by remember { mutableStateOf(false) }
+    var chatSheet by remember { mutableStateOf(false) }   // Chat: the Keet explanation again (handoff-75 §2)
     var undo by remember { mutableStateOf<Pair<Int, MeshSettings>?>(null) }
     LaunchedEffect(undo) { if (undo != null) { delay(10_000); undo = null } }
     Box(Modifier.fillMaxSize()) {
@@ -392,6 +393,7 @@ fun DataSharingScreen(back: () -> Unit, openLog: () -> Unit, openAdvanced: () ->
                     Measured("CONNECTED", "$c", "of $c allowed", Modifier.weight(1f))
                 }
             }
+            LinkRow("Chat: how a station's Keet room works", { chatSheet = true })
             LinkRow("Data log: every byte, today and this month", openLog)
             LinkRow("Advanced: buffer levels, connections, memory, allowance", openAdvanced)
         }
@@ -399,6 +401,7 @@ fun DataSharingScreen(back: () -> Unit, openLog: () -> Unit, openAdvanced: () ->
             Toast("Custom settings dropped", "UNDO", { d.customBase = u.first; d.custom = u.second; d.profile = DemoSharing.CUSTOM; undo = null }, Modifier.align(Alignment.BottomCenter))
         }
         if (capSheet) MobileCapSheet { capSheet = false }
+        if (chatSheet) KeetAboutSheet { chatSheet = false }
     }
 }
 

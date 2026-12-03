@@ -22,9 +22,10 @@ const keyNym = (k) => { try { return nymText(nymOfKey(b4a.from(String(k), 'hex')
 import { PACKETS, blocks as fileBlocks } from '../engine/blocks.js'
 import { haveVisual, writeVisual } from '../engine/visuals.js'
 import { havePhoto, writePhoto } from '../engine/photos.js'
+import { chatLink } from '../engine/chat.js'
 
-const CMD = { hello: 1, start: 2, subscribe: 3, status: 4, stop: 5, block: 6, prefs: 7, react: 8, want: 9 }
-const EV = { status: 100, built: 102, warning: 103, fatal: 104, catalog: 105, visual: 106, photo: 107 }
+const CMD = { hello: 1, start: 2, subscribe: 3, status: 4, stop: 5, block: 6, prefs: 7, react: 8, want: 9, timeAsk: 10, timeAnswer: 11 }
+const EV = { status: 100, built: 102, warning: 103, fatal: 104, catalog: 105, visual: 106, photo: 107, timeRequest: 108, timeAnswer: 109 }
 
 const t0 = Date.now()
 const now = () => Date.now() - t0
@@ -92,6 +93,12 @@ rpc = new RPC(Bare.IPC, async (req) => {
       if (s) run.focus(s)
       return reply({ known: !!s, built: !!s?.builder?.done })
     }
+    case CMD.timeAsk: // borrowed flowtime: this phone has no time fit, so ask peers who could lend it
+      if (!run) refuse('NOT_STARTED', 'start first')
+      return reply({ asked: run.mesh.askTime(body.id) })
+    case CMD.timeAnswer: // the app's answer to a peer's question: its UDP time port (the timed exchange is direct UDP, stamped in the app)
+      if (!run) refuse('NOT_STARTED', 'start first')
+      return reply({ sent: run.mesh.answerTime(body.token, body) })
     case CMD.stop:
       if (run) await run.stop()
       reply({})
@@ -141,6 +148,9 @@ class Run {
     // Silent reactions (hand-off 53): the last minute's, summed per emoji; the newest few with their sender's short key, for Swarm's pulses.
     this.reactions = []
     this.mesh.onreaction = (k, e, mine) => { this.reactions.push({ k: k.slice(0, 8), e, at: Date.now(), mine }); if (this.reactions.length > 5000) this.reactions.splice(0, 1000) }
+    // Borrowed flowtime: questions and answers go straight to the app; answers carry the peer's address, path and UDP time port.
+    this.mesh.ontimerequest = (token) => emit(EV.timeRequest, { token })
+    this.mesh.ontimeanswer = (a) => emit(EV.timeAnswer, a)
     // A refused reaction is traced (at most once a minute per reason and sender), so a wrong phone clock shows in logcat.
     this.dropTraced = new Map()
     this.mesh.ondrop = (reason, k, skew) => {
@@ -371,7 +381,8 @@ class Run {
     this.seeds = new Set(ed.seeds)
     this.bs = ed.block_seconds
     // The station's library list, as the server's library.json, so the app's timeline is the same whichever way the sets arrive.
-    emit(EV.catalog, { edition: ed.edition, library: ed.library ?? null })
+    // The station's Keet room (handoff-75 §2): passed on only if it is a keet://chat/ link (engine/chat.js); the app checks again.
+    emit(EV.catalog, { edition: ed.edition, library: ed.library ?? null, chat: chatLink(ed.chat) })
     this.addPhotos(ed.photos ?? [])
     for (const it of ed.items) {
       if (this.byId.has(it.id)) { await this.addVisual(this.byId.get(it.id), it.visual); continue }

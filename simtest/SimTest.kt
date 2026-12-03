@@ -1,7 +1,7 @@
 // Desktop tests of the app's pure timing code: NTP parsing, the GPS and NTP fits, and the playout loop.
 // Needs the Kotlin compiler (kotlinc) and the Android SDK's android.jar. From the beachsync-prototype folder:
 //   P=android/app/src/main/java/org/beachsync/proto; J=$ANDROID_HOME/platforms/android-35/android.jar
-//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt $P/Flow.kt $P/Renderer.kt $P/NtpClient.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/Nym.kt
+//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt $P/Flow.kt $P/Renderer.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/Nym.kt
 //   java -cp /tmp/simtest:$J:<kotlinc folder>/lib/kotlin-stdlib.jar SimTestKt
 import org.beachsync.proto.*
 import kotlin.math.abs
@@ -857,6 +857,55 @@ fun testLibraryNow() {
     check(aheadSeconds(ed, a, 10) { it !== a } == 0L, "the file due now is missing")
 }
 
+fun testNtpRound() {
+    println("NTP round: Marzullo intersection, then IQR, then mean (web/test/ensemble.test.ts cases)")
+    fun near(a: Double, b: Double) = abs(a - b) < 1e-12
+    fun iv(vararg p: Pair<Double, Double>) = p.map { RoundAnswer(100.0, it.first, it.second) }
+    val a = intersectRound(iv(0.0 to 0.1, 0.1 to 0.1, 0.0 to 0.05, 0.03 to 0.01))
+    check(a != null && near(a.off, 0.03) && near(a.bound, 0.01), "the intersection is where the intervals overlap, at its midpoint")
+    val far = iv(0.0 to 0.09, 0.15 to 0.2, -0.15 to 0.2, 0.1 to 0.2, -0.12 to 0.2)
+    val b = intersectRound(far); val bm = combineRound(far)
+    check(b != null && bm != null && b.bound < 0.09 && bm.bound > 0.15 && listOf(-0.01, 0.0, 0.01).all { abs(it - b.off) <= b.bound + 1e-12 },
+        "far servers with wide bounds narrow the result rather than widen it")
+    val c = intersectRound(iv(0.0 to 0.02, 0.01 to 0.02, -0.01 to 0.02, 0.005 to 0.02, 5.0 to 0.01))
+    check(c != null && abs(c.off) < 1e-12 && near(c.bound, 0.01), "a falseticker outside the rest is left out")
+    check(intersectRound(iv(0.0 to 0.01, 1.0 to 0.01, 2.0 to 0.01, 3.0 to 0.01)) == null &&
+        intersectRound(iv(0.0 to 0.01, 0.0 to 0.01, 0.0 to 0.01, 3.0 to 0.01, 4.0 to 0.01, 5.0 to 0.01)) == null &&
+        intersectRound(iv(0.0 to 0.1, 0.0 to 0.1, 0.0 to 0.1)) == null, "no majority, or fewer than four agreeing, gives no intersection")
+    val e = intersectRound(iv(0.0 to 0.01, 0.02 to 0.01, 0.01 to 0.01, 0.015 to 0.005))
+    check(e != null && e.bound == MIN_BOUND_S && near(e.off, 0.01), "a cut never claims less than a millisecond")
+    val f = intersectRound(listOf(RoundAnswer(0.0, 0.0, 0.01), RoundAnswer(0.0, 0.019, 0.01), RoundAnswer(100.0, 0.019, 0.01), RoundAnswer(100.0, 0.0, 0.01)))
+    check(f != null && near(f.bound, (0.001 + 0.005) / 2), "answers far from the round's mean time are widened by the worst drift")
+
+    // IQR after intersection.
+    val offs = listOf(0.0, 0.001, 0.002, 0.0015, 0.0005, 0.001, 0.0012, 9.0)
+    val r = decideRound(offs.map { RoundAnswer(1.0, it, 0.02) })!!
+    check(r.method == "intersection" && r.fate[7] == NtpFate.REJECTED_BY_INTERSECTION && r.agreeing == 7, "intersection rejects the falseticker: 7 of 8 agree")
+    // The fences come from the seven survivors only: sorted 0, .0005, .001, .001, .0012, .0015, .002 -> Q1 .00075, Q3 .00135.
+    check(r.fences != null && near(r.fences!!.first, 0.00075) && near(r.fences!!.second, 0.00135), "IQR fences are taken over the survivors, not all answers")
+    check(listOf(0, 2, 3, 4).all { r.fate[it] == NtpFate.REJECTED_BY_IQR } && listOf(1, 5, 6).all { r.fate[it] == NtpFate.KEPT }, "survivors outside the fences are rejected by IQR")
+    check(r.used == 3 && near(r.sample.off, (0.001 + 0.001 + 0.0012) / 3), "the round's offset is the mean of what remains")
+    val o = r.overlap!!
+    check(near(r.sample.bound, maxOf(r.sample.off - o.lo, o.hi - r.sample.off, MIN_BOUND_S)) && r.sample.off - r.sample.bound <= o.lo + 1e-12 &&
+        r.sample.off + r.sample.bound >= o.hi - 1e-12, "the bound reaches the overlap's far edge, so it covers the whole overlap")
+    // Three falsetickers would drag an IQR over all eight answers; intersecting first keeps them out.
+    val g = decideRound(listOf(0.0, 0.0002, 0.0004, 0.0006, 0.0008, 5.0, 6.0, 7.0).map { RoundAnswer(1.0, it, 0.002) })!!
+    val gAll = combineRound(listOf(0.0, 0.0002, 0.0004, 0.0006, 0.0008, 5.0, 6.0, 7.0).map { RoundAnswer(1.0, it, 0.002) })!!
+    check(g.method == "intersection" && g.agreeing == 5 && near(g.sample.off, 0.0004) && gAll.off > 1.0,
+        "3 falsetickers in 8: intersection then IQR gives 0.4 ms, IQR alone ${"%.3f".format(gAll.off)} s")
+    check((5..7).all { g.fate[it] == NtpFate.REJECTED_BY_INTERSECTION } && g.fate[0] == NtpFate.REJECTED_BY_IQR && g.fate[4] == NtpFate.REJECTED_BY_IQR,
+        "falsetickers rejected by intersection, the survivors' extremes by IQR")
+    // No majority: IQR and mean over all answers, as before.
+    val h = decideRound(listOf(0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0).map { RoundAnswer(1.0, it, 0.01) })!!
+    check(h.method == "mean" && h.overlap == null && h.agreeing == 0 && h.used == 4 && near(h.sample.off, 3.5) && near(h.sample.bound, 0.01) &&
+        h.fate.count { it == NtpFate.REJECTED_BY_IQR } == 4 && h.fate.none { it == NtpFate.REJECTED_BY_INTERSECTION },
+        "no majority: IQR fences on all answers, mean of the 4 kept, bound the mean of theirs")
+    val th = decideRound(listOf(RoundAnswer(1.0, 0.0, 0.02), RoundAnswer(1.0, 0.01, 0.005)))!!
+    check(th.method == "single" && near(th.sample.bound, 0.005) && th.fate == listOf(NtpFate.REJECTED_THIN_ROUND, NtpFate.KEPT),
+        "under four answers: the narrowest stands in")
+    check(r.widened.size == 8 && near(r.widened[0], 0.02), "each answer's widened half-width is given for its interval")
+}
+
 fun main() {
     testLibrary()
     testOpusBlock()
@@ -866,6 +915,6 @@ fun main() {
     testTickPattern()
     testSoloGate()
     testNym()
-    testNtp(); testGps(); testGpsWeighting(); testGpsEstimate(); testNtpFit(); testPlayout(); testTickTiming(); testChannel(); testChannelSwitch(); testEvents(); testClockCheck(); testLibraryNow(); testNotOnAir(); testBeats(); testBeatGrid(); testNudge()
+    testNtp(); testNtpRound(); testGps(); testGpsWeighting(); testGpsEstimate(); testNtpFit(); testPlayout(); testTickTiming(); testChannel(); testChannelSwitch(); testEvents(); testClockCheck(); testLibraryNow(); testNotOnAir(); testBeats(); testBeatGrid(); testNudge()
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
 }

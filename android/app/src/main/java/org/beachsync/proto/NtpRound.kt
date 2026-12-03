@@ -28,13 +28,24 @@ fun quantile(sorted: List<Double>, q: Double): Double {
 
 private fun meanOf(v: List<Double>) = v.sum() / v.size
 
-/** Answers whose offset is inside the interquartile range (kept = true). Needs at least [MIN_REPLIES]; else everything is kept. */
-fun iqrKeep(samples: List<RoundAnswer>): BooleanArray {
-    if (samples.size < MIN_REPLIES) return BooleanArray(samples.size) { true }
-    val sorted = samples.map { it.off }.sorted()
+/**
+ * Fences for the interquartile step: Q1 - k*IQR and Q3 + k*IQR. k = 0 keeps only [Q1, Q3], as web/src/time/ensemble.ts does
+ * (user, 18 Nov); 1.5 would be Tukey's fences. Null under [MIN_REPLIES] answers: quartiles need four.
+ */
+const val IQR_FENCE_K = 0.0
+
+fun iqrFences(offs: List<Double>, k: Double = IQR_FENCE_K): Pair<Double, Double>? {
+    if (offs.size < MIN_REPLIES) return null
+    val sorted = offs.sorted()
     val q1 = quantile(sorted, 0.25)
     val q3 = quantile(sorted, 0.75)
-    return BooleanArray(samples.size) { samples[it].off in q1..q3 }
+    return Pair(q1 - k * (q3 - q1), q3 + k * (q3 - q1))
+}
+
+/** Answers whose offset is inside the IQR fences (kept = true). Needs at least [MIN_REPLIES]; else everything is kept. */
+fun iqrKeep(samples: List<RoundAnswer>): BooleanArray {
+    val f = iqrFences(samples.map { it.off }) ?: return BooleanArray(samples.size) { true }
+    return BooleanArray(samples.size) { samples[it].off >= f.first && samples[it].off <= f.second }
 }
 
 /** The mean of the answers inside the interquartile range, at their mean time; null if the round is too thin. */
@@ -69,29 +80,102 @@ fun intersectRound(samples: List<RoundAnswer>): RoundAnswer? {
     return RoundAnswer(o.t, (o.lo + o.hi) / 2, max((o.hi - o.lo) / 2, MIN_BOUND_S))
 }
 
-/** A round's outcome: the sample, how it was made, and each input's fate. */
-class RoundResult(val sample: RoundAnswer, val method: String, val used: Int, val of: Int, val fate: List<String>)
+/** What became of one answer in a round. */
+enum class NtpFate { KEPT, REJECTED_BY_INTERSECTION, REJECTED_BY_IQR, REJECTED_THIN_ROUND }
+
+/** Each answer's half-width widened by the worst drift over its distance from the round's mean time, as [overlapRound] uses. */
+fun widenedBounds(samples: List<RoundAnswer>): DoubleArray {
+    if (samples.isEmpty()) return DoubleArray(0)
+    val t = meanOf(samples.map { it.t })
+    return DoubleArray(samples.size) { samples[it].bound + DRIFT_ALLOWANCE * abs(samples[it].t - t) }
+}
 
 /**
- * Reject answers outside the interquartile range, then intersect the survivors. No majority: the mean of the survivors.
- * Fewer than four answers cannot form a majority: the single narrowest answer stands in so a first fix is still possible.
+ * A round's outcome: the sample, how it was made ("intersection", "mean" or "single"), how many answers it used of how many,
+ * each answer's fate, the Marzullo overlap (null without a majority), how many answers touch it, the IQR fences applied (null if
+ * too few for quartiles), and each answer's widened half-width (its interval is off ± widened).
+ */
+class RoundResult(
+    val sample: RoundAnswer, val method: String, val used: Int, val of: Int, val fate: List<NtpFate>,
+    val overlap: Overlap? = null, val agreeing: Int = 0, val fences: Pair<Double, Double>? = null,
+    val widened: DoubleArray = DoubleArray(0),
+)
+
+/**
+ * The round rule (user, 29 Nov 2026):
+ *  1. stratum 1 only, nearest servers (done by NtpClient before this);
+ *  2. Marzullo intersection (RFC 5905 11.2.1, as web/src/time/ensemble.ts) of every answer's [off - w, off + w], w widened by
+ *     drift: answers whose intervals touch the majority overlap survive, the rest are falsetickers;
+ *  3. among the survivors, offsets outside the IQR fences are rejected;
+ *  4. the mean of what remains is the round's offset, at the mean of their times.
+ * Bound: with a majority the truth lies in the overlap [lo, hi], so the bound is the mean's distance to the overlap's far edge,
+ * max(mean - lo, hi - mean); with no majority (steps 3-4 on all answers) it is the mean of the kept answers' bounds. Never under
+ * [MIN_BOUND_S]. Fewer than four answers cannot form a majority or quartiles: the single narrowest answer stands in.
  */
 fun decideRound(all: List<RoundAnswer>): RoundResult? {
     if (all.isEmpty()) return null
+    val widened = widenedBounds(all)
     if (all.size < MIN_REPLIES) {
         val b = all.minBy { it.bound }
-        return RoundResult(b, "single", 1, all.size, all.map { if (it === b) "kept: narrowest of a thin round" else "rejected: thin round" })
+        return RoundResult(b, "single", 1, all.size, all.map { if (it === b) NtpFate.KEPT else NtpFate.REJECTED_THIN_ROUND },
+            widened = widened)
     }
-    // As the web page (ensemble.ts): intersect every answer; the interquartile mean is only the fallback when no majority overlaps.
     val o = overlapRound(all)
-    if (o != null) {
-        val s = RoundAnswer(o.t, (o.lo + o.hi) / 2, max((o.hi - o.lo) / 2, MIN_BOUND_S))
-        val fate = all.indices.map { if (o.agree[it]) "kept: in the overlap" else "rejected: outside the overlap" }
-        return RoundResult(s, "intersection", o.agree.count { it }, all.size, fate)
+    val pool = if (o != null) all.indices.filter { o.agree[it] } else all.indices.toList()
+    val fences = iqrFences(pool.map { all[it].off })
+    val keep = all.indices.map { i ->
+        when {
+            o != null && !o.agree[i] -> NtpFate.REJECTED_BY_INTERSECTION
+            fences != null && (all[i].off < fences.first || all[i].off > fences.second) -> NtpFate.REJECTED_BY_IQR
+            else -> NtpFate.KEPT
+        }
     }
-    val keep = iqrKeep(all)
-    val surv = all.filterIndexed { i, _ -> keep[i] }
-    val m = combineRound(surv) ?: surv.minBy { it.bound }
-    val fate = all.indices.map { if (keep[it]) "kept: interquartile mean (no majority)" else "rejected: outside interquartile range" }
-    return RoundResult(m, "mean", surv.size, all.size, fate)
+    val kept = all.filterIndexed { i, _ -> keep[i] == NtpFate.KEPT }
+    val off = meanOf(kept.map { it.off })
+    val bound = if (o != null) max(max(off - o.lo, o.hi - off), MIN_BOUND_S) else max(meanOf(kept.map { it.bound }), MIN_BOUND_S)
+    val s = RoundAnswer(meanOf(kept.map { it.t }), off, bound)
+    return RoundResult(s, if (o != null) "intersection" else "mean", kept.size, all.size, keep, o,
+        o?.agree?.count { it } ?: 0, fences, widened)
 }
+
+/**
+ * One server's line in [NtpRoundSnapshot]. Offsets and interval edges are in ns relative to the round's final offset (0 = the
+ * answer agrees with the result exactly); [offsetNs] is the server's own UTC − boot clock.
+ */
+class NtpServerRow(
+    val host: String,
+    val stratum: Int,
+    val refId: String,
+    val rttNs: Long,
+    val offsetNs: Long,        // UTC − boot clock from this answer
+    val offRelNs: Double,      // this answer's offset minus the round's offset
+    val boundNs: Double,       // its own bound: RTT/2 + root distance
+    val widenedNs: Double,     // bound widened by 50 ppm drift over its distance from the round's mean time
+    val loRelNs: Double,       // interval [offRel - widened, offRel + widened]
+    val hiRelNs: Double,
+    val fate: NtpFate,
+)
+
+/**
+ * The last good NTP round, whole, for the clock explainer sheet. Immutable: NtpClient makes a new one per round and swaps the
+ * reference (NtpClient.lastSnapshot), so a reader never sees half of one. Relative fields are ns from [offsetNs]; NaN when absent.
+ */
+class NtpRoundSnapshot(
+    val seq: Int,
+    val wallMs: Long,          // when the round finished, wall clock, for display only
+    val midBootNs: Long,       // boot-clock time the round's offset applies at
+    val method: String,        // "intersection", "mean" (no majority) or "single" (under four answers)
+    val asked: Int,
+    val answered: Int,         // fresh stratum 1 answers this round
+    val servers: List<NtpServerRow>,   // every candidate after each server's clock filter, nearest (lowest RTT) first
+    val majority: Boolean,     // a Marzullo majority overlap was found
+    val overlapLoRelNs: Double,
+    val overlapHiRelNs: Double,
+    val agreeing: Int,         // answers touching the overlap (n of [of]); 0 without a majority
+    val iqrLoRelNs: Double,    // IQR fences used in step 3
+    val iqrHiRelNs: Double,
+    val used: Int,             // answers averaged into the result
+    val of: Int,
+    val offsetNs: Long,        // the round's UTC − boot clock
+    val boundNs: Double,
+)

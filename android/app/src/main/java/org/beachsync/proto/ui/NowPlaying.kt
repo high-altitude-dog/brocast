@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,6 +67,7 @@ import org.beachsync.proto.silentForSeconds
 import org.beachsync.proto.R
 import org.beachsync.proto.Session
 import org.beachsync.proto.Source
+import org.beachsync.proto.ClockMode
 import org.beachsync.proto.fmtDuration
 import org.beachsync.proto.fmtSigned
 import java.time.Instant
@@ -120,13 +122,14 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
     val seam = rememberSeam(lib, TestFeatures.on && s != null)
     var shareOpen by remember { mutableStateOf(false) }
     var qrLink by remember { mutableStateOf<String?>(null) }
+    val keet = rememberKeetChat()   // station chat in Keet (handoff-75 §2)
     Box(Modifier.fillMaxSize()) {
     Column(
         Modifier.fillMaxSize().background(Ink.bg).safeDrawingPadding().verticalScroll(rememberScrollState())
             .padding(top = Tokens.Space.screenPaddingTop.dp, start = Tokens.Space.screenPaddingSide.dp, end = Tokens.Space.screenPaddingSide.dp, bottom = Tokens.Space.screenPaddingBottom.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Masthead(s, openBench, openSwarm, openSettings, openSignals, openCalibration, openFind) { shareOpen = true }
+        Masthead(s, openBench, openSwarm, openSettings, openSignals, openCalibration, openFind, chat = { KeetChatChip(keet, privacy = !state.counted) }) { shareOpen = true }
         val mesh = org.beachsync.proto.PearsEngine.view
         mesh?.moments?.takeIf { !it.firstMusicDone }?.let { FirstListenCard(it, openSwarm) }
         // Station away (hand-off 69): the header says where the music comes from; cyan, not a warning.
@@ -201,7 +204,7 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
         Row(Modifier.fillMaxWidth().height(IntrinsicTile), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val gpsNow = s?.gps ?: state.idleGps
             val gold = when (gpsNow?.gold) { true -> "Gold · "; false -> "Silver · "; null -> "" }
-            Tile("SOURCE", FlowTime.chosen?.name ?: "—", if (gpsNow != null && gpsNow.active) "$gold${gpsNow.used} sats" else "Satellites off", Modifier.weight(1f))
+            Tile("SOURCE", FlowTime.mode(boot)?.name ?: "—", if (gpsNow != null && gpsNow.active) "$gold${gpsNow.used} sats" else "Satellites off", Modifier.weight(1f))
             // Named for the output in use: this lag also applies to a phone's own speaker.
             OutputTile(out, cal, s?.lagInUseMs, Modifier.weight(1f), openCalibration)
             Tile("AHEAD", aheadText(lib != null && playing != null, everythingHere, ahead), if (everythingHere) "all downloaded" else "downloaded", Modifier.weight(1f).clickable(role = Role.Button, onClick = openBuffer))
@@ -230,6 +233,7 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
     // Share the station (hand-off 74 §5): the sheet, then the white QR sheet with the web link.
     if (shareOpen) StationShareSheet(state.stationKey, lib, playing?.first, silentS, { shareOpen = false }) { link -> shareOpen = false; qrLink = link }
     qrLink?.let { WebQrSheet(it) { qrLink = null } }
+    KeetChatSheets(keet)
     }
 }
 
@@ -270,7 +274,7 @@ private fun PlayStopButton(playing: Boolean, disabled: Boolean, onClick: () -> U
 
 /** Holding the station name opens the test bench: the developer way in, with nothing on screen for listeners to trip over. */
 @Composable
-private fun Masthead(s: Session?, openBench: () -> Unit, openSwarm: () -> Unit, openSettings: () -> Unit, openSignals: () -> Unit, openCalibration: () -> Unit, openFind: () -> Unit = {}, openShare: () -> Unit = {}) {
+private fun Masthead(s: Session?, openBench: () -> Unit, openSwarm: () -> Unit, openSettings: () -> Unit, openSignals: () -> Unit, openCalibration: () -> Unit, openFind: () -> Unit = {}, chat: @Composable () -> Unit = {}, openShare: () -> Unit = {}) {
     // Live from the Pears engine when a station key is set; demo values otherwise.
     val live = org.beachsync.proto.PearsEngine.view
     val nym = live?.nym?.ifEmpty { null } ?: DemoMesh.NYM
@@ -287,11 +291,15 @@ private fun Masthead(s: Session?, openBench: () -> Unit, openSwarm: () -> Unit, 
                 Spacer(Modifier.weight(1f))
                 FindButton(openFind)
             }
+            // The station line: the names, and the Chat chip right-aligned when the station's catalog has a Keet room (handoff-75 §2).
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(
-                Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures(onLongPress = { openBench() }, onTap = { openSwarm() }) }.semantics { contentDescription = "$nym, $listening. Tap for the swarm; hold to open the test bench." },
+                Modifier.weight(1f).pointerInput(Unit) { detectTapGestures(onLongPress = { openBench() }, onTap = { openSwarm() }) }.semantics { contentDescription = "$nym, $listening. Tap for the swarm; hold to open the test bench." },
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 NymLine(nym, "● $listening" + if (live == null) " · demo" else "")
+            }
+            chat()
             }
         }
     }
@@ -345,6 +353,7 @@ private fun IconBox(icon: HeaderIcon, onClick: (() -> Unit)?) {
 }
 
 /** The Brocast clock. The design's sub-second dial is left out, because this screen updates once a second. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun Dial(s: Session?, gps: org.beachsync.proto.GpsTime?, boot: Long, showLocal: Boolean, lagUncNs: Double, openSatellites: () -> Unit, openSignals: () -> Unit) {
     val fit = FlowTime.fit()
@@ -357,8 +366,9 @@ private fun Dial(s: Session?, gps: org.beachsync.proto.GpsTime?, boot: Long, sho
     val bottom = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = resources.getFont(R.font.jetbrains_mono); textAlign = Paint.Align.CENTER; letterSpacing = 0.08f } }
     val topPath = remember { android.graphics.Path() }
     val bottomPath = remember { android.graphics.Path() }
-    // Tapping the clock opens Time signals whatever the source (user, 25 Nov: on internet time it did nothing); the GPS glyph opens Satellites.
-    Box(Modifier.fillMaxWidth().height(214.dp).clickable(role = Role.Button, onClickLabel = "Time signals", onClick = openSignals), Alignment.Center) {
+    // Tapping anywhere on the clock opens Time signals whatever the source (user, 25 Nov and 2 Dec). Nothing inside takes taps of its own.
+    // Press and hold the clock for Satellites (what the GPS glyph's own tap did before 2 Dec).
+    Box(Modifier.fillMaxWidth().height(214.dp).combinedClickable(role = Role.Button, onClickLabel = "Time signals", onLongClickLabel = "Satellites", onLongClick = openSatellites, onClick = openSignals), Alignment.Center) {
         Canvas(Modifier.size(214.dp).semantics { contentDescription = "Flowtime error $flowErr" }) {
             val c = center
             fun at(angle: Float, r: Float) = Offset(c.x + r * sin(Math.toRadians(angle.toDouble())).toFloat(), c.y - r * cos(Math.toRadians(angle.toDouble())).toFloat())
@@ -392,7 +402,7 @@ private fun Dial(s: Session?, gps: org.beachsync.proto.GpsTime?, boot: Long, sho
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             BasicText(now?.let { CLOCK_ZONE.format(it) } ?: " ", style = Tokens.Text.clockZone.style())
             BasicText(now?.let { CLOCK_DIGITS.format(it) } ?: "--:--:--", style = Tokens.Text.clock.style())
-            SourceGlyph(gps, boot, openSatellites)
+            SourceGlyph(gps, boot)
             val local = ZoneId.systemDefault()
             val different = showLocal && now != null && local.rules.getOffset(now) != UK.rules.getOffset(now)
             BasicText(if (different) shortZone(LOCAL_DIGITS.withZone(local).format(now)) + " · local" else " ", style = Tokens.Text.clockLocal.style().copy(fontSize = 10.sp), maxLines = 1)
@@ -413,13 +423,21 @@ private fun badge(s: Session?, boot: Long, lagUncNs: Double, downloadPct: Int?):
     val figure = if (err.isNaN()) "" else "±" + fmtDuration(err)
     val over = err.isNaN() || err > LIMIT_NS
     val grade = when (s.gps.gold) { true -> "GPS · Gold"; false -> "GPS · Silver"; null -> "GPS" }
+    val mode = FlowTime.mode(boot)
     return when {
         FlowTime.fit() == null -> Badge("NOT IN SYNC", "✕", Ink.danger, "", "No time source")
         s.clockCheckFailed -> Badge("CLOCK CHECK FAILED", "✕", Ink.danger, figure, "GPS ≠ NTP")
         s.stream != null && s.stream.manifest == null -> Badge("NOT IN SYNC", "✕", Ink.danger, "", "No stream")
-        !s.gps.active -> Badge("PRIVACY MODE", "⊘", Ink.textSecondary, figure, FlowTime.chosen?.name ?: "")
+        !s.gps.active -> Badge("PRIVACY MODE", "⊘", Ink.textSecondary, figure, when {
+            mode == ClockMode.HOLD -> "Holdover"
+            FlowTime.chosen == Source.PEER -> org.beachsync.proto.peerSourceName()
+            else -> FlowTime.chosen?.name ?: ""
+        })
+        // HOLD from either source once it goes stale (FlowTime.mode), so the badge, Time signals and flowtime agree (user, 2 Dec: offline still said NTP).
+        mode == ClockMode.HOLD -> Badge("HOLDING", "○", Ink.accent, figure, if (FlowTime.chosen == Source.PEER) "Holdover · borrowed" else "Holdover")   // station colour always (user, 15 Nov)
+        // Borrowed from a nearby phone (option A, 2 Dec): said plainly, never dressed up as GPS or NTP. Look pending Claude Desktop's design.
+        FlowTime.chosen == Source.PEER -> Badge("BORROWED TIME", "◇", Ink.warn, figure, org.beachsync.proto.peerSourceName())
         FlowTime.chosen == Source.NTP -> Badge("INTERNET TIME", "▲", Ink.warn, figure, "NTP")
-        s.sourceName(boot) != "GPS" -> Badge("HOLDING", "○", Ink.accent, figure, "Holdover")   // station colour always (user, 15 Nov)
         else -> Badge("IN SYNC", "●", if (over) Ink.warn else Ink.accent, figure, grade)
     }
 }
@@ -435,7 +453,7 @@ private fun SyncBadge(s: Session?, boot: Long, lagUncNs: Double, downloadPct: In
         ) {
             BasicText("${b.mark} ${b.words}", style = Tokens.Text.badge.style(if (b.tint == Ink.accent) Ink.text else b.tint), maxLines = 1)
             Spacer(Modifier.weight(1f))
-            BasicText(b.figure, style = Tokens.Text.value.style(), maxLines = 1)
+            BasicText(b.figure, Modifier.clickable(enabled = b.figure.isNotEmpty(), role = Role.Button) { ClockSheet.open = true }.padding(vertical = 12.dp), style = Tokens.Text.value.style(), maxLines = 1)   // hand-off 75: the ± opens How the clock is set
             Spacer(Modifier.width(10.dp))
             BasicText(b.detail, style = Tokens.Text.small.style(Ink.textSecondary), maxLines = 1)
         }
@@ -443,7 +461,7 @@ private fun SyncBadge(s: Session?, boot: Long, lagUncNs: Double, downloadPct: In
         val fit = FlowTime.fit()
         if (!from.isNaN() && fit != null) TighteningLine(from, fit.errAt(boot))
         // On internet time the ± grows between rounds, so say how old the last round is (hand-off 69).
-        if (s != null && FlowTime.chosen == Source.NTP && s.ntp.lastRoundBootMs > 0) {
+        if (s != null && FlowTime.mode(boot) == ClockMode.NTP && s.ntp.lastRoundBootMs > 0) {
             val ago = ((android.os.SystemClock.elapsedRealtime() - s.ntp.lastRoundBootMs) / 60_000L).toInt()
             val every = org.beachsync.proto.NtpSettings.intervalMin
             val next = if (every > 0) " · next in ${(every - ago).coerceAtLeast(0)} min" else ""
@@ -527,25 +545,30 @@ private fun Tile(label: String, value: String, detail: String, modifier: Modifie
 }
 
 
-/** The time source as a picture: a mini constellation for GPS, an hourglass for holdover, a cell tower for internet time. Tapping it opens Satellites. */
+/**
+ * The time source as a picture: a mini constellation for GPS, an hourglass for holdover (from either source, FlowTime.mode), a mast for
+ * internet time. It takes no taps of its own (2 Dec): it sits in the middle of the clock, and its click handler, even when disabled, swallowed
+ * the tap, so the centre of the clock never opened Time signals. Satellites is one tap further, from Time signals.
+ */
 @Composable
-private fun SourceGlyph(gps: org.beachsync.proto.GpsTime?, boot: Long, open: () -> Unit) {
-    val onGps = FlowTime.chosen == Source.GPS && gps != null && gps.active
-    val kind = when {
-        FlowTime.fit() == null -> "WAIT"   // the first second or two after the app opens, before internet time answers
-        onGps && boot - gps.lastBoot <= 3_000_000_000L -> "GPS"
-        onGps -> "HOLD"
-        else -> "NTP"
+private fun SourceGlyph(gps: org.beachsync.proto.GpsTime?, boot: Long) {
+    val kind = when (FlowTime.mode(boot)) {
+        null -> "WAIT"   // the first second or two after the app opens, before internet time answers
+        ClockMode.GPS -> "GPS"
+        ClockMode.HOLD -> "HOLD"
+        ClockMode.NTP -> "NTP"
+        ClockMode.PEER -> "PEER"
     }
     val sats = gps?.sats.orEmpty()
     val words = when (kind) {
         "GPS" -> "GPS · ${sats.count { it.used }} of ${sats.size}"
         // Age of the last GPS fix: from this run's last sample, or the fit's own anchor when it was restored at app start (HoldStore).
-        "HOLD" -> "HOLDING · ${((boot - (gps!!.lastBoot.takeIf { it > 0 } ?: FlowTime.gps?.boot0 ?: boot)) / 1_000_000_000L).coerceAtLeast(0)} s"
+        "HOLD" -> "HOLDING · ${((boot - (FlowTime.chosen?.let { FlowTime.lastInputBoot(it) }?.takeIf { it > 0 } ?: boot)) / 1_000_000_000L).coerceAtLeast(0)} s"
         "NTP" -> "NTP"
+        "PEER" -> org.beachsync.proto.peerSourceName()
         else -> "NTP · getting time"
     }
-    Column(Modifier.clickable(enabled = kind == "GPS" || kind == "HOLD", onClick = open).padding(vertical = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.padding(vertical = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Canvas(Modifier.size(width = 84.dp, height = 30.dp).semantics { contentDescription = words }) {
             val c = center
             val rx = size.width / 2f - 4.dp.toPx(); val ry = size.height / 2f - 3.dp.toPx()

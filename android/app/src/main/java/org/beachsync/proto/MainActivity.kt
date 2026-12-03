@@ -143,6 +143,7 @@ class MainActivity : ComponentActivity(), BenchActions {
         onRunStopped = runStopped
         org.beachsync.proto.ui.ScreenPrefs.load(this)
         NtpSettings.load(this)
+        NetWatch.start(applicationContext)
         News.load(this)
         // The app is always dark, so the bars' icons stay light whatever the phone's own theme is.
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
@@ -234,6 +235,7 @@ class MainActivity : ComponentActivity(), BenchActions {
             }
             org.beachsync.proto.ui.QrScanHost()   // the in-app QR scanner, over whichever page asked for it
             org.beachsync.proto.ui.SyncNudgeOverlays(state, this)   // the Sync view's Keep-it toast and sheet, over whichever page it left for
+            org.beachsync.proto.ui.ClockSheetHost(state)   // How the clock is set (hand-off 75), over whichever page opened it
         }
     }
 

@@ -23,6 +23,7 @@ class IdleClock(ctx: Context, policy: Policy) {
     fun start(satellites: Boolean) {
         if (satellites) gps.start()
         ntp.start()
+        ClockRounds.idleNtp = ntp
         control.start()
     }
 
@@ -31,6 +32,7 @@ class IdleClock(ctx: Context, policy: Policy) {
     fun stop() {
         watching = false
         ntp.running = false; ntp.interrupt()
+        if (ClockRounds.idleNtp === ntp) ClockRounds.idleNtp = null
         gps.close()
         control.interrupt()
     }

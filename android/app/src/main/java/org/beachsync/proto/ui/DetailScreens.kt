@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -63,6 +65,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
@@ -435,14 +438,21 @@ fun TimeSignalsScreen(state: BenchState, actions: BenchActions, openSatellites: 
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
                 BasicText("SOURCES", style = Tokens.Text.cardLabel.style())
                 val chosen = FlowTime.chosen
+                // HOLD once the source in charge goes stale (FlowTime.mode): the badge and the clock's glyph say the same.
+                val mode = FlowTime.mode(boot)
                 BasicText(
-                    if (s != null && chosen != null && fit != null) "${chosen.name} in charge · ±${fmtDuration(fit.errAt(boot))}" else "No source",
+                    if (s != null && chosen != null && fit != null) {
+                        // Borrowed time names its peer by derived nym (option A, 2 Dec): "PEER (from <nym>) in charge".
+                        val name = if (chosen == Source.PEER) org.beachsync.proto.peerSourceName() else chosen.name
+                        "${if (mode == org.beachsync.proto.ClockMode.HOLD) "HOLD ($name last fit)" else name} in charge · ±${fmtDuration(fit.errAt(boot))}"
+                    } else "No source",
                     style = Tokens.Text.valueSmall.style(if (s != null && chosen != null) Ink.accent else Ink.muted),
                 )
             }
             SourcesField(s, boot, picked, state) { picked = it }
             BasicText("Signals land on the beat: the clock that keeps everyone in time also keeps the bars. Tap the satellites, the mast or the hourglass to see what each is. Sunrise and sunset for where you are, worked out on this phone.", style = Tokens.Text.small.style())
         }
+        ClockDiagnosis()
         Card {
             BasicText("SKY", style = Tokens.Text.cardLabel.style())
             SatellitesRow(state.satellites, actions::setSatellites, "Position stays on this phone · Off = Privacy mode")
@@ -453,28 +463,7 @@ fun TimeSignalsScreen(state: BenchState, actions: BenchActions, openSatellites: 
                 BasicText("${grade}full tracking", style = Tokens.Text.small.style(Ink.textSecondary))
             } else BasicText("—", style = Tokens.Text.value.style(Ink.muted))
         }
-        Card {
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                BasicText("NTP SERVERS", style = Tokens.Text.cardLabel.style())
-                BasicText("round trip · vs GPS", style = Tokens.Text.small.style())
-            }
-            val ntp = s?.ntp
-            if (ntp == null || ntp.samples == 0) BasicText(if (ntp == null) "—" else "Asking ${ntp.host}", style = Tokens.Text.body.style(Ink.muted))
-            else Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    BasicText(ntp.host, style = Tokens.Text.valueSmall.style().copy(fontSize = 13.sp))
-                    BasicText("S${ntp.stratum} · ${ntp.refId} · in use", style = Tokens.Text.small.style(Ink.textSecondary))
-                }
-                BasicText(fmtDuration(ntp.rttMs * 1e6), Modifier.padding(horizontal = 8.dp), Tokens.Text.valueSmall.style())
-                BasicText(fmtSigned(ntp.minusGpsUs * 1e3), style = Tokens.Text.valueSmall.style())
-            }
-            // Each round (hand-off 69): time, servers that agreed, and the ± it ended with. The server-by-server offsets aren't kept.
-            val fmt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
-            if (ntp != null) for (r in ntp.rounds.asReversed()) BasicText(
-                "round ${fmt.format(java.util.Date(r[0].toLong()))} · ${r[1].toInt()} of ${r[2].toInt()} servers · ±${fmtMillis(r[3])}",
-                style = Tokens.Text.valueSmall.style(Ink.textSecondary).copy(fontSize = 11.sp),
-            )
-        }
+        ClockInline(state, boot)   // hand-off 75: the NTP servers section is the round's picture; tap opens How the clock is set
         Card {
             val us = s?.ntp?.minusGpsUs ?: Double.NaN
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -502,12 +491,13 @@ private fun SourcesField(s: Session?, boot: Long, picked: Int?, state: BenchStat
     val resources = ctx.resources
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = resources.getFont(R.font.jetbrains_mono); textAlign = Paint.Align.CENTER } }
     val chosen = if (s != null) FlowTime.chosen else null
-    val holding = chosen == Source.GPS && s?.sourceName(boot) != "GPS"
-    val gps = FlowTime.gps?.takeIf { !holding }?.errAt(boot)
-    val hold = FlowTime.gps?.takeIf { holding }?.errAt(boot)
-    val ntp = FlowTime.ntp?.errAt(boot)
+    // HOLD whenever the source in charge has gone stale, GPS or NTP (FlowTime.mode): the same word the badge and the status line use.
+    val holding = chosen != null && FlowTime.mode(boot) == org.beachsync.proto.ClockMode.HOLD
+    val gps = FlowTime.gps?.takeIf { !(holding && chosen == Source.GPS) }?.errAt(boot)
+    val hold = FlowTime.fit()?.takeIf { holding }?.errAt(boot)
+    val ntp = FlowTime.ntp?.takeIf { !(holding && chosen == Source.NTP) }?.errAt(boot)
     val gpsLit = chosen == Source.GPS && !holding
-    val ntpLit = chosen == Source.NTP
+    val ntpLit = chosen == Source.NTP && !holding
     // Where the sun is: the last known position (it never leaves the phone), else the time zone's main city, "approx.".
     val minute = System.currentTimeMillis() / 60_000L
     val place = remember(minute / 10) { lastPosition(ctx) }
@@ -694,7 +684,7 @@ private fun lastPosition(ctx: android.content.Context): Pair<Double, Double>? {
 @Composable
 private fun SourceSheet(which: Int, s: Session?, boot: Long, openSatellites: () -> Unit, close: () -> Unit) {
     val chosen = if (s != null) FlowTime.chosen else null
-    val holding = chosen == Source.GPS && s?.sourceName(boot) != "GPS"
+    val holding = chosen != null && FlowTime.mode(boot) == org.beachsync.proto.ClockMode.HOLD
     val gpsFit = FlowTime.gps
     val ntpFit = FlowTime.ntp
     val gps = s?.gps
@@ -705,10 +695,10 @@ private fun SourceSheet(which: Int, s: Session?, boot: Long, openSatellites: () 
         0 -> Triple("Flowtime", if (chosen != null) "in charge" else "waiting for a source", "The shared clock every Brocast phone plays to: UK time, Teddington · Greenwich. It always follows the most accurate source.")
         1 -> Triple("GPS", when { chosen == Source.GPS && !holding -> "in charge"; gpsFit != null -> "standing by"; else -> "off" }, "Time from navigation satellites, read from this phone's GPS chip. The best a phone can get, usually well under a millisecond.")
         2 -> Triple("Hold", if (holding) "in charge" else "standing by", "This phone's own clock, carrying on from the last satellite fix. It takes over the moment GPS drops out, and stays very good for a while; its error grows slowly with time and temperature until internet time is better.")
-        else -> Triple("Internet time server (NTP)", when { chosen == Source.NTP -> "in charge"; ntp != null && ntp.samples > 0 -> "in use"; else -> "standing by" }, "A time server reached over the internet. S1 means one step from an atomic clock; NPL is the UK's National Physical Laboratory.")
+        else -> Triple("Internet time server (NTP)", when { chosen == Source.NTP && !holding -> "in charge"; chosen == Source.NTP -> "not answering"; ntp != null && ntp.samples > 0 -> "in use"; else -> "standing by" }, "A time server reached over the internet. S1 means one step from an atomic clock; NPL is the UK's National Physical Laboratory.")
     }
     val rows: List<Pair<String, String>> = when (which) {
-        0 -> listOf("Source in charge" to (if (holding) "Hold" else chosen?.name ?: "none"), "Error" to err(FlowTime.fit()), "Hand-overs this session" to "${FlowTime.switches}")
+        0 -> listOf("Source in charge" to (if (holding) "Hold" else if (chosen == Source.PEER) org.beachsync.proto.peerSourceName() else chosen?.name ?: "none"), "Error" to err(FlowTime.fit()), "Hand-overs this session" to "${FlowTime.switches}")
         1 -> listOf(
             "Satellites" to (if (gps != null && gps.active) "${gps.used} of ${gps.seen}" else "off"),
             "Link" to when (gps?.gold) { true -> "Gold"; false -> "Silver"; null -> "—" },
@@ -748,5 +738,170 @@ private fun SourceSheet(which: Int, s: Session?, boot: Long, openSatellites: () 
         }
         if (s == null) BasicText("Live details appear while the music plays.", style = Tokens.Text.small.style(Ink.muted))
         if (which == 1 || which == 2) BasicText("How satellites set this clock", Modifier.heightIn(min = 44.dp).clickable(role = Role.Button) { close(); openSatellites() }.padding(vertical = 12.dp), Tokens.Text.body.style(Ink.accent))
+    }
+}
+
+// ---- Clock diagnosis (user, 2 Dec) ----
+
+private class DiagClock(val name: String, val utc: Long?, val status: String, val live: Boolean)
+
+/**
+ * NTP, GPS, Hold and Telecom read at one boot-clock instant, four times a second. The diagonal is each one's UTC estimate and whether it is live;
+ * cell (row, column) is row minus column in µs. Hold is a real holdover (user, 2 Dec): a snapshot of the fit flowtime uses ([FlowTime.fit]),
+ * run forward on its own fit and drift. While that fit's source is live the snapshot is refreshed only every [HOLD_SNAP_NS] (60 s), so
+ * Hold drifts against the live sources and the grid shows real holdover error; once the source drops, the snapshot is its last fit, aged
+ * from the source's last live input. Diagnostics only: flowtime still plays to [FlowTime.fit]. Reads only what FlowTime already publishes;
+ * never the audio thread. Telecom is the phone's wall clock (see [org.beachsync.proto.TelecomTime] for why not NITZ itself), also
+ * diagnostics only. The row and column of the clock flowtime is using now ([FlowTime.mode]) are shaded, the crossing cell most.
+ */
+@Composable
+private fun ClockDiagnosis() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var boot by remember { mutableLongStateOf(Session.nowBoot()) }
+    var wallMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(DIAG_TICK_MS)
+            boot = Session.nowBoot(); wallMs = System.currentTimeMillis()
+        }
+    }
+    fun age(b: Long) = if (b <= 0L) "" else " · " + fmtAge(boot - b)
+    val ntpFit = FlowTime.ntp
+    val gpsFit = FlowTime.gps
+    val chosen = FlowTime.chosen
+    val ntpLive = FlowTime.ntpLive(boot)
+    val gpsLive = FlowTime.gpsLive(boot)
+    val mode = FlowTime.mode(boot)
+    val holding = mode == org.beachsync.proto.ClockMode.HOLD
+    // By name, so a new mode (PEER, being added) compiles and simply gets no highlight.
+    val inUse = when (mode?.name) { "GPS" -> "GPS"; "NTP" -> "NTP"; "HOLD" -> "HOLD"; else -> null }
+    val autoTime = org.beachsync.proto.TelecomTime.autoTime(ctx)
+    HoldSnap.tick(boot)
+    val holdFit = HoldSnap.fit
+    val clocks = listOf(
+        DiagClock("NTP", ntpFit?.utcAt(boot), when {
+            ntpFit == null -> "none"
+            ntpLive -> "live" + age(FlowTime.lastInputBoot(Source.NTP))
+            else -> (if (!FlowTime.netUp) "offline" else "stale") + age(FlowTime.lastInputBoot(Source.NTP))
+        }, ntpLive),
+        DiagClock("GPS", gpsFit?.utcAt(boot), when {
+            gpsFit == null -> "none"
+            gpsLive -> "live" + age(FlowTime.lastInputBoot(Source.GPS))
+            else -> "stale" + age(FlowTime.lastInputBoot(Source.GPS))
+        }, gpsLive),
+        DiagClock("HOLD", holdFit?.utcAt(boot), when {
+            holdFit == null || chosen == null -> "none"
+            holding -> "held " + fmtAge(boot - HoldSnap.at) + " · in charge · ${chosen.name}"
+            else -> "held " + fmtAge(boot - HoldSnap.at) + " · standby · ${chosen.name}"
+        }, holding),
+        DiagClock("TEL", org.beachsync.proto.TelecomTime.utcAt(boot), when (autoTime) {
+            true -> "phone clock · auto (NITZ or NTP)"
+            false -> "phone clock · set by hand"
+            null -> "phone clock"
+        }, autoTime == true),
+    )
+    val hi = clocks.indexOfFirst { it.name == inUse }
+    fun diffUs(r: DiagClock, c: DiagClock): String {
+        val a = r.utc ?: return "—"
+        val b = c.utc ?: return "—"
+        return String.format(Locale.ROOT, "%+d µs", Math.round((a - b) / 1e3))
+    }
+    val phoneNs = wallMs * 1_000_000L
+    val said = buildString {
+        append("Clock diagnosis, at one instant. ")
+        append(if (hi >= 0) "Flowtime is using ${clocks[hi].name}, highlighted. " else "No clock highlighted. ")
+        for (k in clocks) append("${k.name}: ${k.utc?.let { hms(it) + " UTC" } ?: "unavailable"}, ${k.status}. ")
+        for (i in clocks.indices) for (j in clocks.indices) if (i < j) append("${clocks[i].name} minus ${clocks[j].name}: ${diffUs(clocks[i], clocks[j])}. ")
+    }
+    Card(Modifier.clearAndSetSemantics { contentDescription = said }) {
+        BasicText("CLOCK DIAGNOSIS", style = Tokens.Text.cardLabel.style())
+        BasicText("UTC at one boot instant, 4 times a second. Each cell is row minus column. Shaded: the clock flowtime is using. TEL is the phone clock.", style = Tokens.Text.small.style())
+        val labelW = 32.dp
+        val cellShape = RoundedCornerShape(6.dp)
+        val head = Tokens.Text.cardLabel.style().copy(fontSize = 9.5.sp)
+        val num = Tokens.Text.valueSmall.style().copy(fontSize = 10.sp)
+        val tiny = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 9.5.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Spacer(Modifier.width(labelW))
+            for (c in clocks) BasicText(c.name, Modifier.weight(1f), head)
+        }
+        for ((ri, r) in clocks.withIndex()) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            BasicText(r.name, Modifier.width(labelW), head)
+            for ((ci, c) in clocks.withIndex()) {
+                val diag = r === c
+                val tint = if (diag && r.live) Ink.accent else Ink.border
+                // In-use clock: its row and column shaded, the crossing cell strongest; else the live diagonal's faint tint.
+                val shade = when {
+                    hi >= 0 && ri == hi && ci == hi -> 0.28f
+                    hi >= 0 && (ri == hi || ci == hi) -> 0.12f
+                    diag && r.live -> 0.07f
+                    else -> 0f
+                }
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().background(if (shade > 0f) Ink.accent.copy(alpha = shade) else Color.Transparent, cellShape)
+                        .border(Tokens.Stroke.card.dp, tint, cellShape).padding(horizontal = 4.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
+                    if (diag) {
+                        val u = r.utc
+                        BasicText(u?.let { hms(it) } ?: "—", style = num, maxLines = 1)
+                        if (u != null) BasicText("." + String.format(Locale.ROOT, "%06d", Math.floorMod(u, 1_000_000_000L) / 1000L), style = num, maxLines = 1)
+                        if (u != null) BasicText("phone " + fmtSigned((phoneNs - u).toDouble()), style = tiny, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        BasicText(r.status, style = tiny.copy(color = if (r.live) Ink.accent else Ink.textSecondary), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    } else {
+                        val d = diffUs(r, c)
+                        BasicText(d, style = num.copy(color = if (d == "—") Ink.muted else Ink.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private const val DIAG_TICK_MS = 250L
+
+/** How often the Hold snapshot is refreshed while its source is live: long enough for holdover drift to show against the live sources. */
+private const val HOLD_SNAP_NS = 60_000_000_000L
+
+/**
+ * The Hold clock of the diagnosis tile: a copy of [FlowTime.fit] and the boot ns it was taken at. Lives for the process, so leaving and
+ * reopening Time signals keeps the holdover running. UI thread only; FlowTime is only read, never changed.
+ */
+private object HoldSnap {
+    var fit: org.beachsync.proto.ClockFit? = null
+        private set
+    var at = 0L
+        private set
+    private var src: Source? = null
+    private var wasLive = false
+
+    fun tick(boot: Long) {
+        val c = FlowTime.chosen
+        val f = FlowTime.fit()
+        if (c == null || f == null) { fit = null; src = null; wasLive = false; return }
+        val live = FlowTime.live(c, boot)
+        when {
+            // New source in charge, or first look: take its fit now; a dead source's fit is already its last, aged from its last input.
+            fit == null || c != src -> { fit = f; at = if (live) boot else FlowTime.lastInputBoot(c); src = c }
+            // Live: refresh only every HOLD_SNAP_NS, so Hold runs on its own between refreshes.
+            live -> if (boot - at >= HOLD_SNAP_NS) { fit = f; at = boot }
+            // Just dropped: the source's last fit, held from its last live input.
+            wasLive -> { fit = f; at = FlowTime.lastInputBoot(c) }
+        }
+        wasLive = live
+    }
+}
+
+private fun hms(utcNs: Long): String {
+    val s = Math.floorMod(Math.floorDiv(utcNs, 1_000_000_000L), 86_400L)
+    return String.format(Locale.ROOT, "%02d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+}
+
+private fun fmtAge(ns: Long): String {
+    val s = (ns / 1_000_000_000L).coerceAtLeast(0)
+    return when {
+        s < 120 -> "$s s"
+        s < 7200 -> "${s / 60} min"
+        else -> "${s / 3600} h ${s / 60 % 60} min"
     }
 }

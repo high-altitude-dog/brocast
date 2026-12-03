@@ -58,7 +58,7 @@ enum class Kind(val glyph: String, val label: String) {
 class Event(val boot: Long, val utc: Long?, val lane: Lane, val text: String, val detail: String = "", val kind: Kind = Kind.of(lane))
 
 /** A time source in a listener's words: no internal names ("internet time", not "NTP"). */
-private fun srcWord(s: Source?): String = if (s == Source.NTP) "internet time" else s.toString()
+private fun srcWord(s: Source?): String = when (s) { Source.NTP -> "internet time"; Source.PEER -> "time borrowed from a nearby phone"; else -> s.toString() }
 
 /** The last NTP round as NtpClient made it. Immutable: a new one per round, so a reader never sees half of one. */
 class NtpRoundInfo(
@@ -76,6 +76,7 @@ class NtpRoundInfo(
     val refId: String,
     val rttNs: Long,
     val fitPoints: Int,       // rounds in the NTP fit's window
+    val agreeing: Int = 0,    // answers touching the Marzullo overlap; 0 without a majority
 )
 
 /** The satellites as GpsTime last saw them. */
@@ -126,6 +127,9 @@ class Reading(
     val gps: GpsInfo? = null,
     val out: OutputInfo? = null,
     val audio: AudioInfo? = null,
+    /** Borrowed flowtime (PeerTime) and the derived nym of the peer it came from. */
+    val peerFit: ClockFit? = null,
+    val peerNym: String? = null,
 )
 
 private fun ppm(x: Double) = if (x.isNaN()) "—" else "%+.2f ppm".format(Locale.ROOT, x)
@@ -140,19 +144,22 @@ fun fitDetail(fit: ClockFit?, boot: Long): String {
         Locale.ROOT, off / 1e9, ppm(fit.slope * 1e6), pm(fit.errAt(boot)), fmtDuration(fit.growth * 1e9), (boot - fit.boot0) / 1e9)
 }
 
-/** What one NTP round did, step by step. Follows NtpClient: stratum 1 only, nearest first, clock filter, then the round rule. */
+/** What one NTP round did, step by step. Follows NtpClient: stratum 1 only, nearest first, clock filter, then decideRound. */
 fun ntpDetail(n: NtpRoundInfo?): String {
     if (n == null) return "NTP: no round yet"
     val how = when (n.method) {
-        "intersection" -> "Marzullo intersection: ${n.used} of ${n.of} intervals overlap (the rest rejected as outliers), centre of the overlap taken"
-        "mean" -> "no majority overlap, so IQR reject: ${n.used} of ${n.of} inside the interquartile range kept, their mean taken"
+        "intersection" -> "Marzullo intersection: ${n.agreeing} of ${n.of} intervals (offset ± bound, widened 50 ppm for drift) overlap " +
+            "the majority, ${n.of - n.agreeing} rejected as falsetickers; IQR fences on those ${n.agreeing}: ${n.used} kept, " +
+            "${n.agreeing - n.used} rejected; mean of the ${n.used} taken; bound = mean's distance to the overlap's far edge"
+        "mean" -> "no majority overlap, so IQR fences on all ${n.of}: ${n.used} kept, ${n.of - n.used} rejected; " +
+            "mean of the ${n.used} taken; bound = mean of their bounds"
         "single" -> "thin round (${n.of} < 4 answers): the single narrowest answer stands in"
         else -> "${n.method}: ${n.used} of ${n.of} kept"
     }
     val res = if (n.residualNs.isNaN()) "first round" else "offset vs previous fit ${fmtSigned(n.residualNs)}"
     return "NTP round #${n.seq}: asked ${n.asked} stratum-1 servers nearest-first (150 ms apart), ${n.answered} answered; " +
         "each server's lowest-RTT answer of its last 4 kept (clock filter); candidate spread ${fmtDuration(n.spreadNs)}; $how; " +
-        "bound ${pm(n.boundNs)} (RTT/2 + root distance); $res; nearest ${n.host} S${n.stratum} ${n.refId} RTT ${fmtDuration(n.rttNs.toDouble())}; " +
+        "round bound ${pm(n.boundNs)} (each answer's bound is RTT/2 + root distance, at least 1 ms for the round); $res; nearest ${n.host} S${n.stratum} ${n.refId} RTT ${fmtDuration(n.rttNs.toDouble())}; " +
         "fit over ${n.fitPoints} rounds"
 }
 
@@ -249,7 +256,7 @@ class EventDetector {
     @Volatile var tighteningFromNs = Double.NaN
         private set
 
-    private fun chosenFit(r: Reading) = when (r.source) { Source.GPS -> r.gpsFit; Source.NTP -> r.ntpFit; null -> null }
+    private fun chosenFit(r: Reading) = when (r.source) { Source.GPS -> r.gpsFit; Source.NTP -> r.ntpFit; Source.PEER -> r.peerFit; null -> null }
 
     /** Which clock is in charge and how it got its figure. */
     private fun clockDetail(r: Reading): String = when (r.source) {
@@ -258,6 +265,7 @@ class EventDetector {
             val hold = if (r.gpsLastBoot > 0 && r.boot - r.gpsLastBoot > 3_000_000_000L) " (HOLDOVER: running the last fit, no fresh reports)" else ""
             "Clock source GPS$hold: ${gpsDetail(r.gps, r.gpsLastBoot, r.boot)}; fit: ${fitDetail(r.gpsFit, r.boot)}"
         }
+        Source.PEER -> "Clock source PEER (borrowed from ${r.peerNym ?: "a nearby phone"} over brocast/time/1, used only while there is no GPS or NTP fit): fit: ${fitDetail(r.peerFit, r.boot)}"
         null -> "No clock source"
     }
 

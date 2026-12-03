@@ -2,6 +2,7 @@
 // catalog, and serves. Prints `READY <catalog key> <station key>`, then a JSON summary on SIGTERM.
 // Usage: node tools/station.js --dir D --seed-file F --library DIR --block-seconds N  (BOOTSTRAP env: JSON host/port list)
 // With --library-json FILE (the server's library.json for those sets), the catalog carries it, so the app's timeline comes over the mesh too.
+// With --chat keet://chat/<invite> (handoff-75 §2), the catalog's optional `chat` field: listeners get a Chat button opening that Keet room. Never commit the link.
 // Each set's visual (<id>.viz + <id>.nodes + optional <id>.ft.nodes, from --visuals DIR, default the library folder; plus optional <id>.beats + <id>.f32, the renderer's beat grid and features, from --beats DIR, default the visuals dir) goes in the catalog too (engine/visuals.js).
 import fs from 'node:fs'
 import path from 'node:path'
@@ -18,6 +19,7 @@ import { readPhotos } from '../engine/photos.js'
 import { nymOfKey, nymText } from '../engine/nym.js'
 import { Reports } from '../engine/reports.js'
 import { BeatDesk } from './beat-desk.js'
+import { chatLink, chatShort } from '../engine/chat.js'
 
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d }
 const dir = arg('dir')
@@ -34,6 +36,9 @@ const libraryJson = arg('library-json') ? JSON.parse(fs.readFileSync(arg('librar
 const bootstrap = process.env.BOOTSTRAP ? JSON.parse(process.env.BOOTSTRAP) : undefined
 // A seed on egress-billed cloud (cost class 3) runs with a cap: 1 GB a month for now (user, 7 Nov).
 const capBytes = arg('cloud-cap-bytes') ? Number(arg('cloud-cap-bytes')) : null
+// The station's Keet room (engine/chat.js): only keet://chat/ links are accepted; anything else stops the station before it publishes.
+const chat = arg('chat') ? chatLink(arg('chat')) : null
+if (arg('chat') && !chat) { console.error("That isn't a Keet room link. It must start keet://chat/. Web links and other apps' links aren't accepted."); process.exit(2) }
 
 if (!fs.existsSync(seedFile)) fs.writeFileSync(seedFile, crypto.randomBytes(32), { mode: 0o600, flag: 'wx' })
 // Step 2: every connection to the station, with its path, printed as `CONN {json}`.
@@ -117,11 +122,11 @@ let items = []
 async function publish () {
   items = await buildItems()
   const last = catalog.length ? JSON.parse(await catalog.get(catalog.length - 1)) : null
-  const same = last && JSON.stringify(last.items) === JSON.stringify(items) && JSON.stringify(last.library ?? null) === JSON.stringify(libraryJson) && JSON.stringify(last.photos ?? []) === JSON.stringify(photos)
+  const same = last && JSON.stringify(last.items) === JSON.stringify(items) && JSON.stringify(last.library ?? null) === JSON.stringify(libraryJson) && JSON.stringify(last.photos ?? []) === JSON.stringify(photos) && (last.chat ?? null) === chat
   if (same) return false
   await catalog.append(Buffer.from(JSON.stringify({
     edition: catalog.length + 1, start_ns: 0, block_format: FORMAT, block_seconds: blockSeconds, seeds: [hex(mesh.keyPair.publicKey)], items,
-    ...(libraryJson ? { library: libraryJson } : {}), ...(photos.length ? { photos } : {})
+    ...(libraryJson ? { library: libraryJson } : {}), ...(photos.length ? { photos } : {}), ...(chat ? { chat } : {})
   })))
   return true
 }
@@ -145,6 +150,7 @@ try { for (const k of JSON.parse(fs.readFileSync(keysFile, 'utf8'))) reports.lea
 await publish()
 desk.watch()
 console.log('PHOTOS', photos.length)
+console.log('CHAT', chat ? chatShort(chat) : 'none')
 console.log('VISUALS', items.filter((it) => it.visual).length + ' of ' + items.length + ' sets')
 
 mesh.swarm.join(topic(catalog.key), { server: true, client: false })

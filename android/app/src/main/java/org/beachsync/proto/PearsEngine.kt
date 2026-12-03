@@ -95,9 +95,15 @@ class MeshView(val nym: String, val listeners: Int, val peers: List<MeshPeer>, v
     }
 }
 
+/** A Keet room invite we accept (pears/engine/chat.js, checked again here): keet://chat/ plus letters and digits, at most 1024 characters. */
+fun chatLink(v: String?): String? = v?.takeIf { it.length <= 1024 && Regex("^keet://chat/[0-9A-Za-z]{16,}$").matches(it) }
+
 object PearsEngine {
     /** The live mesh for the screens: Compose state, so they redraw when it changes. Null while the engine isn't running. */
     var view by androidx.compose.runtime.mutableStateOf<MeshView?>(null)
+        private set
+    /** The playing station's Keet room (handoff-75 §2): the signed catalog's `chat`, only if [chatLink] accepts it; null = no Chat control. */
+    var chat by androidx.compose.runtime.mutableStateOf<String?>(null)
         private set
     /** Privacy mode: this phone isn't counted among listeners. Read at each start; a change restarts the engine. */
     @Volatile private var counted = true
@@ -154,6 +160,9 @@ object PearsEngine {
             startBoot = android.os.SystemClock.elapsedRealtime(); startWallMs = System.currentTimeMillis()
             stages.fill(null); stationSeen = false; stationGoneAt = null; offlineSinceMs = null
         }
+        // Borrowed time's UDP server, bound for the station session only (a network change restarts it on the new Wi-Fi).
+        PeerTime.log = { t, d -> log(t, d, Kind.MESH) }
+        PeerTime.startServer(ctx)
         val w = Worklet(ctx)
         w.start("engine.bundle")   // from the app's assets
         val io = Ipc(w)
@@ -180,12 +189,14 @@ object PearsEngine {
         watching = null
         halt()
         key = ""
+        chat = null
         library?.meshKey = ""
     }
 
     /** The worklet only: the engine gets the API's 2 s to close its connections, then the worklet ends. */
     @Synchronized
     private fun halt() {
+        PeerTime.stopServer()
         val w = worklet ?: return
         val r = rpc
         worklet = null; ipc = null; rpc = null; status = null; view = null; sentOffsetMs = null
@@ -194,10 +205,12 @@ object PearsEngine {
     }
 
     private fun onEvent(ev: Int, body: ByteArray) {
+        // Borrowed flowtime: the boot clock first, before anything else, so t2 and t4 sit as close as possible to the message's arrival.
+        if (ev == EV_TIME_REQUEST || ev == EV_TIME_ANSWER) { onTime(ev, body); return }
         val text = String(body)
         when (ev) {
-            EV_STATUS -> JSONObject(text).let { s -> status = s; pushClockOffset(); view = MeshView.of(s, sharing, counted, moments(s)); library?.meshProgress(s); app?.let { a -> view?.let { v -> KeptLedger.update(a, v, library) } } }
-            EV_CATALOG -> { Log.i("BeachSync", "Mesh: catalog edition ${JSONObject(text).opt("edition")}"); JSONObject(text).optJSONObject("library")?.let { library?.fromMesh(it.toString()) } }
+            EV_STATUS -> JSONObject(text).let { s -> status = s; pushClockOffset(); askTime(s); view = MeshView.of(s, sharing, counted, moments(s)); library?.meshProgress(s); app?.let { a -> view?.let { v -> KeptLedger.update(a, v, library) } } }
+            EV_CATALOG -> { Log.i("BeachSync", "Mesh: catalog edition ${JSONObject(text).opt("edition")}"); chat = chatLink(JSONObject(text).optString("chat")); JSONObject(text).optJSONObject("library")?.let { library?.fromMesh(it.toString()) } }
             EV_BUILT -> library?.meshBuilt()
             EV_VISUAL -> JSONObject(text).optString("setId").let { Log.i("BeachSync", "Mesh: visual for $it built"); library?.visualArrived(it) }
             EV_PHOTO -> library?.photosArrived()
@@ -288,6 +301,21 @@ object PearsEngine {
         rpc?.request(cmd, body.toString().toByteArray()) { res ->
             res.fold({ ok(if (it.isEmpty()) JSONObject() else JSONObject(String(it))) }, { error = "command $cmd: ${it.message}" })
         }
+    }
+
+    /** Borrowed flowtime (PeerTime): each status, ask the connected peers while this phone has no fit of its own. */
+    private fun askTime(s: JSONObject) {
+        if (worklet == null) return
+        val peers = s.optJSONObject("swarm")?.optJSONArray("peers")?.length() ?: 0
+        PeerTime.tick(peers) { id -> call(CMD_TIME_ASK, JSONObject().put("id", id)) {} }
+    }
+
+    /** The mesh only finds the lender: an answer is an offer (address, path, UDP port), timed by PeerTime over direct UDP. */
+    private fun onTime(ev: Int, body: ByteArray) {
+        val j = runCatching { JSONObject(String(body)) }.getOrNull() ?: return
+        if (ev == EV_TIME_ANSWER) { PeerTime.onOffer(j); return }
+        val a = PeerTime.answer(j.optInt("token", -1)) ?: return
+        if (worklet != null) call(CMD_TIME_ANSWER, a) {}
     }
 
     /** Show my country, now and at every start. Peers look up this phone's country only while it's on. */
@@ -394,6 +422,8 @@ object PearsEngine {
     private const val CMD_PREFS = 7
     private const val CMD_REACT = 8
     private const val CMD_WANT = 9
+    private const val CMD_TIME_ASK = 10
+    private const val CMD_TIME_ANSWER = 11
     private const val EV_STATUS = 100
     private const val EV_BUILT = 102
     private const val EV_WARNING = 103
@@ -401,4 +431,6 @@ object PearsEngine {
     private const val EV_CATALOG = 105
     private const val EV_VISUAL = 106
     private const val EV_PHOTO = 107
+    private const val EV_TIME_REQUEST = 108
+    private const val EV_TIME_ANSWER = 109
 }

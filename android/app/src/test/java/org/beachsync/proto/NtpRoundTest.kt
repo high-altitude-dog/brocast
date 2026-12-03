@@ -50,6 +50,6 @@ class NtpRoundTest {
 
     @Test fun roundIntersectsAllAndLeavesOutTheOddOne() {
         val r = decideRound((listOf(0.0, 0.001, 0.002, 0.0015, 0.0005, 0.001, 0.0012, 9.0)).map { RoundAnswer(1.0, it, 0.02) })
-        assertNotNull(r); assertEquals("intersection", r!!.method); assertTrue(r.fate[7].startsWith("rejected"))
+        assertNotNull(r); assertEquals("intersection", r!!.method); assertEquals(NtpFate.REJECTED_BY_INTERSECTION, r.fate[7])
     }
 }

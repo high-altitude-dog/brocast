@@ -17,6 +17,15 @@
     <!-- All files access, so the library can live in Music/Brocast and survive an uninstall. Optional: without it the sets stay in the app's folder. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
 
+    <!-- Station chat in Keet (handoff-75 §2): lets resolveActivity see whether an app (Keet) handles keet: links. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="keet" />
+        </intent>
+    </queries>
+
     <!-- usesCleartextTraffic: the prototype server speaks plain http on your own network -->
     <application
         android:label="Brocast"

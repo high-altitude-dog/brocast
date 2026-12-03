@@ -1,0 +1,225 @@
+package org.beachsync.proto.ui
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.beachsync.proto.PearsEngine
+import org.beachsync.proto.chatLink
+
+/*
+ * Station chat in Keet (handoff-75 §2, design/screens/keet-chat.png). The playing station's signed catalog may carry `chat`, a
+ * keet://chat/ invite (PearsEngine.chat, checked on both sides). Brocast runs no Keet code: Chat hands the link to the Keet app with
+ * ACTION_VIEW + CATEGORY_BROWSABLE, on the UI thread only. States: no link (nothing shown), Keet missing (Get Keet, keet.io in the
+ * browser: no app store), Privacy mode (grey chip with an amber ▲, a warning before opening), normal. The explainer shows once.
+ */
+
+private const val KEET_SITE = "https://keet.io"
+private const val PREF_EXPLAINED = "keetChatExplained"
+
+/** Which sheet is up: the first-time explainer, Keet missing, the Privacy-mode warning, or the Settings explanation. */
+internal enum class KeetSheet { EXPLAIN, MISSING, PRIVACY, ABOUT }
+
+internal class KeetChat {
+    var sheet by mutableStateOf<KeetSheet?>(null)
+    var installed by mutableStateOf(true)
+}
+
+@Composable
+internal fun rememberKeetChat(): KeetChat {
+    val k = remember { KeetChat() }
+    val ctx = LocalContext.current
+    val link = PearsEngine.chat
+    // Checked when the link arrives and each time the screen comes back (after installing Keet, say).
+    LaunchedEffect(link) { if (link != null) k.installed = keetInstalled(ctx, link) }
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner, link) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME && link != null) k.installed = keetInstalled(ctx, link) }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+    return k
+}
+
+/** Whether anything handles the link; the manifest's <queries> makes Keet visible to this check. */
+private fun keetInstalled(ctx: Context, link: String): Boolean =
+    runCatching { ctx.packageManager.resolveActivity(viewIntent(link), 0) != null }.getOrDefault(false)
+
+private fun viewIntent(link: String) = Intent(Intent.ACTION_VIEW, Uri.parse(link)).addCategory(Intent.CATEGORY_BROWSABLE)
+
+private fun explained(ctx: Context) = ctx.getSharedPreferences("proto", Context.MODE_PRIVATE).getBoolean(PREF_EXPLAINED, false)
+
+/** The tap: Keet missing → Get Keet; Privacy mode → the warning; the first time → the explainer; else straight into Keet. */
+private fun tap(ctx: Context, k: KeetChat, privacy: Boolean) {
+    val link = PearsEngine.chat ?: return
+    k.installed = keetInstalled(ctx, link)
+    k.sheet = when {
+        !k.installed -> KeetSheet.MISSING
+        privacy -> KeetSheet.PRIVACY
+        !explained(ctx) -> KeetSheet.EXPLAIN
+        else -> { openKeet(ctx, k); null }
+    }
+}
+
+/** Hands the room to Keet. The link is checked once more; a link that no longer resolves shows Get Keet. */
+private fun openKeet(ctx: Context, k: KeetChat) {
+    val link = chatLink(PearsEngine.chat) ?: return
+    ctx.getSharedPreferences("proto", Context.MODE_PRIVATE).edit().putBoolean(PREF_EXPLAINED, true).apply()
+    try { ctx.startActivity(viewIntent(link).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); k.sheet = null }
+    catch (_: ActivityNotFoundException) { k.installed = false; k.sheet = KeetSheet.MISSING }
+    catch (_: SecurityException) { k.installed = false; k.sheet = KeetSheet.MISSING }
+}
+
+private fun openSite(ctx: Context) {
+    try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(KEET_SITE)).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    catch (_: ActivityNotFoundException) { android.widget.Toast.makeText(ctx, "No browser on this phone: keet.io", android.widget.Toast.LENGTH_LONG).show() }
+}
+
+/** The Chat chip on Now playing's station line, right-aligned: 36 dp high, a 44 dp touch target. Nothing at all without a link. */
+@Composable
+internal fun KeetChatChip(k: KeetChat, privacy: Boolean) {
+    if (PearsEngine.chat == null) return
+    val ctx = LocalContext.current
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!k.installed) BasicText("Keet isn't on this phone", Modifier.widthIn(max = 120.dp), Tokens.Text.small.style(Ink.textSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Chip(if (k.installed) "Chat" else "Get Keet", k.installed, privacy) { tap(ctx, k, privacy) }
+    }
+}
+
+/** The station page's Chat row with an Open in Keet chip (none without a link). */
+@Composable
+internal fun KeetStationRow(k: KeetChat, privacy: Boolean) {
+    if (PearsEngine.chat == null) return
+    val ctx = LocalContext.current
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        BasicText("Chat", Modifier.width(96.dp).padding(top = 12.dp), Tokens.Text.body.style(Ink.textSecondary))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Chip(if (k.installed) "Open in Keet" else "Get Keet", k.installed, privacy) { tap(ctx, k, privacy) }
+            BasicText("${PearsEngine.STATION_NAME}'s room · keet:// link signed with the station's catalog", style = Tokens.Text.small.style(Ink.textSecondary))
+        }
+    }
+}
+
+@Composable
+private fun Chip(label: String, installed: Boolean, privacy: Boolean, onClick: () -> Unit) {
+    val pill = RoundedCornerShape(Tokens.Radius.pill.dp)
+    val grey = privacy && installed
+    val colour = when { !installed -> Ink.accent; grey -> Ink.muted; else -> Ink.text }
+    val station = PearsEngine.STATION_NAME
+    Box(
+        Modifier.heightIn(min = Tokens.Space.touchTarget.dp).clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = if (installed) "Chat, opens $station's room in the Keet app" + (if (privacy) ". Privacy mode is on" else "") else "Get Keet. Keet isn't on this phone" },
+        Alignment.Center,
+    ) {
+        Row(
+            Modifier.height(36.dp).border(Tokens.Stroke.control.dp, if (!installed) Ink.accent else Ink.border, pill).padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Bubble(colour)
+            BasicText(label, style = Tokens.Text.body.style(colour).copy(fontSize = 14.sp), maxLines = 1)
+            if (grey) BasicText("▲", style = Tokens.Text.small.style(Ink.warn).copy(fontSize = 11.sp))
+        }
+    }
+}
+
+/** A speech bubble: a rounded square with a tail at the bottom left. */
+@Composable
+private fun Bubble(colour: Color) {
+    Canvas(Modifier.size(14.dp)) {
+        val w = size.width; val h = size.height; val s = 1.4.dp.toPx()
+        drawRoundRect(colour, Offset(s / 2, s / 2), androidx.compose.ui.geometry.Size(w - s, h * 0.74f), CornerRadius(2.dp.toPx()), style = Stroke(s))
+        drawPath(Path().apply { moveTo(w * 0.22f, h * 0.74f); lineTo(w * 0.22f, h); lineTo(w * 0.5f, h * 0.74f) }, colour, style = Stroke(s))
+    }
+}
+
+/** The sheets, drawn over the whole screen: place once at the root Box of a screen that shows the chip or the station row. */
+@Composable
+internal fun KeetChatSheets(k: KeetChat) {
+    val which = k.sheet ?: return
+    val ctx = LocalContext.current
+    val close = { k.sheet = null }
+    when (which) {
+        KeetSheet.EXPLAIN, KeetSheet.ABOUT -> Sheet(close) {
+            BasicText("Chat opens in Keet", style = Tokens.Text.screenTitle.style().copy(fontSize = 20.sp))
+            Explanation()
+            if (which == KeetSheet.EXPLAIN) Buttons("Not now", close, "Open Keet") { openKeet(ctx, k) }
+            else Buttons(null, close, "Done", close)
+        }
+        KeetSheet.MISSING -> Sheet(close) {
+            BasicText("Chat opens in Keet", style = Tokens.Text.screenTitle.style().copy(fontSize = 20.sp))
+            BasicText("Keet isn't installed. Get it from keet.io, then come back and tap Chat.", style = Tokens.Text.body.style(Ink.textSecondary))
+            Explanation()
+            Buttons("Not now", close, "Get Keet") { openSite(ctx); k.sheet = null }
+        }
+        KeetSheet.PRIVACY -> Sheet(close) {
+            val shape = RoundedCornerShape(Tokens.Radius.card.dp)
+            Column(
+                Modifier.fillMaxWidth().background(Ink.warn.copy(alpha = 0.08f), shape).border(Tokens.Stroke.card.dp, Ink.warn.copy(alpha = 0.6f), shape).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                BasicText("Privacy mode is on", style = Tokens.Text.bodyStrong.style(Ink.warn))
+                BasicText("Keet is peer-to-peer: people in the room would see this phone's network address, which Privacy mode otherwise keeps hidden. Open anyway?", style = Tokens.Text.body.style(Ink.text))
+            }
+            Buttons("Cancel", close, "Open anyway") { if (explained(ctx)) openKeet(ctx, k) else k.sheet = KeetSheet.EXPLAIN }
+        }
+    }
+}
+
+/** Settings › Data and sharing › Chat: the same explanation, with no link needed. */
+@Composable
+internal fun KeetAboutSheet(close: () -> Unit) {
+    val k = remember { KeetChat().apply { sheet = KeetSheet.ABOUT } }
+    LaunchedEffect(k.sheet) { if (k.sheet == null) close() }
+    KeetChatSheets(k)
+}
+
+@Composable
+private fun Explanation() {
+    val station = PearsEngine.STATION_NAME
+    val nym = PearsEngine.view?.nym?.ifEmpty { null }?.lowercase()
+    val lines = listOf(
+        "Keet is a separate peer-to-peer chat app. It opens and offers to join $station's room; Brocast doesn't see the chat. The invite doesn't expire.",
+        "People in the room can see your network address, as with any peer-to-peer app.",
+        "Your Keet name is separate from your Brocast name" + (nym?.let { " ($it)" } ?: "") + ". Pick what you like there.",
+    )
+    for ((i, l) in lines.withIndex()) Row(Modifier.padding(vertical = 4.dp)) {
+        BasicText("${i + 1}", Modifier.width(28.dp), Tokens.Text.bodyStrong.style(Ink.accent))
+        BasicText(l, Modifier.weight(1f), Tokens.Text.body.style(Ink.text))
+    }
+}
+
+@Composable
+private fun Buttons(left: String?, onLeft: () -> Unit, right: String, onRight: () -> Unit) {
+    val pill = RoundedCornerShape(Tokens.Radius.pill.dp)
+    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (left != null) Box(Modifier.weight(1f).heightIn(min = 52.dp).border(Tokens.Stroke.control.dp, Ink.border, pill).clickable(role = Role.Button, onClick = onLeft), Alignment.Center) {
+            BasicText(left, style = Tokens.Text.bodyStrong.style(Ink.text))
+        }
+        Box(Modifier.weight(1f).heightIn(min = 52.dp).background(Ink.accent, pill).clickable(role = Role.Button, onClick = onRight), Alignment.Center) {
+            BasicText(right, style = Tokens.Text.bodyStrong.style(Ink.onAccent))
+        }
+    }
+}

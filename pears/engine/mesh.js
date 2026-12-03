@@ -85,6 +85,16 @@ export class Mesh {
     this.reactDrops = { clock: 0, rate: 0, sig: 0, blocked: 0, bad: 0 }
     this.ondrop = null // (reason, senderKey8, skewMs) for each refused reaction, for the trace
     this.proofs = new Proofs() // sets that came over HTTP, proved by peers and then served (proofs.js)
+    // Borrowed flowtime (option A, 2 Dec; hardened 2 Dec): a phone with no time fit asks its peers; the app answers with the local UDP port
+    // of its time server (PeerTime.kt), or not at all (no fit, or its own time is borrowed, so borrowed time is never lent on). The mesh only
+    // finds the peer: the asker gets the answerer's address and connection path from here, and the timed exchange itself is direct UDP,
+    // stamped in the app at the socket. Messages carry no keys: the asker names the answerer by the derived nym of the key its connection proved.
+    this.timeChannels = new Set()
+    this.timePending = new Map() // token -> { ch, q, at }: a peer's question waiting for the app's answer
+    this.timeAsked = new Map() // our question id -> when it went out; answers to anything else are dropped
+    this.timeSeq = 0
+    this.ontimerequest = null // (token) => void: the app answers with answerTime(token, a), or never
+    this.ontimeanswer = null // ({ id, nym, host, path, port, s }) => void
     this.swarm.on('connection', (conn) => this._onconnection(conn))
   }
 
@@ -135,6 +145,7 @@ export class Mesh {
       ms: t ? Date.now() - t : null, remote: host ? host + ':' + raw.remotePort : null, punches, relaying
     }
     if (this.relayKey && conn.remotePublicKey && b4a.equals(conn.remotePublicKey, this.relayKey)) r.relay = true // the link to the relay itself
+    if (outcome === 'open') conn.brocastPath = path // borrowed time trusts only non-relayed links
     this.conns.push(r)
     if (this.onconn) this.onconn(r)
   }
@@ -186,6 +197,15 @@ export class Mesh {
       })
       hc.open()
       this.helloChannels.add(hc)
+    }
+    const tc = Protomux.from(conn).createChannel({ protocol: 'brocast/time/1', onclose: () => this.timeChannels.delete(tc) })
+    if (tc) {
+      try { tc.nym = nymText(nymOfKey(conn.remotePublicKey)) } catch { tc.nym = null }
+      tc.lastQ = 0
+      tc.conn = conn
+      tc.timeMsg = tc.addMessage({ encoding: c.json, onmessage: (m) => this._time(m, tc) })
+      tc.open()
+      this.timeChannels.add(tc)
     }
     const rc = Protomux.from(conn).createChannel({ protocol: 'brocast/react/1', onclose: () => this.reactChannels.delete(rc) })
     if (rc) {
@@ -283,6 +303,55 @@ export class Mesh {
     if (m.h < 3) for (const ch of this.reactChannels) if (ch !== from) ch.reactMsg.send({ ...m, h: m.h + 1 })
   }
 
+  /** Asks up to TIME_ASK_PEERS peers for their flowtime, with the app's question id. Returns how many were asked. */
+  askTime (id) {
+    if (!Number.isInteger(id)) return 0
+    const t = Date.now()
+    for (const [x, at] of this.timeAsked) if (t - at > TIME_WAIT_MS) this.timeAsked.delete(x)
+    let n = 0
+    for (const ch of this.timeChannels) {
+      if (!ch.opened || n >= TIME_ASK_PEERS) continue
+      try { ch.timeMsg.send({ q: id }); n++ } catch {}
+    }
+    if (n) this.timeAsked.set(id, t)
+    return n
+  }
+
+  /** The app's answer to a peer's question (token from ontimerequest): its UDP time port and source word. No stamps: those go over UDP. */
+  answerTime (token, a) {
+    const p = this.timePending.get(token)
+    if (!p) return false
+    this.timePending.delete(token)
+    if (!p.ch.opened || !a || !isPort(a.port)) return false
+    try { p.ch.timeMsg.send({ a: p.q, port: a.port, s: String(a.s || '').slice(0, 8) }) } catch { return false }
+    return true
+  }
+
+  _time (m, ch) {
+    if (!m || typeof m !== 'object') return
+    const t = Date.now()
+    if (Number.isInteger(m.q)) { // a question: at most one per peer every TIME_MIN_GAP_MS, handed to the app
+      if (!this.ontimerequest || t - ch.lastQ < TIME_MIN_GAP_MS) return
+      ch.lastQ = t
+      for (const [k, p] of this.timePending) if (t - p.at > TIME_WAIT_MS) this.timePending.delete(k)
+      if (this.timePending.size >= 64) return
+      const token = ++this.timeSeq
+      this.timePending.set(token, { ch, q: m.q, at: t })
+      try { this.ontimerequest(token) } catch {}
+      return
+    }
+    if (Number.isInteger(m.a)) { // an answer: only to a question we asked, recently
+      const at = this.timeAsked.get(m.a)
+      if (at === undefined || t - at > TIME_WAIT_MS) return
+      if (!isPort(m.port)) return
+      // The address and path are this side's view of the connection, never the peer's word: the app checks both before it times anything.
+      const raw = ch.conn?.rawStream
+      const host = raw?.remoteHost ? String(raw.remoteHost) : null
+      const path = ch.conn?.brocastPath || (ch.conn?.forcedRelay ? 'relayed' : null)
+      if (this.ontimeanswer) { try { this.ontimeanswer({ id: m.a, nym: ch.nym, host, path, port: m.port, s: String(m.s || '').slice(0, 8) }) } catch {} }
+    }
+  }
+
   /** Changes this node's Show-my-country flag and tells every peer at once. */
   setShowCountry (on) {
     this.showCountry = !!on
@@ -310,6 +379,13 @@ export class Mesh {
     await this.store.close()
   }
 }
+
+// Borrowed flowtime: peers asked per question, the least gap between one peer's questions, how long a question stays open.
+const TIME_ASK_PEERS = 8
+const TIME_MIN_GAP_MS = 500
+const TIME_WAIT_MS = 5000
+/** A UDP port the app's time server could be bound to. */
+const isPort = (v) => Number.isInteger(v) && v >= 1024 && v <= 65535
 
 /** What a reaction's signature covers: sender, emoji and time. */
 function reactBody (k, e, t) { return b4a.from('brocast/react/1:' + k + ':' + e + ':' + t) }
