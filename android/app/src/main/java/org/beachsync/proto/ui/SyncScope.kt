@@ -2,6 +2,7 @@ package org.beachsync.proto.ui
 
 import android.os.SystemClock
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -233,6 +234,63 @@ private fun Readout(utc: Long?, errNs: Double?, local: Boolean) {
     }
 }
 
+private fun discAt(c: Offset, turn: Float, radius: Float): Offset {
+    val a = (turn * 2.0 * Math.PI - Math.PI / 2).toFloat()
+    return Offset(c.x + radius * cos(a), c.y + radius * sin(a))
+}
+
+/** The seconds disc of the dial (grey face, filled sweep, ten ticks, accent hand), shared with the Clock diagnosis tile. [scale] shrinks the stroke widths for small clocks. Allocates nothing. */
+internal fun DrawScope.drawSecondsDisc(r: Float, second: Float, hasTime: Boolean, scale: Float = 1f) {
+    drawCircle(Ink.grid, r)
+    drawArc(Ink.text, -90f, second * 360f, true, Offset(center.x - r, center.y - r), Size(2 * r, 2 * r))
+    for (i in 0 until 10) {
+        val heavy = i == 0
+        drawLine(Ink.bg, discAt(center, i / 10f, r * if (heavy) 0.9f else 0.94f), discAt(center, i / 10f, r), (if (heavy) 3.dp else 1.5.dp).toPx() * scale)
+    }
+    if (hasTime) drawLine(Ink.accent, discAt(center, second, r * 0.56f), discAt(center, second, r), 2.5.dp.toPx() * scale, StrokeCap.Round)
+}
+
+/** A UTC estimate (ns) at a boot-clock instant; a fun interface so the per-frame call boxes nothing. */
+internal fun interface UtcSource { fun utcAt(boot: Long): Long }
+
+private const val FLASH_NS = 80_000_000L
+
+/**
+ * A small seconds clock drawn every display frame. The boot clock is read in the frame callback and [source] is extrapolated to that
+ * instant, so the hand is continuous. Only the Canvas draw reads the frame time, so the tile around it recomposes at its own pace.
+ * With [flash] on, the disc flashes for 80 ms (accent, alpha falling off) each time this source's UTC crosses a whole second; with
+ * No flashing / reduced motion, the outline thickens briefly instead. Reads published state only; never the audio thread.
+ */
+@Composable
+internal fun SmoothSecondsClock(source: UtcSource, flash: Boolean, modifier: Modifier = Modifier, scale: Float = 1f) {
+    var frameBoot by remember { mutableLongStateOf(SystemClock.elapsedRealtimeNanos()) }
+    LaunchedEffect(Unit) { while (true) withFrameNanos { frameBoot = SystemClock.elapsedRealtimeNanos() } }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val still = ScreenPrefs.noFlashing || remember {
+        runCatching { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
+    }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val ring = remember(density) { androidx.compose.ui.graphics.drawscope.Stroke(with(density) { 3.dp.toPx() }) }
+    Canvas(modifier.aspectRatio(1f)) {
+        val utc = source.utcAt(frameBoot)
+        val sinceNs = Math.floorMod(utc, SECOND_NS)
+        val r = size.minDimension / 2f
+        drawSecondsDisc(r, sinceNs / 1e9f, true, scale)
+        if (flash && sinceNs < FLASH_NS) {
+            val k = 1f - sinceNs.toFloat() / FLASH_NS
+            if (still) drawCircle(Ink.accent.copy(alpha = k), r - ring.width / 2f, style = ring)
+            else drawCircle(Ink.accent.copy(alpha = k * 0.85f), r)
+        }
+    }
+}
+
+/** A small round seconds clock for [utc] (UTC ns); the hand waits at 12 with no time. */
+@Composable
+internal fun SecondsClock(utc: Long?, modifier: Modifier = Modifier, scale: Float = 1f) {
+    val second = if (utc == null) 0f else Math.floorMod(utc, SECOND_NS) / 1e9f
+    Canvas(modifier.aspectRatio(1f)) { drawSecondsDisc(size.minDimension / 2f, second, utc != null, scale) }
+}
+
 /** The two-disc dial: seconds outside, beats inside. Before a time source answers, the hand waits at 12; with no steady beat, the inner disc shows "—". */
 @Composable
 private fun Dial(mode: Int, utc: Long?, beat: BeatNow?) {
@@ -244,19 +302,7 @@ private fun Dial(mode: Int, utc: Long?, beat: BeatNow?) {
         Canvas(Modifier.fillMaxWidth(0.8f).aspectRatio(1f)) {
             val r = size.minDimension / 2f
             val rIn = if (outer) r * 0.56f else r
-            fun at(turn: Float, radius: Float): Offset {
-                val a = (turn * 2.0 * Math.PI - Math.PI / 2).toFloat()
-                return Offset(center.x + radius * cos(a), center.y + radius * sin(a))
-            }
-            if (outer) {
-                drawCircle(Ink.grid, r)
-                drawArc(Ink.text, -90f, second * 360f, true, Offset(center.x - r, center.y - r), Size(2 * r, 2 * r))
-                for (i in 0 until 10) {
-                    val heavy = i == 0
-                    drawLine(Ink.bg, at(i / 10f, r * if (heavy) 0.9f else 0.94f), at(i / 10f, r), (if (heavy) 3.dp else 1.5.dp).toPx())
-                }
-                if (utc != null) drawLine(Ink.accent, at(second, rIn), at(second, r), 2.5.dp.toPx(), StrokeCap.Round)
-            }
+            if (outer) drawSecondsDisc(r, second, utc != null)
             if (inner) {
                 if (outer) drawCircle(Ink.bg, rIn + 6.dp.toPx())
                 drawCircle(innerBase, rIn)

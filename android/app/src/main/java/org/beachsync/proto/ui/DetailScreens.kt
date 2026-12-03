@@ -65,6 +65,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -743,7 +744,7 @@ private fun SourceSheet(which: Int, s: Session?, boot: Long, openSatellites: () 
 
 // ---- Clock diagnosis (user, 2 Dec) ----
 
-private class DiagClock(val name: String, val utc: Long?, val status: String, val live: Boolean)
+private class DiagClock(val name: String, val utc: Long?, val status: String, val live: Boolean, val src: UtcSource? = null)
 
 /**
  * NTP, GPS, Hold and Telecom read at one boot-clock instant, four times a second. The diagonal is each one's UTC estimate and whether it is live;
@@ -783,28 +784,32 @@ private fun ClockDiagnosis() {
             ntpFit == null -> "none"
             ntpLive -> "live" + age(FlowTime.lastInputBoot(Source.NTP))
             else -> (if (!FlowTime.netUp) "offline" else "stale") + age(FlowTime.lastInputBoot(Source.NTP))
-        }, ntpLive),
+        }, ntpLive, ntpFit?.let { f -> UtcSource { f.utcAt(it) } }),
         DiagClock("GPS", gpsFit?.utcAt(boot), when {
             gpsFit == null -> "none"
             gpsLive -> "live" + age(FlowTime.lastInputBoot(Source.GPS))
             else -> "stale" + age(FlowTime.lastInputBoot(Source.GPS))
-        }, gpsLive),
+        }, gpsLive, gpsFit?.let { f -> UtcSource { f.utcAt(it) } }),
         DiagClock("HOLD", holdFit?.utcAt(boot), when {
             holdFit == null || chosen == null -> "none"
             holding -> "held " + fmtAge(boot - HoldSnap.at) + " · in charge · ${chosen.name}"
             else -> "held " + fmtAge(boot - HoldSnap.at) + " · standby · ${chosen.name}"
-        }, holding),
+        }, holding, holdFit?.let { f -> UtcSource { f.utcAt(it) } }),
         DiagClock("TEL", org.beachsync.proto.TelecomTime.utcAt(boot), when (autoTime) {
             true -> "phone clock · auto (NITZ or NTP)"
             false -> "phone clock · set by hand"
             null -> "phone clock"
-        }, autoTime == true),
+        }, autoTime == true, UtcSource { org.beachsync.proto.TelecomTime.utcAt(it) }),
     )
     val hi = clocks.indexOfFirst { it.name == inUse }
+    // Per-clock flash on the second: off by default, kept for the screen's lifetime.
+    var flashSet by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    fun flashing(n: String) = flashSet.split(',').contains(n)
+    fun toggleFlash(n: String) { flashSet = flashSet.split(',').filter { it.isNotEmpty() && it != n }.let { if (flashing(n)) it else it + n }.joinToString(",") }
     fun diffUs(r: DiagClock, c: DiagClock): String {
         val a = r.utc ?: return "—"
         val b = c.utc ?: return "—"
-        return String.format(Locale.ROOT, "%+d µs", Math.round((a - b) / 1e3))
+        return fmtUs(Math.round((a - b) / 1e3))
     }
     val phoneNs = wallMs * 1_000_000L
     val said = buildString {
@@ -813,9 +818,14 @@ private fun ClockDiagnosis() {
         for (k in clocks) append("${k.name}: ${k.utc?.let { hms(it) + " UTC" } ?: "unavailable"}, ${k.status}. ")
         for (i in clocks.indices) for (j in clocks.indices) if (i < j) append("${clocks[i].name} minus ${clocks[j].name}: ${diffUs(clocks[i], clocks[j])}. ")
     }
-    Card(Modifier.clearAndSetSemantics { contentDescription = said }) {
+    Card(Modifier.clearAndSetSemantics {
+        contentDescription = said
+        customActions = clocks.filter { it.src != null && it.utc != null }.map { k ->
+            androidx.compose.ui.semantics.CustomAccessibilityAction((if (flashing(k.name)) "Stop flashing " else "Flash on the second ") + k.name) { toggleFlash(k.name); true }
+        }
+    }) {
         BasicText("CLOCK DIAGNOSIS", style = Tokens.Text.cardLabel.style())
-        BasicText("UTC at one boot instant, 4 times a second. Each cell is row minus column. Shaded: the clock flowtime is using. TEL is the phone clock.", style = Tokens.Text.small.style())
+        BasicText("UTC at one boot instant, 4 times a second. Tap a clock to flash it on its own second. Each cell is row minus column. Shaded: the clock flowtime is using. TEL is the phone clock.", style = Tokens.Text.small.style())
         val labelW = 32.dp
         val cellShape = RoundedCornerShape(6.dp)
         val head = Tokens.Text.cardLabel.style().copy(fontSize = 9.5.sp)
@@ -844,10 +854,15 @@ private fun ClockDiagnosis() {
                 ) {
                     if (diag) {
                         val u = r.utc
-                        BasicText(u?.let { hms(it) } ?: "—", style = num, maxLines = 1)
-                        if (u != null) BasicText("." + String.format(Locale.ROOT, "%06d", Math.floorMod(u, 1_000_000_000L) / 1000L), style = num, maxLines = 1)
-                        if (u != null) BasicText("phone " + fmtSigned((phoneNs - u).toDouble()), style = tiny, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        BasicText(r.status, style = tiny.copy(color = if (r.live) Ink.accent else Ink.textSecondary), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            if (u != null && r.src != null) SmoothSecondsClock(
+                                r.src, flashing(r.name),
+                                Modifier.fillMaxWidth(0.9f).clickable(onClickLabel = if (flashing(r.name)) "Stop flashing" else "Flash on the second", role = Role.Switch) { toggleFlash(r.name) },
+                                0.5f,
+                            )
+                            else BasicText("—", style = num.copy(color = Ink.muted), maxLines = 1)
+                            BasicText(r.status, style = tiny.copy(color = if (r.live) Ink.accent else Ink.textSecondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
                     } else {
                         val d = diffUs(r, c)
                         BasicText(d, style = num.copy(color = if (d == "—") Ink.muted else Ink.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -890,6 +905,12 @@ private object HoldSnap {
         }
         wasLive = live
     }
+}
+
+/** Signed whole µs with comma grouping, Locale-independent: +1,234 µs, −500,000 µs. */
+private fun fmtUs(us: Long): String {
+    val n = java.text.DecimalFormat("#,##0", java.text.DecimalFormatSymbols(Locale.ROOT)).format(Math.abs(us))
+    return (if (us < 0) "−" else "+") + n + " µs"
 }
 
 private fun hms(utcNs: Long): String {

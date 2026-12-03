@@ -180,7 +180,7 @@ private fun KeepWarmChoice(actions: BenchActions) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var warm by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(org.beachsync.proto.NtpSettings.warmMin) }
     var asking by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Int?>(null) }
-    BasicText("Keep satellites warm", style = Tokens.Text.body.style(Ink.textSecondary))
+    BasicText("Keep satellites warm (while closed)", style = Tokens.Text.body.style(Ink.textSecondary))
     val shape = RoundedCornerShape(Tokens.Radius.control.dp)
     Row(Modifier.fillMaxWidth().border(Tokens.Stroke.control.dp, Ink.border, shape).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         org.beachsync.proto.NtpSettings.WARM_CHOICES_MIN.forEach { m ->
