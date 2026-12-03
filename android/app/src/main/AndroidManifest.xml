@@ -5,6 +5,10 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_LOCATION_EXTRA_COMMANDS" />
+    <!-- Keep satellites warm while Brocast is closed (WarmJob): needs "Allow all the time". RECEIVE_BOOT_COMPLETED is what setPersisted needs. -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
@@ -55,6 +59,10 @@
             android:name=".SessionService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback|location" />
+        <service
+            android:name=".WarmJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- For measure/quicktest.py over adb. Apps can't hold DUMP, so nothing else on the phone can send this. -->
         <receiver
             android:name=".TickWindowReceiver"

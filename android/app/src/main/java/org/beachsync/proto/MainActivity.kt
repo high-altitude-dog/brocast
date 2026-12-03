@@ -138,11 +138,26 @@ class MainActivity : ComponentActivity(), BenchActions {
         if (result[Manifest.permission.ACCESS_FINE_LOCATION] == true) satellitesInRun(true) else satellitesOff()
     }
 
+    private var backgroundDone: ((Boolean) -> Unit)? = null
+    private val askForBackground = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        backgroundDone?.invoke(WarmJob.hasFine(this) && WarmJob.hasBackground(this)); backgroundDone = null
+    }
+    private val askForFineThenBackground = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (WarmJob.hasFine(this)) askForBackground.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        else { backgroundDone?.invoke(false); backgroundDone = null }
+    }
+    override fun hasBackgroundLocation() = WarmJob.hasFine(this) && WarmJob.hasBackground(this)
+    override fun askBackgroundLocation(done: (Boolean) -> Unit) {
+        backgroundDone = done
+        if (WarmJob.hasFine(this)) askForBackground.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) else askForFineThenBackground.launch(locationPermissions)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         onRunStopped = runStopped
         org.beachsync.proto.ui.ScreenPrefs.load(this)
         NtpSettings.load(this)
+        WarmJob.sync(this)   // re-sync the between-sessions warm-up job with the setting and the permission
         NetWatch.start(applicationContext)
         News.load(this)
         // The app is always dark, so the bars' icons stay light whatever the phone's own theme is.

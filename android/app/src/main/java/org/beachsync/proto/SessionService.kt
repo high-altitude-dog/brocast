@@ -46,6 +46,7 @@ class SessionService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        alive = true
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "Test run", NotificationManager.IMPORTANCE_LOW))
         wake = getSystemService(PowerManager::class.java)
@@ -117,9 +118,11 @@ class SessionService : Service() {
         }
         val satellites = intent?.getBooleanExtra(EXTRA_SATELLITES, false) == true &&
             checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        // The warm-up (Settings > Time > Keep satellites warm) also needs the location type, or Android stops the GNSS engine in the background.
+        val located = satellites || (NtpSettings.warmMin != 0 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)
         val music = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
         try {
-            startForeground(ID, notice(), if (satellites) music or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else music)
+            startForeground(ID, notice(), if (located) music or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else music)
         } catch (e: RuntimeException) {
             // The music matters more than GPS in the background, so fall back to music alone.
             Log.w(TAG, "foreground with location refused", e)
@@ -143,6 +146,7 @@ class SessionService : Service() {
         focus = null
         wake?.let { if (it.isHeld) it.release() }
         wake = null
+        alive = false
         super.onDestroy()
     }
 
@@ -164,6 +168,8 @@ class SessionService : Service() {
     }
 
     companion object {
+        /** True while a run's service exists; the between-sessions warm-up job stays out of its way. */
+        @Volatile var alive = false
         private const val TAG = "SessionService"
         private const val CHANNEL = "run"
         private const val ID = 1

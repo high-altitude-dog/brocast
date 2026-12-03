@@ -14,8 +14,20 @@ object NtpSettings {
     /** Mirrors Test features: every answer and round goes to logcat under BrocastNTP. */
     @Volatile var verbose = false
 
+    /** Minutes between brief satellite warm-ups between sessions, as a periodic job (0 = off; Android allows 15 min at the least). Default 20, which needs background location. */
+    val WARM_CHOICES_MIN = listOf(0, 15, 20, 40)
+    @Volatile var warmMin = 20
+        private set
+
+    fun setWarm(ctx: Context, min: Int, sync: Boolean = true) {
+        warmMin = min
+        ctx.getSharedPreferences("ntp", Context.MODE_PRIVATE).edit().putInt("warmMin", min).apply()
+        if (sync) WarmJob.sync(ctx)
+    }
+
     fun load(ctx: Context) {
         intervalMin = ctx.getSharedPreferences("ntp", Context.MODE_PRIVATE).getInt("intervalMin", 10).takeIf { it in CHOICES_MIN } ?: 10
+        warmMin = ctx.getSharedPreferences("ntp", Context.MODE_PRIVATE).getInt("warmMin", 20).takeIf { it in WARM_CHOICES_MIN } ?: 20
         verbose = ctx.getSharedPreferences("test_features", Context.MODE_PRIVATE).getBoolean("on", false)
     }
 

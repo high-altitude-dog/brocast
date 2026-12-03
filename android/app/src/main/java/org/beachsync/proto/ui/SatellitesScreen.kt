@@ -121,6 +121,8 @@ fun SatellitesScreen(state: BenchState, actions: BenchActions, back: () -> Unit,
                 BasicText("Show in 3D", Modifier.clickable { setFlat(false) }.padding(vertical = 6.dp), Tokens.Text.body.style(Ink.accent))
                 Sky(sats, picked, { picked = it })
             } else Sky3D(sats, gps.position, picked, { picked = it }, barClock(state)) { setFlat(true) }
+            if (TestFeatures.on) org.beachsync.proto.WarmJob.lastLine(androidx.compose.ui.platform.LocalContext.current)?.let { BasicText(it, style = Tokens.Text.small.style(Ink.textSecondary)) }
+            if (TestFeatures.on && gps.diagLine.isNotEmpty()) BasicText(gps.diagLine, style = Tokens.Text.small.style(Ink.textSecondary))
             BasicText("● GPS   ◆ Galileo   ▲ GLONASS   ■ BeiDou   ○ in view, not used", style = Tokens.Text.small.style(Ink.textSecondary))
             if (flat) BasicText("Tap any satellite for its details. Lines join the ones in use, like a constellation.", style = Tokens.Text.small.style(Ink.textSecondary))
             picked?.let { label -> sats.firstOrNull { it.label == label }?.let { SatCard(it, tracks[label]?.rateKmS()) { picked = null } } }

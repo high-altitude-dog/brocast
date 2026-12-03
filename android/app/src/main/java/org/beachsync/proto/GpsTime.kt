@@ -3,6 +3,7 @@ package org.beachsync.proto
 import android.annotation.SuppressLint
 import android.content.Context
 import android.location.GnssClock
+import android.location.GnssMeasurement
 import android.location.GnssMeasurementRequest
 import android.location.GnssMeasurementsEvent
 import android.location.GnssStatus
@@ -20,7 +21,7 @@ import kotlin.math.sqrt
  * "Gold" phones also say which boot-clock instant that reading belongs to (elapsedRealtimeNanos).
  * "Silver" phones don't, so the sample is stamped when it arrives, which adds the delivery delay.
  */
-class GpsTime(ctx: Context, private val log: CsvLog?) {
+class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLog? = null) {
     private val lm = ctx.getSystemService(LocationManager::class.java)
     private val thread = HandlerThread("gnss").apply { start() }
     private val handler = Handler(thread.looper)
@@ -51,10 +52,36 @@ class GpsTime(ctx: Context, private val log: CsvLog?) {
     @Volatile var biasUncNs = Double.NaN      // how well the satellites agree on the clock bias
     @Volatile var leapFromChip: Boolean? = null
     @Volatile var sats: List<Sat> = emptyList()
+    /** Samples the fitter has been given, ever. The warm-up watches it to see "one sample accepted". */
+    @Volatile var accepted = 0
+        private set
+    /** From the latest raw-measurement report (updated about once a second): satellites with time-of-week decoded, and the strongest C/N0. */
+    @Volatile var towSats = 0
+        private set
+    @Volatile var bestCn0 = Float.NaN
+        private set
+
+
+    private fun extra(command: String): Boolean =
+        try { lm.sendExtraCommand(LocationManager.GPS_PROVIDER, command, null) } catch (e: Exception) { false }
+
+    /**
+     * Asks the phone to refresh the receiver's assistance data (docs/gnss-indoor-research.md, recommendation 3): the time, then the
+     * orbits (PSDS; older HALs call it XTRA, tried only if PSDS says no). Framework calls, no Play Services. Never delete_aiding_data.
+     * Blocking and small: call it off the UI and audio threads. Returns the results for the event log.
+     */
+    fun requestAssistance(): String {
+        val time = extra("force_time_injection")
+        val psds = extra("force_psds_injection")
+        val xtra = if (psds) "not needed" else extra("force_xtra_injection").toString()
+        return "time $time, PSDS $psds, XTRA $xtra"
+    }
 
     private val measurements = object : GnssMeasurementsEvent.Callback() {
         override fun onGnssMeasurementsReceived(event: GnssMeasurementsEvent) {
-            onClock(event.clock, SystemClock.elapsedRealtimeNanos())
+            val arrival = SystemClock.elapsedRealtimeNanos()
+            val verdict = onClock(event.clock, arrival)
+            diagnose(event, arrival, verdict)
         }
     }
 
@@ -117,19 +144,19 @@ class GpsTime(ctx: Context, private val log: CsvLog?) {
         thread.quitSafely()
     }
 
-    private fun onClock(c: GnssClock, arrival: Long) {
-        if (!active) return   // a report already queued when the switch went off
+    private fun onClock(c: GnssClock, arrival: Long): String {
+        if (!active) return "inactive"   // a report already queued when the switch went off
         epochs++
-        if (!c.hasFullBiasNanos()) { status = "waiting for GPS time"; return }
+        if (!c.hasFullBiasNanos()) { status = "waiting for GPS time"; return "no_full_bias" }
         val biasUnc = if (c.hasBiasUncertaintyNanos()) c.biasUncertaintyNanos else 0.0
         // A chip with no satellites in use and no uncertainty to report has no time solution, and its clock can be a whole second out
         // (seen on a Pixel 10 Pro on 2 Nov 2026: 1.03 s behind for three minutes). Ignore those reports and carry on from the last fit.
-        if (used == 0 && biasUnc <= 0.0) { rejectedNoFix++; status = "no satellites in use: ignoring the chip's clock"; return }
-        if (biasUnc > 1e6) { status = "GPS time still rough (±%.1f ms)".format(biasUnc / 1e6); return }
+        if (used == 0 && biasUnc <= 0.0) { rejectedNoFix++; status = "no satellites in use: ignoring the chip's clock"; return "no_sats_in_use_no_bias_unc" }
+        if (biasUnc > 1e6) { status = "GPS time still rough (±%.1f ms)".format(biasUnc / 1e6); return "bias_unc_over_1ms" }
         val leap = if (c.hasLeapSecond()) c.leapSecond else 18
         val bias = if (c.hasBiasNanos()) c.biasNanos else 0.0
         val utc = c.timeNanos - c.fullBiasNanos - Math.round(bias) + GPS_EPOCH_UNIX_NS - leap * 1_000_000_000L
-        if (!gpsDateValid(utc)) { status = "waiting for GPS date"; return }
+        if (!gpsDateValid(utc)) { status = "waiting for GPS date"; return "gps_date_invalid" }
         val isGold = c.hasElapsedRealtimeNanos()
         gold = isGold
         leapFromChip = c.hasLeapSecond()
@@ -149,10 +176,61 @@ class GpsTime(ctx: Context, private val log: CsvLog?) {
         lastBoot = boot
         FlowTime.gpsSampleBoot = boot
         deliveryMs = (arrival - boot) / 1e6
+        accepted++
         status = if (FlowTime.gps == null) "collecting samples" else "tracking"
         log?.row(boot, off, isGold, biasUnc, erUnc, leap, c.hasLeapSecond(), resid,
             c.hardwareClockDiscontinuityCount, arrival - boot)
+        return "accepted"
     }
+
+    // Diagnostics only (docs/gnss-indoor-research.md, recommendation 1): reads the event, never feeds the fitter. gnss thread only.
+    private val cn0 = FloatArray(128)
+    private val svKeys = IntArray(128)
+    private val towKeys = IntArray(128)
+    private val perSys = IntArray(8)
+    private var lastDiagBoot = 0L
+
+    /** One-line summary for the Satellites screen (shown only with Test features on). */
+    @Volatile var diagLine = ""
+
+    private fun diagnose(event: GnssMeasurementsEvent, arrival: Long, verdict: String) {
+        if (lastDiagBoot != 0L && arrival - lastDiagBoot < 1_000_000_000L) return
+        lastDiagBoot = arrival
+        java.util.Arrays.fill(perSys, 0)
+        var n = 0; var nSv = 0; var tow = 0; var nTow = 0; var gal = 0; var bds = 0; var glo = 0
+        for (m in event.measurements) {
+            val sys = m.constellationType.coerceIn(0, 7)
+            val key = sys * 1000 + m.svid
+            var dup = false
+            for (i in 0 until nSv) if (svKeys[i] == key) { dup = true; break }
+            if (!dup && nSv < svKeys.size) { svKeys[nSv++] = key; perSys[sys]++ }
+            if (n < cn0.size) cn0[n++] = m.cn0DbHz.toFloat()
+            val st = m.state
+            if (st and (GnssMeasurement.STATE_TOW_DECODED or GnssMeasurement.STATE_TOW_KNOWN) != 0) {
+                tow++
+                var seenTow = false   // warm-up counts satellites, not signals
+                for (i in 0 until nTow) if (towKeys[i] == key) { seenTow = true; break }
+                if (!seenTow && nTow < towKeys.size) towKeys[nTow++] = key
+            }
+            if (sys == GnssStatus.CONSTELLATION_GALILEO && st and (GnssMeasurement.STATE_GAL_E1C_2ND_CODE_LOCK or GnssMeasurement.STATE_GAL_E1B_PAGE_SYNC) != 0) gal++
+            if (sys == GnssStatus.CONSTELLATION_BEIDOU && st and (GnssMeasurement.STATE_BDS_D2_BIT_SYNC or GnssMeasurement.STATE_BDS_D2_SUBFRAME_SYNC) != 0) bds++
+            if (sys == GnssStatus.CONSTELLATION_GLONASS && st and (GnssMeasurement.STATE_GLO_TOD_DECODED or GnssMeasurement.STATE_GLO_TOD_KNOWN) != 0) glo++
+        }
+        java.util.Arrays.sort(cn0, 0, n)
+        val best = if (n >= 1) cn0[n - 1] else Float.NaN
+        val fourth = if (n >= 4) cn0[n - 4] else Float.NaN
+        val median = if (n >= 1) cn0[n / 2] else Float.NaN
+        towSats = nTow; bestCn0 = best
+        if (diagLog == null) return
+        val c = event.clock
+        val fullBias = c.hasFullBiasNanos()
+        val unc = if (c.hasBiasUncertaintyNanos()) c.biasUncertaintyNanos else Double.NaN
+        diagLog.row(arrival, fullBias, unc, c.hasLeapSecond(), nSv, used, n, tow, gal, bds, glo, best, fourth, median,
+            perSys[1], perSys[2], perSys[3], perSys[4], perSys[5], perSys[6], perSys[7], verdict)
+        diagLine = "TOW $tow · best ${if (best.isNaN()) "-" else best.toInt()} dB-Hz · 4th ${if (fourth.isNaN()) "-" else fourth.toInt()}" +
+            if (!fullBias) " · clock: no full bias" else " · clock ok"
+    }
+
 
     companion object {
         const val GPS_EPOCH_UNIX_NS = 315_964_800_000_000_000L   // 6 Jan 1980, in Unix-epoch ns

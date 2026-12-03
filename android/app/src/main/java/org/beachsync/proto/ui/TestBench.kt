@@ -114,6 +114,10 @@ class BenchState {
 }
 
 interface BenchActions {
+    /** Background location ("Allow all the time"), which Keep satellites warm needs. */
+    fun hasBackgroundLocation(): Boolean
+    /** Asks for fine location if missing, then background location (Android 11+ sends the user to Settings); [done] gets whether both are granted. */
+    fun askBackgroundLocation(done: (Boolean) -> Unit)
     fun startOrStop()
     fun setSatellites(on: Boolean)
     fun setChannel(channel: Int)

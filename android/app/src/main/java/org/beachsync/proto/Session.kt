@@ -1,6 +1,8 @@
 package org.beachsync.proto
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioDeviceInfo
 import android.os.Build
 import android.os.Process
@@ -28,6 +30,7 @@ class StatusRow(val label: String, val parts: List<StatusPart>, val error: Strin
 
 /** One test run: the time sources, the stream, the audio thread, the event log and four CSV logs. */
 class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) {
+    private val appCtx = ctx.applicationContext
     private val dir: File = ctx.getExternalFilesDir(null) ?: ctx.filesDir
     val name = "run-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.UK).format(Date())
     val startBoot = nowBoot()
@@ -37,7 +40,9 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
         "boot_ns,utc_minus_boot_ns,gold,bias_unc_ns,er_unc_ns,leap_s,leap_from_chip,resid_vs_fit_ns,hw_discontinuities,arrival_minus_stamp_ns")
     private val ntpLog = CsvLog(File(dir, "$name-ntp.csv"),
         "boot_mid_ns,utc_minus_boot_ns,rtt_ns,bound_ns,stratum,ref_id,host,ntp_minus_gps_us")
-    val gps = GpsTime(ctx, gpsLog)
+    private val gnssDiagLog = CsvLog(File(dir, "$name-gnss-diag.csv"),
+        "arrival_boot_ns,has_full_bias,bias_unc_ns,has_leap,sats_seen,sats_used,meas,tow_decoded,gal_time,bds_time,glo_time,cn0_best,cn0_4th,cn0_median,n_gps,n_sbas,n_glo,n_qzss,n_bds,n_gal,n_irn,verdict")
+    val gps = GpsTime(ctx, gpsLog, gnssDiagLog)
     val ntp = NtpClient(ntpLog)
     val stream = if (s.stream) StreamClient(if (s.library) LocalSupply(LibraryStore.get(ctx)) else HttpSupply(s.url), lagNs) else null
     val renderer = Renderer(s.pitchHz, stream, s.channel, s.tickPattern, s.soloSlot, s.soloCount)
@@ -69,6 +74,21 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
         }
     }, "nudge")
 
+    // Assistance while the run is alive, on its own low-priority thread (never the UI or audio thread): once online, then at most every 6 h
+    // (docs/gnss-indoor-research.md rec. 3). The time of the last request is shared with the between-sessions job (WarmJob), in prefs.
+    private val warmer = Thread({
+        Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+        while (watching) {
+            try { Thread.sleep(1000) } catch (_: InterruptedException) { break }
+            if (!watching) break
+            val located = appCtx.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            if (located && FlowTime.netUp && WarmJob.assistDue(appCtx)) {
+                WarmJob.markAssist(appCtx)
+                note(Lane.CLOCK, "satellite assistance requested: " + gps.requestAssistance(), Kind.SYNC)
+            }
+        }
+    }, "assist")
+
     fun start() {
         FlowTime.beginRun(s.policy)   // fits already running stay, so Play never leaves flowtime without a source
         File(dir, "$name-info.txt").writeText(info())
@@ -82,6 +102,7 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
         control.start()
         play.start()
         watcher.start()
+        warmer.start()
     }
 
     /** A call or other short interruption. Called from the main thread, never the audio thread. */
@@ -99,8 +120,9 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
         watching = false
         control.interrupt(); control.join(500)
         watcher.interrupt(); watcher.join(500)
+        warmer.interrupt(); warmer.join(500)
         note(Lane.CLOCK, "Run stopped", Kind.YOU, "underruns ${play.underruns}, jumps ${renderer.jumps}, missing frames ${renderer.missingFrames}, source switches ${FlowTime.switches}, NTP rounds ${ntp.samples}")
-        statusLog.close(); gpsLog.close(); ntpLog.close(); eventCsv.close()
+        statusLog.close(); gpsLog.close(); gnssDiagLog.close(); ntpLog.close(); eventCsv.close()
     }
 
     /** The stereo side, changed while playing; the audio thread picks it up on its next chunk. */
@@ -340,6 +362,7 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
     }
 
     companion object {
+        
         const val STATUS_HEADER = "boot_ns,flow_utc_ns,source,err_ns,gps_err_ns,ntp_err_ns,gold,sats_used,sats_seen," +
             "gps_scatter_ns,boot_clock_ppm,gps_age_ms,ntp_minus_gps_us,ntp_rtt_ms,ntp_bound_ms," +
             "state,pos_err_us,nudge_ppm,jumps,underruns,missing_frames,ahead_ms,stamp_jitter_us,server_minus_flow_ms," +

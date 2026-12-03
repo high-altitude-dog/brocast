@@ -100,7 +100,7 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
             }
         }
         BasicText("TIME", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
-        InternetTimeCard(state.session?.ntp)
+        InternetTimeCard(state.session?.ntp, actions)
         // Flowtime realignment (user, 29 Nov): was the Stream gap card on Now playing. Auto or Manual, and the period a gap closes over.
         Card { NavRow("Flowtime realignment", realignSummary(state), openRealign) }
         // Archive (hand-off 64): only Open Kept for now. In the beta every set is kept, so Keep and Size limit have nothing to set, and there's no Archive screen yet.
@@ -171,9 +171,55 @@ internal fun NavRow(title: String, detail: String, onClick: () -> Unit) {
     }
 }
 
+/**
+ * "Keep satellites warm": how often a periodic job briefly wakes the satellite receiver while Brocast is closed, so time is ready fast.
+ * Any value but Off needs background location ("Allow all the time"); refused, it goes back to Off.
+ */
+@Composable
+private fun KeepWarmChoice(actions: BenchActions) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var warm by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(org.beachsync.proto.NtpSettings.warmMin) }
+    var asking by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Int?>(null) }
+    BasicText("Keep satellites warm", style = Tokens.Text.body.style(Ink.textSecondary))
+    val shape = RoundedCornerShape(Tokens.Radius.control.dp)
+    Row(Modifier.fillMaxWidth().border(Tokens.Stroke.control.dp, Ink.border, shape).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        org.beachsync.proto.NtpSettings.WARM_CHOICES_MIN.forEach { m ->
+            val on = m == warm
+            Box(
+                Modifier.weight(1f).heightIn(min = Tokens.Space.touchTarget.dp).background(if (on) Ink.track else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(Tokens.Radius.control.dp - 3.dp))
+                    .selectable(on, role = Role.RadioButton) {
+                        if (m == 0 || actions.hasBackgroundLocation()) { org.beachsync.proto.NtpSettings.setWarm(ctx, m); warm = m } else asking = m
+                    },
+                Alignment.Center,
+            ) { BasicText(if (m == 0) "Off" else "$m min", style = Tokens.Text.small.style(if (on) Ink.text else Ink.muted).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center)) }
+        }
+    }
+    BasicText(
+        "Wakes the satellite receiver for a few seconds every ${if (warm == 0) "N" else warm.toString()} min while Brocast is closed, so time is ready fast. Small battery cost.",
+        style = Tokens.Text.small.style(Ink.textSecondary),
+    )
+    asking?.let { m ->
+        Sheet({ asking = null }) {
+            BasicText("Keep satellites warm while Brocast is closed?", style = Tokens.Text.screenTitle.style())
+            BasicText(
+                "To warm satellites while Brocast is closed, Android needs location 'Allow all the time'. Brocast uses it only to time the satellite receiver; your position never leaves the phone.",
+                style = Tokens.Text.body.style(Ink.textSecondary),
+            )
+            PillButton("Continue", true) {
+                asking = null
+                actions.askBackgroundLocation { granted ->
+                    val v = if (granted) m else 0
+                    org.beachsync.proto.NtpSettings.setWarm(ctx, v); warm = v
+                }
+            }
+            PillButton("Not now", false) { asking = null }
+        }
+    }
+}
+
 /** Settings › Time › Internet time (hand-off 69): how often the phone asks the time servers, the last round, and Round now. */
 @Composable
-private fun InternetTimeCard(ntp: org.beachsync.proto.NtpClient?) {
+private fun InternetTimeCard(ntp: org.beachsync.proto.NtpClient?, actions: BenchActions) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var every by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(org.beachsync.proto.NtpSettings.intervalMin) }
     val tick = rememberTick(1000L).value
@@ -197,6 +243,7 @@ private fun InternetTimeCard(ntp: org.beachsync.proto.NtpClient?) {
             else "$every min${if (every == 10) " (default)" else ""}: a round is 8 small packets, about 1 KB.",
             style = Tokens.Text.small.style(Ink.textSecondary),
         )
+        KeepWarmChoice(actions)
         ClockSheetLink()   // hand-off 75: under the round interval
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val last = ntp?.lastRoundWallMs ?: 0L
