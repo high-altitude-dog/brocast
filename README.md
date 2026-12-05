@@ -42,7 +42,7 @@ A labyrinth (transmission-line) speaker folds a long sound path inside a small b
 </tr>
 </table>
 
-[3D-printable labyrinth speaker on MakerWorld](https://makerworld.com/en/models/1021712-labyrinth-speaker)
+[3D-printable labyrinth speaker on MakerWorld](https://makerworld.com/en/models/1021712-labyrinth-speaker#profileId-1003195)
 
 ## How it works
 
