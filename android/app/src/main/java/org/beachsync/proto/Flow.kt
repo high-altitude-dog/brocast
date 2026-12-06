@@ -25,7 +25,8 @@ class ClockFit(
 
 /** PEER is flowtime borrowed from a nearby Brocast phone (option A, 2 Dec): used only while this phone has no GPS or NTP fit at all. */
 enum class Source { GPS, NTP, PEER }
-enum class Policy { AUTO, GPS_ONLY, NTP_ONLY }
+/** PEER_ONLY (test bench, BL-011): NTP and GPS are ignored, so only borrowed peer time can set the clock; "No source" until a peer answers. */
+enum class Policy { AUTO, GPS_ONLY, NTP_ONLY, PEER_ONLY }
 /** What is really setting flowtime now: a live source, or HOLD (the chosen source's last fit running on, its error growing). */
 enum class ClockMode { GPS, NTP, HOLD, PEER }
 
@@ -98,6 +99,9 @@ object FlowTime {
     /** A new run keeps the fits already running (from the idle clock), so flowtime never goes missing when Play is pressed. */
     fun beginRun(p: Policy) { policy = p; switches = 0; challengerSince = 0 }
 
+    /** True when GPS or NTP can set the clock under the current policy (always false under PEER_ONLY). */
+    fun hasOwnFit(): Boolean = policy != Policy.PEER_ONLY && (gps != null || ntp != null)
+
     fun reset(p: Policy) {
         gps = null; ntp = null; peer = null; peerNym = null; peerGoodBoot = 0L; policy = p; chosen = null; switches = 0; challengerSince = 0
     }
@@ -117,9 +121,9 @@ object FlowTime {
     @Synchronized
     fun reselect(boot: Long) {
         val inf = Double.POSITIVE_INFINITY
-        val own = gps != null || ntp != null
-        val eg = if (policy != Policy.NTP_ONLY) gps?.errAt(boot) ?: inf else inf
-        val en = if (policy != Policy.GPS_ONLY) ntp?.errAt(boot) ?: inf else inf
+        val own = hasOwnFit()
+        val eg = if (policy != Policy.NTP_ONLY && policy != Policy.PEER_ONLY) gps?.errAt(boot) ?: inf else inf
+        val en = if (policy != Policy.GPS_ONLY && policy != Policy.PEER_ONLY) ntp?.errAt(boot) ?: inf else inf
         val cur = chosen
         val eCur = when (cur) { Source.GPS -> eg; Source.NTP -> en; Source.PEER -> if (own) inf else peer?.errAt(boot) ?: inf; null -> inf }
         if (eCur == inf || cur == Source.PEER) {

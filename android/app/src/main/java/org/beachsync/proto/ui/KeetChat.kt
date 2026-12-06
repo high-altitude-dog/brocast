@@ -90,9 +90,10 @@ private fun openKeet(ctx: Context, k: KeetChat) {
     ctx.getSharedPreferences("proto", Context.MODE_PRIVATE).edit().putBoolean(PREF_EXPLAINED, true).apply()
     try {
         val view = viewIntent(link)
-        // BL-098: two Keet apps installed -> let the user pick with Android's own chooser.
-        val many = runCatching { ctx.packageManager.queryIntentActivities(view, 0).size > 1 }.getOrDefault(false)
-        val go = if (many) Intent.createChooser(view, "Open chat with") else view
+        // BL-098: Keet app installed -> open it directly; else two handlers -> Android's chooser; else the plain link.
+        val direct = runCatching { ctx.packageManager.queryIntentActivities(Intent(view).setPackage("io.keet.app"), 0).isNotEmpty() }.getOrDefault(false)
+        val many = !direct && runCatching { ctx.packageManager.queryIntentActivities(view, 0).size > 1 }.getOrDefault(false)
+        val go = if (direct) Intent(view).setPackage("io.keet.app") else if (many) Intent.createChooser(view, "Open chat with") else view
         ctx.startActivity(go.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); k.sheet = null
     }
     catch (_: ActivityNotFoundException) { k.installed = false; k.sheet = KeetSheet.MISSING }

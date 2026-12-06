@@ -139,6 +139,14 @@ fun testGpsEstimate() {
     var t = 0L
     while (FlowTime.chosen != Source.NTP && t < 86400) { t += 1; FlowTime.reselect(gold.boot0 + t * 1_000_000_000L) }
     check(t in 3700..3800, "NTP at ±15 ms takes over after ${t / 60} minutes")
+    // Peer only (BL-011): GPS and NTP are ignored; only a borrowed fit is chosen
+    FlowTime.reset(Policy.PEER_ONLY)
+    FlowTime.gps = gold; FlowTime.ntp = ClockFit(gold.boot0, x0, 0.0, 15e6, 0.0)
+    FlowTime.reselect(gold.boot0)
+    check(FlowTime.chosen == null, "Peer only: GPS and NTP fits are ignored (No source)")
+    FlowTime.peer = ClockFit(gold.boot0, x0, 0.0, 5e6, 0.0)
+    FlowTime.reselect(gold.boot0)
+    check(FlowTime.chosen == Source.PEER, "Peer only: a borrowed fit is used")
     FlowTime.reset(Policy.AUTO)
 }
 

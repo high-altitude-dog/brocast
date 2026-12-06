@@ -550,7 +550,7 @@ class MainActivity : ComponentActivity(), BenchActions {
         // Kept out of the source: the key locates the server that runs it.
         intent?.getStringExtra("relay")?.let { prefs.edit().putString("relay", if (it == "-") "" else it.lowercase()).apply() }
         state.stream = prefs.getBoolean(KEY_STREAM, false)
-        state.policy = when (prefs.getString(KEY_POLICY, "AUTO")) { "GPS" -> Policy.GPS_ONLY; "NTP" -> Policy.NTP_ONLY; else -> Policy.AUTO }
+        state.policy = when (prefs.getString(KEY_POLICY, "AUTO")) { "GPS" -> Policy.GPS_ONLY; "NTP" -> Policy.NTP_ONLY; "PEER" -> Policy.PEER_ONLY; else -> Policy.AUTO }
         state.channel = Renderer.BOTH   // Stereo at every app start (hand-off 18); a change lasts until the app restarts
         state.woofer = WooferParams(
             prefs.getInt(KEY_WOOFER_HZ, 120).let { hz -> if (hz in WooferParams.CROSSOVERS) hz else 120 },
@@ -589,7 +589,7 @@ class MainActivity : ComponentActivity(), BenchActions {
             .putString(KEY_URL, state.url.trim())
             .putString(KEY_STATION, state.stationKey.trim())
             .putBoolean(KEY_STREAM, state.stream)
-            .putString(KEY_POLICY, when (state.policy) { Policy.GPS_ONLY -> "GPS"; Policy.NTP_ONLY -> "NTP"; Policy.AUTO -> "AUTO" })
+            .putString(KEY_POLICY, when (state.policy) { Policy.GPS_ONLY -> "GPS"; Policy.NTP_ONLY -> "NTP"; Policy.PEER_ONLY -> "PEER"; Policy.AUTO -> "AUTO" })
             .putString(KEY_PITCH, state.pitch)
             .putString(KEY_LAG, state.lag)
             .putString(KEY_CHANNEL, when (state.channel) { Renderer.LEFT -> "LEFT"; Renderer.RIGHT -> "RIGHT"; Renderer.WOOFER -> "WOOFER"; else -> "BOTH" })

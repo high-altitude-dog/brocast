@@ -66,7 +66,7 @@ object PeerTime {
     @Synchronized
     fun tick(peers: Int, ask: (Int) -> Unit) {
         val boot = Session.nowBoot()
-        if (FlowTime.gps != null || FlowTime.ntp != null) {
+        if (FlowTime.hasOwnFit()) {
             // Hand over first; the borrowed fit is cleared a tick later, so the audio thread never reads PEER chosen with its fit gone.
             if (FlowTime.chosen == Source.PEER) FlowTime.reselect(boot) else if (fitter.size > 0 || FlowTime.peer != null) clear()
             return
@@ -88,7 +88,7 @@ object PeerTime {
      */
     @Synchronized
     fun onOffer(a: JSONObject) {
-        if (FlowTime.gps != null || FlowTime.ntp != null) return
+        if (FlowTime.hasOwnFit()) return
         val id = a.optInt("id", -1)
         val slot = id and 7
         if (id <= 0 || askId[slot] != id || Session.nowBoot() - askBoot[slot] > 5_000_000_000L) return
@@ -180,7 +180,7 @@ object PeerTime {
 
     @Synchronized
     private fun add(got: List<NtpFitter.Sample>, nym: String?): Boolean {
-        if (FlowTime.gps != null || FlowTime.ntp != null) return false
+        if (FlowTime.hasOwnFit()) return false
         var fit: ClockFit? = null
         var last = 0L
         for (s in got) {

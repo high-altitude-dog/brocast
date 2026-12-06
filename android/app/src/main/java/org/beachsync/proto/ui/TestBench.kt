@@ -186,7 +186,7 @@ fun TestBench(state: BenchState, actions: BenchActions, openLog: (Lane?) -> Unit
         Card {
             Locked(running) {
                 Segmented("Mode", listOf("Tick", "Stream"), if (state.stream) 1 else 0, !running) { state.stream = it == 1 }
-                Segmented("Time source", listOf("Auto", "GPS only", "NTP only"), state.policy.ordinal, !running) { state.policy = Policy.entries[it] }
+                Segmented("Time source", listOf("Auto", "GPS only", "NTP only", "Peer only"), state.policy.ordinal, !running) { state.policy = Policy.entries[it] }
                 Segmented("Stream channel", listOf("Both", "Left", "Right"), state.channel, !running) { state.channel = it }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     BasicText("Server", Modifier.width(92.dp), Tokens.Text.body.style(Ink.textSecondary))
