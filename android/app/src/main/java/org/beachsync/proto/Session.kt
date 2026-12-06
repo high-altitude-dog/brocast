@@ -20,6 +20,8 @@ class Settings(
     val soloSlot: Int = 0, val soloCount: Int = 0, val library: Boolean = false,
     /** Where [lagMs] came from ("table", "earcup", "adjusted by ear", "typed" ...) and its ±, NaN if not known. For the event log. */
     val lagSource: String = "typed", val lagPlusMinusMs: Double = Double.NaN,
+    /** The Woofer channel's crossover, level and polarity (hand-off 78). */
+    val woofer: WooferParams = WooferParams.DEFAULT,
 )
 
 /** A run of text in the status grid. Live numbers are [mono], so their digits don't jitter as they update. */
@@ -37,15 +39,18 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
     private val lagNs = (s.lagMs * 1e6).roundToLong()
     private val statusLog = CsvLog(File(dir, "$name-status.csv"), STATUS_HEADER)
     private val gpsLog = CsvLog(File(dir, "$name-gps.csv"),
-        "boot_ns,utc_minus_boot_ns,gold,bias_unc_ns,er_unc_ns,leap_s,leap_from_chip,resid_vs_fit_ns,hw_discontinuities,arrival_minus_stamp_ns")
+        "boot_ns,utc_minus_boot_ns,gold,bias_unc_ns,er_unc_ns,leap_s,leap_from_chip,resid_vs_fit_ns,hw_discontinuities,arrival_minus_stamp_ns,sats_used,tow_decoded,fit_published,gps_err_ns")
     private val ntpLog = CsvLog(File(dir, "$name-ntp.csv"),
-        "boot_mid_ns,utc_minus_boot_ns,rtt_ns,bound_ns,stratum,ref_id,host,ntp_minus_gps_us")
+        "boot_mid_ns,utc_minus_boot_ns,rtt_ns,bound_ns,stratum,ref_id,host,ntp_minus_gps_us,round_ms,survey,asked,answered,candidates,hosts")
     private val gnssDiagLog = CsvLog(File(dir, "$name-gnss-diag.csv"),
-        "arrival_boot_ns,has_full_bias,bias_unc_ns,has_leap,sats_seen,sats_used,meas,tow_decoded,gal_time,bds_time,glo_time,cn0_best,cn0_4th,cn0_median,n_gps,n_sbas,n_glo,n_qzss,n_bds,n_gal,n_irn,verdict")
-    val gps = GpsTime(ctx, gpsLog, gnssDiagLog)
-    val ntp = NtpClient(ntpLog)
+        "arrival_boot_ns,has_full_bias,bias_unc_ns,has_leap,sats_seen,sats_used,meas,tow_decoded,gal_time,bds_time,glo_time,cn0_best,cn0_4th,cn0_median,n_gps,n_sbas,n_glo,n_qzss,n_bds,n_gal,n_irn,verdict," +
+        "has_bias_unc,arrival_minus_stamp_ns,stamp_band_ns,accepted_total,fit_n,gps_err_ns,gps_live,flow_mode,stamp_steps,rejected_no_fix_total,implied_vs_fit_ns")
+    // BL-001/BL-006 guard: one row per trigger (stamp step, restart, recovery, start gate, fit start, leap missing), also in the event log.
+    private val gpsGuardLog = CsvLog(File(dir, "$name-gps-guard.csv"), "arrival_boot_ns,kind,arrival_minus_stamp_ns,band_ns,sats_used,tow_decoded,leap_from_chip,restarts,detail")
+    val gps = GpsTime(ctx, gpsLog, gnssDiagLog, gpsGuardLog).also { g -> g.onNote = { text, detail -> note(Lane.CLOCK, text, Kind.SATELLITE, detail) } }
+    val ntp = NtpClient(ntpLog) { coarseHere(appCtx, gps.active, gps.position) }
     val stream = if (s.stream) StreamClient(if (s.library) LocalSupply(LibraryStore.get(ctx)) else HttpSupply(s.url), lagNs) else null
-    val renderer = Renderer(s.pitchHz, stream, s.channel, s.tickPattern, s.soloSlot, s.soloCount)
+    val renderer = Renderer(s.pitchHz, stream, s.channel, s.tickPattern, s.soloSlot, s.soloCount).also { it.woofer = s.woofer }
     val nudge = NudgeControl(s.nudgeMode, s.nudgePeriodS) { note(Lane.AUDIO, it, Kind.SYNC, nudgeDetail()) }
     val play = Playout(renderer, stream, lagNs, nudge)
     val folder: String = dir.absolutePath
@@ -122,11 +127,14 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
         watcher.interrupt(); watcher.join(500)
         warmer.interrupt(); warmer.join(500)
         note(Lane.CLOCK, "Run stopped", Kind.YOU, "underruns ${play.underruns}, jumps ${renderer.jumps}, missing frames ${renderer.missingFrames}, source switches ${FlowTime.switches}, NTP rounds ${ntp.samples}")
-        statusLog.close(); gpsLog.close(); gnssDiagLog.close(); ntpLog.close(); eventCsv.close()
+        statusLog.close(); gpsLog.close(); gnssDiagLog.close(); gpsGuardLog.close(); ntpLog.close(); eventCsv.close()
     }
 
     /** The stereo side, changed while playing; the audio thread picks it up on its next chunk. */
     fun setChannel(channel: Int) { renderer.channel = channel }
+
+    /** The Woofer's settings, as one new snapshot; the audio thread glides to them over its next chunks. */
+    fun setWoofer(p: WooferParams) { renderer.woofer = p }
 
     /** "Use satellites" during a run. The audio keeps playing: flowtime carries on from the last fit, then picks the best source. */
     fun setSatellites(on: Boolean) {
@@ -166,7 +174,7 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
     val lagInUseMs get() = s.lagMs + keptNs / 1e6
 
     /** From the UI thread: the channel chip's change, for the event log. */
-    fun logChannel(text: String) = note(Lane.AUDIO, text, Kind.YOU, "Renderer channel map ${channelName()}: the next 5 ms chunk crossfades from the old L/R mapping to the new one")
+    fun logChannel(text: String) = note(Lane.AUDIO, text, Kind.YOU, "Renderer channel map: the next 150 ms crossfades from the old mapping to the new one" + if (renderer.channel == Renderer.WOOFER) "; Woofer reads the stream ${"%.2f".format(java.util.Locale.ROOT, Woofer.delayMs(renderer.woofer.crossoverHz))} ms ahead (LR4 group delay + 5 ms limiter look-ahead)" else "")
 
     private fun note(lane: Lane, text: String, kind: Kind = Kind.of(lane), detail: String = "") {
         val boot = nowBoot()
@@ -240,7 +248,7 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
         appendLine("time source: ${s.policy}; headphone lag: ${s.lagMs} ms")
     }
 
-    private fun channelName() = when (s.channel) { Renderer.LEFT -> "left"; Renderer.RIGHT -> "right"; else -> "both" }
+    private fun channelName() = when (s.channel) { Renderer.LEFT -> "left"; Renderer.RIGHT -> "right"; Renderer.WOOFER -> "woofer"; else -> "both" }
 
     private fun logRow(boot: Long) {
         val fit = FlowTime.fit()

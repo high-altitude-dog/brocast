@@ -9,7 +9,8 @@ import android.content.Context
  */
 class IdleClock(ctx: Context, policy: Policy) {
     val gps = GpsTime(ctx, null)
-    private val ntp = NtpClient(null)
+    private val appCtx = ctx.applicationContext
+    private val ntp = NtpClient(null) { coarseHere(appCtx, gps.active, gps.position) }
     @Volatile private var watching = true
     private val control = Thread({
         while (watching) {

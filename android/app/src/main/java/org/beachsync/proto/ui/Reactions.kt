@@ -2,6 +2,11 @@ package org.beachsync.proto.ui
 
 import android.content.Context
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
+import org.beachsync.proto.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,8 +36,23 @@ import org.beachsync.proto.Session
 import org.beachsync.proto.keptTime
 import org.beachsync.proto.playingAt
 
-/** Silent reactions (hand-off 53): fire, hands up, love, wow, party, wave. */
-val EMOJI = listOf("🔥", "🙌", "❤️", "😮", "🎉", "👋")
+/** Silent reactions (hand-off 53, 77): fire, Bolt, love, wow, party, Arooo. Slots 1 and 5 are drawn (REACT_ICON), never an emoji font. */
+val EMOJI = listOf("🔥", "", "❤️", "😮", "🎉", "")
+val REACT_NAMES = listOf("fire", "Bolt", "love", "wow", "party", "Arooo")
+/** Hand-off 77: Bolt replaces 🙌 and Arooo replaces 👋. A received 🙌 or 👋 index is the same slot, so old and new phones count together. */
+private val REACT_ICON = mapOf(1 to R.drawable.emoji_bolt, 5 to R.drawable.emoji_arooo)
+
+/** One reaction at [size] dp: the drawn icon for Bolt and Arooo (Arooo at 1.15x, Bolt without blur or highlight under 20 dp), else the font emoji. */
+@Composable
+fun ReactGlyph(i: Int, size: Dp, modifier: Modifier = Modifier) {
+    val res = if (i == 1 && size < 20.dp) R.drawable.emoji_bolt_small else REACT_ICON[i]
+    if (res != null) Image(painterResource(res), null, modifier.size(if (i == 5) size * 1.15f else size))
+    else BasicText(EMOJI[i], modifier, Tokens.Text.body.style().copy(fontSize = (size.value * 0.92f).sp))
+}
+
+/** The painter for slot [i] in a Canvas (Swarm), or null for a font-emoji slot. */
+@Composable
+fun reactPainter(i: Int): Painter? = REACT_ICON[i]?.let { painterResource(if (i == 1) R.drawable.emoji_bolt_small else it) }
 
 /** Settings › Listening: Show reactions, Send reactions (both on). Settings › Delivery: Thank-you notes (on). Kept on the phone. */
 object ReactPrefs {
@@ -62,12 +82,14 @@ fun msToNextBar(lib: LibraryStore, utc: Long): Long? {
     return (((4 - p.beatInBar) - p.beatFrac) * 60_000.0 / p.bpm).toLong()
 }
 
-/** The tray under the mesh card on Now playing. */
+/** The tray under the mesh card on Now playing; the Chat chip sits in its header (hand-off 77). [chat] draws it, and is null-safe when the station has no Keet room. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ReactionTray(v: MeshView, lib: LibraryStore?) {
+fun ReactionTray(v: MeshView, lib: LibraryStore?, chat: @Composable () -> Unit = {}, hideZeroCounts: Boolean = false) {
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { ReactPrefs.load(ctx) }
-    if (!ReactPrefs.send && !ReactPrefs.show) return
+    val hasChat = PearsEngine.chat != null
+    if (!ReactPrefs.send && !ReactPrefs.show && !hasChat) return
     val tick = rememberTick(100).value
     var sent by remember { mutableStateOf<Pair<Int, Long>?>(null) }   // which, and when (uptime ms)
     val now = android.os.SystemClock.uptimeMillis()
@@ -86,11 +108,21 @@ fun ReactionTray(v: MeshView, lib: LibraryStore?) {
     val shape = RoundedCornerShape(Tokens.Radius.card.dp)
     Column(Modifier.fillMaxWidth().background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.border, shape).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            BasicText("REACT", Modifier.weight(1f), Tokens.Text.cardLabel.style())
-            if (ReactPrefs.show) {
-                val top = v.reactCounts.withIndex().filter { it.value > 0 }.sortedByDescending { it.value }.take(2)
-                BasicText(if (top.isEmpty()) "quiet · last min" else top.joinToString(" · ") { "${EMOJI[it.index]} ${count(it.value)}" } + " · last min", style = Tokens.Text.small.style(Ink.textSecondary))
+            FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.Center) {
+                BasicText("REACT", Modifier.align(Alignment.CenterVertically), Tokens.Text.cardLabel.style())
+                if (ReactPrefs.show) {
+                    val top = v.reactCounts.withIndex().filter { it.value > 0 }.sortedByDescending { it.value }.take(2)
+                    if (top.isEmpty()) BasicText("quiet · last min", Modifier.align(Alignment.CenterVertically), Tokens.Text.small.style(Ink.textSecondary))
+                    else Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        top.forEachIndexed { n, t ->
+                            if (n > 0) BasicText("·", style = Tokens.Text.small.style(Ink.textSecondary))
+                            ReactGlyph(t.index, 14.dp); BasicText(count(t.value), style = Tokens.Text.small.style(Ink.textSecondary))
+                        }
+                        BasicText("· last min", style = Tokens.Text.small.style(Ink.textSecondary))
+                    }
+                }
             }
+            chat()
         }
         Box {
             if (ReactPrefs.send) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -98,20 +130,21 @@ fun ReactionTray(v: MeshView, lib: LibraryStore?) {
                     val mine = sent?.first == i && cooling
                     Column(
                         Modifier.alpha(if (cooling && !mine) 0.35f else 1f).clickable(enabled = !cooling, role = Role.Button) { sent = i to android.os.SystemClock.uptimeMillis(); PearsEngine.react(i) }
-                            .semantics { contentDescription = "React ${listOf("fire", "hands up", "love", "wow", "party", "wave")[i]}" },
+                            .semantics { contentDescription = "React ${REACT_NAMES[i]}" },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box(Modifier.size(48.dp).border(if (mine) 2.dp else 1.dp, if (mine) Ink.accent else Ink.border, CircleShape), Alignment.Center) {
-                            BasicText(EMOJI[i], style = Tokens.Text.body.style().copy(fontSize = 22.sp))
+                            ReactGlyph(i, 24.dp)
                         }
-                        if (ReactPrefs.show) BasicText(if (v.reactCounts[i] > 0) count(v.reactCounts[i]) else " ", style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 10.sp))
+                        // hideZeroCounts (new Home only): no blank count line under the emoji while nobody has reacted.
+                        if (ReactPrefs.show && !(hideZeroCounts && v.reactCounts.all { it == 0 })) BasicText(if (v.reactCounts[i] > 0) count(v.reactCounts[i]) else " ", style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 10.sp))
                     }
                 }
             }
             for ((e, at, x) in floats) {
                 val t = (now - at) / 1200f
                 if (t < 0f) continue
-                BasicText(EMOJI[e], Modifier.fillMaxWidth(x.coerceIn(0.05f, 0.95f)).wrapContentWidth(Alignment.End).offset(y = (-40 * t).dp).alpha(1f - t), Tokens.Text.body.style().copy(fontSize = 20.sp))
+                Box(Modifier.fillMaxWidth(x.coerceIn(0.05f, 0.95f)).wrapContentWidth(Alignment.End).offset(y = (-40 * t).dp).alpha(1f - t)) { ReactGlyph(e, 22.dp) }
             }
         }
         if (ReactPrefs.send && cooling) BasicText("Sent · lands on the next beat 1 for everyone", style = Tokens.Text.small.style(Ink.accent))

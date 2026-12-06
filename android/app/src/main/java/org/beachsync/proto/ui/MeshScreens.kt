@@ -163,13 +163,23 @@ internal fun LinkRow(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-internal fun PillButton(text: String, filled: Boolean, onClick: () -> Unit) {
+internal fun PillButton(text: String, filled: Boolean, onClick: () -> Unit) = IconPillButton(text, filled, null, onClick)
+
+/** PillButton with an optional pictogram before the words (Scan a code). */
+@Composable
+internal fun IconPillButton(text: String, filled: Boolean, icon: (@Composable () -> Unit)?, onClick: () -> Unit) {
     val shape = RoundedCornerShape(Tokens.Radius.pill.dp)
     val base = Modifier.fillMaxWidth().heightIn(min = 52.dp)
     Box(
         (if (filled) base.background(Ink.accent, shape) else base.border(Tokens.Stroke.emphasis.dp, Ink.text, shape)).clickable(role = Role.Button, onClick = onClick),
         Alignment.Center,
-    ) { BasicText(text, style = Tokens.Text.bodyStrong.style(if (filled) Ink.onAccent else Ink.text)) }
+    ) {
+        if (icon == null) BasicText(text, style = Tokens.Text.bodyStrong.style(if (filled) Ink.onAccent else Ink.text))
+        else androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            icon()
+            BasicText(text, style = Tokens.Text.bodyStrong.style(if (filled) Ink.onAccent else Ink.text))
+        }
+    }
 }
 
 /**

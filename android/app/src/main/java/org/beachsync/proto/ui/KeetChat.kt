@@ -88,7 +88,13 @@ private fun tap(ctx: Context, k: KeetChat, privacy: Boolean) {
 private fun openKeet(ctx: Context, k: KeetChat) {
     val link = chatLink(PearsEngine.chat) ?: return
     ctx.getSharedPreferences("proto", Context.MODE_PRIVATE).edit().putBoolean(PREF_EXPLAINED, true).apply()
-    try { ctx.startActivity(viewIntent(link).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); k.sheet = null }
+    try {
+        val view = viewIntent(link)
+        // BL-098: two Keet apps installed -> let the user pick with Android's own chooser.
+        val many = runCatching { ctx.packageManager.queryIntentActivities(view, 0).size > 1 }.getOrDefault(false)
+        val go = if (many) Intent.createChooser(view, "Open chat with") else view
+        ctx.startActivity(go.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); k.sheet = null
+    }
     catch (_: ActivityNotFoundException) { k.installed = false; k.sheet = KeetSheet.MISSING }
     catch (_: SecurityException) { k.installed = false; k.sheet = KeetSheet.MISSING }
 }
@@ -98,13 +104,13 @@ private fun openSite(ctx: Context) {
     catch (_: ActivityNotFoundException) { android.widget.Toast.makeText(ctx, "No browser on this phone: keet.io", android.widget.Toast.LENGTH_LONG).show() }
 }
 
-/** The Chat chip on Now playing's station line, right-aligned: 36 dp high, a 44 dp touch target. Nothing at all without a link. */
+/** The Chat chip in the React tile's header, right-aligned (hand-off 77): 32 dp high, a 44 dp touch target. Nothing at all without a link. */
 @Composable
 internal fun KeetChatChip(k: KeetChat, privacy: Boolean) {
     if (PearsEngine.chat == null) return
     val ctx = LocalContext.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!k.installed) BasicText("Keet isn't on this phone", Modifier.widthIn(max = 120.dp), Tokens.Text.small.style(Ink.textSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!k.installed) BasicText("No Keet app", Modifier.widthIn(max = 120.dp), Tokens.Text.small.style(Ink.textSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Chip(if (k.installed) "Chat" else "Get Keet", k.installed, privacy) { tap(ctx, k, privacy) }
     }
 }
@@ -135,7 +141,7 @@ private fun Chip(label: String, installed: Boolean, privacy: Boolean, onClick: (
         Alignment.Center,
     ) {
         Row(
-            Modifier.height(36.dp).border(Tokens.Stroke.control.dp, if (!installed) Ink.accent else Ink.border, pill).padding(horizontal = 14.dp),
+            Modifier.height(32.dp).border(Tokens.Stroke.control.dp, if (!installed) Ink.accent else Ink.border, pill).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Bubble(colour)

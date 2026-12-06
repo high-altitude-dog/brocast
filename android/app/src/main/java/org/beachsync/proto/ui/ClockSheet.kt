@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.beachsync.proto.NtpFate
@@ -297,10 +298,10 @@ private fun RoundChart(v: SheetView, still: Boolean, replay: Int, picked: Int, i
         ) {
             if (picked in 0 until n) Box(Modifier.offset(y = TOP + ROW * picked).fillMaxWidth().height(ROW).background(Color.White.copy(alpha = 0.06f)))
             Row(Modifier.fillMaxSize()) {
-                Column(Modifier.width(126.dp)) {
+                Column(Modifier.width(168.dp)) {
                     Spacer(Modifier.height(TOP))
                     for (r in v.rows) Box(Modifier.height(ROW).fillMaxWidth(), Alignment.CenterStart) {
-                        BasicText(r.label, style = Tokens.Text.small.style(if (r.agree) Ink.text else if (r.fate == NtpFate.REJECTED_BY_IQR) Ink.muted else warn).copy(fontSize = 12.sp), maxLines = 1)
+                        BasicText(r.label, style = Tokens.Text.small.style(if (r.agree) Ink.text else Ink.muted).copy(fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Canvas(Modifier.weight(1f).fillMaxSize()) {
@@ -331,17 +332,16 @@ private fun RoundChart(v: SheetView, still: Boolean, replay: Int, picked: Int, i
                         val l1 = dot + (r.left * w + r.width * w - dot) * g
                         when {
                             r.outside.isNotEmpty() -> {
-                                val p = Paint().apply { color = warn.toArgb(); textSize = 10.5.sp.toPx(); typeface = Typeface.MONOSPACE; isAntiAlias = true; textAlign = if (r.offRight) Paint.Align.RIGHT else Paint.Align.LEFT }
+                                val p = Paint().apply { color = muted.toArgb(); textSize = 10.5.sp.toPx(); typeface = Typeface.MONOSPACE; isAntiAlias = true; textAlign = if (r.offRight) Paint.Align.RIGHT else Paint.Align.LEFT }
                                 nativeText(r.outside, if (r.offRight) w else 0f, cy + 4.dp.toPx(), p)
                             }
-                            r.fate == NtpFate.REJECTED_BY_IQR -> drawLine(muted.copy(alpha = 0.6f), Offset(l0, cy), Offset(max(l1, l0 + 1f), cy), barH, StrokeCap.Butt, PathEffect.dashPathEffect(floatArrayOf(6f, 4f)))
-                            !r.agree -> drawLine(warn, Offset(l0, cy), Offset(max(l1, l0 + 1f), cy), barH, StrokeCap.Butt, PathEffect.dashPathEffect(floatArrayOf(6f, 4f)))
+                            !r.agree -> drawLine(muted.copy(alpha = 0.6f), Offset(l0, cy), Offset(max(l1, l0 + 1f), cy), barH, StrokeCap.Butt, PathEffect.dashPathEffect(floatArrayOf(6f, 4f)))
                             r.gps -> drawLine(accent, Offset(l0, cy), Offset(max(l1, l0 + 2f), cy), barH, StrokeCap.Round)
                             else -> drawLine(muted.copy(alpha = 0.85f), Offset(l0, cy), Offset(max(l1, l0 + 1f), cy), barH, StrokeCap.Round)
                         }
                         if (r.outside.isEmpty()) {
                             if (r.gps) drawCircle(if (r.agree) accent else warn, 4.dp.toPx(), Offset(dot, cy))
-                            else drawLine(if (r.agree) text else if (r.fate == NtpFate.REJECTED_BY_IQR) muted else warn, Offset(dot, cy - 6.dp.toPx()), Offset(dot, cy + 6.dp.toPx()), 2.dp.toPx())
+                            else drawLine(if (r.agree) text else muted, Offset(dot, cy - 6.dp.toPx()), Offset(dot, cy + 6.dp.toPx()), 2.dp.toPx())
                         }
                     }
                     // The average's bracket, then the axis.
@@ -381,8 +381,8 @@ private fun Plainly(info: NtpRoundInfo) {
     val text = when (info.method) {
         "intersection" ->
             "Your phone asked ${info.asked} time servers what time it is. Each answer is a range, not a point, because nobody can tell how its trip there and back split. " +
-                "${info.agreeing} of ${info.of} ranges overlap; " + (if (missed > 0) "${if (missed == 1) "the one" else "the $missed"} that missed ${if (missed == 1) "is" else "are"} left out (amber). " else "none missed. ") +
-                "Of those that overlap, Brocast sets aside readings outside the middle half" + (if (odd > 0) " ($odd this round, dashed grey)" else "") +
+                "${info.agreeing} of ${info.of} ranges overlap; " + (if (missed > 0) "${if (missed == 1) "the one" else "the $missed"} that missed ${if (missed == 1) "is" else "are"} left out (grey, labelled \"outside the overlap\"). " else "none missed. ") +
+                "Of those that overlap, Brocast sets aside readings outside the middle half" + (if (odd > 0) " ($odd this round, grey, labelled \"outlier\")" else "") +
                 " and averages the other ${info.used}, so the time it uses is good to $pm."
         "single" ->
             "Your phone asked ${info.asked} time servers, but only ${info.of} answered, too few to compare. Brocast takes the narrowest answer for now ($pm) and asks again soon."
@@ -400,7 +400,8 @@ private fun Steps(asked: Int) {
         "Ask" to "Every round Brocast asks the $asked nearest stratum 1 servers, each wired to an atomic clock or GPS, for the time. It keeps each server's quickest answer of its last 4.",
         "Each answer is a range" to "An answer takes time to travel there and back, and nobody can tell how that time splits between the two ways. So each answer only says the true time is somewhere in a range: the longer the trip, the wider the range.",
         "Keep the overlap" to "The true time is inside every honest range, so it must be where they all overlap. Brocast uses the middle of the answers that hold that overlap. A far server's wide range can only make the overlap narrower, never wider.",
-        "Leave out the odd one" to "An answer whose range misses the others is left out. Most answers must agree, or Brocast falls back to the average for that round.",
+        "Drop the odd ones (IQR)" to "Among the answers that hold the overlap, Brocast lines the readings up and sets aside any outside the middle half (Q1 to Q3). Those rows turn grey and say outlier.",
+        "Average the rest" to "What is left is averaged into the one time Brocast uses. An answer whose range misses the overlap is left out earlier (grey, outside the overlap). Most answers must agree, or Brocast falls back to the average for that round.",
     )
     Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.border))
     steps.forEachIndexed { i, (title, body) ->

@@ -18,7 +18,7 @@ object HoldStore {
      * ever had internet time, reopened with no internet and no GPS, otherwise had no fit at all, so flowtime was missing and nothing played.
      */
     fun save(ctx: Context) {
-        val g = FlowTime.gps
+        val g = FlowTime.gps?.takeIf { it !== FlowTime.gpsSuspect }   // BL-001: a fit made before a stamp step is never kept
         val n = FlowTime.ntp
         if (g == null && n == null) return
         // Cleared first, so a fit from an earlier boot can never be saved again under this boot's count.
@@ -26,6 +26,13 @@ object HoldStore {
         if (g != null) put(e, "", g)
         if (n != null) put(e, "ntp.", n)
         e.apply()
+    }
+
+    /** BL-001: forgets the saved GPS fit (a stamp step was seen, so it may be from the bad link). The saved NTP fit stays. */
+    fun dropGps(ctx: Context) {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (p.getLong("boot0", 0L) == 0L) return
+        p.edit().remove("boot0").remove("off0").remove("slope").remove("err0").remove("growth").apply()
     }
 
     private fun put(e: android.content.SharedPreferences.Editor, k: String, f: ClockFit) {

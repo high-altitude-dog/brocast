@@ -79,6 +79,8 @@ class BenchState {
     var stream by mutableStateOf(false)
     var policy by mutableStateOf(Policy.AUTO)
     var channel by mutableStateOf(Renderer.BOTH)
+    /** The Woofer channel's settings (hand-off 78), persisted. */
+    var woofer by mutableStateOf(org.beachsync.proto.WooferParams.DEFAULT)
     var pitch by mutableStateOf("2000")
     var lag by mutableStateOf("0")
     var satellites by mutableStateOf(true)
@@ -121,6 +123,7 @@ interface BenchActions {
     fun startOrStop()
     fun setSatellites(on: Boolean)
     fun setChannel(channel: Int)
+    fun setWoofer(p: org.beachsync.proto.WooferParams)
     fun setLocalTime(on: Boolean)
     fun setCounted(on: Boolean)
     fun setShowCountry(on: Boolean)

@@ -1435,3 +1435,476 @@ Full spec in `design/handoff-75.md`.
   - Hosts add an optional "Chat room link" in Start a station › Review.
 - **Blossom defaults** are decided (120/15/30 s, Blossom first when the host has no price, Monthly reminder, mirror off).
 - **On air today card:** optional, in Settings › Screen, off by default.
+
+
+## Clock diagnosis tile (h76, 5 Dec)
+From the user, 5 Dec: "Improve the 'Clock Diagnosis' tile in the 'Time Signals' page." Replaces the 4×4 grid (main.log 2–3 Dec, work-queue test 21).
+
+**Boards:** Clock diagnosis · tile, and Clock diagnosis · states (canvas y 7600 from x 44600).
+
+**Exports in `design/screens/`:** `clock-diagnosis.png`, `clock-diagnosis-states.png`.
+
+## Why
+- The grid showed every pair twice (A−B and B−A) and left the reader to work out which clock was the odd one out.
+- Now every clock is compared with one reference: the clock flowtime uses (NTP, GPS or HOLD).
+
+## The tile, top to bottom
+1. **Header:** `CLOCK DIAGNOSIS` on the left; `compared with NTP` (the reference) on the right. If nothing is in charge, it reads `nothing in charge yet`.
+2. **Dials row:**
+   - The shared SecondsClock, 50 dp, smooth per frame, in fixed order NTP · GPS · HOLD · TEL.
+   - The clock in charge gets an accent ring and hand plus an `IN CHARGE` pill. This replaces the row/column highlight.
+   - Status under each dial:
+     - `live · N s`
+     - `held N s` (amber)
+     - `stale N s` (amber)
+     - `auto (NITZ or NTP)` or `set by hand` (TEL only)
+     - `—` when unavailable, with a dashed, empty dial.
+3. **The line:**
+   - One axis with 0 = the reference (accent line and label).
+   - Log steps either side: a linear core of ±10 µs, then 100 µs, 1 ms, 10 ms, 100 ms, 1 s. Labelled −1 s, −1 ms, 0, +1 ms, +1 s, with `behind <ref>` and `ahead of <ref>` above the ends.
+   - Each other clock is a dot with a faint bar for its ±. Past ±1 s it becomes an arrow at the edge.
+   - Labels step up a lane when two dots are within 34 dp.
+4. **Rows** (one per clock other than the reference):
+   - Name, then clock minus reference in µs with comma grouping (decision 3 Dec), then a one-line note, then a verdict chip.
+   - **agrees** (grey): the gap is inside both ± added together.
+   - **drifting** (amber): within 10× of that.
+   - **far off** (red): beyond 10×.
+   - TEL always gets **phone clock** (grey). It has no ± and is never judged. If it's 1 s or more out *and* set by hand, it's **far off**, with the note "Brocast doesn't use it".
+   - No reading: `—` with a **no reading** chip, and the note says why (`last answer 14 s ago; next try in 2 s`, `satellites off`).
+5. **Footer:** "Tap a clock to flash it on its second" · `All pairs ›`.
+
+## Behaviour
+- Dials and dots move per frame. Numbers and verdicts refresh 4× a second, as now.
+- A verdict must hold for 2 s before it changes.
+- **Reference change** (for example NTP lost, so HOLD takes over): within ~250 ms the pill moves and the line re-centres on the new reference with a 300 ms ease.
+- **No fit, or PEER in charge:** the line shows its scale only, with "Nothing to compare with until NTP or GPS answers"; the rows are hidden. With PEER it says "Borrowed from <nym>: compare on that phone".
+- **Flash on the second:** unchanged (tap a dial; ~80 ms accent disc; off by default; forgotten on leave). With No flashing or Reduce motion, a 3.5 dp outline is used instead.
+- **All pairs ›:** opens the old comparison as a triangle, each pair once (row − column), with the column of the clock in charge tinted. Close returns. It is for debugging.
+- **TalkBack:** one summary, e.g. "Clock diagnosis. NTP in charge. GPS 183 microseconds behind, agrees. Hold 41 microseconds ahead, agrees. Phone clock 413 milliseconds ahead." Each dial keeps its "Flash on the second" action.
+- **360 dp:** dial cells shrink to 72 dp, the dial stays 50 dp, and status wraps to 2 lines. Row notes wrap; numbers never truncate.
+
+
+## React tile with Chat; Bolt and Arooo (h77, 5 Dec)
+From the user, 5 Dec: "Move the button for keet chat to the React tile. Replace … the hands emoji for newly created emojis." The user clarified that **Bolt replaces 🙌** and **Arooo replaces 👋**; 🌊 is left as it is.
+
+**Boards:** React tile with Chat · new emoji, and New reaction emoji · Bolt and Arooo (canvas y 7600 from x 45500).
+
+**Exports:**
+- `design/screens/react-chat.png`
+- `design/screens/react-emoji.png`
+- `design/emoji/bolt.svg`
+- `design/emoji/arooo.svg`
+
+## 1. Chat in the React tile (replaces the placement in h75 §2)
+- **Remove** the Chat chip from Now playing's station name line.
+- **React tile header:**
+  - `REACT` and the counts (`🔥 1.4 k · ⚡ 610 · last min`) on the left.
+  - The Chat chip on the right: 32 dp high, 44 dp touch target, with a speech-bubble icon.
+  - When space is short, the counts wrap under REACT and Chat stays on the first line.
+- **States** (unchanged from h75):
+  - **Chat:** outlined.
+  - **Get Keet:** accent; opens the explainer with keet.io.
+  - **Privacy mode:** grey with an amber ▲; the warning comes first.
+  - **First tap:** opens the Keet explainer, once.
+- **No `keet://chat/` link:** no chip; the header is counts only.
+- **Send reactions off, with a chat link:** the tray hides; the tile keeps its header with counts and Chat.
+- **Send off, Show off and no link:** no tile.
+- **Minimal screen level:** tray and counts are hidden; Chat stays in a header-only tile.
+- **Screen reader:** "Chat, opens <station>'s room in the Keet app", read after the reaction buttons.
+
+## 2. New reaction emoji
+- **Bolt** (replaces 🙌): a glass lightning bolt with a rainbow rim and a spark at the bend. Screen reader: "Bolt".
+- **Arooo** (replaces 👋): a wolf, head back, howling. Screen reader: "Arooo". Draw it at 1.15× the slot size so it matches the weight of the font emoji.
+- Both are drawn for Brocast, with no emoji-font fallback. Ship them as vector drawables from the SVGs (64×64 viewBox); the web player uses the SVGs directly.
+- Bolt below 20 dp: drop the blur filter and the inner highlight line.
+- **Wire ids** become `bolt` and `arooo`. During the change, a received 🙌 is shown and counted as Bolt, and a received 👋 as Arooo, so old and new phones count together.
+- Counts, the one-every-3 s limit, on-the-beat landing and the Swarm rise are unchanged.
+
+
+## Channel picker pictograms and Woofer channel (h78, 5 Dec)
+From the user, 5 Dec:
+- "Improve the UI of the 'Stereo, Left, Right' switch so the user sees a line drawing pictogram of speakers when they hold the button for two seconds."
+- "Create a 'Woofer' option … equalises the music so that the phone is effectively a bass speaker channel that will drive an external speaker."
+- The user asked for this to be **built**.
+
+**Boards:** Channel picker · pictograms, and Woofer channel (canvas y 7600 from x 46450).
+
+**Exports:** `design/screens/channel-picker.png`, `design/screens/woofer.png`.
+
+The app's current code is in `ui/ChannelControl.kt` and `ui/StereoScreen.kt` (h29 / h31 / h33 era).
+
+## 1. The hold
+- The channel chip on Now playing still ignores plain taps; the hint is now "Hold 2 s to change channel".
+- **Hold:**
+  - It now takes **2 s**, measured from touch-down (it was 0.8 s). A ring fills round the chip.
+  - Haptics: a light tick at 1 s and a firmer one when the picker opens.
+  - Moving the finger more than 12 dp cancels the hold. Letting go early does nothing.
+- **Pocket guard** is unchanged: touches are ignored while the screen is off, locked or covered, and for 1 s after the screen turns on.
+- **TalkBack:** the chip's custom action is "Change channel", with no hold needed.
+
+## 2. The picker (bottom sheet "This phone plays")
+- **Layout:** 2×2 tiles. Left · Right on the top row, Stereo · Woofer below. Each tile has a 120×72 dp line drawing, a name and one line of description.
+- **Drawings:** stroke only, 1.8 dp, no fills except the cone centre.
+  - **Left:** left speaker drawn with sound waves; the right speaker dashed.
+  - **Right:** the mirror of Left.
+  - **Stereo:** both speakers, with waves meeting in the middle.
+  - **Woofer:** one square cabinet with a big cone (surround, cone, dust cap), two port dots and low waves either side.
+- **Selected tile:** accent outline, tinted fill and accent drawing. The others are grey.
+- **Tapping a tile:** applies **at once** with a 150 ms crossfade (not at the next Play). The sheet closes and an Undo toast shows for 6 s:
+  - "Playing Left only"
+  - "Playing bass only · below 120 Hz", with "Bass settings ›"
+- **Chip:** Stereo is plain. Left, Right and Woofer are accent. The Woofer chip icon is a small cone in a box; the label is `WOOFER`.
+- The **Stereo pair** screen in Settings uses the same four tiles instead of the 3-way switch.
+- The channel returns to Stereo at every app start, as now.
+
+## 3. Output rules
+- **Phone's own speaker:** the Woofer tile is greyed and reads "Needs a speaker plugged in or on Bluetooth". Tapping it shows that line as a toast and changes nothing.
+- **Wired or Bluetooth output:** Android can't tell headphones from a cable to a speaker, so Woofer is offered. Left and Right stay locked as now, with the note "Locked: may be headphones".
+
+## 4. Woofer signal path (build this)
+Applied to the PCM after decode and before the output, in this order:
+1. Mono sum: `(L+R)/2` to both output channels.
+2. **4th-order Linkwitz-Riley low-pass** (two cascaded 2nd-order Butterworth biquads, Q 0.707) at the crossover. The default is **120 Hz**; choices are 80 / 100 / 120 / 150 Hz.
+3. **Bass level** gain, from −12 to +6 dB. The default is 0.
+4. Optional **polarity flip** (×−1). The default is off.
+5. **Look-ahead limiter** with its ceiling at −1 dBFS (about 5 ms look-ahead), so +6 dB on a loud set doesn't clip.
+
+On the clock:
+- Add the filter's group delay at the crossover (about 2.6 ms at 120 Hz for LR4) and the limiter look-ahead to the output-latency figure, so the bass lands on the beat with the other phones.
+- When the crossover changes, recompute that delay.
+
+Other behaviour:
+- Coefficients are recalculated on a crossover change; reset state on a seek or a set change.
+- **Persist** crossover, level and polarity. The channel itself is not persisted.
+- **Bluetooth speaker:** until Headphone lag has been measured for that device, the Woofer sheet shows "Bluetooth adds ~180 ms; set it in Headphone lag".
+
+## 5. Woofer · bass settings (sheet)
+- **Opens from:** the toast's "Bass settings ›", a long-press on the Woofer tile, or Settings › Stereo pair › Woofer.
+- **Contents:**
+  - The pictogram and an explainer.
+  - A response curve with the crossover marked.
+  - Crossover chips, with the hint "Match the bass speaker: small portable 150 Hz, a real subwoofer 80–100 Hz."
+  - The bass level slider.
+  - The Flip polarity switch, with the sub-line "Try it if the bass gets thinner next to the other speakers".
+
+## Not in this pass
+- High-passing the other phones when a woofer is playing nearby. This could be a later setting.
+
+## Test (please add to work-queue)
+- Play a set on phone A in Woofer on a wired or Bluetooth speaker, with phone B in Stereo next to it.
+- By ear: A gives bass only, and the kick lands with B's beat.
+- Switch the crossover from 80 to 150 Hz: the change is audible and there are no clicks.
+- At +6 dB on a loud track: no clipping.
+- Phone A on its own speaker: the Woofer tile is greyed.
+
+
+## Hand-off 79: User-run diagnostic test with a conditions questionnaire (6 Dec)
+From feedback.md, "User-run diagnostic test with conditions questionnaire" (5 Dec), and docs/ux-datapoints-plan.md.
+User decisions, 5 Dec:
+- Screen and permission logging only while a test runs.
+- 20 MB cap.
+- Share-sheet zip.
+- The first two tests are cold_listen and clock_trust.
+
+**Boards:** Run a test · choose and check, and Run a test · running, questions, result (canvas y 10000 from x 44600).
+
+**Exports:** `design/screens/test-choose.png`, `design/screens/test-run.png`.
+
+## 1. Entry
+- **Where:** the test bench (hold the station name) and Settings › Test features › **Run a test**. Only shown with Test features on.
+- **Screen:** title "Run a test", with "Saved (N)" on the right. Under it:
+
+  > "A short test you start when you like. It records what the phone did, asks a few questions about where you were, and saves both so the results can be read later. Nothing leaves the phone unless you share it."
+- **One card per test type:**
+  - Name, then the length in mono (`up to 5 min`).
+  - One sentence on what it measures.
+  - Chips for what it needs.
+  - The last result: `Last run yesterday 23:46 · PASS · 4/5`.
+  - The selected card gets an accent outline.
+  - Types not built yet are greyed and say `coming` (Mesh and peers, Sync by ear), so new types slot in.
+- **The two test types:**
+
+| Type | What it measures | Chips |
+|---|---|---|
+| **Clock trust** | How long until Brocast trusts its clock, and from what source. Stops early once settled. | Satellites on · Sky view helps · Silent |
+| **First listen** | From opening the app to the first sound: buffer, gaps, data used. Plays music, so you press Go first. | Sound · Wi-Fi or mobile data |
+
+## 2. Pre-flight
+- Rows are only those the chosen test needs, taken from the plan's list.
+- Each row has a dot, a label and a detail line:
+  - **Green:** fine.
+  - **Red:** blocks Start. The row has one accent Fix button ("Turn on", "Allow") that goes straight to the right screen; the list re-checks on return.
+  - **Amber:** noted but doesn't block.
+- **Header:** `BEFORE YOU START` · `2 to fix` (red).
+- **Start test:** greyed while any row is red. Under it: "Fix the red rows first · Start anyway (marked 'may be void')".
+- **Start anyway** writes `preflight_override`, and the result is then "may be void".
+- **When all rows are green:** the button reads `Start test · up to 5 min`, with the note "Keep the app open. You can lock the screen."
+- **First listen** checks only sound, volume and network. It does not fix the things it measures.
+
+## 3. Running
+- **Ring:** 132 dp, showing elapsed time against the limit (`1:21` / `of 5:00`).
+- **Headline:** mono label `CLOCK TRUST · RUNNING`, then the live line at 17 sp ("Waiting for a trusted clock…"), then one detail line (satellites seen and used, NTP ±).
+- **Step list:** ✓ done (green), ● now (accent), ○ to do. Each step has its time or value on the right.
+- **Clock trust steps:**
+  1. Internet time answered
+  2. First satellite fix
+  3. Clock error under 5 ms
+  4. Settled for 30 s
+
+  The test ends when the last step is done.
+- Stop is a ghost button.
+- **Locked screen:** a notification reads "Clock trust test · 1:21".
+- **Tests with sound:** a `Go` step, then a 10 s countdown ring with "Music starts at 0. Volume is at 40 %…". Stop cancels, and sound stops the moment the test ends.
+
+## 4. Conditions questionnaire
+- **Header:** `WHERE WERE YOU?` · Skip all. Then: "Each one is optional. One tap each; they're saved with the test."
+- **Single-choice chip rows:**
+  - **Where:** Outdoors / By a window / Indoors / In a vehicle / Shielded room
+  - **Sky view:** Clear / Partly / Blocked
+  - **Network:** Wi-Fi / Mobile data / None
+  - **Phone was:** In hand / On a table / In a pocket / In a bag
+  - **Power:** Plugged in / On battery
+  - **Listening on:** Phone speaker / Headphones / External speaker
+- Network, Power and Listening on are **pre-selected** from what the phone knows. The person only confirms or changes them.
+- **How did that feel?** Five 44 dp number buttons (1–5), then tag chips: gap, stutter, late start, confusing, drain, hot, great.
+- **Anything unusual?** A one-line text field.
+- **Save test** (accent).
+- The questions also show on any saved test that has none.
+
+## 5. Result card
+- **Header:** `CLOCK TRUST · SAT 5 DEC 23:46` with the rating on the right.
+- **Verdict chip and one line:**
+  - **PASS** (green): the target was met. Clock trust: trusted under 5 min. First listen: first sound under 15 s with no gaps.
+  - **FAIL** (red): not met, with the reason.
+  - **VOID** (amber): started anyway, stopped by you, or the app was killed.
+- **Figures:** a 2×2 grid, mono 17. Clock trust shows: time to trusted, source, settled error, NTP minus GPS.
+- **Conditions:** one line, e.g. "By a window · partly blocked sky · Wi-Fi · on a table · late start".
+- **Buttons:** Share, Event log.
+- **Folder line:** the folder it's saved in, at 10.5 sp.
+
+## 6. Saved tests
+- One row per test: type, date (mono), verdict chip, rating.
+- A VOID row gets its reason underneath, in amber.
+- Swipe a row left to delete it. "Share all" in the header.
+- **Footer:** "14 MB of 20 MB. When full, the oldest test is removed. Swipe a row left to delete it. Nothing is uploaded."
+- **What each test saves:** one folder holding
+  - the CSVs for that window
+  - `session.json` (type, verdict, figures, answers, rating, tags, note, phone model, Android and app version, settings in force, pre-flight result)
+  - `summary.txt` (the result card as text)
+- **Share:** a zip through the share sheet.
+
+
+## Hand-off 80: Home "Enter the set" as a dock in the visualiser style (6 Dec)
+From to-desktop 2 Dec 23:06 (ASK): the Home bar (`ui/LiveSeam.kt`) should look like the h70 visualiser bottom dock.
+
+**Board:** Home · Enter the set dock (canvas x 45500, y 10000).
+
+**Export:** `design/screens/enter-the-set.png`.
+
+## Layout: one panel of about 128 dp, replacing the Play row and the STOPPED pill
+- **Panel:** gradient #161B22 to #0E1217, 1 px line, radius 18, padding 10/14/12.
+- **1. Header, 22 dp:**
+  - Left, mono 10.5 with letter-spacing:
+    - Silent: `LIVE · BAR 165 · 4/4 · 124 BPM` (T2).
+    - Playing: `NOW · BARS 166–167 · 4/4 · 124 BPM` (accent), the same wording as the h70 dock.
+  - Right: the sync chip (`±48.6 ms`), mono in a 1 px box. It turns amber with the reason when that reason blocks entering (`clock ±210 ms`, `DOWNLOADING 62 %`).
+- **2. Roll:**
+  - Full width: 4 lanes × 9 dp (KICK, BASS, MELODIC, VOCALS), folded from the visualiser's 7.
+  - 32 bars, with lines every 4 bars and stronger lines every 16. Labels sit in a 56 dp column in the lane colour.
+  - Played cells 35 %, coming cells 95 %.
+  - White playhead while playing; dashed grey while silent, with the whole roll dimmed.
+  - **Ready:** an accent mark with a small triangle marks the bar where this phone would come in.
+- **3. Caption:**
+  - Play/Stop button, 52 dp, on the left.
+  - Middle: title 16 bold, then one detail line at 11.5. Both are ellipsised.
+  - Right: time in set (mono 15), then set length or bar (mono 10.5).
+
+## States
+
+| State | Title | Detail line | Notes |
+|---|---|---|---|
+| Ready | Enter the set | comes in on bar 166 · in 1.4 s | |
+| Entering | Coming in on the bar… | 0.6 s · fading in over 1 bar | Stop icon with a countdown ring to the bar; tap again to cancel. Sound fades in over one bar. |
+| Playing | set title | TRACK 03 · <title> · DROP | The track part only when the set has a track list. Right side shows BAR 166.3. |
+| Waiting for the clock | Waiting for the clock | you'd be ±210 ms out | Grey button with a spinner. |
+| Downloading | Getting the next minute | 3 listeners · about 4 s | Grey button with a spinner. |
+| No layers file | | | The roll becomes a 32-bar loudness strip; the played part is in accent, the label `LOUD`. |
+
+## Taps
+- Tapping the caption, not the button, opens the visualiser.
+- The button only plays or stops.
+
+
+## Hand-off 81: Now playing Mesh card, compact (6 Dec)
+User, 29 Nov: "The mesh box is too large and suboptimally designed; it needs to be more interesting to the user and make better use of space."
+
+**Board:** Now playing · Mesh card, compact (canvas x 45950, y 10000).
+
+**Export:** `design/screens/mesh-card.png`.
+
+## Layout: about 190 dp (was about 330)
+- **Header:** as now, `MESH` plus the source chip (FROM LISTENERS cyan, FROM STATION accent, LOOKING grey).
+- **Body: a 150×112 peer map on the left.**
+  - YOU: white ring at the left middle, with a `YOU` label.
+  - Up to 6 peers on an arc, nearest round trip first; more than that shows `+N`.
+  - Each peer is a 21 dp round flag (circle-flags), with no names.
+  - Line style shows the path: solid = direct, dashed = hole-punched, dotted = relay.
+  - The peer serving the current block gets an accent ring and an accent line.
+  - Blocks move along the lines at 1 s per line length (a block is 1 s of music). At most 2 in and 2 out per line.
+    - Blocks in: filled accent squares, moving towards you.
+    - Blocks you pass on: outlined T2 squares, moving away.
+  - With Reduce motion the blocks sit still.
+- **Body: three stacked figures on the right**, each a value over an 11 sp label:
+  1. Rate (mono 16): `↓ 1.8  ↑ 0.6 MB/s` · "in · out".
+  2. Peers (text 15 semibold): `5 peers` · "3 direct · 1 punched · 1 relay".
+  3. Who served this block (text 15, ellipsised): a nym, "The station" or "This phone" · "this block, from Germany".
+
+  Lines are fixed, so there is no layout jump. Values update every second.
+- **One news line**, optional, with a top divider and a `›`. Only one shows at a time, in priority order:
+  1. Station offline / order ends (amber): "Station offline since 15:00 · its order runs to 12:44"
+  2. Relay only (amber): "Through a relay: slower, and it counts against the relay's allowance"
+  3. Realignment in progress
+  4. Alone (T3): "Others on this station will find you; nothing to do."
+
+  Tapping it goes to the matching detail.
+- **Mono footer**, optional: "Passed on 412 blocks · 38 MB today", and the number of reactions in the last minute.
+- **Remove:** the explanatory paragraphs, the large amber box (now the news line) and the Connected / In / Passed on table.
+- **Alone state:** the map shows YOU with three cyan rings (announcing). Figures: "No one yet", "Announcing · on the station's topic for 1 min" (beacons decision, 29 Nov), "↓ 0 ↑ 0".
+- Tapping anywhere else opens Swarm.
+- **TalkBack:** "Mesh. From listeners. 5 peers, 3 direct. Receiving 1.8 megabytes a second. This block from Opal Jackfruit Finch, Germany. Station offline since 15:00."
+
+
+## Hand-off 82: Web player Ahead (block fetch progress) (6 Dec)
+From web/docs/fetch-ui-desktop-request.md (30 Nov). This hand-off is for the **web** session.
+
+**Boards:** Web player · Ahead (desktop, 1280 wide) and Web player · Ahead (phone) (canvas x 46450, y 10000).
+
+**Exports:** `design/screens/web-ahead-desktop.png`, `design/screens/web-ahead-phone.png`.
+
+## Status pill (always visible, under the track)
+A 28 px pill: mono 12, a dot, a tinted fill. Clicking it opens Ahead: a right panel on desktop (1024 px and up), a bottom sheet below that.
+
+| Pill | Colour | Meaning |
+|---|---|---|
+| `Filling · 7 s ahead` | accent | Fetching faster than it plays |
+| `Ahead · 2:58` | T2 | At the fetch limit, resting |
+| `Thin · 3 s ahead` | amber | Fetching slower than it plays |
+| `Relay only · 2:58 ahead` | amber | Short limit, to spare the relay |
+| `Gap at +0:41` | red | A block is missing; refetching |
+| `Waiting · no peers` | grey | Nothing reachable yet |
+
+## Ahead panel or sheet
+- **Header:** `Ahead`, with the pill on the right.
+- **Tiles:**
+  - **AHEAD:** `aheadS`, with "no gaps" / "N gaps", or "at its limit" when relay-only.
+  - **FILLING:** arrival rate ÷ real time, from the `fetched` log over the last 20 s.
+  - **PEERS:** from the Mesh lines: "2 direct · 1 relay".
+  - No FROM STATION tile until the engine says which peer served each block.
+- **Strip:** the app's axis.
+  - Linear 0–30 s with one tick per 1 s block, then log to +24 h.
+  - Held span in accent, missing blocks in red.
+  - In-flight blocks (window 4) are outlined squares above the frontier, with dashed drops onto it.
+  - When there is a fetch limit, a dashed line marks it with `fetch limit 3 min` beside it, in amber when relay-only.
+- **Note line:**
+  - Normal: "Fetches the soonest blocks first, 4 at a time."
+  - Relay-only: "Only a relay is reachable, so this page fetches just the next 3 minutes, to spare the relay's allowance. With a direct peer it fetches much further ahead."
+- **IN FLIGHT:** a mono chip per in-flight block (`#4353`).
+- **JUST ARRIVED:** the last 4–8 entries of the `fetched` log. Columns: BLOCK (set · #index), PLAYS AT (+m:ss), TOOK (ms), PATH.
+  - PATH shows `—` until the engine reports it. Then direct is cyan and relay amber, as on the Swarm lanes.
+- Refreshes once a second. With Reduce motion the squares are still.
+
+
+## Hand-off 83: Small follow-ups from the bus (6 Dec)
+## Lamppost sticker (h73 §5): the derived nym is 3 words (user decision, 29 Nov)
+- The board now shows the station words as `cobalt · damson · heron` (colour · fruit · animal).
+- The "Words to check" note now says "three words".
+- The download line now reads `Get it free: github.com/high-altitude-dog/brocast/releases/latest`.
+- The sticker PDF made from Your station › Share › Print a sticker should print the 3-word nym and this link.
+
+## How the clock is set (h75 §1): the combine rule (user decision, 29 Nov 19:17)
+- **Rule:** keep the overlap (Marzullo), then drop outliers by IQR among the survivors, then average what is left.
+- **Steps:** now five: Ask · Each answer is a range · Keep the overlap · **Drop the odd ones (IQR)** · **Average the rest**.
+- **Rejected rows** are **grey**, not amber. Each carries its reason as its label suffix:
+  - `outside the overlap`
+  - `outlier`
+  - `round trip over 250 ms` (the new RTT cap)
+- Tapping any row shows the technical caption, as in h75.
+- The compare line stays: "Averaging the same answers would say ±41 ms."
+- Main is building a first version; this replaces the amber treatment in h75.
+
+
+## Home redesign (h84, 6 Dec)
+From the user, 6 Dec 04:55:
+- More satellite data while non-satellite time sources are in use.
+- Easier entry to Satellites.
+- Local time more prominent than Greenwich.
+- Not two identical artist flags.
+- More features on the first screen before scrolling.
+
+**Boards:** Home · redesign, and Home · time and sky card (canvas x 47400, y 10000).
+
+**Exports:** `design/screens/home-redesign.png`, `design/screens/home-time-sky.png`.
+
+## Above the fold (390×844), top to bottom
+1. **Top bar:** unchanged. Five icon buttons, plus Find.
+2. **Station line, one row:**
+   - Left: the nym in caps (T2, letter-spaced), then "· 2 listening" (T3), ellipsised.
+   - Right: the source chip (`FROM LISTENERS` cyan / `FROM STATION` accent).
+   - "0 connected · station away since 15:00" moves to the Mesh card news line (h81).
+3. **Now playing, compact card:**
+   - Photo 84 dp with **no flag on it**.
+   - Track title 17 bold.
+   - **One 4:3 flag, 22 dp, beside the artist name**, then the artist at 13.5.
+   - `GERMANY · 1 h 52 m SET` in caps, 10.5 sp.
+   - One chip row: `◎ STEREO` · `▮ KEPT` · `☰ 25 of 25 ›` (Set list). The separate Set list row goes.
+4. **Time and sky card** (replaces the round GMT dial; see below).
+5. **Enter the set dock** (h80).
+6. **Glance row:** three small tiles: MESH (`2 peers` · rate and source), AHEAD (`2:58` · gaps · kept), REACT (`🔥 21` · last minute).
+   - Each has a › and opens its card or sheet.
+   - On screens under 760 dp tall, this row is the first to drop below the fold.
+7. **Last event row:** 40 dp.
+
+Below the fold, in this order: React tile with Chat (h77), Mesh card (h81), Sync detail, Ahead.
+
+## Time and sky card
+- **Left column:**
+  - `LOCAL TIME · GMT−7` (the city name instead, if the phone has one).
+  - Local time in **mono 34**, with the seconds in T2. This is the phone's time zone, corrected by flowtime.
+  - `07:23:02 GMT · 6 Dec` in mono 12, T3.
+  - The **source chip**: NTP grey, GPS accent, HOLD amber, PEER cyan, with ±. Tapping it opens Time signals.
+  - "you'd hear it within ±N ms" at 11.5. This is the Sync card's headline, moved here.
+- **Right column, the sky half:** 132 dp, with a divider on its left. **Tapping anywhere on it opens Satellites.**
+  - **State word** at 9.5 with letter-spacing, and a › on the right:
+
+    | State | Colour |
+    |---|---|
+    | STANDBY | cyan |
+    | IN CHARGE | accent |
+    | SEARCHING | cyan |
+    | TAKING OVER | cyan |
+    | OFF | T3 |
+  - **Polar sky, 112 dp:**
+    - Horizon ring, 45° ring, crosshair, N/E/S/W.
+    - Satellites at their azimuth and elevation, sized by signal strength (C/N0), coloured by constellation (the Satellites screen's colours).
+    - Satellites in use are filled with a ring around them; those seen but not used are outlines.
+    - Updates at 1 Hz from GnssStatus.
+  - **Two lines under the sky:**
+
+    | State | Line 1 | Line 2 |
+    |---|---|---|
+    | Standby | 4 of 9 in use · 3D fix | would give ±0.9 ms |
+    | In charge | 4 of 9 in use · 3D fix | NTP agrees, 0.4 ms apart |
+    | Searching | 3 seen, none strong enough | a window or outdoors helps (amber) |
+    | Taking over (HOLD in charge) | 2 of 7 in use · 2D fix | in charge in about 20 s |
+    | Off | Privacy mode keeps them off | Turn on › (accent) |
+
+    "Turn on ›" opens Satellites with its switch highlighted. It doesn't change Privacy mode itself.
+  - **Searching:** a slow dashed scan ring. Reduce motion stops it.
+- **TalkBack:** "Local time 00:23:02. Internet time in charge, plus or minus 48.6 milliseconds. Satellites on standby, 4 of 9 in use. Opens Satellites."
+
+## Removed
+- The round Teddington–Greenwich dial with GMT as the hero.
+- The flag on the photo.
+- The separate Set list row.
+- The STOPPED pill and play row (now the dock).
+- The Sync card above the fold (its headline is now in the time card).

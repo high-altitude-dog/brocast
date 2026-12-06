@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -742,31 +744,31 @@ private fun SourceSheet(which: Int, s: Session?, boot: Long, openSatellites: () 
     }
 }
 
-// ---- Clock diagnosis (user, 2 Dec) ----
+// ---- Clock diagnosis (user, 2 Dec; redesigned in hand-off 76, 5 Dec) ----
 
-private class DiagClock(val name: String, val utc: Long?, val status: String, val live: Boolean, val src: UtcSource? = null)
+private class DiagClock(val name: String, val utc: Long?, val errNs: Double?, val status: String, val amber: Boolean, val live: Boolean, val why: String, val src: UtcSource? = null)
+
+private enum class Verdict(val label: String) { AGREES("agrees"), DRIFTING("drifting"), FAR("far off"), PHONE("phone clock"), NONE("no reading") }
 
 /**
- * NTP, GPS, Hold and Telecom read at one boot-clock instant, four times a second. The diagonal is each one's UTC estimate and whether it is live;
- * cell (row, column) is row minus column in µs. Hold is a real holdover (user, 2 Dec): a snapshot of the fit flowtime uses ([FlowTime.fit]),
- * run forward on its own fit and drift. While that fit's source is live the snapshot is refreshed only every [HOLD_SNAP_NS] (60 s), so
- * Hold drifts against the live sources and the grid shows real holdover error; once the source drops, the snapshot is its last fit, aged
- * from the source's last live input. Diagnostics only: flowtime still plays to [FlowTime.fit]. Reads only what FlowTime already publishes;
- * never the audio thread. Telecom is the phone's wall clock (see [org.beachsync.proto.TelecomTime] for why not NITZ itself), also
- * diagnostics only. The row and column of the clock flowtime is using now ([FlowTime.mode]) are shaded, the crossing cell most.
+ * Hand-off 76: NTP, GPS, Hold and Telecom, each compared with one reference, the clock flowtime uses (NTP, GPS or HOLD). Dials row, a log-scaled
+ * line of offsets, then a row with a verdict per clock; the old 4x4 grid is behind "All pairs" as a triangle. Hold is a real holdover (user, 2 Dec):
+ * a snapshot of the fit flowtime uses ([FlowTime.fit]), refreshed every [HOLD_SNAP_NS] (60 s) while its source is live, so it drifts against the
+ * live sources. Diagnostics only: flowtime still plays to [FlowTime.fit]. Reads only what FlowTime already publishes; never the audio thread.
+ * Telecom is the phone's wall clock (see [org.beachsync.proto.TelecomTime]), also diagnostics only.
  */
 @Composable
 private fun ClockDiagnosis() {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var boot by remember { mutableLongStateOf(Session.nowBoot()) }
-    var wallMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
             kotlinx.coroutines.delay(DIAG_TICK_MS)
-            boot = Session.nowBoot(); wallMs = System.currentTimeMillis()
+            boot = Session.nowBoot()
         }
     }
     fun age(b: Long) = if (b <= 0L) "" else " · " + fmtAge(boot - b)
+    fun ageOnly(b: Long) = if (b <= 0L) "" else " " + fmtAge(boot - b)
     val ntpFit = FlowTime.ntp
     val gpsFit = FlowTime.gps
     val chosen = FlowTime.chosen
@@ -774,103 +776,206 @@ private fun ClockDiagnosis() {
     val gpsLive = FlowTime.gpsLive(boot)
     val mode = FlowTime.mode(boot)
     val holding = mode == org.beachsync.proto.ClockMode.HOLD
-    // By name, so a new mode (PEER, being added) compiles and simply gets no highlight.
+    val peer = mode == org.beachsync.proto.ClockMode.PEER
+    // By name, so a new mode compiles and simply gets no reference.
     val inUse = when (mode?.name) { "GPS" -> "GPS"; "NTP" -> "NTP"; "HOLD" -> "HOLD"; else -> null }
     val autoTime = org.beachsync.proto.TelecomTime.autoTime(ctx)
     HoldSnap.tick(boot)
     val holdFit = HoldSnap.fit
     val clocks = listOf(
-        DiagClock("NTP", ntpFit?.utcAt(boot), when {
-            ntpFit == null -> "none"
+        DiagClock("NTP", ntpFit?.utcAt(boot), ntpFit?.errAt(boot), when {
+            ntpFit == null -> "—"
             ntpLive -> "live" + age(FlowTime.lastInputBoot(Source.NTP))
-            else -> (if (!FlowTime.netUp) "offline" else "stale") + age(FlowTime.lastInputBoot(Source.NTP))
-        }, ntpLive, ntpFit?.let { f -> UtcSource { f.utcAt(it) } }),
-        DiagClock("GPS", gpsFit?.utcAt(boot), when {
-            gpsFit == null -> "none"
+            else -> "stale" + ageOnly(FlowTime.lastInputBoot(Source.NTP))
+        }, ntpFit != null && !ntpLive, ntpLive,
+            if (ntpFit == null) (if (FlowTime.netUp) "no answer yet" else "offline") else "last answer${ageOnly(FlowTime.lastInputBoot(Source.NTP))} ago" + if (!FlowTime.netUp) "; offline" else "",
+            ntpFit?.let { f -> UtcSource { f.utcAt(it) } }),
+        DiagClock("GPS", gpsFit?.utcAt(boot), gpsFit?.errAt(boot), when {
+            gpsFit == null -> "—"
             gpsLive -> "live" + age(FlowTime.lastInputBoot(Source.GPS))
-            else -> "stale" + age(FlowTime.lastInputBoot(Source.GPS))
-        }, gpsLive, gpsFit?.let { f -> UtcSource { f.utcAt(it) } }),
-        DiagClock("HOLD", holdFit?.utcAt(boot), when {
-            holdFit == null || chosen == null -> "none"
-            holding -> "held " + fmtAge(boot - HoldSnap.at) + " · in charge · ${chosen.name}"
-            else -> "held " + fmtAge(boot - HoldSnap.at) + " · standby · ${chosen.name}"
-        }, holding, holdFit?.let { f -> UtcSource { f.utcAt(it) } }),
-        DiagClock("TEL", org.beachsync.proto.TelecomTime.utcAt(boot), when (autoTime) {
-            true -> "phone clock · auto (NITZ or NTP)"
-            false -> "phone clock · set by hand"
-            null -> "phone clock"
-        }, autoTime == true, UtcSource { org.beachsync.proto.TelecomTime.utcAt(it) }),
+            else -> "stale" + ageOnly(FlowTime.lastInputBoot(Source.GPS))
+        }, gpsFit != null && !gpsLive, gpsLive,
+            if (gpsFit == null) "satellites off or no fix yet" else "last fix${ageOnly(FlowTime.lastInputBoot(Source.GPS))} ago",
+            gpsFit?.let { f -> UtcSource { f.utcAt(it) } }),
+        DiagClock("HOLD", holdFit?.utcAt(boot), holdFit?.errAt(boot), if (holdFit == null || chosen == null) "—" else "held " + fmtAge(boot - HoldSnap.at), holdFit != null && chosen != null, holding,
+            if (holdFit == null) "no fit to hold yet" else "${chosen?.name} fit, held ${fmtAge(boot - HoldSnap.at)}",
+            holdFit?.let { f -> UtcSource { f.utcAt(it) } }),
+        DiagClock("TEL", org.beachsync.proto.TelecomTime.utcAt(boot), null, when (autoTime) { true -> "auto (NITZ or NTP)"; false -> "set by hand"; null -> "phone clock" }, false, autoTime == true,
+            when (autoTime) { true -> "auto (NITZ or NTP)"; false -> "set by hand"; null -> "the phone's own clock" },
+            UtcSource { org.beachsync.proto.TelecomTime.utcAt(it) }),
     )
     val hi = clocks.indexOfFirst { it.name == inUse }
-    // Per-clock flash on the second: off by default, kept for the screen's lifetime.
+    val ref = clocks.getOrNull(hi)?.takeIf { it.utc != null }
     var flashSet by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     fun flashing(n: String) = flashSet.split(',').contains(n)
     fun toggleFlash(n: String) { flashSet = flashSet.split(',').filter { it.isNotEmpty() && it != n }.let { if (flashing(n)) it else it + n }.joinToString(",") }
-    fun diffUs(r: DiagClock, c: DiagClock): String {
-        val a = r.utc ?: return "—"
-        val b = c.utc ?: return "—"
-        return fmtUs(Math.round((a - b) / 1e3))
+    var allPairs by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+
+    // Verdicts, each held for 2 s before it changes.
+    fun raw(c: DiagClock): Verdict {
+        val r = ref ?: return Verdict.NONE
+        val u = c.utc ?: return Verdict.NONE
+        val gap = abs((u - (r.utc ?: u)).toDouble())
+        if (c.name == "TEL") return if (gap >= 1e9 && autoTime == false) Verdict.FAR else Verdict.PHONE
+        val sum = (c.errNs ?: 0.0) + (r.errNs ?: 0.0)
+        return when { gap <= sum -> Verdict.AGREES; gap <= sum * 10 -> Verdict.DRIFTING; else -> Verdict.FAR }
     }
-    val phoneNs = wallMs * 1_000_000L
-    val said = buildString {
-        append("Clock diagnosis, at one instant. ")
-        append(if (hi >= 0) "Flowtime is using ${clocks[hi].name}, highlighted. " else "No clock highlighted. ")
-        for (k in clocks) append("${k.name}: ${k.utc?.let { hms(it) + " UTC" } ?: "unavailable"}, ${k.status}. ")
-        for (i in clocks.indices) for (j in clocks.indices) if (i < j) append("${clocks[i].name} minus ${clocks[j].name}: ${diffUs(clocks[i], clocks[j])}. ")
+    val held = remember { HashMap<String, Triple<Verdict, Verdict, Long>>() }   // shown, candidate, since (boot ns)
+    fun shown(c: DiagClock): Verdict {
+        val v = raw(c)
+        val h = held[c.name]
+        if (h == null || v == Verdict.NONE || h.first == Verdict.NONE) { held[c.name] = Triple(v, v, boot); return v }
+        if (v == h.first) { held[c.name] = Triple(h.first, v, boot); return h.first }
+        val since = if (v == h.second) h.third else boot
+        val next = if (boot - since >= 2_000_000_000L) v else h.first
+        held[c.name] = Triple(next, v, since)
+        return next
+    }
+    val others = clocks.filter { it !== ref }
+    val verdicts = others.associate { it.name to shown(it) }
+    fun gapNs(c: DiagClock): Long? = c.utc?.let { u -> ref?.utc?.let { u - it } }
+    fun said(c: DiagClock): String {
+        val g = gapNs(c)
+        val v = verdicts[c.name] ?: Verdict.NONE
+        if (g == null) return "${if (c.name == "TEL") "Phone clock" else c.name.lowercase().replaceFirstChar { it.uppercase() }}: no reading, ${c.why}."
+        val us = Math.abs(Math.round(g / 1e3)); val dir = if (g < 0) "behind" else "ahead"
+        val amount = if (us >= 1000) "${us / 1000} milliseconds" else "$us microseconds"
+        return "${if (c.name == "TEL") "Phone clock" else c.name.lowercase().replaceFirstChar { it.uppercase() }} $amount $dir" + (if (v == Verdict.PHONE) "." else ", ${v.label}.")
+    }
+    val summary = buildString {
+        append("Clock diagnosis. ")
+        if (ref != null && !peer) { append("${ref.name} in charge. "); for (c in others) append(said(c) + " ") }
+        else append(if (peer) "Borrowed from ${org.beachsync.proto.peerSourceName()}: compare on that phone." else "Nothing in charge yet.")
     }
     Card(Modifier.clearAndSetSemantics {
-        contentDescription = said
+        contentDescription = summary
         customActions = clocks.filter { it.src != null && it.utc != null }.map { k ->
             androidx.compose.ui.semantics.CustomAccessibilityAction((if (flashing(k.name)) "Stop flashing " else "Flash on the second ") + k.name) { toggleFlash(k.name); true }
         }
     }) {
-        BasicText("CLOCK DIAGNOSIS", style = Tokens.Text.cardLabel.style())
-        BasicText("UTC at one boot instant, 4 times a second. Tap a clock to flash it on its own second. Each cell is row minus column. Shaded: the clock flowtime is using. TEL is the phone clock.", style = Tokens.Text.small.style())
-        val labelW = 32.dp
-        val cellShape = RoundedCornerShape(6.dp)
-        val head = Tokens.Text.cardLabel.style().copy(fontSize = 9.5.sp)
-        val num = Tokens.Text.valueSmall.style().copy(fontSize = 10.sp)
-        val tiny = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 9.5.sp)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Spacer(Modifier.width(labelW))
-            for (c in clocks) BasicText(c.name, Modifier.weight(1f), head)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            BasicText("CLOCK DIAGNOSIS", Modifier.weight(1f), Tokens.Text.cardLabel.style())
+            BasicText(when { peer -> "borrowed from a peer"; ref != null -> "compared with ${ref.name}"; else -> "nothing in charge yet" }, style = Tokens.Text.small.style(if (ref != null) Ink.accent else Ink.textSecondary), maxLines = 1)
         }
-        for ((ri, r) in clocks.withIndex()) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            BasicText(r.name, Modifier.width(labelW), head)
-            for ((ci, c) in clocks.withIndex()) {
-                val diag = r === c
-                val tint = if (diag && r.live) Ink.accent else Ink.border
-                // In-use clock: its row and column shaded, the crossing cell strongest; else the live diagonal's faint tint.
-                val shade = when {
-                    hi >= 0 && ri == hi && ci == hi -> 0.28f
-                    hi >= 0 && (ri == hi || ci == hi) -> 0.12f
-                    diag && r.live -> 0.07f
-                    else -> 0f
-                }
-                Column(
-                    Modifier.weight(1f).fillMaxHeight().background(if (shade > 0f) Ink.accent.copy(alpha = shade) else Color.Transparent, cellShape)
-                        .border(Tokens.Stroke.card.dp, tint, cellShape).padding(horizontal = 4.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(1.dp),
-                ) {
-                    if (diag) {
-                        val u = r.utc
-                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            if (u != null && r.src != null) SmoothSecondsClock(
-                                r.src, flashing(r.name),
-                                Modifier.fillMaxWidth(0.9f).clickable(onClickLabel = if (flashing(r.name)) "Stop flashing" else "Flash on the second", role = Role.Switch) { toggleFlash(r.name) },
-                                0.5f,
-                            )
-                            else BasicText("—", style = num.copy(color = Ink.muted), maxLines = 1)
-                            BasicText(r.status, style = tiny.copy(color = if (r.live) Ink.accent else Ink.textSecondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center), maxLines = 3, overflow = TextOverflow.Ellipsis)
+        // Dials: fixed order NTP · GPS · HOLD · TEL; the clock in charge has an accent ring and an IN CHARGE pill.
+        val telCtx = LocalContext.current
+        val telOp = remember { try { telCtx.getSystemService(android.telephony.TelephonyManager::class.java)?.networkOperatorName.orEmpty().trim() } catch (e: Exception) { "" } }
+        fun dName(c: DiagClock) = if (c.name == "TEL" && telOp.isNotEmpty()) "TEL ($telOp)" else c.name
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (c in clocks) {
+                val charge = c === ref || (peer.not() && c.name == inUse)
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    BasicText(dName(c), style = Tokens.Text.cardLabel.style().copy(fontSize = 10.sp), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Box(Modifier.size(56.dp), Alignment.Center) {
+                        if (c.src != null && c.utc != null) {
+                            SmoothSecondsClock(c.src, flashing(c.name), Modifier.size(50.dp).clickable(onClickLabel = if (flashing(c.name)) "Stop flashing" else "Flash on the second", role = Role.Switch) { toggleFlash(c.name) }, 0.5f)
+                        } else Canvas(Modifier.size(50.dp)) {
+                            drawCircle(Ink.muted, size.minDimension / 2f - 1.dp.toPx(), style = Stroke(1.2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
                         }
-                    } else {
-                        val d = diffUs(r, c)
-                        BasicText(d, style = num.copy(color = if (d == "—") Ink.muted else Ink.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (charge) Canvas(Modifier.size(56.dp)) { drawCircle(Ink.accent, size.minDimension / 2f - 1.dp.toPx(), style = Stroke(2.dp.toPx())) }
                     }
+                    if (charge) BasicText("IN CHARGE", Modifier.border(Tokens.Stroke.control.dp, Ink.accent, RoundedCornerShape(Tokens.Radius.pill.dp)).padding(horizontal = 5.dp, vertical = 1.dp), Tokens.Text.small.style(Ink.accent).copy(fontSize = 8.sp), maxLines = 1)
+                    BasicText(c.status, style = Tokens.Text.small.style(if (c.amber) Ink.warn else if (c.live) Ink.accent else Ink.textSecondary).copy(fontSize = 9.5.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center), maxLines = 2)
                 }
             }
         }
+        if (allPairs) AllPairsGrid(clocks, hi) { allPairs = false }
+        else {
+            DiagLine(ref, if (peer) null else others, ::gapNs, peer, if (peer) org.beachsync.proto.peerSourceName() else null)
+            if (ref != null && !peer) for (c in others) {
+                val v = verdicts[c.name] ?: Verdict.NONE
+                val g = gapNs(c)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BasicText(dName(c), Modifier.widthIn(min = 38.dp, max = 96.dp), Tokens.Text.cardLabel.style().copy(fontSize = 10.sp), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Column(Modifier.weight(1f)) {
+                        BasicText(if (g == null) "—" else fmtUs(Math.round(g / 1e3)), style = Tokens.Text.valueSmall.style(if (g == null) Ink.muted else Ink.text).copy(fontSize = 13.sp))
+                        BasicText(if (c.name == "TEL" && v == Verdict.FAR) "Brocast doesn't use it" else c.why, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 10.sp))
+                    }
+                    val col = when (v) { Verdict.DRIFTING -> Ink.warn; Verdict.FAR -> Ink.danger; else -> Ink.textSecondary }
+                    BasicText(v.label, Modifier.border(Tokens.Stroke.control.dp, col, RoundedCornerShape(Tokens.Radius.pill.dp)).padding(horizontal = 8.dp, vertical = 2.dp), Tokens.Text.small.style(col).copy(fontSize = 10.sp), maxLines = 1)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                BasicText("Tap a clock to flash it on its second", Modifier.weight(1f), Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 10.sp))
+                BasicText("All pairs ›", Modifier.heightIn(min = 44.dp).clickable(role = Role.Button) { allPairs = true }.padding(horizontal = 4.dp).wrapContentHeight(Alignment.CenterVertically), Tokens.Text.small.style(Ink.accent))
+            }
+        }
     }
+}
+
+/** Where a clock sits on the line: 0 = the reference; linear to ±10 µs, then a decade per step to ±1 s. Returns -6..6. */
+private fun lineX(ns: Double): Float {
+    val a = abs(ns); val k = if (a <= 1e4) a / 1e4 else (1.0 + log10(a / 1e4))
+    return (if (ns < 0) -k else k).coerceIn(-6.0, 6.0).toFloat()
+}
+
+/** The line (hand-off 76 §3): one log-ish axis, 0 = the reference; each other clock a dot with a faint bar for its error, an arrow past ±1 s. */
+@Composable
+private fun DiagLine(ref: DiagClock?, others: List<DiagClock>?, gap: (DiagClock) -> Long?, peer: Boolean, peerName: String?) {
+    val name = ref?.name ?: "reference"
+    BoxWithConstraints(Modifier.fillMaxWidth().height(86.dp)) {
+        val wDp = maxWidth
+        val pad = 22.dp
+        val half = (wDp - pad * 2) / 2f
+        fun px(x: Float) = wDp / 2f + half * (x / 6f)
+        val accent = Ink.accent; val grid = Ink.grid; val muted = Ink.muted
+        Canvas(Modifier.fillMaxSize()) {
+            val y = 46.dp.toPx(); val c = size.width / 2f; val hw = (size.width - 2 * pad.toPx()) / 2f
+            drawLine(grid, Offset(c - hw, y), Offset(c + hw, y), 2.dp.toPx())
+            for (k in -6..6) drawLine(if (k == 0) accent else muted, Offset(c + hw * k / 6f, y - (if (k == 0) 9 else 4).dp.toPx()), Offset(c + hw * k / 6f, y + (if (k == 0) 9 else 4).dp.toPx()), (if (k == 0) 2 else 1).dp.toPx())
+            if (ref != null && others != null) for (o in others) {
+                val g = gap(o) ?: continue
+                val x = lineX(g.toDouble()); val cx = c + hw * x / 6f
+                val err = o.errNs
+                if (err != null && abs(g) < 1_000_000_000L) {
+                    val lo = lineX(g - err); val hi = lineX(g + err)
+                    drawLine(Ink.text.copy(alpha = 0.25f), Offset(c + hw * lo / 6f, y), Offset(c + hw * hi / 6f, y), 6.dp.toPx(), StrokeCap.Round)
+                }
+                if (abs(g) >= 1_000_000_000L) {
+                    val s = if (g < 0) -1f else 1f
+                    drawPath(Path().apply { moveTo(cx + s * 7.dp.toPx(), y); lineTo(cx - s * 3.dp.toPx(), y - 6.dp.toPx()); lineTo(cx - s * 3.dp.toPx(), y + 6.dp.toPx()); close() }, Ink.warn)
+                } else drawCircle(if (o.name == "TEL") Ink.muted else Ink.text, 5.dp.toPx(), Offset(cx, y))
+            }
+        }
+        val tiny = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 9.sp)
+        BasicText("behind $name", Modifier.offset(x = 6.dp, y = 0.dp), tiny)
+        BasicText("ahead of $name", Modifier.align(Alignment.TopEnd).offset(x = (-6).dp), tiny)
+        for ((k, t) in listOf(-6 to "−1 s", -3 to "−1 ms", 0 to "0", 3 to "+1 ms", 6 to "+1 s")) BasicText(t, Modifier.offset(x = px(k.toFloat()) - 14.dp, y = 62.dp).width(28.dp), tiny.copy(color = if (k == 0) accent else Ink.textSecondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center), maxLines = 1)
+        // Dot labels step up a lane when two dots are within 34 dp.
+        if (ref != null && others != null) {
+            val lastX = ArrayList<Float>()
+            for (o in others.filter { gap(it) != null }.sortedBy { gap(it)!! }) {
+                val dx = px(lineX(gap(o)!!.toDouble())).value
+                var lane = 0
+                while (lane < lastX.size && abs(lastX[lane] - dx) < 34f) lane++
+                if (lane < lastX.size) lastX[lane] = dx else lastX.add(dx)
+                BasicText(o.name, Modifier.offset(x = px(lineX(gap(o)!!.toDouble())) - 14.dp, y = (30 - lane * 12).dp).width(28.dp), tiny.copy(color = Ink.text, textAlign = androidx.compose.ui.text.style.TextAlign.Center), maxLines = 1)
+            }
+        } else BasicText(if (peer) "Borrowed from $peerName: compare on that phone" else "Nothing to compare with until NTP or GPS answers", Modifier.align(Alignment.Center).offset(y = (-18).dp), Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 10.sp))
+    }
+}
+
+/** The old comparison as a triangle, each pair once (row minus column), the column of the clock in charge tinted; for debugging. */
+@Composable
+private fun AllPairsGrid(clocks: List<DiagClock>, hi: Int, close: () -> Unit) {
+    val head = Tokens.Text.cardLabel.style().copy(fontSize = 9.5.sp)
+    val num = Tokens.Text.valueSmall.style().copy(fontSize = 10.sp)
+    val shape = RoundedCornerShape(6.dp)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Spacer(Modifier.width(32.dp))
+        for (c in clocks) BasicText(c.name, Modifier.weight(1f), head)
+    }
+    for ((ri, r) in clocks.withIndex()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        BasicText(r.name, Modifier.width(32.dp), head)
+        for ((ci, c) in clocks.withIndex()) {
+            val d = if (ci < ri) (r.utc?.let { a -> c.utc?.let { b -> fmtUs(Math.round((a - b) / 1e3)) } } ?: "—") else ""
+            Box(Modifier.weight(1f).height(30.dp).background(if (ci == hi) Ink.accent.copy(alpha = 0.12f) else Color.Transparent, shape).then(if (ci < ri) Modifier.border(Tokens.Stroke.card.dp, Ink.border, shape) else Modifier).padding(horizontal = 4.dp), Alignment.CenterStart) {
+                BasicText(d, style = num.copy(color = if (d == "—") Ink.muted else Ink.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+    BasicText("Each cell is row minus column. Tinted: the clock flowtime is using.", style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 10.sp))
+    BasicText("‹ Close", Modifier.heightIn(min = 44.dp).clickable(role = Role.Button, onClick = close).padding(horizontal = 4.dp).wrapContentHeight(Alignment.CenterVertically), Tokens.Text.small.style(Ink.accent))
 }
 
 private const val DIAG_TICK_MS = 250L

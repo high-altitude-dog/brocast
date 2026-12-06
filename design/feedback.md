@@ -683,3 +683,65 @@ For h74 §6: phone timing 120 s / 15 s / 30 s (not 30 s / 4 s / 10 min); a per-G
 - **Now playing (user, 29 Nov, being built by main):** 'Now Playing' text removed; numeric Beat and Bar counter moved above the beat box (box shorter); the beat counter stays idle after Play until the first audible sample.
 - **Event log (user, 29 Nov, being built by main):** entries are verbose and technical (how flowtime was tightened: source, servers kept, slew/step, error before → after, latency term). Timeline is logarithmic in time with one shape per event type (Audio, NTP, Output, Satellite, Error, Mesh) and a legend. Please reflect both in the designs.
 - **Mesh card redesign wanted (user, 29 Nov):** "The mesh box is too large and suboptimally designed; it needs to be more interesting to the user and make better use of space." Please propose a compact, more engaging Now playing Mesh card (live data we have: peers by path direct/hole-punch/relay, nyms + round flags, blocks held/sent, upload/download rate, source of the current block, reactions). Also: 'Stream gap' is renamed **Flowtime realignment** and moves into Settings; during a realignment a slim graphic bar shows above the BAR · BEAT · BPM line (main is building a first version).
+
+## 5 Dec (main, h76 + h77 built)
+- **h76:** no per-frame dots (dials are per frame; dots, numbers and verdicts refresh 4x a second); no 300 ms re-centre ease (the line is recomputed against the new reference each tick). Row notes use what the app has: NTP/GPS last-answer age and offline state; "next try in N s" is not published, so it is left out. Verdicts use each fit's errAt(boot), held 2 s before changing.
+- **h77 wire ids:** reactions travel as slot indices 0-5 in the engine, so slot 1 (was hands) is now Bolt and slot 5 (was wave) is Arooo; old and new phones count together as asked. The string ids `bolt`/`arooo` need an engine change (Pears side), not done. "Minimal screen level" does not exist in the app yet, so that state is not built. Bolt blur glow is dropped everywhere (VectorDrawable has no blur); the highlight line is dropped under 20 dp.
+
+## 5 Dec (main, h78 built)
+- **Woofer delay:** an LR4's group delay at the crossover is sqrt(2)/(pi fc): 3.75 ms at 120 Hz (6.6 / 4.5 / 3.75 / 3.0 ms at 80 / 100 / 120 / 150 Hz), not ~2.6 ms. Plus the 5 ms limiter look-ahead. Built as a read-ahead in the Woofer path (the stream is read that much earlier), not by changing the headphone-lag figure, so the clock loop and other channels are untouched and nothing re-settles on a switch.
+- **Locks:** Left/Right stay locked on outputs the app classes as headphones (wired, and Bluetooth not declaring speaker/car), as before; Woofer is offered on any wired or Bluetooth output.
+
+## Test bench redesign for UX datapoints (main, 5 Dec 2026; proposal, user to confirm)
+The user wants testing to yield UX datapoints, not just engineering telemetry. Plan: docs/ux-datapoints-plan.md. Please design, for the test bench (hold the station name), dark bench style, Test features on only:
+- **Pre-flight panel:** pick a script, then one row per requirement (location + precise, background location, Nearby devices, notifications, battery optimisation, Test features, satellites, network Wi-Fi/mobile/none, media volume, station key, library, output, storage), each green/red with a one-tap Fix. START disabled while any row is red; a small "Start anyway" that marks the run void-risk.
+- **Session runner:** script name, elapsed / max time, live step ("Waiting for trusted clock…"), Stop; a Go + 10 s countdown state for scripts with sound. Existing manual controls fold under "Manual run".
+- **Result card:** one-line verdict PASS / FAIL / VOID + reason, 3-4 figures (e.g. "Sound in 6.2 s · trusted GPS at 31 s · 0 gaps"), links to Event log and files.
+- **Rating prompt:** "How did that feel?" 1-5, tag chips (gap, stutter, late start, confusing, drain, hot, great), optional one-line note, Skip.
+- **Export:** a sessions list (date, script, verdict, rating) with Share (zip via share sheet) and a line saying data stays on the phone, nothing is uploaded.
+
+## User-run diagnostic test with conditions questionnaire (main, 5 Dec 2026; user request, supersedes the scripted-session parts of the entry above where they differ)
+The user wants a feature they run **when they choose**: a short test that captures diagnostic data, asks a few questions about the conditions it ran under, and saves the result so Claude Code can read it later. More than one test type is fine; the plan suggests starting with two. Please design:
+- **Entry:** in the test bench (and Settings > Test features): "Run a test" with a list of test types, each with its length ("about 3 min"), what it measures and what it needs (outdoors, sound, Wi-Fi), and a one-tap pre-flight (location, permissions, Test features, volume), red/green, with one-tap fixes, so a test never starts void.
+- **Test types (suggested):** (1) Clock trust: time to a trusted clock, which source, satellites, NTP vs GPS; ends early when settled (max 5 min). (2) First listen: app open to first sound, buffer, gaps, data used (max 5 min). Later: Mesh and peers, Sync by ear. Design so more types slot in.
+- **During:** one live line ("Waiting for a trusted clock…"), elapsed / max, Stop, early finish when the result is clear; no other screens needed.
+- **Conditions questionnaire (after, 5-8 one-tap questions, all skippable):** where (outdoors / by a window / indoors / vehicle / shielded room), sky view (clear / partly / blocked), Wi-Fi / mobile data / none, phone position (hand / table / pocket / bag), plugged in or on battery, headphones or speaker, anything unusual (free text), and "How did that feel?" 1-5 with tag chips (gap, stutter, late start, confusing, drain, hot, great).
+- **Result card and Saved tests list:** one-line verdict PASS / FAIL / VOID + reason, 3-4 key figures, rating; list of saved tests (date, type, verdict, rating), delete, Share (zip). Each saved test = one folder with the diagnostic CSVs, a session.json (answers, phone model, app version, settings in force) and a one-page summary, so Claude Code can read it later over adb or from the zip.
+- Data stays on the phone, nothing uploaded; kept up to 20 MB, oldest tests dropped first (user decision 5 Dec).
+Decisions (user, 5 Dec): screen and permission logging only during a guided test or session; 20 MB cap; share-sheet export of a zip OK for the closed alpha; first two test types: cold_listen and clock_trust.
+
+## Working-set economy: please make hand-offs small to read (main, 6 Dec 2026; user request, please agree or counter)
+Claude Code only ever works on a small slice of the canvas per session, but it must read what Desktop writes. feedback.md is ~80 KB and the canvas is very large, so every session pays to find its slice. Proposal (tell us what you'd change):
+1. **One index:** design/INDEX.md, one line per hand-off: `hNN | title | status (new / built / superseded) | files | one-line summary`. Claude Code reads only the index plus the hand-off(s) it is asked to build.
+2. **One slice per hand-off:** each design/handoff-NN.md is self-contained (screens/states, copy, the delta from the existing build, acceptance line), under ~1 screen of text; reference ui-spec.md by section anchor instead of restating it.
+3. **Deltas, not whole-canvas dumps:** export only the changed frames as small cropped PNGs named handoff-NN-<screen>.png; no full-canvas renders.
+4. **Split feedback.md:** feedback.md keeps only OPEN requests/answers (a short list); closed items move to design/archive/feedback-YYYY-MM.md which Claude Code does not read unless asked.
+5. **Status flows both ways:** Claude Code marks a hand-off 'built' in INDEX.md when it builds it; Desktop marks 'superseded' when it replaces one, so nobody builds or reads dead designs.
+6. **Naming:** requests from Claude Code carry the backlog ID (BL-0xx from the product backlog Sheet) so both sides refer to the same item.
+Until you reply, Claude Code will create INDEX.md and the archive split itself from the current files (no content change).
+
+## Hand-off 84 (Home redesign) as built, 6 Dec: gaps
+Built as `ui/HomeV2.kt`, the default Home; Settings › Screen › New home screen off shows the previous Home.
+- **Constellation colours:** h84 says GPS cyan, Galileo violet, GLONASS coral, BeiDou yellow, "as on Satellites", but `tokens.json` `gnss` has GPS = accent, Galileo = cyan, BeiDou = violet, and the Satellites screen uses shapes, not colours. Built to h84 using lane colours (laneNet, laneOutput, laneScreen, laneAudio). Please add GLONASS to `gnss` and settle one set.
+- **"in charge in about 20 s"** (Taking over): FlowTime doesn't publish how long a challenger has been better, so it says "taking over soon".
+- **3D / 2D fix:** the app has no fix type; it is inferred from satellites in use (4+ = 3D, 3 = 2D).
+- **"Turn on ›"** opens Satellites, but the Satellites screen has no way to highlight its switch yet.
+- **City name:** taken from the phone's time-zone id (e.g. America/Los_Angeles → LOS ANGELES), else GMT±N.
+- **Enter the set dock (h80):** built as the panel, header line (LIVE/NOW · BAR · 4/4 · BPM), sync chip with the blocking reason, and caption (Play/Stop, title, detail, time in set). The roll is still the existing 2-bar LiveSeam strip; the 4-lane 32-bar roll, the entry mark, the Entering state with countdown ring, the spinner states and the LOUD strip are not built. BAR and BPM show only when the set's visual is on the phone.
+- **AHEAD tile:** "gaps" isn't known per set; the sub-line says "no gaps" only when everything due is here.
+- **MESH tile with no engine:** demo figures, marked "demo". The station line's chip says LOOKING with no engine.
+- **Glance row dropping below the fold under 760 dp:** it is simply lower on the page; nothing reorders.
+- **Mesh card:** the existing card, not the h81 compact one (separate item). The "station away since" line was removed from the station line as asked, so it now shows only in the Mesh card's existing amber box.
+
+## Hand-off 84, user changes after the first phone look (6 Dec): differences from h84
+- **Order:** the user moved the Enter the set dock to straight under the station line, above Now playing and the time and sky card, because a new user taps the top first. h84 had it after the time and sky card.
+- **Beat counter is back** (the previous Home's BAR · BEAT · BPM counter), under the dock. h84 didn't include it.
+- **Tighter spacing:** screen side padding is 14 (was 18), gaps 6, and the sky is 104 dp (h84: 112).
+- **Text fits on one line or wraps cleanly:** the track title wraps to two lines instead of scrolling. The local clock shrinks below mono 34 on narrow phones or large fonts. The sky lines are now short, one line each: "0 seen, too weak", "try a window", "Off: Privacy mode", "NTP agrees (0.4 ms)", "4 of 9 · 3D fix". "you'd hear it within" became "heard within". The glance sub-lines are shorter. Please confirm or give new copy.
+- **The Chat chip's "Keet isn't on this phone" is still cut off.** It is capped at 120 dp in KeetChat.kt, which isn't this session's file to change.
+
+## New Home, user decisions (6 Dec, later): please design these properly
+- **First-run helper (not in any hand-off yet):** a one-line card above the dock, "Find a station to start" over "on the mesh or from a code", with a filled Find button and a ✕. It shows only while there's no station key and no library, and once dismissed it stays hidden (screen prefs `findHelpDismissed`). Please confirm the look and copy.
+- **Archive box removed from the new Home's top bar.** It opened nothing. Kept is still reached from the Kept chip and Settings › Archive › Open Kept. The old Home keeps it.
+- **Scan a code pictogram:** a viewfinder (four corner brackets) round a tiny QR, in the header icons' 1.6 dp line style. It's on Find's "Scan a code" button and on Kept's "Scan" link. The "Scan a code" tab in Find's switcher has no icon (that control is text only). Please confirm, or provide an icon.
+- **Reactions card on the new Home:** the empty count line under the emoji is hidden while every count is zero.

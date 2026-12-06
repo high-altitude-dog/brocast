@@ -60,7 +60,7 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
             }
             Column(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).clickable(role = Role.Button, onClick = openStereo), Arrangement.Center) {
                 BasicText("Stereo pair", style = Tokens.Text.bodyStrong.style())
-                BasicText(when (state.channel) { org.beachsync.proto.Renderer.LEFT -> "This phone plays Left"; org.beachsync.proto.Renderer.RIGHT -> "This phone plays Right"; else -> "Stereo · back to Stereo each start" }.let { if (it.startsWith("This phone plays ")) it.removePrefix("This phone plays ") + " · until the app restarts" else it }, style = Tokens.Text.small.style(Ink.textSecondary))
+                BasicText(when (state.channel) { org.beachsync.proto.Renderer.LEFT -> "This phone plays Left"; org.beachsync.proto.Renderer.RIGHT -> "This phone plays Right"; org.beachsync.proto.Renderer.WOOFER -> "This phone plays Woofer"; else -> "Stereo · back to Stereo each start" }.let { if (it.startsWith("This phone plays ")) it.removePrefix("This phone plays ") + " · until the app restarts" else it }, style = Tokens.Text.small.style(Ink.textSecondary))
             }
             Column(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).clickable(role = Role.Button, onClick = openCalibration), Arrangement.Center) {
                 BasicText("Calibration", style = Tokens.Text.bodyStrong.style())
@@ -92,6 +92,7 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
         androidx.compose.runtime.LaunchedEffect(Unit) { ScreenPrefs.load(ctx) }
         BasicText("SCREEN", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
         Card {
+            SwitchRow("New home screen", "Off shows the previous home screen", ScreenPrefs.newHome) { ScreenPrefs.setNewHome(ctx, it) }
             SwitchRow("No flashing", "Nothing on screen ever flashes, whatever else is set", ScreenPrefs.noFlashing) { ScreenPrefs.set(ctx, noFlashing = it) }
             SwitchRow("On air today card", "Countries on air today, on Now playing", ScreenPrefs.showOnAirToday) { ScreenPrefs.setShowOnAirToday(ctx, it) }
             SwitchRow("Show beat reports", "When other listeners report the beats where you are", ScreenPrefs.showBeatReports) { ScreenPrefs.setShowBeatReports(ctx, it) }

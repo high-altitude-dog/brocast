@@ -121,7 +121,8 @@ fun sheetView(r: NtpRoundSnapshot, gpsOff: Double?, gpsBound: Double?, maxRows: 
     }
     for (a in shown) {
         val off = a.offRelNs / 1e9; val lo = a.loRelNs / 1e9; val hi = a.hiRelNs / 1e9
-        val label = serverLabel(a.host)
+        val label0 = serverLabel(a.host)
+        val label = when (a.fate) { NtpFate.REJECTED_BY_INTERSECTION -> "$label0 · outside the overlap"; NtpFate.REJECTED_BY_IQR -> "$label0 · outlier"; else -> label0 }
         val why = leftOutReason(a.fate)
         val where = why ?: if (cut) "Its range holds the overlap." else "Counted in the average."
         val s = span(lo, hi)
@@ -130,7 +131,7 @@ fun sheetView(r: NtpRoundSnapshot, gpsOff: Double?, gpsBound: Double?, maxRows: 
             x(lo) < 0, x(hi) > 1,
             if (x(lo) > 1) "${signedSecMs(off)} ms →" else if (x(hi) < 0) "← ${signedSecMs(off)} ms" else "",
             fmtSecMs(a.rttNs / 1e9) + " ms",
-            "$label · ${refWords(a.refId)} · round trip ${fmtSecMs(a.rttNs / 1e9)} ms (best of its last 4) · says the time is between ${signedSecMs(lo)} and ${signedSecMs(hi)} ms of Brocast's. $where",
+            "$label0 · ${refWords(a.refId)} · round trip ${fmtSecMs(a.rttNs / 1e9)} ms (best of its last 4) · says the time is between ${signedSecMs(lo)} and ${signedSecMs(hi)} ms of Brocast's. $where",
             a.fate, a.widenedNs / 1e9,
         ))
     }

@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -218,6 +219,7 @@ fun SwarmScreen(back: () -> Unit) {
     }
     val rest = peers.filter { it !in drawn }
     val reacting = pulses(live)
+    val reactPainters = (0 until EMOJI.size).map { reactPainter(it) }
     val top3 = drawn.sortedByDescending { rateOf(it.key) }.take(3).map { it.key }.toSet()
     val maxRate = drawn.maxOfOrNull { rateOf(it.key) }?.coerceAtLeast(1f) ?: 1f
     Box(Modifier.fillMaxSize()) {
@@ -317,7 +319,9 @@ fun SwarmScreen(back: () -> Unit) {
                 // A reaction from them (hand-off 53): a ring and a small emoji floating up for about a second.
                 reacting[p.key.take(8)]?.let { (e, t) ->
                     drawCircle(Ink.accent.copy(alpha = 1f - t), node + (4 + 14 * t).dp.toPx(), pos, style = Stroke(1.5.dp.toPx()))
-                    label(EMOJI[e], pos.x, pos.y - node - (10 + 24 * t).dp.toPx(), 13f, Ink.text)
+                    val rp = reactPainters[e]
+                    if (rp != null) { val sz = 14.dp.toPx() * (if (e == 5) 1.15f else 1f); translate(pos.x - sz / 2, pos.y - node - (10 + 24 * t).dp.toPx() - sz * 0.8f) { with(rp) { draw(Size(sz, sz)) } } }
+                    else label(EMOJI[e], pos.x, pos.y - node - (10 + 24 * t).dp.toPx(), 13f, Ink.text)
                 }
             }
             if (rest.isNotEmpty()) {

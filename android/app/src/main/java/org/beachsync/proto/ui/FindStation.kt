@@ -202,7 +202,7 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
             } else {
                 Card {
                     BasicText("Point the camera at a station code on a friend's phone.", style = Tokens.Text.body.style())
-                    PillButton("Scan a code", true) { scan() }
+                    IconPillButton("Scan a code", true, { ScanIcon(Ink.onAccent, Modifier.size(20.dp)) }) { scan() }
                     if (bad) BasicText("That isn't a Brocast code", style = Tokens.Text.small.style(Ink.warn))
                 }
             }

@@ -31,6 +31,9 @@ enum class ClockMode { GPS, NTP, HOLD, PEER }
 
 object FlowTime {
     @Volatile var gps: ClockFit? = null
+    /** A GPS fit made before the chip's boot-clock link was found to step (BL-001): used as holdover in this run only, never saved by HoldStore
+     *  and dropped when its GPS session ends. Compared by identity with [gps]. */
+    @Volatile var gpsSuspect: ClockFit? = null
     @Volatile var ntp: ClockFit? = null
     /** Time borrowed from peers (PeerTime), or null. Ranked below GPS and NTP: [reselect] stops using it as soon as either has a fit, and PeerTime clears it. */
     @Volatile var peer: ClockFit? = null
@@ -265,7 +268,86 @@ class GpsFitter(private val window: Int = 60) {
         const val MIN = 5
         const val WEIGHT_FLOOR_NS = 10.0              // chips reporting no figure, or a tiny one, don't dominate the fit
         const val SILVER_LINK_NS = 5_000_000.0        // the design's 1-5 ms Silver link, at its upper end
+        /** BL-006: a clock report without the chip's own leap second (the app assumes 18 s) is trusted less: this much more error. */
+        const val LEAP_UNKNOWN_NS = 1_000_000.0
         const val HOLDOVER_DRIFT_NS_PER_S = 5000.0    // 5 ppm of rate change: a starting value until phones measure it
+    }
+}
+
+/**
+ * BL-001 (moto g32 cold start, 3 Dec): the chip can step its boot-clock stamps (elapsedRealtimeNanos) together with GPS time, so UTC minus boot
+ * stays wrong (by ~720 ms) while every sample agrees with the fit. What gives it away is arrival minus stamp ([d], ns): steady within a few ms
+ * per phone when right (600-620 ms on the moto g32), -107 ms after the step. Gold reports only. Plain Kotlin, tested in simtest.
+ *  - d below -[negTolNs]: the report would have arrived before the instant it describes, which is impossible: the link is wrong ([Verdict.NEGATIVE]).
+ *  - d more than [tolNs] from the band (median of the last accepted d's) on 3 reports in a row that agree with each other: a step ([Verdict.STEP]).
+ *    One or two such reports are only skipped ([Verdict.OUT]): a late delivery isn't a wrong stamp, and a skipped report costs nothing.
+ *  - After either, reports are refused ([Verdict.HOLDING]) until d is back in band (or, with no band yet, not negative): [Verdict.RECOVERED].
+ * The caller passes each report it then accepts to [accepted], which builds the band.
+ */
+class StampGuard(private val tolNs: Long = 30_000_000L, private val negTolNs: Long = 20_000_000L,
+                 private val confirmNs: Long = CONFIRM_NS, private val bigNs: Long = BIG_NS) {
+    /** [Verdict.JITTER]: a run that would have been a step, but the fit says the time didn't move: use the report, no restart, no hold. */
+    enum class Verdict { OK, OUT, STEP, NEGATIVE, HOLDING, RECOVERED, JITTER }
+    /** Unconfirmed steps let through as jitter this session. */
+    var jitters = 0
+        private set
+    private val ring = LongArray(15)
+    private val tmp = LongArray(15)
+    private var n = 0
+    private var head = 0
+    private var outRun = 0
+    private var outFirst = 0L
+    var holding = false
+        private set
+    var triggers = 0
+        private set
+
+    /** The session's arrival-minus-stamp band centre, null until [MIN_BAND] reports are accepted. */
+    val band: Long?
+        get() {
+            if (n < MIN_BAND) return null
+            ring.copyInto(tmp, 0, 0, n)
+            java.util.Arrays.sort(tmp, 0, n)
+            return tmp[n / 2]
+        }
+
+    /** [fitMovedNs]: |this report's UTC-boot minus the trusted GPS fit's| in ns, null when there is no trusted fit (then a step needs no confirming). */
+    fun check(d: Long, fitMovedNs: Long? = null): Verdict {
+        if (d < -negTolNs) {
+            outRun = 0
+            if (holding) return Verdict.HOLDING
+            holding = true; triggers++
+            return Verdict.NEGATIVE
+        }
+        val b = band
+        if (b == null || abs(d - b) <= tolNs) {
+            outRun = 0
+            if (holding) { holding = false; return Verdict.RECOVERED }
+            return Verdict.OK
+        }
+        if (holding) return Verdict.HOLDING
+        if (outRun == 0 || abs(d - outFirst) > tolNs) { outRun = 1; outFirst = d } else outRun++
+        if (outRun >= 3) {
+            // 5 Dec balcony run: stamp jitter alone (252-432 ms against a 210-304 ms band) fired 22 steps while UTC-boot stayed within
+            // 0.1 ms of the fit. A step must be confirmed: the report's UTC-boot moved from the trusted fit by more than [confirmNs], or
+            // the stamp left the band by more than [bigNs]. Otherwise it is jitter: the report is used and its d tracks the band.
+            if (fitMovedNs != null && fitMovedNs <= confirmNs && abs(d - b) <= bigNs) { jitters++; return Verdict.JITTER }
+            outRun = 0; holding = true; triggers++; return Verdict.STEP
+        }
+        return Verdict.OUT
+    }
+
+    fun accepted(d: Long) {
+        ring[head] = d; head = (head + 1) % ring.size
+        if (n < ring.size) n++
+    }
+
+    companion object {
+        const val MIN_BAND = 5
+        /** A step is confirmed when the report's UTC-boot is more than this from the trusted fit (5 Dec: jitter kept it within 0.1 ms). */
+        const val CONFIRM_NS = 500_000L
+        /** ...or when the stamp is more than this from the band whatever the fit says (jitter reached ~220 ms; the 3 Dec step was 720 ms). */
+        const val BIG_NS = 300_000_000L
     }
 }
 

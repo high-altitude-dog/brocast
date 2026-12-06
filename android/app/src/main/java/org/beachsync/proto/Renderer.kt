@@ -20,15 +20,25 @@ fun interface SegmentSource {
 /**
  * [channel] picks what stream mode plays: [BOTH] as sent, or only [LEFT] or [RIGHT] on both outputs. The
  * acoustic test uses one each, so a single microphone can tell two phones apart by the pitch of each channel.
- * It can change while playing (stereo pair): the audio thread reads it once a chunk and crossfades over that chunk,
- * so a switch never clicks. It only picks which computed sample goes to which output, so it adds nothing to heard time.
+ * [WOOFER] (hand-off 78) plays (L+R)/2 through [Woofer]'s low-pass, level and limiter on both outputs.
+ * It can change while playing (stereo pair): the audio thread reads it once a chunk and crossfades over [FADE_FRAMES]
+ * (150 ms), so a switch never clicks. Left, Right and Stereo only pick which computed sample goes to which output, so they
+ * add nothing to heard time. Woofer delays the music by [Woofer.delaySamples] (the filter's group delay at the crossover
+ * plus the limiter's look-ahead), so for that channel the stream is read that far ahead of [pos]: the bass is heard on
+ * time, and [pos], the rate nudge and the clock loop are exactly as for the other channels.
  */
 class Renderer(
     private val clickHz: Double, private val source: SegmentSource?, channel: Int = BOTH,
     private val tickPattern: Int = PATTERN_OFF, private val soloSlot: Int = 0, private val soloCount: Int = 0,
 ) {
     @Volatile var channel: Int = channel
-    private var shown = channel   // the mapping the last chunk ended on; the audio thread only
+    /** The Woofer's settings, one immutable snapshot; the audio thread reads the reference once a chunk. */
+    @Volatile var woofer: WooferParams = WooferParams.DEFAULT
+    private var shown = channel   // the mapping being faded to (or settled on); the audio thread only
+    private var fadeFrom = channel
+    private var fadeLeft = 0      // frames of the crossfade from [fadeFrom] still to go
+    private val bass = Woofer()   // made once: no allocation on the audio thread
+    private var bassRunning = false
     var pos = Double.NaN          // stream position (in samples) of the next frame to write
         private set
     var ratio = 1.0               // stream samples per output frame: 1 plus or minus the nudge
@@ -108,7 +118,8 @@ class Renderer(
     fun stream(buf: FloatArray, frames: Int, earUtc0: Long, startNs: Long, dNs: Long, heldNs: Long = 0L, gapRate: Double = 0.0) {
         val src = source ?: return silence(buf, frames)
         val want = (earUtc0 - startNs - dNs - heldNs).toDouble() * RATE / 1e9
-        if (pos.isNaN() || abs(pos - want) > JUMP) {
+        val jumped = pos.isNaN() || abs(pos - want) > JUMP
+        if (jumped) {
             if (!pos.isNaN()) jumps++ else integral = 0.0
             pos = want
         }
@@ -120,32 +131,58 @@ class Renderer(
         posErrUs = e * 1e6 / RATE
         segN = Long.MIN_VALUE   // look segments up afresh each chunk: one may have just arrived
         val side = channel            // one read a chunk
-        val from = shown
-        shown = side
+        if (side != shown) { fadeFrom = shown; shown = side; fadeLeft = FADE_FRAMES }
+        val from = fadeFrom
+        val useBass = side == WOOFER || (fadeLeft > 0 && from == WOOFER)
+        val usePlain = side != WOOFER || (fadeLeft > 0 && from != WOOFER)
+        val wp = woofer               // one read a chunk
+        if (useBass) {
+            if (!bassRunning || jumped) bass.reset(wp)
+            bass.prepare(wp, frames)
+        }
+        bassRunning = useBass
+        val d0 = bass.delayStart
+        val dStep = (bass.delayEnd - d0) / frames
         var p = pos
         for (i in 0 until frames) {
-            val n0 = floor(p).toLong()
-            val f = (p - n0).toFloat()
-            val l0 = sample(src, n0, 0)
-            val r0 = sample(src, n0, 1)
-            val l1 = sample(src, n0 + 1, 0)
-            val r1 = sample(src, n0 + 1, 1)
-            if (l0.isNaN() || l1.isNaN()) {
+            var l = 0f; var r = 0f; var w = 0f
+            var missing = false
+            if (usePlain) {
+                val n0 = floor(p).toLong()
+                val f = (p - n0).toFloat()
+                val l0 = sample(src, n0, 0)
+                val r0 = sample(src, n0, 1)
+                val l1 = sample(src, n0 + 1, 0)
+                val r1 = sample(src, n0 + 1, 1)
+                if (l0.isNaN() || l1.isNaN()) missing = true else { l = l0 + (l1 - l0) * f; r = r0 + (r1 - r0) * f }
+            }
+            if (useBass) {
+                // The Woofer path reads ahead by its own delay, so what comes out of it now is the music due now.
+                val q = p + d0 + dStep * i
+                val n0 = floor(q).toLong()
+                val f = (q - n0).toFloat()
+                val l0 = sample(src, n0, 0)
+                val r0 = sample(src, n0, 1)
+                val l1 = sample(src, n0 + 1, 0)
+                val r1 = sample(src, n0 + 1, 1)
+                val m = if (l0.isNaN() || l1.isNaN()) { if (!usePlain) missing = true; 0f } else 0.5f * ((l0 + (l1 - l0) * f) + (r0 + (r1 - r0) * f))
+                w = bass.process(m)
+            }
+            if (missing) {
                 buf[2 * i] = 0f; buf[2 * i + 1] = 0f; missingFrames++
             } else {
-                val l = l0 + (l1 - l0) * f
-                val r = r0 + (r1 - r0) * f
-                val newL = if (side == RIGHT) r else l
-                val newR = if (side == LEFT) l else r
-                if (side == from) { buf[2 * i] = newL; buf[2 * i + 1] = newR } else {
-                    // A switch: fade from the old mapping to the new one across this chunk.
-                    val w = (i + 1f) / frames
-                    val oldL = if (from == RIGHT) r else l
-                    val oldR = if (from == LEFT) l else r
-                    buf[2 * i] = oldL + (newL - oldL) * w
-                    buf[2 * i + 1] = oldR + (newR - oldR) * w
+                val newL = when (side) { RIGHT -> r; WOOFER -> w; else -> l }
+                val newR = when (side) { LEFT -> l; WOOFER -> w; else -> r }
+                if (fadeLeft <= 0) { buf[2 * i] = newL; buf[2 * i + 1] = newR } else {
+                    // A switch: fade from the old mapping to the new one across [FADE_FRAMES].
+                    val x = 1f - (fadeLeft - 1f) / FADE_FRAMES
+                    val oldL = when (from) { RIGHT -> r; WOOFER -> w; else -> l }
+                    val oldR = when (from) { LEFT -> l; WOOFER -> w; else -> r }
+                    buf[2 * i] = oldL + (newL - oldL) * x
+                    buf[2 * i + 1] = oldR + (newR - oldR) * x
                 }
             }
+            if (fadeLeft > 0) fadeLeft--
             p += ratio
         }
         pos = p
@@ -189,6 +226,8 @@ class Renderer(
         const val BOTH = 0
         const val LEFT = 1
         const val RIGHT = 2
+        const val WOOFER = 3
+        const val FADE_FRAMES = 7200       // 150 ms: a channel switch crossfades over this
         const val PATTERN_OFF = 0
         const val PATTERN_A = 1
         const val PATTERN_B = 2

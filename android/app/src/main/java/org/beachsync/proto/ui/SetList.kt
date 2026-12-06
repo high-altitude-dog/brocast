@@ -225,9 +225,9 @@ fun SetListScreen(state: BenchState, back: () -> Unit, openKept: () -> Unit, whe
             ScreenHeader("Now playing", back)
             BasicText("SET LIST", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
             BasicText(PearsEngine.STATION_NAME, style = Tokens.Text.screenTitle.style().copy(fontSize = 28.sp))
-            // Hand-off 71: the day's first five artist flags, in play order.
+            // Hand-off 71: the day's first five artist flags, in play order, each country once (BL-023).
             val dayFlags = order?.let { o -> (o.earlier.map { it.item } + listOfNotNull(o.now?.item) + o.next.map { it.item }) }.orEmpty()
-                .mapNotNull { lib?.artistOf(it.id)?.second?.firstOrNull() }.take(5)
+                .mapNotNull { lib?.artistOf(it.id)?.second?.firstOrNull() }.distinct().take(5)
             if (dayFlags.isNotEmpty()) FlagRow(dayFlags, 23.dp, 17.dp, gap = 5.dp, max = 5)
             if (lib == null || all.isEmpty()) {
                 BasicText(lib?.status ?: "No set list yet: the station hasn't sent one.", style = Tokens.Text.body.style(Ink.textSecondary))
@@ -430,7 +430,8 @@ private fun SetSheet(lib: LibraryStore, item: LibraryItem, playsAt: String?, bpm
 }
 
 /**
- * On air today (hand-off 71): the running order's countries as a row of flags in play order, the playing one outlined in the station colour.
+ * On air today (hand-off 71): the running order's countries, one flag each in order of first appearance (BL-023), the playing one outlined
+ * in the station colour.
  * Shown when three or more different countries are set. Tap opens the Set list. Reads the library and the playing set only.
  */
 @Composable
@@ -438,7 +439,9 @@ internal fun OnAirToday(lib: LibraryStore?, playing: LibraryItem?, open: () -> U
     lib ?: return
     val ed = editionAt(lib.editions, org.beachsync.proto.FlowTime.fit()?.utcAt(org.beachsync.proto.Session.nowBoot()) ?: (System.currentTimeMillis() * 1_000_000L)) ?: return
     val order = ed.items.mapNotNull { it to (lib.artistOf(it.id)?.second?.firstOrNull() ?: return@mapNotNull null) }
-    val n = order.map { it.second }.toSet().size
+    val countries = order.map { it.second }.distinct()
+    val onAir = order.firstOrNull { it.first.id == playing?.id }?.second
+    val n = countries.size
     if (n < 3) return
     val shape = RoundedCornerShape(14.dp)
     Column(
@@ -448,8 +451,8 @@ internal fun OnAirToday(lib: LibraryStore?, playing: LibraryItem?, open: () -> U
     ) {
         BasicText("ON AIR TODAY", style = Tokens.Text.cardLabel.style().copy(fontSize = 10.sp))
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            for ((it, code) in order.take(9)) {
-                val on = it.id == playing?.id
+            for (code in countries.take(9)) {
+                val on = code == onAir
                 Box(Modifier.then(if (on) Modifier.border(1.5.dp, Ink.accent, RoundedCornerShape(5.dp)).padding(2.dp) else Modifier.padding(3.5.dp))) { FlagRect(code, 27.dp, 20.dp) }
             }
         }

@@ -158,7 +158,7 @@ fun ntpDetail(n: NtpRoundInfo?): String {
     }
     val res = if (n.residualNs.isNaN()) "first round" else "offset vs previous fit ${fmtSigned(n.residualNs)}"
     return "NTP round #${n.seq}: asked ${n.asked} stratum-1 servers nearest-first (150 ms apart), ${n.answered} answered; " +
-        "each server's lowest-RTT answer of its last 4 kept (clock filter); candidate spread ${fmtDuration(n.spreadNs)}; $how; " +
+        "each server's lowest-RTT answer of its last 4 kept (clock filter, so a server asked now that timed out may still count: candidates can exceed answered); candidate spread ${fmtDuration(n.spreadNs)}; $how; " +
         "round bound ${pm(n.boundNs)} (each answer's bound is RTT/2 + root distance, at least 1 ms for the round); $res; nearest ${n.host} S${n.stratum} ${n.refId} RTT ${fmtDuration(n.rttNs.toDouble())}; " +
         "fit over ${n.fitPoints} rounds"
 }

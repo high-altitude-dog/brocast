@@ -34,12 +34,22 @@ private fun meanOf(v: List<Double>) = v.sum() / v.size
  */
 const val IQR_FENCE_K = 0.0
 
-fun iqrFences(offs: List<Double>, k: Double = IQR_FENCE_K): Pair<Double, Double>? {
+/**
+ * BL-104: the fences always reach at least this far either side of the median. With a tiny spread, [Q1, Q3] alone threw out
+ * servers agreeing to 1-3 ms (6 Dec Galaxy: 5 of 11 kept in all 9 rounds). The agreeing NIST/NPL/PTB cluster sat within about
+ * ±4 ms of its median, while the two USNO servers ran a steady +7.5 to +11.5 ms off; 5 ms keeps the whole cluster (9 of 11 every
+ * round; 3-4 ms still dropped cluster members in some rounds) and still leaves USNO out. Far below the ~40 ms round bounds, so it
+ * cannot widen the result; a wide spread's own fences are already wider and are left unchanged.
+ */
+const val IQR_MIN_HALF_WIDTH_S = 0.005
+
+fun iqrFences(offs: List<Double>, k: Double = IQR_FENCE_K, minHalf: Double = IQR_MIN_HALF_WIDTH_S): Pair<Double, Double>? {
     if (offs.size < MIN_REPLIES) return null
     val sorted = offs.sorted()
     val q1 = quantile(sorted, 0.25)
     val q3 = quantile(sorted, 0.75)
-    return Pair(q1 - k * (q3 - q1), q3 + k * (q3 - q1))
+    val med = quantile(sorted, 0.5)
+    return Pair(min(q1 - k * (q3 - q1), med - minHalf), max(q3 + k * (q3 - q1), med + minHalf))
 }
 
 /** Answers whose offset is inside the IQR fences (kept = true). Needs at least [MIN_REPLIES]; else everything is kept. */

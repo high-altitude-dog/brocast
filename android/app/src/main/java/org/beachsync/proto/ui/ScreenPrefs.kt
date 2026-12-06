@@ -17,12 +17,20 @@ object ScreenPrefs {
         private set
     fun setShowOnAirToday(ctx: Context, on: Boolean) { showOnAirToday = on; ctx.getSharedPreferences("screen", Context.MODE_PRIVATE).edit().putBoolean("onAirToday", on).apply() }
     fun setShowBeatReports(ctx: Context, on: Boolean) { showBeatReports = on; ctx.getSharedPreferences("screen", Context.MODE_PRIVATE).edit().putBoolean("beatReports", on).apply() }
+    /** Settings › Screen › New home screen (hand-off 84): on shows HomeV2, off the previous NowPlaying. On by default; takes effect at once. */
+    var newHome by mutableStateOf(true)
+        private set
+    fun setNewHome(ctx: Context, on: Boolean) { newHome = on; ctx.getSharedPreferences("screen", Context.MODE_PRIVATE).edit().putBoolean("newHome", on).apply() }
+    /** The new Home's "Find a station to start" card, once dismissed, stays away. */
+    var findHelpDismissed by mutableStateOf(false)
+        private set
+    fun dismissFindHelp(ctx: Context) { findHelpDismissed = true; ctx.getSharedPreferences("screen", Context.MODE_PRIVATE).edit().putBoolean("findHelpDismissed", true).apply() }
     private var loaded = false
 
     fun load(ctx: Context) {
         if (loaded) return
         val p = ctx.getSharedPreferences("screen", Context.MODE_PRIVATE)
-        showBeatReports = p.getBoolean("beatReports", true); showOnAirToday = p.getBoolean("onAirToday", false); noFlashing = p.getBoolean("noFlashing", false); barFlash = p.getBoolean("barFlash", false)
+        showBeatReports = p.getBoolean("beatReports", true); showOnAirToday = p.getBoolean("onAirToday", false); newHome = p.getBoolean("newHome", true); findHelpDismissed = p.getBoolean("findHelpDismissed", false); noFlashing = p.getBoolean("noFlashing", false); barFlash = p.getBoolean("barFlash", false)
         screenLagMs = p.getFloat("screenLagMs", 0f).toDouble(); cardDpi = p.getFloat("cardDpi", 0f); loaded = true
     }
 

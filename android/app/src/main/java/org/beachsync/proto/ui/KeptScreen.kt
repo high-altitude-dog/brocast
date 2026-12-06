@@ -134,7 +134,11 @@ fun KeptScreen(state: BenchState, back: () -> Unit, openArtist: (String) -> Unit
     Screen {
         ScreenHeader("Kept", back) {
             // Pass it on (hand-off 53): Scan a code someone shows you.
-            BasicText("Scan", Modifier.heightIn(min = 44.dp).clickable(role = Role.Button, onClick = scan).wrapContentHeight().padding(horizontal = 8.dp), Tokens.Text.body.style(Ink.accent))
+            androidx.compose.foundation.layout.Row(Modifier.heightIn(min = 44.dp).clickable(role = Role.Button, onClick = scan).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                ScanIcon(Ink.accent, Modifier.size(16.dp))
+                androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+                BasicText("Scan", style = Tokens.Text.body.style(Ink.accent))
+            }
         }
         BasicText("Everything you've kept, whole and verified on this phone. It plays with no network at all.", style = Tokens.Text.body.style(Ink.textSecondary))
         if (kept.isEmpty()) {

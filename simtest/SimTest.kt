@@ -1,8 +1,8 @@
 // Desktop tests of the app's pure timing code: NTP parsing, the GPS and NTP fits, and the playout loop.
 // Needs the Kotlin compiler (kotlinc) and the Android SDK's android.jar. From the beachsync-prototype folder:
 //   P=android/app/src/main/java/org/beachsync/proto; J=$ANDROID_HOME/platforms/android-35/android.jar
-//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt $P/Flow.kt $P/Renderer.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/Nym.kt
-//   java -cp /tmp/simtest:$J:<kotlinc folder>/lib/kotlin-stdlib.jar SimTestKt
+//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/Nym.kt
+//   java -cp /tmp/simtest:$J:<kotlinc folder>/lib/kotlin-stdlib.jar SimTestKt   (kotlinc 2.4.20 is at ~/kotlinc-2.4.20/kotlinc, 5 Dec 2026)
 import org.beachsync.proto.*
 import kotlin.math.abs
 import kotlin.math.sin
@@ -381,7 +381,7 @@ fun testChannel() {
 }
 
 fun testChannelSwitch() {
-    println("Stream channel: switching while playing fades over one chunk, then holds")
+    println("Stream channel: switching while playing fades over 150 ms (hand-off 78), then holds")
     val seg = ShortArray(96000) { if (it % 2 == 0) 8192 else -16384 }   // left 0.25, right -0.5
     val start = 1_761_955_200_000_000_000L
     val ear = start + 21_000_000_000L + 2_000_000_000L
@@ -389,12 +389,69 @@ fun testChannelSwitch() {
     val a = FloatArray(480); r.stream(a, 240, ear, start, 21_000_000_000L)
     check((0 until 240).all { a[2 * it] == 0.25f && a[2 * it + 1] == -0.5f }, "before the switch both channels play as sent")
     r.channel = Renderer.LEFT
-    val b = FloatArray(480); r.stream(b, 240, ear + 5_000_000L, start, 21_000_000_000L)
-    check(abs(b[1] - -0.5f) < 0.01f && b[0] == 0.25f, "the first frame after a switch is still the old mapping")
-    check(b[479] == 0.25f, "the last frame of the switching chunk is the new mapping")
-    check((1 until 240).all { b[2 * it + 1] >= b[2 * (it - 1) + 1] }, "the right output rises smoothly, with no click")
-    val c = FloatArray(480); r.stream(c, 240, ear + 10_000_000L, start, 21_000_000_000L)
+    val chunks = Renderer.FADE_FRAMES / 240
+    val right = FloatArray(Renderer.FADE_FRAMES)
+    var first = 0f
+    for (k in 0 until chunks) {
+        val b = FloatArray(480); r.stream(b, 240, ear + (k + 1) * 5_000_000L, start, 21_000_000_000L)
+        if (k == 0) first = b[1]
+        for (i in 0 until 240) right[k * 240 + i] = b[2 * i + 1]
+    }
+    check(abs(first - -0.5f) < 0.001f, "the first frame after a switch is still the old mapping")
+    check(right.last() == 0.25f, "the last frame of the 150 ms fade is the new mapping")
+    check((1 until right.size).all { right[it] >= right[it - 1] && right[it] - right[it - 1] < 0.001f }, "the right output rises smoothly, with no click")
+    val c = FloatArray(480); r.stream(c, 240, ear + (chunks + 1) * 5_000_000L, start, 21_000_000_000L)
     check((0 until 240).all { c[2 * it] == 0.25f && c[2 * it + 1] == 0.25f }, "the next chunk holds the new mapping")
+}
+
+fun testWoofer() {
+    println("Woofer (hand-off 78): LR4 low-pass, level, limiter, and the bass heard on time")
+    fun peakOut(hz: Double, amp: Double, p: WooferParams): Double {
+        val w = Woofer(); w.reset(p)
+        var peak = 0.0
+        for (k in 0 until 200) {   // 1 s in 5 ms chunks; measure the last half
+            w.prepare(p, 240)
+            for (i in 0 until 240) {
+                val n = k * 240 + i
+                val y = w.process((amp * kotlin.math.sin(2 * Math.PI * hz * n / 48000)).toFloat())
+                if (k >= 100) peak = maxOf(peak, abs(y.toDouble()))
+            }
+        }
+        return peak
+    }
+    val p = WooferParams.DEFAULT
+    val pass = peakOut(50.0, 0.5, p)
+    check(abs(pass - 0.5 / (1 + Math.pow(50.0 / 120, 4.0))) < 0.01, "50 Hz passes at the LR4's level (${"%.3f".format(pass)})")
+    val atFc = peakOut(120.0, 0.5, p)
+    check(abs(atFc - 0.25) < 0.01, "at the crossover it is 6 dB down (${"%.3f".format(atFc)})")
+    val stop = peakOut(2000.0, 0.5, p)
+    check(stop < 0.5 * 1e-3, "2 kHz is more than 60 dB down (${"%.1e".format(stop)})")
+    val loud = peakOut(60.0, 0.95, p.with(levelDb = 6))
+    check(loud <= Woofer.CEILING + 1e-4, "+6 dB on a loud bass never passes -1 dBFS (${"%.4f".format(loud)})")
+    val quiet = peakOut(60.0, 0.1, p.with(levelDb = 6))
+    check(abs(quiet - 0.1 * 1.995 / (1 + Math.pow(60.0 / 120, 4.0))) < 0.01, "a quiet bass gets the full +6 dB (${"%.3f".format(quiet)})")
+    val flipped = Woofer().also { it.reset(p.with(flip = true)) }
+    val plain = Woofer().also { it.reset(p) }
+    var same = true
+    for (n in 0 until 2000) { val x = (0.3 * kotlin.math.sin(2 * Math.PI * 40.0 * n / 48000)).toFloat(); if (abs(flipped.process(x) + plain.process(x)) > 1e-6f) same = false }
+    check(same, "polarity flip is exactly the inverse")
+    check(abs(Woofer.groupDelayS(120.0) * 1e3 - 3.751) < 0.01, "LR4 group delay at 120 Hz is 3.75 ms (hand-off says about 2.6)")
+
+    // End to end: a smooth bass pulse at stream sample N is heard, through the Woofer, when the position reaches N.
+    val start = 1_761_955_200_000_000_000L
+    val zeros = ShortArray(96000)
+    val pulseAt = 24000
+    val pulse = ShortArray(96000) { val i = it / 2 - pulseAt; (16000 * Math.exp(-0.5 * (i / 200.0) * (i / 200.0))).toInt().toShort() }
+    val r = Renderer(2000.0, SegmentSource { n -> if (n == 2L) pulse else zeros }, Renderer.WOOFER)
+    val ear = start + 21_000_000_000L + 2_000_000_000L
+    var best = 0f; var at = -1
+    val buf = FloatArray(480)
+    for (k in 0 until 200) {
+        r.stream(buf, 240, ear + k * 5_000_000L, start, 21_000_000_000L)
+        for (i in 0 until 240) if (buf[2 * i] > best) { best = buf[2 * i]; at = k * 240 + i }
+    }
+    check(abs(at - pulseAt) <= 24, "the Woofer's bass pulse is heard within 0.5 ms of its time (${"%.2f".format((at - pulseAt) / 48.0)} ms)")
+    check(r.missingFrames == 0L && r.jumps == 0, "reading ahead adds no missing frames or jumps")
 }
 
 fun testNotOnAir() {
@@ -877,22 +934,24 @@ fun testNtpRound() {
     val f = intersectRound(listOf(RoundAnswer(0.0, 0.0, 0.01), RoundAnswer(0.0, 0.019, 0.01), RoundAnswer(100.0, 0.019, 0.01), RoundAnswer(100.0, 0.0, 0.01)))
     check(f != null && near(f.bound, (0.001 + 0.005) / 2), "answers far from the round's mean time are widened by the worst drift")
 
-    // IQR after intersection.
-    val offs = listOf(0.0, 0.001, 0.002, 0.0015, 0.0005, 0.001, 0.0012, 9.0)
-    val r = decideRound(offs.map { RoundAnswer(1.0, it, 0.02) })!!
+    // IQR after intersection. Spreads here are 100x the old sub-ms ones, so the 5 ms minimum fence half-width (BL-104) stays inside them.
+    fun nr(a: Double, b: Double) = abs(a - b) < 1e-9
+    val offs = listOf(0.0, 0.1, 0.2, 0.15, 0.05, 0.1, 0.12, 900.0)
+    val r = decideRound(offs.map { RoundAnswer(1.0, it, 2.0) })!!
     check(r.method == "intersection" && r.fate[7] == NtpFate.REJECTED_BY_INTERSECTION && r.agreeing == 7, "intersection rejects the falseticker: 7 of 8 agree")
-    // The fences come from the seven survivors only: sorted 0, .0005, .001, .001, .0012, .0015, .002 -> Q1 .00075, Q3 .00135.
-    check(r.fences != null && near(r.fences!!.first, 0.00075) && near(r.fences!!.second, 0.00135), "IQR fences are taken over the survivors, not all answers")
+    // The fences come from the seven survivors only: sorted 0, .05, .1, .1, .12, .15, .2 -> Q1 .075, Q3 .135.
+    check(r.fences != null && nr(r.fences.first, 0.075) && nr(r.fences.second, 0.135), "IQR fences are taken over the survivors, not all answers")
     check(listOf(0, 2, 3, 4).all { r.fate[it] == NtpFate.REJECTED_BY_IQR } && listOf(1, 5, 6).all { r.fate[it] == NtpFate.KEPT }, "survivors outside the fences are rejected by IQR")
-    check(r.used == 3 && near(r.sample.off, (0.001 + 0.001 + 0.0012) / 3), "the round's offset is the mean of what remains")
+    check(r.used == 3 && nr(r.sample.off, (0.1 + 0.1 + 0.12) / 3), "the round's offset is the mean of what remains")
     val o = r.overlap!!
     check(near(r.sample.bound, maxOf(r.sample.off - o.lo, o.hi - r.sample.off, MIN_BOUND_S)) && r.sample.off - r.sample.bound <= o.lo + 1e-12 &&
         r.sample.off + r.sample.bound >= o.hi - 1e-12, "the bound reaches the overlap's far edge, so it covers the whole overlap")
     // Three falsetickers would drag an IQR over all eight answers; intersecting first keeps them out.
-    val g = decideRound(listOf(0.0, 0.0002, 0.0004, 0.0006, 0.0008, 5.0, 6.0, 7.0).map { RoundAnswer(1.0, it, 0.002) })!!
-    val gAll = combineRound(listOf(0.0, 0.0002, 0.0004, 0.0006, 0.0008, 5.0, 6.0, 7.0).map { RoundAnswer(1.0, it, 0.002) })!!
-    check(g.method == "intersection" && g.agreeing == 5 && near(g.sample.off, 0.0004) && gAll.off > 1.0,
-        "3 falsetickers in 8: intersection then IQR gives 0.4 ms, IQR alone ${"%.3f".format(gAll.off)} s")
+    val gIn = listOf(0.0, 0.02, 0.04, 0.06, 0.08, 500.0, 600.0, 700.0).map { RoundAnswer(1.0, it, 0.2) }
+    val g = decideRound(gIn)!!
+    val gAll = combineRound(gIn)!!
+    check(g.method == "intersection" && g.agreeing == 5 && nr(g.sample.off, 0.04) && gAll.off > 100.0,
+        "3 falsetickers in 8: intersection then IQR gives 40 ms, IQR alone ${"%.3f".format(gAll.off)} s")
     check((5..7).all { g.fate[it] == NtpFate.REJECTED_BY_INTERSECTION } && g.fate[0] == NtpFate.REJECTED_BY_IQR && g.fate[4] == NtpFate.REJECTED_BY_IQR,
         "falsetickers rejected by intersection, the survivors' extremes by IQR")
     // No majority: IQR and mean over all answers, as before.
@@ -903,7 +962,121 @@ fun testNtpRound() {
     val th = decideRound(listOf(RoundAnswer(1.0, 0.0, 0.02), RoundAnswer(1.0, 0.01, 0.005)))!!
     check(th.method == "single" && near(th.sample.bound, 0.005) && th.fate == listOf(NtpFate.REJECTED_THIN_ROUND, NtpFate.KEPT),
         "under four answers: the narrowest stands in")
-    check(r.widened.size == 8 && near(r.widened[0], 0.02), "each answer's widened half-width is given for its interval")
+    check(r.widened.size == 8 && near(r.widened[0], 2.0), "each answer's widened half-width is given for its interval")
+}
+
+fun testIqrMinWidth() {
+    println("NTP IQR minimum fence width (BL-104)")
+    // 6 Dec Galaxy rounds (logcat, ms relative to ntp1.npl.co.uk; order: npl1, nist-d, usno tick, usno tock, ptb1, ptb2, npl3,
+    // nist-b, nist-c, nist-a, npl2). All 11 overlapped; [Q1, Q3] alone kept 5 every round.
+    val rounds = listOf(
+        listOf(0.0, 1.2, 8.8, 8.9, 1.5, 2.1, 0.3, -0.0, -0.8, 0.4, 0.9),
+        listOf(0.0, -0.4, 8.3, 8.8, 0.9, 3.6, 0.3, -4.1, -1.2, 4.2, -0.6),
+        listOf(0.0, -0.4, 8.3, 8.8, 0.9, 0.9, 0.3, -1.2, -1.2, -2.2, -0.6),
+        listOf(0.0, 1.3, 9.5, 11.5, 3.5, 4.4, 2.2, -1.7, 2.1, 0.1, 2.6),
+        listOf(0.0, -1.0, 7.9, 8.2, -0.8, 2.9, 0.4, -0.2, -1.2, 0.6, -0.3),
+        listOf(0.0, 1.3, 8.0, 8.8, 3.8, 1.4, 2.4, -3.3, 1.5, -1.5, 0.8),
+        listOf(0.0, -0.9, 8.6, 7.5, 1.4, 3.6, 0.9, 0.4, -1.3, 0.7, -1.2),
+        listOf(0.0, -0.9, 8.6, 7.5, 1.4, 3.6, 0.0, 0.4, -1.3, -1.3, -1.2),
+        listOf(0.0, -1.1, 8.6, 7.5, 1.4, 3.6, 0.2, -0.6, -1.3, -1.1, 0.4))
+    val res = rounds.map { ms -> decideRound(ms.map { RoundAnswer(1.0, it / 1000, 0.045) })!! }
+    val oldKept = rounds.map { ms -> val f = iqrFences(ms.map { it / 1000 }, minHalf = 0.0)!!; ms.count { it / 1000 >= f.first && it / 1000 <= f.second } }
+    check(oldKept.all { it <= 6 }, "logged rounds: [Q1, Q3] alone keeps 5-6 of 11 (phone kept 5; the log rounds to 0.1 ms, making a tie): $oldKept")
+    check(res.all { it.method == "intersection" && it.used == 9 && it.fate[2] == NtpFate.REJECTED_BY_IQR && it.fate[3] == NtpFate.REJECTED_BY_IQR },
+        "logged rounds: 9 of 11 kept, every server within a few ms of the cluster; USNO (+7.5 to +11.5 ms) still out: ${res.map { it.used }}")
+    // A true outlier 40 ms off a tight cluster is still rejected (bounds wide enough that intersection keeps it).
+    val t = decideRound(listOf(0.0, 0.001, -0.001, 0.002, -0.002, 0.0005, 0.04).map { RoundAnswer(1.0, it, 0.05) })!!
+    check(t.agreeing == 7 && t.fate[6] == NtpFate.REJECTED_BY_IQR && t.used == 6, "a server 40 ms off a 4 ms cluster is still rejected by IQR")
+    // A wide spread: the minimum width changes nothing.
+    val wide = listOf(0.0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07)
+    val fw = iqrFences(wide)!!; val f0 = iqrFences(wide, minHalf = 0.0)!!
+    check(fw == f0 && abs(fw.first - 0.0175) < 1e-12 && abs(fw.second - 0.0525) < 1e-12, "wide spread: fences unchanged [Q1, Q3] = [17.5, 52.5] ms")
+}
+
+fun testStampGuard() {
+    println("GPS stamp guard (BL-001)")
+    val ms = 1_000_000L
+    val g = StampGuard()
+    var v = StampGuard.Verdict.OK
+    for (i in 0 until 10) { val d = 613 * ms + (i % 3) * 4 * ms; v = g.check(d); if (v == StampGuard.Verdict.OK) g.accepted(d) }
+    check(v == StampGuard.Verdict.OK && g.band != null && abs(g.band!! - 617 * ms) <= 4 * ms, "steady 613-621 ms builds a band near 617 ms")
+    check(g.check(700 * ms) == StampGuard.Verdict.OUT && g.check(614 * ms) == StampGuard.Verdict.OK && g.triggers == 0, "one late report is skipped, no trigger")
+    check(g.check(1333 * ms) == StampGuard.Verdict.OUT && g.check(1334 * ms) == StampGuard.Verdict.OUT && g.check(1332 * ms) == StampGuard.Verdict.STEP,
+        "a +720 ms step triggers on the third report in a row")
+    check(g.check(1333 * ms) == StampGuard.Verdict.HOLDING && g.holding, "holds while still out of band")
+    check(g.check(615 * ms) == StampGuard.Verdict.RECOVERED && !g.holding, "back in band: recovered")
+    check(g.check(-107 * ms) == StampGuard.Verdict.NEGATIVE && g.triggers == 2, "the 3 Dec -107 ms stamp (before arrival) triggers at once")
+    check(g.check(-106 * ms) == StampGuard.Verdict.HOLDING, "and holds")
+    check(g.check(612 * ms) == StampGuard.Verdict.RECOVERED, "recovers in band")
+    // Scattered out-of-band reports that disagree with each other are jitter, not a step.
+    check(listOf(700, 800, 900, 1000).map { g.check(it * ms) }.none { it == StampGuard.Verdict.STEP }, "inconsistent late reports never trigger")
+    val fresh = StampGuard()
+    check(fresh.check(-107 * ms) == StampGuard.Verdict.NEGATIVE, "with no band yet, a negative stamp still triggers")
+    check(fresh.check(-50 * ms) == StampGuard.Verdict.HOLDING && fresh.check(-5 * ms) == StampGuard.Verdict.RECOVERED, "no band: recovers once the stamp is not before arrival")
+    val silverish = StampGuard()
+    for (i in 0 until 10) { silverish.check(0L); silverish.accepted(0L) }
+    check(silverish.check(5 * ms) == StampGuard.Verdict.OK && silverish.triggers == 0, "a ~0 ms band (fast delivery) passes small jitter")
+    // 5 Dec balcony: stamp jitter (252-432 ms vs a ~250 ms band) with UTC-boot steady on the fit must not restart or hold.
+    val bal = StampGuard()
+    for (i in 0 until 10) { val d = (240 + (i % 3) * 10) * ms; bal.check(d, 50_000L); bal.accepted(d) }
+    val jv = listOf(400, 410, 405, 420).map { bal.check(it * ms, 100_000L).also { v -> if (v == StampGuard.Verdict.JITTER) bal.accepted(it * ms) } }
+    check(jv == listOf(StampGuard.Verdict.OUT, StampGuard.Verdict.OUT, StampGuard.Verdict.JITTER, StampGuard.Verdict.JITTER) && bal.triggers == 0 && !bal.holding,
+        "jitter-only excursion with a steady fit: logged as jitter, no step, no hold")
+    for (k in 0 until 10) { bal.check(410 * ms, 100_000L).also { v -> if (v == StampGuard.Verdict.OK || v == StampGuard.Verdict.JITTER) bal.accepted(410 * ms) } }
+    check(bal.triggers == 0 && bal.band != null && abs(bal.band!! - 410 * ms) <= 15 * ms, "the band follows a lasting jitter shift (no restart)")
+    val conf = StampGuard()
+    for (i in 0 until 10) { conf.check(250 * ms, 0L); conf.accepted(250 * ms) }
+    check(listOf(400, 401, 402).map { conf.check(it * ms, 2_000_000L) }.last() == StampGuard.Verdict.STEP && conf.triggers == 1,
+        "the same excursion with UTC-boot 2 ms off the fit is a confirmed step")
+    val big = StampGuard()
+    for (i in 0 until 10) { big.check(613 * ms, 0L); big.accepted(613 * ms) }
+    check(listOf(1333, 1334, 1332).map { big.check(it * ms, 0L) }.last() == StampGuard.Verdict.STEP,
+        "the 3 Dec +720 ms step triggers even when the fit agrees (beyond the 300 ms margin)")
+    check(big.check(-107 * ms, 0L) == StampGuard.Verdict.HOLDING && StampGuard().check(-107 * ms, 0L) == StampGuard.Verdict.NEGATIVE,
+        "a -107 ms stamp is negative whatever the fit says")
+}
+
+fun testRttCap() {
+    println("NTP round-trip cap")
+    val cap = 250_000_000L
+    val r = capByRtt(listOf(30L, 446L, 120L, 637L).map { it * 1_000_000L }, cap) { it }
+    check(r.kept == listOf(30_000_000L, 120_000_000L) && r.ignored.size == 2 && !r.fellBack, "answers over 250 ms are ignored")
+    val all = capByRtt(listOf(446L, 300L, 637L).map { it * 1_000_000L }, cap) { it }
+    check(all.kept == listOf(300_000_000L) && all.fellBack && all.ignored.size == 2, "all over the cap: the lowest round trip stands in")
+    check(capByRtt(emptyList<Long>(), cap) { it }.kept.isEmpty(), "no answers: nothing kept")
+}
+
+fun testNtpRank() {
+    println("NTP survey ranking and prior (BL-112)")
+    val ms = 1_000_000L
+    val probes = listOf(HostProbe("far", true, 1, 240 * ms), HostProbe("dead", false, 0, -1), HostProbe("s2", true, 2, 10 * ms),
+        HostProbe("near", true, 1, 20 * ms), HostProbe("mid", true, 1, 90 * ms))
+    check(rankSurvey(probes) == listOf("near", "mid", "far"), "ranked by measured RTT, lowest first")
+    check("dead" !in rankSurvey(probes) && "s2" !in rankSurvey(probes), "no-answer and stratum 2 hosts are dropped")
+    val many = (0 until 24).map { HostProbe("h$it", true, 1, (100 - it) * ms) }
+    val keep = rankSurvey(many)
+    check(keep.size == SURVEY_KEEP && keep.first() == "h23" && keep.last() == "h12", "nearest 12 of 24 kept")
+    val london = 51.5 to -0.1
+    val d = greatCircleKm(51.5, -0.1, 40.7, -74.0)
+    check(abs(d - 5570) < 30, "great-circle London-New York about 5570 km: ${d.toInt()}")
+    val tz = NtpServers.candidates("America/New_York", "US")
+    check(tz.size == 24 && tz.first() == "time-a-b.nist.gov", "time-zone order: 24 hosts, NA first")
+    check(NtpServers.COORDS.keys == tz.toSet(), "every shortlisted host has coordinates")
+    check(NtpServers.prior(null) == NtpServers.candidates(), "no location: time-zone order unchanged")
+    val fromLondon = priorOrder(tz, NtpServers.COORDS, london)
+    check(fromLondon.take(2).toSet() == setOf("ntp1.npl.co.uk", "ntp2.npl.co.uk") && fromLondon.last() == "ntp.shoa.cl",
+        "London: NPL first, a far host last (${fromLondon.last()})")
+    val fromSantiago = priorOrder(tz, NtpServers.COORDS, -33.4 to -70.6)
+    check(fromSantiago.first() == "ntp.shoa.cl" && fromSantiago.drop(1).take(3).all { it.endsWith("ntp.br") }, "Santiago: SHOA first, then Brazil")
+    check(priorOrder(listOf("x", "ntp.nict.jp", "y"), NtpServers.COORDS, 35.0 to 139.0) == listOf("ntp.nict.jp", "x", "y"), "hosts without coordinates follow in time-zone order")
+    val h = 3_600_000L
+    check(surveyDue(0, null, 0, false), "first round: survey")
+    check(!surveyDue(59 * 60_000L, 0, 12, false) && surveyDue(h, 0, 12, false), "a good survey is redone after 60 min, not before")
+    check(!surveyDue(30 * 60_000L, 0, 12, true), "a network change never beats the hourly cap")
+    check(!surveyDue(4 * 60_000L, 0, 2, false) && surveyDue(5 * 60_000L, 0, 2, false), "a thin survey (< 4 usable) is retried after 5 min")
+    check(surveyDue(0, 1000, 12, false), "wall clock went back: survey due")
+    check(probesCsv(listOf(HostProbe("a", true, 1, 23_450_000L), HostProbe("b", false, 0, -1))) == "a:1:1:23.4;b:0:0:" ||
+        probesCsv(listOf(HostProbe("a", true, 1, 23_450_000L), HostProbe("b", false, 0, -1))) == "a:1:1:23.5;b:0:0:", "ntp.csv host column")
 }
 
 fun main() {
@@ -915,6 +1088,6 @@ fun main() {
     testTickPattern()
     testSoloGate()
     testNym()
-    testNtp(); testNtpRound(); testGps(); testGpsWeighting(); testGpsEstimate(); testNtpFit(); testPlayout(); testTickTiming(); testChannel(); testChannelSwitch(); testEvents(); testClockCheck(); testLibraryNow(); testNotOnAir(); testBeats(); testBeatGrid(); testNudge()
+    testNtp(); testNtpRound(); testIqrMinWidth(); testGps(); testStampGuard(); testRttCap(); testNtpRank(); testGpsWeighting(); testGpsEstimate(); testNtpFit(); testPlayout(); testTickTiming(); testChannel(); testChannelSwitch(); testWoofer(); testEvents(); testClockCheck(); testLibraryNow(); testNotOnAir(); testBeats(); testBeatGrid(); testNudge()
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
 }

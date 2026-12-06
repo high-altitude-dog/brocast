@@ -78,6 +78,12 @@ class MainActivity : ComponentActivity(), BenchActions {
         super.onNewIntent(intent)
         org.beachsync.proto.ui.PassLink.parse(intent.dataString)?.let { incomingPass = it }
         takeVisRequest(intent)
+        takeTestFeatures(intent)
+    }
+
+    // Test features from adb, release builds too (for the measure scripts): am start -n org.beachsync.proto/.MainActivity --ez testFeatures true|false
+    private fun takeTestFeatures(i: Intent?) {
+        if (i?.hasExtra("testFeatures") == true) org.beachsync.proto.ui.TestFeatures.set(this, i.getBooleanExtra("testFeatures", false))
     }
 
     /** Asked only from Now playing's card or Calibration's row, once Bluetooth headphones are connected, because their name is the only reason the app wants this. */
@@ -209,7 +215,9 @@ class MainActivity : ComponentActivity(), BenchActions {
                 page = when (page) { Page.LOG, Page.NUDGE -> from; Page.EARCUP -> Page.CALIBRATION; Page.ADVANCED, Page.DATALOG -> Page.DATA; Page.SYNC_LINE -> Page.SYNC; Page.DATA, Page.IDENTITY, Page.CARD_SETUP, Page.NEWS -> Page.SETTINGS; Page.CARD -> Page.CARD_SETUP; Page.PASS_GIVE -> passFrom; Page.KEPT -> keptFrom; Page.WHERE -> whereFrom; Page.WHERE_PICK -> Page.SETTINGS; Page.VIS -> Page.BENCH; Page.ARTIST -> if (artistFrom == Page.KEPT) Page.KEPT else home; else -> home }
             }
             when (page) {
-                Page.NOW -> NowPlaying(state, this, { logLane = null; from = Page.NOW; page = Page.LOG }, { from = Page.NOW; page = Page.NUDGE }, { page = Page.BENCH }, { page = Page.SETTINGS }, { page = Page.SIGNALS }, { page = Page.CALIBRATION }, { page = Page.SATELLITES }, { page = Page.STEREO }, { page = Page.ARTIST }, { page = Page.SWARM }, { page = Page.BUFFER }, { keptFrom = Page.NOW; page = Page.KEPT }, { id -> whereId = id; whereFrom = Page.NOW; page = Page.WHERE }, openFind = { page = Page.FIND }, openVisual = { visFromSeam = true; page = Page.VIS }) { page = Page.SET_LIST }
+                // Hand-off 84: the new Home by default; Settings › Screen › New home screen off brings back the previous one.
+                Page.NOW -> if (org.beachsync.proto.ui.ScreenPrefs.newHome) org.beachsync.proto.ui.HomeV2(state, this, { logLane = null; from = Page.NOW; page = Page.LOG }, { from = Page.NOW; page = Page.NUDGE }, { page = Page.BENCH }, { page = Page.SETTINGS }, { page = Page.SIGNALS }, { page = Page.CALIBRATION }, { page = Page.SATELLITES }, { page = Page.STEREO }, { page = Page.ARTIST }, { page = Page.SWARM }, { page = Page.BUFFER }, { keptFrom = Page.NOW; page = Page.KEPT }, { id -> whereId = id; whereFrom = Page.NOW; page = Page.WHERE }, openFind = { page = Page.FIND }, openVisual = { visFromSeam = true; page = Page.VIS }) { page = Page.SET_LIST }
+                    else NowPlaying(state, this, { logLane = null; from = Page.NOW; page = Page.LOG }, { from = Page.NOW; page = Page.NUDGE }, { page = Page.BENCH }, { page = Page.SETTINGS }, { page = Page.SIGNALS }, { page = Page.CALIBRATION }, { page = Page.SATELLITES }, { page = Page.STEREO }, { page = Page.ARTIST }, { page = Page.SWARM }, { page = Page.BUFFER }, { keptFrom = Page.NOW; page = Page.KEPT }, { id -> whereId = id; whereFrom = Page.NOW; page = Page.WHERE }, openFind = { page = Page.FIND }, openVisual = { visFromSeam = true; page = Page.VIS }) { page = Page.SET_LIST }
                 Page.KEPT -> KeptScreen(state, { page = keptFrom }, { id -> artistFrom = Page.KEPT; artistItem = id; page = Page.ARTIST }, { id -> passGive = id; passFrom = Page.KEPT; page = Page.PASS_GIVE }) {
                     org.beachsync.proto.ui.scanPassCode(this) { link -> if (link != null) incomingPass = link else android.widget.Toast.makeText(this, "That isn't a Brocast code", android.widget.Toast.LENGTH_SHORT).show() }
                 }
@@ -295,7 +303,7 @@ class MainActivity : ComponentActivity(), BenchActions {
             policy = state.policy,
             pitchHz = state.pitch.toDoubleOrNull() ?: 2000.0,
             lagMs = listenLag ?: state.lag.toDoubleOrNull() ?: 0.0,
-            channel = if (currentOutput(this).kind == OutputKind.HEADPHONES) Renderer.BOTH else state.channel,   // headphones give each ear its own side
+            channel = playedChannel(state.channel),   // headphones give each ear its own side; Woofer needs an external output
             nudgeMode = state.nudgeMode,
             nudgePeriodS = state.nudgePeriodS,
             // Only measure/quicktest.py sets this, for the launch it starts. It isn't saved, so a run from the screen never gets it.
@@ -306,6 +314,7 @@ class MainActivity : ComponentActivity(), BenchActions {
             library = fromLibrary,
             lagSource = if (listenLag != null) state.lagSource else "typed",
             lagPlusMinusMs = if (listenLag != null) output().let { savedCalibration(it) ?: tableCalibration(it) }.plusMinusMs else Double.NaN,
+            woofer = state.woofer,
         )
         listenLag = null
         stopIdle()   // the run brings its own time sources; the fits they inherit carry on
@@ -346,11 +355,31 @@ class MainActivity : ComponentActivity(), BenchActions {
         if (show) setShowCountry(true)
     }
 
-    /** Left, Right or Both, also while playing. Headphones always get Both. */
+    /** Left, Right, Both or Woofer, also while playing. Headphones always get Both for Left and Right. */
     override fun setChannel(channel: Int) {
         state.channel = channel
         save()
-        session?.setChannel(if (currentOutput(this).kind == OutputKind.HEADPHONES) Renderer.BOTH else channel)
+        session?.setChannel(playedChannel(channel))
+    }
+
+    /**
+     * What the Renderer plays for [channel] on the output in use (hand-off 78): Left and Right stay locked to Both on headphones (a wired
+     * output counts, since Android can't tell headphones from a cable to a speaker); Woofer needs a wired or Bluetooth output.
+     */
+    private fun playedChannel(channel: Int): Int {
+        val out = currentOutput(this)
+        return when {
+            channel == Renderer.WOOFER -> if (out.external) channel else Renderer.BOTH
+            out.kind == OutputKind.HEADPHONES -> Renderer.BOTH
+            else -> channel
+        }
+    }
+
+    /** The Woofer's crossover, level and polarity: saved, and sent to a run as one snapshot. */
+    override fun setWoofer(p: WooferParams) {
+        state.woofer = p
+        prefs.edit().putInt(KEY_WOOFER_HZ, p.crossoverHz).putInt(KEY_WOOFER_DB, p.levelDb).putBoolean(KEY_WOOFER_FLIP, p.flip).apply()
+        session?.setWoofer(p)
     }
 
     override fun setLocalTime(on: Boolean) {
@@ -512,6 +541,7 @@ class MainActivity : ComponentActivity(), BenchActions {
     private fun hasLocation() = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     private fun load() {
+        takeTestFeatures(intent)
         state.url = prefs.getString(KEY_URL, "http://192.168.1.10:8080") ?: ""
         // A station's key fetches the library over the Pears mesh instead of from the server. adb: am start ... --es station <64 hex digits>, or "-" for the server.
         state.stationKey = intent?.getStringExtra("station")?.let { if (it == "-") "" else it } ?: prefs.getString(KEY_STATION, "") ?: ""
@@ -522,6 +552,11 @@ class MainActivity : ComponentActivity(), BenchActions {
         state.stream = prefs.getBoolean(KEY_STREAM, false)
         state.policy = when (prefs.getString(KEY_POLICY, "AUTO")) { "GPS" -> Policy.GPS_ONLY; "NTP" -> Policy.NTP_ONLY; else -> Policy.AUTO }
         state.channel = Renderer.BOTH   // Stereo at every app start (hand-off 18); a change lasts until the app restarts
+        state.woofer = WooferParams(
+            prefs.getInt(KEY_WOOFER_HZ, 120).let { hz -> if (hz in WooferParams.CROSSOVERS) hz else 120 },
+            prefs.getInt(KEY_WOOFER_DB, 0).coerceIn(WooferParams.MIN_DB, WooferParams.MAX_DB),
+            prefs.getBoolean(KEY_WOOFER_FLIP, false),
+        )   // the Woofer's settings persist (hand-off 78); the channel doesn't
         state.pitch = prefs.getString(KEY_PITCH, "2000") ?: "2000"
         state.lag = prefs.getString(KEY_LAG, "0") ?: "0"
         state.satellites = prefs.getBoolean(KEY_SATELLITES, true)
@@ -557,7 +592,7 @@ class MainActivity : ComponentActivity(), BenchActions {
             .putString(KEY_POLICY, when (state.policy) { Policy.GPS_ONLY -> "GPS"; Policy.NTP_ONLY -> "NTP"; Policy.AUTO -> "AUTO" })
             .putString(KEY_PITCH, state.pitch)
             .putString(KEY_LAG, state.lag)
-            .putString(KEY_CHANNEL, when (state.channel) { Renderer.LEFT -> "LEFT"; Renderer.RIGHT -> "RIGHT"; else -> "BOTH" })
+            .putString(KEY_CHANNEL, when (state.channel) { Renderer.LEFT -> "LEFT"; Renderer.RIGHT -> "RIGHT"; Renderer.WOOFER -> "WOOFER"; else -> "BOTH" })
             .apply()
         if (state.library != null) applyStation()
     }
@@ -587,6 +622,9 @@ class MainActivity : ComponentActivity(), BenchActions {
         private const val KEY_PITCH = "pitch"
         private const val KEY_LAG = "lag"
         private const val KEY_CHANNEL = "channel"
+        private const val KEY_WOOFER_HZ = "wooferHz"
+        private const val KEY_WOOFER_DB = "wooferDb"
+        private const val KEY_WOOFER_FLIP = "wooferFlip"
         private const val KEY_SATELLITES = "satellites"
         private const val KEY_LOCAL_TIME = "localTime"
         private const val KEY_COUNTED = "counted"

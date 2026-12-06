@@ -85,7 +85,7 @@ private const val LIMIT_NS = 5_000_000.0    // 5 ms, from the badge rules in des
 
 /** A tick just after each flowtime second begins, so the digits change on time without updating more than once a second. */
 @Composable
-private fun rememberSecondTick(): State<Long> = produceState(Session.nowBoot()) {
+internal fun rememberSecondTick(): State<Long> = produceState(Session.nowBoot()) {
     while (true) {
         val fit = FlowTime.fit()
         val leftNs = if (fit != null) SECOND_NS - Math.floorMod(fit.utcAt(Session.nowBoot()), SECOND_NS) else SECOND_NS
@@ -129,7 +129,7 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
             .padding(top = Tokens.Space.screenPaddingTop.dp, start = Tokens.Space.screenPaddingSide.dp, end = Tokens.Space.screenPaddingSide.dp, bottom = Tokens.Space.screenPaddingBottom.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Masthead(s, openBench, openSwarm, openSettings, openSignals, openCalibration, openFind, chat = { KeetChatChip(keet, privacy = !state.counted) }) { shareOpen = true }
+        Masthead(s, openBench, openSwarm, openSettings, openSignals, openCalibration, openFind) { shareOpen = true }
         val mesh = org.beachsync.proto.PearsEngine.view
         mesh?.moments?.takeIf { !it.firstMusicDone }?.let { FirstListenCard(it, openSwarm) }
         // Station away (hand-off 69): the header says where the music comes from; cyan, not a warning.
@@ -200,7 +200,7 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
         SyncCard(s, boot, lagUncNs, out.kind.label.lowercase(), out.external, openSignals)
         // Flowtime realignment (was the Stream gap row) lives in Settings › Time now (user, 29 Nov); the slim bar above BAR · BEAT · BPM shows one in progress.
         mesh?.let { MeshCard(it, openSwarm, lib?.editions?.lastOrNull()?.let { e -> (e.startNs / 1_000_000L) + e.totalSeconds * 1000L }) }
-        mesh?.let { ReactionTray(it, state.library) }
+        mesh?.let { ReactionTray(it, state.library, chat = { KeetChatChip(keet, privacy = !state.counted) }) }
         Row(Modifier.fillMaxWidth().height(IntrinsicTile), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val gpsNow = s?.gps ?: state.idleGps
             val gold = when (gpsNow?.gold) { true -> "Gold · "; false -> "Silver · "; null -> "" }
@@ -241,7 +241,7 @@ private val IntrinsicTile = 84.dp
 
 /** In the beta everything is kept, so this shows that and can't be turned off. Tapping it opens Kept (hand-off 64). */
 @Composable
-private fun KeptBadge(open: () -> Unit) {
+internal fun KeptBadge(open: () -> Unit) {
     val shape = RoundedCornerShape(Tokens.Radius.pill.dp)
     Row(
         Modifier.height(Tokens.Space.touchTarget.dp).clickable(role = Role.Button, onClick = open).padding(vertical = 9.dp).border(Tokens.Stroke.card.dp, Ink.border, shape).padding(horizontal = 9.dp)
@@ -260,7 +260,7 @@ private fun KeptBadge(open: () -> Unit) {
 
 /** A 52 px round button: Stop (a white square, outlined) while playing, Play (a dark triangle on accent) when stopped. */
 @Composable
-private fun PlayStopButton(playing: Boolean, disabled: Boolean, onClick: () -> Unit) {
+internal fun PlayStopButton(playing: Boolean, disabled: Boolean, onClick: () -> Unit) {
     // While the set due now is still downloading, Play is dimmed and does nothing.
     val mod = Modifier.size(52.dp).alpha(if (disabled) 0.45f else 1f).then(if (disabled) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)).semantics { contentDescription = if (playing) "Stop" else if (disabled) "Play, not yet: the set due now is downloading" else "Play" }
     // Station colour (hand-off 55): Stop is a station-colour ring with a faint fill and a station-colour square.
@@ -274,7 +274,7 @@ private fun PlayStopButton(playing: Boolean, disabled: Boolean, onClick: () -> U
 
 /** Holding the station name opens the test bench: the developer way in, with nothing on screen for listeners to trip over. */
 @Composable
-private fun Masthead(s: Session?, openBench: () -> Unit, openSwarm: () -> Unit, openSettings: () -> Unit, openSignals: () -> Unit, openCalibration: () -> Unit, openFind: () -> Unit = {}, chat: @Composable () -> Unit = {}, openShare: () -> Unit = {}) {
+private fun Masthead(s: Session?, openBench: () -> Unit, openSwarm: () -> Unit, openSettings: () -> Unit, openSignals: () -> Unit, openCalibration: () -> Unit, openFind: () -> Unit = {}, openShare: () -> Unit = {}) {
     // Live from the Pears engine when a station key is set; demo values otherwise.
     val live = org.beachsync.proto.PearsEngine.view
     val nym = live?.nym?.ifEmpty { null } ?: DemoMesh.NYM
@@ -291,7 +291,7 @@ private fun Masthead(s: Session?, openBench: () -> Unit, openSwarm: () -> Unit, 
                 Spacer(Modifier.weight(1f))
                 FindButton(openFind)
             }
-            // The station line: the names, and the Chat chip right-aligned when the station's catalog has a Keet room (handoff-75 §2).
+            // The station line: the names. The Chat chip moved to the React tile (hand-off 77).
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(
                 Modifier.weight(1f).pointerInput(Unit) { detectTapGestures(onLongPress = { openBench() }, onTap = { openSwarm() }) }.semantics { contentDescription = "$nym, $listening. Tap for the swarm; hold to open the test bench." },
@@ -299,7 +299,6 @@ private fun Masthead(s: Session?, openBench: () -> Unit, openSwarm: () -> Unit, 
             ) {
                 NymLine(nym, "● $listening" + if (live == null) " · demo" else "")
             }
-            chat()
             }
         }
     }
@@ -314,10 +313,10 @@ private fun NymLine(nym: String, listening: String) {
     }
 }
 
-private enum class HeaderIcon(val label: String) { TIME("Time signals"), CALIBRATION("Calibration"), ARCHIVE("Archive, not available yet"), SETTINGS("Settings") }
+internal enum class HeaderIcon(val label: String) { TIME("Time signals"), CALIBRATION("Calibration"), ARCHIVE("Archive, not available yet"), SETTINGS("Settings") }
 
 @Composable
-private fun IconBox(icon: HeaderIcon, onClick: (() -> Unit)?) {
+internal fun IconBox(icon: HeaderIcon, onClick: (() -> Unit)?) {
     Canvas(
         Modifier.size(Tokens.Space.touchTarget.dp).alpha(if (onClick != null) 1f else 0.45f).border(Tokens.Stroke.card.dp, Ink.border, RoundedCornerShape(Tokens.Radius.control.dp))
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier).padding(12.dp)
@@ -475,7 +474,7 @@ private fun SyncBadge(s: Session?, boot: Long, lagUncNs: Double, downloadPct: In
  * against the Brocast clock; the bar shows which part of the error is largest. Screenlag belongs with the light show, later.
  */
 @Composable
-private fun SyncCard(s: Session?, boot: Long, lagUncNs: Double, outputWord: String, outputExternal: Boolean, open: () -> Unit) {
+internal fun SyncCard(s: Session?, boot: Long, lagUncNs: Double, outputWord: String, outputExternal: Boolean, open: () -> Unit) {
     val flow = FlowTime.fit()?.errAt(boot) ?: Double.NaN
     val half = if (flow.isNaN()) Double.NaN else sqrt(flow * flow + lagUncNs * lagUncNs)
     val total = s?.syncErrorNs(boot, lagUncNs) ?: half
