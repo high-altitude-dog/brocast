@@ -4,6 +4,8 @@
 
 Brocast is an Android app that plays the same music at the same instant on every phone. All phones follow a shared clock, called flowtime, taken from GPS satellites or from NTP. Use it as a 24-hour radio or as a silent disco with no limit on size or distance. The first channel is electronic dance music sets.
 
+**Product backlog: what's built, what's next.** See [BACKLOG.md](BACKLOG.md), a read-only list of every planned item, sorted by how soon it can ship.
+
 Brocast needs no Google Play services. It works on de-Googled phones.
 
 <table>
