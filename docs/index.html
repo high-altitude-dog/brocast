@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brocast tour</title>
+<meta name="description" content="An interactive tour of Brocast: every phone plays the same beat at the same instant.">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<style>
+:root{--bg:#0A0C0F;--card:#12161B;--line:#222932;--t1:#ECEFF2;--t2:#C4CBD2;--t3:#8B95A1;--t4:#4A5562;--accent:#C8FF4D;--cyan:#5CE1FF;
+--sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--t1);font-family:var(--sans)}
+a{color:var(--accent)}
+header{position:sticky;top:0;z-index:5;background:rgba(10,12,15,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.bar{max-width:1180px;margin:0 auto;padding:12px max(16px,env(safe-area-inset-left)) 0 max(16px,env(safe-area-inset-right));display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--t1);font-weight:700;font-size:18px}
+.brand img{width:32px;height:32px}
+.tag{color:var(--t3);font-size:13px}
+.gh{margin-left:auto;font-size:13px;color:var(--t2);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:6px 12px}
+nav{position:relative;max-width:1180px;margin:0 auto;padding:10px 16px 0;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+nav::-webkit-scrollbar{display:none}
+nav a{flex:none;text-decoration:none;color:var(--t3);font-size:14px;padding:10px 12px;border-bottom:2px solid transparent;white-space:nowrap}
+nav a[aria-selected=true]{color:var(--t1);border-color:var(--accent)}
+nav a:focus-visible,button:focus-visible,.thumbs button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+main{max-width:1180px;margin:0 auto;padding:20px 16px 40px}
+.intro{color:var(--t2);font-size:15px;line-height:1.55;max-width:70ch;margin:0 0 18px}
+.stage{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px}
+.arrow{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--t1);font-size:20px;cursor:pointer}
+.arrow:hover{border-color:var(--t3)}
+.view{min-width:0;display:flex;justify-content:center;align-items:flex-start;touch-action:pan-y}
+.phone{width:min(340px,80vw,calc(68vh * .462));border-radius:44px;padding:10px;background:#1A1F26;border:2px solid #2A323C;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.phone img{display:block;width:100%;border-radius:34px;aspect-ratio:390/844;object-fit:cover;object-position:top;background:var(--bg)}
+.wide img{display:block;max-width:100%;max-height:72vh;border-radius:14px;border:1px solid var(--line)}
+.under{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:16px auto 0;max-width:820px}
+.cap{font-size:15px;color:var(--t2);line-height:1.45;min-height:2.9em}
+.count{font-family:var(--mono);font-size:12px;color:var(--t3);white-space:nowrap}
+.play{flex:none;border:1px solid var(--line);background:var(--card);color:var(--t1);border-radius:999px;padding:8px 14px;font-size:13px;cursor:pointer}
+.play[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.thumbs{position:relative;display:flex;gap:8px;overflow-x:auto;padding:14px 2px 6px;margin-top:8px;scroll-snap-type:x mandatory}
+.thumbs button{flex:none;width:64px;height:110px;padding:0;border:2px solid transparent;border-radius:10px;overflow:hidden;background:var(--card);cursor:pointer;scroll-snap-align:center;opacity:.6}
+.thumbs button.wide{width:150px}
+.thumbs button[aria-current=true]{border-color:var(--accent);opacity:1}
+.thumbs img{width:100%;height:100%;object-fit:cover;object-position:top}
+.how{display:grid;gap:16px;margin:0 0 24px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.how div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;font-size:14px;color:var(--t2);line-height:1.5}
+.how b{display:block;color:var(--t1);margin-bottom:4px}
+pre{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;overflow-x:auto;font-family:var(--mono);font-size:12.5px;color:var(--t2);line-height:1.5}
+footer{border-top:1px solid var(--line);color:var(--t3);font-size:12px;text-align:center;padding:16px}
+@media (max-width:640px){.tag{display:none}.gh{padding:5px 10px}.stage{grid-template-columns:1fr}.arrow{display:none}.view{min-height:auto}}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <a class="brand" href="#/overview/1"><img src="logo.svg" alt="">Brocast</a>
+    <span class="tag">Every phone, the same beat, the same instant.</span>
+    <a class="gh" href="https://github.com/high-altitude-dog/brocast">GitHub ›</a>
+  </div>
+  <nav id="tabs" role="tablist" aria-label="Tour sections"></nav>
+</header>
+<main>
+  <p class="intro" id="intro"></p>
+  <div id="howbox"></div>
+  <div class="stage">
+    <button class="arrow" id="prev" aria-label="Previous screen">‹</button>
+    <div class="view" id="view" aria-live="polite"></div>
+    <button class="arrow" id="next" aria-label="Next screen">›</button>
+  </div>
+  <div class="under"><span class="cap" id="cap"></span><span class="count" id="count"></span><button class="play" id="play" aria-pressed="false">▶ Play</button></div>
+  <div class="thumbs" id="thumbs"></div>
+</main>
+<footer>Brocast is open source (MIT) and non-commercial. Screens are design mock-ups.</footer>
+<script>
+const DATA = {"tabs": [{"id": "overview", "name": "Overview", "slides": [{"img": "tour/HomeRedesign.webp", "cap": "Home: local time, the live sky, Enter the set and a glance at the mesh, all before you scroll.", "phone": true}, {"img": "tour/Swarm.webp", "cap": "Swarm: music passing between listeners.", "phone": true}, {"img": "tour/HomeTimeSky.webp", "cap": "Time and sky: local time first, with the satellites live even when internet time is in charge.", "phone": true}, {"img": "tour/QuickStation.webp", "cap": "Start a station: from MP3 or Opus files to on air in four taps.", "phone": false}, {"img": "tour/ChannelPicto.webp", "cap": "Hold the channel chip for 2 s: Left, Right, Stereo or Woofer.", "phone": true}, {"img": "tour/WebV3Desktop.webp", "cap": "Web player on a laptop: no install needed.", "phone": false}, {"img": "tour/MeshCard.webp", "cap": "Mesh card: who you're connected to and which phone sent the block you're hearing.", "phone": true}, {"img": "tour/ReactEmoji.webp", "cap": "Bolt and Arooo, two reactions drawn for Brocast.", "phone": true}]}, {"id": "listen", "name": "Listen", "slides": [{"img": "tour/HomeRedesign.webp", "cap": "Home: local time, the live sky, Enter the set and a glance at the mesh, all before you scroll.", "phone": true}, {"img": "tour/Main.webp", "cap": "Now playing: the shared clock and the player.", "phone": true}, {"img": "tour/LiveDock.webp", "cap": "Enter the set: the phone comes in on the next bar line, so it never starts mid-beat.", "phone": true}, {"img": "tour/NowPlayingMinimal.webp", "cap": "Minimal screen level: just the time and what's playing.", "phone": true}, {"img": "tour/SetList.webp", "cap": "Set list: the same running order for everyone.", "phone": true}, {"img": "tour/Kept.webp", "cap": "Kept: every set stored and verified on the phone, playable offline.", "phone": true}, {"img": "tour/Reactions.webp", "cap": "Silent reactions: they land on the beat for everyone listening.", "phone": true}, {"img": "tour/ReactEmoji.webp", "cap": "Bolt and Arooo, two reactions drawn for Brocast.", "phone": true}, {"img": "tour/BeatsPerBar.webp", "cap": "Beat counter: bar, beat and BPM, from 3 to 7 beats per bar.", "phone": true}, {"img": "tour/LockScreen.webp", "cap": "Lock screen: still in sync with the screen off.", "phone": true}, {"img": "tour/VisualiserDock.webp", "cap": "Visualiser: the set's instruments as a scrolling roll.", "phone": false}]}, {"id": "time", "name": "Time", "slides": [{"img": "tour/HomeTimeSky.webp", "cap": "Time and sky: local time first, with the satellites live even when internet time is in charge.", "phone": true}, {"img": "tour/TimeSignals.webp", "cap": "Time signals: where the clock comes from, and how the sources compare.", "phone": true}, {"img": "tour/TimeSignalsScene.webp", "cap": "Satellites, internet time and holdover, drawn as one picture.", "phone": true}, {"img": "tour/Satellites.webp", "cap": "Satellites: your chip and your sky.", "phone": true}, {"img": "tour/ClockRoundApp.webp", "cap": "How the clock is set: each time server answers with a range; Brocast keeps the overlap.", "phone": true}, {"img": "tour/ClockDiag.webp", "cap": "Clock diagnosis: every clock measured against the one in charge.", "phone": true}, {"img": "tour/SyncView.webp", "cap": "Sync view: how close this phone is to everyone else.", "phone": true}, {"img": "tour/TimeRounds.webp", "cap": "Time rounds: how often the phone checks internet time.", "phone": true}]}, {"id": "mesh", "name": "Mesh", "slides": [{"img": "tour/FindStation.webp", "cap": "Find a station: on the mesh, or by scanning a code.", "phone": true}, {"img": "tour/FindStationScan.webp", "cap": "Scan a station's code and you're in.", "phone": true}, {"img": "tour/Swarm.webp", "cap": "Swarm: music passing between listeners.", "phone": true}, {"img": "tour/SwarmFlags.webp", "cap": "Listeners shown by country, never by name.", "phone": true}, {"img": "tour/MeshCard.webp", "cap": "Mesh card: who you're connected to and which phone sent the block you're hearing.", "phone": true}, {"img": "tour/MeshDetail.webp", "cap": "Mesh details: direct, hole-punched or relayed links.", "phone": true}, {"img": "tour/PassItOn.webp", "cap": "Pass it on: hand a set to the person next to you, no internet needed.", "phone": true}, {"img": "tour/ShareStation.webp", "cap": "Share a station: app link, web link or QR.", "phone": true}, {"img": "tour/QrScanner.webp", "cap": "The in-app QR scanner.", "phone": true}, {"img": "tour/StationAway.webp", "cap": "Station away: keep playing from listeners when the station is offline.", "phone": true}]}, {"id": "host", "name": "Host a station", "slides": [{"img": "tour/QuickStation.webp", "cap": "Start a station: from MP3 or Opus files to on air in four taps.", "phone": false}, {"img": "tour/MakeStationPublish.webp", "cap": "Publish your station.", "phone": true}, {"img": "tour/MyStation.webp", "cap": "Your station, on air.", "phone": true}, {"img": "tour/MakeStationCohost.webp", "cap": "Add a co-host who can publish with you.", "phone": true}, {"img": "tour/BlossomStation.webp", "cap": "Optional HTTPS fallback servers (Blossom) for your station.", "phone": true}, {"img": "tour/StationCostsBlossom.webp", "cap": "Station manager: costs and fallback servers, on a laptop.", "phone": false}, {"img": "tour/LamppostSticker.webp", "cap": "A printable sticker: scan it to join the station.", "phone": false}, {"img": "tour/IdWelcome.webp", "cap": "Your phone makes its own identity. No account, no email.", "phone": true}, {"img": "tour/IdMix.webp", "cap": "Mixing randomness from the phone's sensors into a key.", "phone": true}, {"img": "tour/IdNym.webp", "cap": "Your name: three words made from your key.", "phone": true}, {"img": "tour/IdBackup.webp", "cap": "Back up your key with 24 words.", "phone": true}]}, {"id": "stereo", "name": "Stereo & Woofer", "slides": [{"img": "tour/ChannelPicto.webp", "cap": "Hold the channel chip for 2 s: Left, Right, Stereo or Woofer.", "phone": true}, {"img": "tour/WooferMode.webp", "cap": "Woofer: the phone plays only the bass, for a bass speaker.", "phone": true}, {"img": "tour/StereoPair.webp", "cap": "Stereo pair: no pairing, each phone plays its own channel.", "phone": true}, {"img": "tour/HeadphoneLag.webp", "cap": "Calibration: the delay of your speaker or headphones.", "phone": true}, {"img": "tour/CalEarcup.webp", "cap": "Earcup test: measure headphone delay with the phone's microphone.", "phone": true}, {"img": "tour/Outputs.webp", "cap": "Outputs and headphone names.", "phone": true}]}, {"id": "web", "name": "Web player", "slides": [{"img": "tour/WebV3Desktop.webp", "cap": "Web player on a laptop: no install needed.", "phone": false}, {"img": "tour/WebV3Phone.webp", "cap": "Web player on a phone.", "phone": true}, {"img": "tour/WebFetchDesktop.webp", "cap": "Ahead: what the page has fetched and what's in flight.", "phone": false}, {"img": "tour/WebFetchPhone.webp", "cap": "Ahead on a phone, relay-only state.", "phone": true}]}, {"id": "how", "name": "How it works", "slides": [{"img": "tour/TimeSignalsBeat.webp", "cap": "The clock that keeps everyone in time also keeps the bars.", "phone": true}, {"img": "tour/BlockSources.webp", "cap": "Where each second of music came from.", "phone": true}, {"img": "tour/DataSharing.webp", "cap": "Data and sharing: what leaves the phone, and when.", "phone": true}, {"img": "tour/DiagTestChoose.webp", "cap": "Run a test: check the phone, then measure.", "phone": true}, {"img": "tour/DiagTestRun.webp", "cap": "Test running, a few questions, and the result.", "phone": true}]}]};
+const INTRO = {
+ overview:"Brocast plays the same music at the same instant on every Android phone, using a shared clock from satellites or internet time. Phones pass the music to each other over a peer-to-peer mesh, so a station costs nothing per listener.",
+ listen:"What a listener sees: the player, the set list, reactions that land on the beat, and sets kept on the phone for offline play.",
+ time:"Flowtime, the shared clock: where it comes from (GPS, internet time, holdover, a nearby phone) and how sure it is.",
+ mesh:"Finding a station and passing music between phones: direct, hole-punched or through a relay.",
+ host:"Anyone can start a station from a phone: pick some music, publish, share a code. No account; the phone makes its own key.",
+ stereo:"Old phones as speakers: Left, Right, Stereo or Woofer, with the delay of every speaker measured and corrected.",
+ web:"A web player for people without the app, in sync with the phones.",
+ how:"How the pieces fit together."
+};
+const HOW = `<div class="how">
+<div><b>1 · One clock</b>Every phone works out flowtime from GPS satellites or from a round of internet time servers (keeping the overlap of their answers), and holds it if both drop.</div>
+<div><b>2 · One-second blocks</b>Each set is cut into 1 s Opus blocks, listed in a catalog signed by the station's key. A block plays at its flowtime.</div>
+<div><b>3 · A mesh of listeners</b>Phones find each other on the station's topic (Hyperswarm) and pass blocks on. Every block is checked against the signature.</div>
+<div><b>4 · Each speaker corrected</b>The delay of each speaker or headphone is measured and subtracted, so the sound leaves every device together.</div>
+</div>
+<pre>  station phone ──signs──▶ catalog + 1 s Opus blocks
+        │
+        ▼  Hyperswarm / HyperDHT (direct · hole-punch · relay)
+  listener ◀──▶ listener ◀──▶ listener ◀──▶ web player
+        │            │            │
+        ▼            ▼            ▼
+  flowtime = GPS │ NTP overlap │ holdover   →   play block N at its time,
+                                               minus this speaker's delay</pre>`;
+const tabs=document.getElementById('tabs'),view=document.getElementById('view'),cap=document.getElementById('cap'),count=document.getElementById('count'),
+ thumbs=document.getElementById('thumbs'),intro=document.getElementById('intro'),howbox=document.getElementById('howbox'),playBtn=document.getElementById('play');
+let tab=0,i=0,timer=null;
+DATA.tabs.forEach((t,k)=>{const a=document.createElement('a');a.href=`#/${t.id}/1`;a.textContent=t.name;a.setAttribute('role','tab');a.dataset.k=k;tabs.appendChild(a)});
+function parse(){const m=location.hash.match(/^#\/([a-z]+)\/(\d+)/);let t=0,n=0;if(m){const f=DATA.tabs.findIndex(x=>x.id===m[1]);if(f>=0){t=f;n=Math.max(0,Math.min(DATA.tabs[f].slides.length-1,(+m[2]||1)-1))}}return[t,n]}
+function render(){const T=DATA.tabs[tab],S=T.slides[i];
+ [...tabs.children].forEach((a,k)=>a.setAttribute('aria-selected',k===tab));
+ intro.textContent=INTRO[T.id]||'';howbox.innerHTML=T.id==='how'?HOW:'';
+ view.innerHTML=S.phone?`<div class="phone"><img src="${S.img}" alt="${S.cap.replace(/"/g,'&quot;')}"></div>`:`<div class="wide"><img src="${S.img}" alt="${S.cap.replace(/"/g,'&quot;')}"></div>`;
+ cap.textContent=S.cap;count.textContent=`${i+1} / ${T.slides.length}`;
+ if(thumbs.dataset.tab!=tab){thumbs.dataset.tab=tab;thumbs.innerHTML='';T.slides.forEach((s,k)=>{const b=document.createElement('button');if(!s.phone)b.className='wide';b.setAttribute('aria-label',`Screen ${k+1}: ${s.cap}`);b.innerHTML=`<img src="${s.img}" alt="" loading="lazy">`;b.onclick=()=>go(k);thumbs.appendChild(b)})}
+ [...thumbs.children].forEach((b,k)=>b.setAttribute('aria-current',k===i));
+ const cur=thumbs.children[i];if(cur)thumbs.scrollTo({left:cur.offsetLeft-thumbs.clientWidth/2+cur.offsetWidth/2,behavior:'smooth'});const ta=tabs.children[tab];if(ta)tabs.scrollTo({left:ta.offsetLeft-16,behavior:'smooth'});
+ const nx=T.slides[(i+1)%T.slides.length];new Image().src=nx.img}
+function go(n){const L=DATA.tabs[tab].slides.length;i=(n+L)%L;history.replaceState(null,'',`#/${DATA.tabs[tab].id}/${i+1}`);render()}
+function fromHash(){[tab,i]=parse();render()}
+document.getElementById('prev').onclick=()=>{stop();go(i-1)};document.getElementById('next').onclick=()=>{stop();go(i+1)};
+function stop(){clearInterval(timer);timer=null;playBtn.setAttribute('aria-pressed','false');playBtn.textContent='▶ Play'}
+playBtn.onclick=()=>{if(timer){stop();return}playBtn.setAttribute('aria-pressed','true');playBtn.textContent='❚❚ Pause';timer=setInterval(()=>go(i+1),3000)};
+addEventListener('keydown',e=>{if(e.target.closest('input,textarea'))return;if(e.key==='ArrowLeft'){stop();go(i-1)}else if(e.key==='ArrowRight'){stop();go(i+1)}});
+let sx=null;view.addEventListener('touchstart',e=>{sx=e.touches[0].clientX},{passive:true});
+view.addEventListener('touchend',e=>{if(sx===null)return;const dx=e.changedTouches[0].clientX-sx;sx=null;if(Math.abs(dx)>40){stop();go(i+(dx<0?1:-1))}});
+addEventListener('hashchange',fromHash);fromHash();
+</script>
+</body>
+</html>
