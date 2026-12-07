@@ -8,7 +8,7 @@ Brocast is an Android app that plays the same music at the same instant on every
 
 Brocast needs no Google Play services. It works on de-Googled phones.
 
-https://github.com/user-attachments/assets/e1001f2a-a013-4da0-9e47-c0a19409fdb3
+https://github.com/user-attachments/assets/b560f812-8816-4627-9f61-e0a337631278
 
 
 <table>
