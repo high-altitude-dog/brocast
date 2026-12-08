@@ -12,10 +12,18 @@ A phone-only silent disco and 24-hour radio: Android phones play the same music 
 <a href="#features">Features</a> ·
 <a href="#how-it-works">How it works</a> ·
 <a href="#status">Status</a> ·
-<a href="#tech">Tech</a>
+<a href="#repository">Tech</a>
 </p>
 
 <p align="center"><a href="https://high-altitude-dog.github.io/brocast/"><img src="docs/readme/hero.gif" width="718" alt="Brocast screens cycling: listening, finding a station, the shared clock and sky, reactions, speaker channels, the web player"></a></p>
+
+Brocast is an Android app that plays the same music at the same instant on every phone. All phones follow a shared clock, called flowtime, taken from GPS satellites or from NTP. Use it as a 24-hour radio or as a silent disco with no limit on size or distance. The first channel is electronic dance music sets.
+
+Brocast needs no Google Play services. It works on de-Googled phones.
+
+**Product backlog: what's built, what's next.** See [BACKLOG.md](BACKLOG.md), a read-only list of every planned item, sorted by how soon it can ship.
+
+https://github.com/user-attachments/assets/b560f812-8816-4627-9f61-e0a337631278
 
 <details>
 <summary><b>Background</b></summary>
@@ -59,9 +67,37 @@ A silent disco needs headphones, a transmitter and a crowd in one place. Streami
 - **Honest about accuracy:** the app shows how sure the clock is and where it came from.
 </details>
 
-<a name="how-it-works"></a>
-<details>
-<summary><b>How it works</b></summary>
+## Why Pears
+
+Sets reach phones over the [Pears](https://pears.com) peer-to-peer stack from Holepunch: Hyperswarm and HyperDHT to find peers, Corestore and Hypercore to store and share the files, and bare-kit to run it all on Android.
+
+- **No cost per listener.** Listeners pass sets on to each other, so there is no server bandwidth bill that grows with the audience. Millions of listeners become affordable.
+- **Works on a LAN with no internet.** Phones on the same network find each other and share sets directly.
+- **A signed catalog.** Every block is checked against the station's key, so nobody can inject audio into a station.
+- **No central server to shut down.** Stations are found by key, not by server address. There are no accounts.
+- **Phones keep playing without the station.** Once a phone has the sets, it plays them with no network at all, and listeners can keep passing them on.
+
+## Multi-room audio from old phones
+
+Two or more old Android phones make a synchronised multi-room or stereo system. Plug each phone into a wired speaker (USB-C or 3.5 mm), or pair it with a Bluetooth speaker. The result rivals proprietary systems such as Sonos, at a fraction of the cost.
+
+- **Left, Right or Stereo.** Hold the channel chip on the player to choose. There is no pairing: each phone plays its own channel against flowtime, so the phones stay together without a link between them.
+- **Delay calibration for each device.** Bluetooth and codec latency differ from speaker to speaker. Calibration measures the delay of each output, so every room lines up.
+
+### A labyrinth speaker you can print
+
+A labyrinth (transmission-line) speaker folds a long sound path inside a small box. That gives deep bass from a compact cabinet. You can 3D-print the cabinets and put an old phone behind each one.
+
+<table>
+<tr>
+<td align="center"><img src="docs/images/speakers/maze.jpg" width="400" alt="A blue 3D-printed labyrinth speaker with the side open to show the folded path"></td>
+<td align="center"><img src="docs/images/speakers/maze-speaker-box.jpg" width="400" alt="A grey 3D-printed labyrinth speaker box with the folded path visible beside the driver"></td>
+</tr>
+</table>
+
+[3D-printable labyrinth speaker on MakerWorld](https://makerworld.com/en/models/1021712-labyrinth-speaker#profileId-1003195)
+
+## How it works
 
 ```
   station phone ──signs──▶ catalog + 1 s Opus blocks
@@ -74,66 +110,50 @@ A silent disco needs headphones, a transmitter and a crowd in one place. Streami
                                               minus this speaker's delay
 ```
 
-1. **One clock.** Each phone works out flowtime from GPS satellites, or from a round of internet time servers (keeping the overlap of their answers), and holds it if both drop.
-2. **One-second blocks.** Sets are cut into 1 s Opus blocks listed in a catalog signed by the station's key. Each block plays at its flowtime.
-3. **A mesh of listeners.** Phones find each other on the station's topic and pass blocks on, directly, hole-punched or through a relay.
-4. **Each speaker corrected.** The delay of each speaker or pair of headphones (Bluetooth codecs included) is measured and subtracted, and playback is nudged continuously to stay locked.
-</details>
+**One shared clock.** Every phone works out flowtime, a precise shared timeline, and plays each part of the stream at its flowtime. Flowtime comes from two sources:
 
-<a name="tech"></a>
-<details>
-<summary><b>Tech and repository layout</b></summary>
+- **Satellites (GPS).** The phone reads time straight from GNSS satellites. The more satellites in view, the tighter the sync, and the app shows it tightening.
+- **NTP, benchmarked to the UK National Physical Laboratory (NPL) in Teddington.** The default for phones without GPS, and for anyone who turns satellites off for privacy. Listeners can switch "Use satellites" on or off at any point, even mid-song.
 
-- **Android app:** Kotlin, Jetpack Compose; Opus decode; GNSS raw timing; NTP client with interval intersection.
-- **Mesh:** [Pears](https://pears.com) by Holepunch: Hyperswarm and HyperDHT to find peers, Corestore and Hypercore to store and share, bare-kit on Android.
-- **Web player:** plays the same blocks in the browser, in sync.
+**Hardware delay compensation.** Sound takes a different time to leave different devices. The app measures and corrects for it:
 
-| Folder | What it is |
-|---|---|
-| `android/` | The Android app (Kotlin, Jetpack Compose) |
-| `pears/` | The Pears mesh engine and the station tool |
-| `server/` | The stream server, library tools, and the Docker files for the relay and DHT |
-| `tools/` | Small shell helpers: install, ship, beat files, tunnel |
-| `measure/` | Scripts that measure how far apart phones play |
-| `simtest/` | Desktop tests of the app's timing code |
-| `design/` | Screen designs and hand-offs |
-| `docs/` | Design notes, the test guide and this tour site |
-</details>
+- the phone's built-in speaker
+- wired headphones and external speakers
+- Bluetooth headphones and speakers, including codec-dependent delay (LDAC, SBC and AAC differ by tens of milliseconds)
 
-<details>
-<summary><b>Install and build</b></summary>
+Calibration screens measure the delay of your own device. Results can be shared so other listeners with the same gear get a head start. Sharing is on by default and off in Privacy mode.
 
-**Install:** on an Android 12+ arm64 phone, open <https://github.com/high-altitude-dog/brocast/releases/latest>, download the `.apk`, allow "install unknown apps" for your browser and install. Open Brocast, tap **Find**, then **Scan a code**.
+**Drift correction.** The player continuously nudges its playback rate so it stays locked to flowtime without audible glitches.
 
-**Build:** JDK 17+, Android SDK (platform 36), Node.js and npm, Python 3 and git.
-
-```
-git clone https://github.com/high-altitude-dog/brocast.git
-cd brocast/pears && npm install
-cd ../android && chmod +x gradlew
-echo "sdk.dir=<path to your Android SDK>" > local.properties
-./gradlew assembleDebug
-```
-
-`npm install` is needed once: the Gradle build packs the Pears engine (`pears/host/worklet.js`) with bare-pack and bare-link. The first build also downloads Gradle and one NDK runtime file (about 1.8 MB). The APK is `android/app/build/outputs/apk/debug/app-debug.apk`; install it with `adb install -r`.
-
-The Visualiser page is bundled from a `visualiser` checkout next to this repository, if present. A debug build skips it when missing; a release build requires it. Release builds use the debug key unless `brocastReleaseStore`, `brocastReleaseAlias` and `brocastReleasePassword` are set in `~/.gradle/gradle.properties`.
-
-The full notes are in the [test guide](docs/prototype-test-guide.md).
-</details>
+**Delivery.** Sets are compressed (Opus), downloaded once and played locally in sync with flowtime. The Pears mesh shares the files between phones, over direct phone-to-phone links and across the internet. Each block is checked against the station's signed catalog. Sets already on a phone are not downloaded again.
 
 ## Features
 
+Items marked * are designed (see the tour) but not yet built in the app.
+
 | Listen | Clock and mesh | Host and speakers |
 |---|---|---|
-| Same beat on every phone, within milliseconds | Flowtime from GPS, internet time or holdover | Start a station from MP3 or Opus files in four taps |
+| Same beat on every phone, within milliseconds | Flowtime from GPS, internet time or holdover | Start a station from MP3 or Opus files in four taps* |
 | Enter the set on the next bar line | Live sky of satellites, even on internet time | No account: the phone makes its own key and 3-word name |
-| Set list and beat counter for everyone | Every clock compared in Clock diagnosis | Share by QR, link or a printable sticker |
-| Silent reactions that land on the beat | Find stations on the mesh or by QR | Co-hosts and optional HTTPS fallback servers |
+| Set list and beat counter for everyone | Every clock compared in Clock diagnosis | Share by QR or link, or a printable sticker* |
+| Silent reactions that land on the beat | Find stations on the mesh or by QR | Co-hosts* and optional HTTPS fallback servers* |
 | Kept sets play offline, verified | Listeners pass music on; station can go offline | Left, Right, Stereo or Woofer per phone |
 | Web player for people without the app | Pass a set to the next person with no internet | Speaker and Bluetooth delay calibration |
 
 <p align="center"><a href="https://high-altitude-dog.github.io/brocast/"><img src="docs/readme/mosaic.jpg" alt="All the phone screens in the tour, in two rows"></a></p>
+
+## Repository
+
+| Folder | What it is |
+|---|---|
+| `android/` | The Android app (Kotlin, Jetpack Compose) |
+| `pears/` | The Pears mesh engine (sets, visuals and artist photos between phones) and the station tool |
+| `server/` | The stream server, library tools, and the Docker files for the relay and DHT |
+| `measure/` | Scripts that measure how far apart phones play the same sound |
+| `tools/` | Small shell helpers: install, ship, beat files, tunnel |
+| `simtest/` | Desktop tests of the app's timing code |
+| `design/` | Screen designs and hand-offs |
+| `docs/` | Design notes, the [test guide](docs/prototype-test-guide.md) (measuring sync on real hardware) and the [interactive tour](https://high-altitude-dog.github.io/brocast/) |
 
 ## Status
 
@@ -141,4 +161,51 @@ Working prototype, tested on real phones. Designs move ahead of the build; the t
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE). The app's IP-to-country table (`android/app/src/main/assets/countries-v4.bin`) comes from [IP Geolocation by DB-IP](https://db-ip.com), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+MIT. See [LICENSE](LICENSE).
+
+The app's IP-to-country table (`android/app/src/main/assets/countries-v4.bin`, built by `pears/tools/country-table.js`) comes from [IP Geolocation by DB-IP](https://db-ip.com), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+## Install and build
+
+### Download and install the APK
+
+You need an Android phone running Android 12 or later, with an arm64 processor.
+
+1. On the phone, open <https://github.com/high-altitude-dog/brocast/releases/latest> and download the `.apk` asset.
+2. When asked, allow "install unknown apps" for your browser, then install the file.
+3. Updates install over the previous version and keep the sets already on the phone.
+4. Open Brocast, tap **Find**, then **Scan a code**, and scan a station's QR code. The station's sets, visuals and artist photos arrive over the Pears mesh.
+
+On Wi-Fi that blocks device-to-device traffic (many guest and public networks), the phone can only reach the station if the QR carries a relay key.
+
+### Build from source (optional)
+
+You need:
+
+- JDK 17 or later (21 works)
+- the Android SDK with platform 36 and build-tools
+- Node.js and npm
+- Python 3 and git (the build uses them for a small download and for the visualiser page)
+
+```
+git clone https://github.com/high-altitude-dog/brocast.git
+cd brocast/pears
+npm install          # once; the build packs the Pears engine with bare-pack and bare-link
+cd ../android
+chmod +x gradlew
+echo "sdk.dir=<path to your Android SDK>" > local.properties
+./gradlew assembleDebug
+```
+
+The APK is `app/build/outputs/apk/debug/app-debug.apk`. Install it with:
+
+```
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Notes:
+
+- The visualiser page is bundled from a sibling `../visualiser` checkout (next to this repository) if one is present. A debug build skips it when it is missing. A release build requires it.
+- Release builds are signed with the debug key unless `brocastReleaseStore`, `brocastReleaseAlias` and `brocastReleasePassword` are set in `~/.gradle/gradle.properties`.
+- The build fetches one NDK C++ runtime file (about 1.8 MB) over the network.
+- The first build also downloads Gradle and the Android plugins, which takes a few minutes.
