@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
  * No pairing (user, 4 Nov): each phone plays its own side against flowtime, so the partner card and stereo-image bar are not needed.
  */
 @Composable
-fun StereoScreen(state: BenchState, actions: BenchActions, back: () -> Unit) {
+fun StereoScreen(state: BenchState, actions: BenchActions, openBassEq: () -> Unit = {}, back: () -> Unit) {
     val ui = rememberChannelUi()
     val out = actions.output()
     val running = state.session != null
@@ -52,6 +52,11 @@ fun StereoScreen(state: BenchState, actions: BenchActions, back: () -> Unit) {
                     BasicText("Woofer · bass settings", style = Tokens.Text.bodyStrong.style())
                     val p = state.woofer
                     BasicText("Crossover ${p.crossoverHz} Hz · level ${if (p.levelDb > 0) "+" else ""}${p.levelDb} dB" + if (p.flip) " · polarity flipped" else "", style = Tokens.Text.small.style(Ink.textSecondary))
+                }
+                Column(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).clickable(role = Role.Button, onClick = openBassEq), Arrangement.Center) {
+                    BasicText("Bass equaliser ›", style = Tokens.Text.bodyStrong.style())
+                    BasicText("Preset ${state.woofer.preset}" + if (state.woofer.bypass) " · bypassed (classic)" else "", style = Tokens.Text.small.style(Ink.text))
+                    BasicText(org.beachsync.proto.WooferParams.describe(state.woofer.preset), style = Tokens.Text.small.style(Ink.textSecondary))
                 }
             }
             Card {

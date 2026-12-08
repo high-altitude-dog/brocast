@@ -174,7 +174,11 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
     val lagInUseMs get() = s.lagMs + keptNs / 1e6
 
     /** From the UI thread: the channel chip's change, for the event log. */
-    fun logChannel(text: String) = note(Lane.AUDIO, text, Kind.YOU, "Renderer channel map: the next 150 ms crossfades from the old mapping to the new one" + if (renderer.channel == Renderer.WOOFER) "; Woofer reads the stream ${"%.2f".format(java.util.Locale.ROOT, Woofer.delayMs(renderer.woofer.crossoverHz))} ms ahead (LR4 group delay + 5 ms limiter look-ahead)" else "")
+    fun logChannel(text: String) = note(Lane.AUDIO, text, Kind.YOU, "Renderer channel map: the next 150 ms crossfades from the old mapping to the new one" + if (renderer.channel == Renderer.WOOFER) "; Woofer reads the stream ${"%.2f".format(java.util.Locale.ROOT, Woofer.delayMs(renderer.woofer))} ms ahead (filter group delay + 10 ms limiter look-ahead), bass preset ${renderer.woofer.preset}" else "")
+
+    /** From the speaker guard (main thread): a lost speaker in Woofer mode and what was done about it. */
+    fun logGuard(text: String) = note(Lane.OUTPUT, text, Kind.of(Lane.OUTPUT), "Speaker guard: muted on the loss, waited ${SpeakerGuardLogic.SETTLE_MS} ms for a flap, " +
+        "then set media volume to at most ${(SpeakerGuardLogic.LOW_FRACTION * 100).toInt()}% and unmuted")
 
     private fun note(lane: Lane, text: String, kind: Kind = Kind.of(lane), detail: String = "") {
         val boot = nowBoot()
@@ -231,6 +235,8 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
             peerFit = FlowTime.peer, peerNym = FlowTime.peerNym,
         ))
         for (e in found) events.add(e)
+        // A failed clock check means GPS can't be trusted (6 Dec, moto g32: 189 ms out with no stamp step): AUTO follows NTP until it passes.
+        FlowTime.gpsVetoed = detector.clockCheckFailed
     }
 
     private fun info() = buildString {

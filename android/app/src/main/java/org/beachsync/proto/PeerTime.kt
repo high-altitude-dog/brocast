@@ -95,7 +95,6 @@ object PeerTime {
         val nym = a.optString("nym").takeIf { !a.isNull("nym") && it.isNotEmpty() }
         val who = nym ?: "a nearby phone"
         if (a.optString("s") == Source.PEER.name) return reject(who, "its own time is borrowed (PEER)")
-        if (timedId == id) return
         val path = a.optString("path").takeIf { !a.isNull("path") && it.isNotEmpty() }
         if (path == null) return reject(who, "connection path not known yet")
         if (path == "relayed") return reject(who, "relayed connection")
@@ -107,6 +106,9 @@ object PeerTime {
         val w = wifi(ctx) ?: return reject(who, "this phone is not on Wi-Fi")
         val addr = InetAddress.getByName(host)   // a numeric literal, so no DNS lookup
         if (!onSubnet(w.lp, addr)) return reject(who, "$host ($path) is not on this phone's Wi-Fi subnet ${subnets(w.lp)}")
+        // BL-008: the same checks passed (direct, same subnet): the neighbour's best NTP host names are candidates, once per question.
+        if (timedId == id) return
+        NtpSurvey.addShared(parseSharedHosts(a.optString("n")))
         if (!busy.compareAndSet(false, true)) return
         timedId = id
         worker.execute { try { exchange(ctx, w.net, addr, port, nym) } finally { busy.set(false) } }
@@ -202,7 +204,9 @@ object PeerTime {
     fun answer(token: Int): JSONObject? {
         val (_, src) = lend(Session.nowBoot()) ?: return null
         val port = serverPort.takeIf { it > 0 } ?: return null
-        return JSONObject().put("token", token).put("port", port).put("s", src)
+        val o = JSONObject().put("token", token).put("port", port).put("s", src)
+        NtpSurvey.shareOut().takeIf { it.isNotEmpty() }?.let { o.put("n", it) }   // BL-008: host names only
+        return o
     }
 
     /** This phone's own fit and source word (GPS, NTP or HOLD), or null with none or with borrowed time. */

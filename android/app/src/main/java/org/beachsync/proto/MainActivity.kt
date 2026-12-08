@@ -161,6 +161,7 @@ class MainActivity : ComponentActivity(), BenchActions {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         onRunStopped = runStopped
+        bassHook = this
         org.beachsync.proto.ui.ScreenPrefs.load(this)
         NtpSettings.load(this)
         WarmJob.sync(this)   // re-sync the between-sessions warm-up job with the setting and the permission
@@ -192,6 +193,7 @@ class MainActivity : ComponentActivity(), BenchActions {
             val fromTestScript = intent?.hasExtra("tickPattern") == true || intent?.hasExtra("soloSlot") == true
             val home = if (fromTestScript) Page.BENCH else Page.NOW
             var page by remember { mutableStateOf(home) }
+            var benchFromSettings by remember { mutableStateOf(false) }   // Developer options opened the bench, so Back returns to Settings
             var from by remember { mutableStateOf(home) }   // where the event log and nudge screens go back to
             var logLane by remember { mutableStateOf<Lane?>(null) }
             var artistFrom by remember { mutableStateOf(home) }
@@ -212,12 +214,12 @@ class MainActivity : ComponentActivity(), BenchActions {
             BackHandler(page == Page.VIS) { leaveVisual() }
             BackHandler(page != home && page != Page.VIS) {
                 if (page == Page.EARCUP) cancelEarcup()
-                page = when (page) { Page.LOG, Page.NUDGE -> from; Page.EARCUP -> Page.CALIBRATION; Page.ADVANCED, Page.DATALOG -> Page.DATA; Page.SYNC_LINE -> Page.SYNC; Page.DATA, Page.IDENTITY, Page.CARD_SETUP, Page.NEWS -> Page.SETTINGS; Page.CARD -> Page.CARD_SETUP; Page.PASS_GIVE -> passFrom; Page.KEPT -> keptFrom; Page.WHERE -> whereFrom; Page.WHERE_PICK -> Page.SETTINGS; Page.VIS -> Page.BENCH; Page.ARTIST -> if (artistFrom == Page.KEPT) Page.KEPT else home; else -> home }
+                page = when (page) { Page.LOG, Page.NUDGE -> from; Page.EARCUP -> Page.CALIBRATION; Page.ADVANCED, Page.DATALOG -> Page.DATA; Page.SYNC_LINE -> Page.SYNC; Page.DATA, Page.IDENTITY, Page.CARD_SETUP, Page.NEWS -> Page.SETTINGS; Page.CARD -> Page.CARD_SETUP; Page.PASS_GIVE -> passFrom; Page.KEPT -> keptFrom; Page.WHERE -> whereFrom; Page.WHERE_PICK, Page.BASS_EQ -> Page.SETTINGS; Page.VIS -> Page.BENCH; Page.BENCH -> if (benchFromSettings) Page.SETTINGS else home; Page.ARTIST -> if (artistFrom == Page.KEPT) Page.KEPT else home; else -> home }
             }
             when (page) {
                 // Hand-off 84: the new Home by default; Settings › Screen › New home screen off brings back the previous one.
-                Page.NOW -> if (org.beachsync.proto.ui.ScreenPrefs.newHome) org.beachsync.proto.ui.HomeV2(state, this, { logLane = null; from = Page.NOW; page = Page.LOG }, { from = Page.NOW; page = Page.NUDGE }, { page = Page.BENCH }, { page = Page.SETTINGS }, { page = Page.SIGNALS }, { page = Page.CALIBRATION }, { page = Page.SATELLITES }, { page = Page.STEREO }, { page = Page.ARTIST }, { page = Page.SWARM }, { page = Page.BUFFER }, { keptFrom = Page.NOW; page = Page.KEPT }, { id -> whereId = id; whereFrom = Page.NOW; page = Page.WHERE }, openFind = { page = Page.FIND }, openVisual = { visFromSeam = true; page = Page.VIS }) { page = Page.SET_LIST }
-                    else NowPlaying(state, this, { logLane = null; from = Page.NOW; page = Page.LOG }, { from = Page.NOW; page = Page.NUDGE }, { page = Page.BENCH }, { page = Page.SETTINGS }, { page = Page.SIGNALS }, { page = Page.CALIBRATION }, { page = Page.SATELLITES }, { page = Page.STEREO }, { page = Page.ARTIST }, { page = Page.SWARM }, { page = Page.BUFFER }, { keptFrom = Page.NOW; page = Page.KEPT }, { id -> whereId = id; whereFrom = Page.NOW; page = Page.WHERE }, openFind = { page = Page.FIND }, openVisual = { visFromSeam = true; page = Page.VIS }) { page = Page.SET_LIST }
+                Page.NOW -> if (org.beachsync.proto.ui.ScreenPrefs.newHome) org.beachsync.proto.ui.HomeV2(state, this, { logLane = null; from = Page.NOW; page = Page.LOG }, { from = Page.NOW; page = Page.NUDGE }, { benchFromSettings = false; page = Page.BENCH }, { page = Page.SETTINGS }, { page = Page.SIGNALS }, { page = Page.CALIBRATION }, { page = Page.SATELLITES }, { page = Page.STEREO }, { page = Page.ARTIST }, { page = Page.SWARM }, { page = Page.BUFFER }, { keptFrom = Page.NOW; page = Page.KEPT }, { id -> whereId = id; whereFrom = Page.NOW; page = Page.WHERE }, openFind = { page = Page.FIND }, openVisual = { visFromSeam = true; page = Page.VIS }) { page = Page.SET_LIST }
+                    else NowPlaying(state, this, { logLane = null; from = Page.NOW; page = Page.LOG }, { from = Page.NOW; page = Page.NUDGE }, { benchFromSettings = false; page = Page.BENCH }, { page = Page.SETTINGS }, { page = Page.SIGNALS }, { page = Page.CALIBRATION }, { page = Page.SATELLITES }, { page = Page.STEREO }, { page = Page.ARTIST }, { page = Page.SWARM }, { page = Page.BUFFER }, { keptFrom = Page.NOW; page = Page.KEPT }, { id -> whereId = id; whereFrom = Page.NOW; page = Page.WHERE }, openFind = { page = Page.FIND }, openVisual = { visFromSeam = true; page = Page.VIS }) { page = Page.SET_LIST }
                 Page.KEPT -> KeptScreen(state, { page = keptFrom }, { id -> artistFrom = Page.KEPT; artistItem = id; page = Page.ARTIST }, { id -> passGive = id; passFrom = Page.KEPT; page = Page.PASS_GIVE }) {
                     org.beachsync.proto.ui.scanPassCode(this) { link -> if (link != null) incomingPass = link else android.widget.Toast.makeText(this, "That isn't a Brocast code", android.widget.Toast.LENGTH_SHORT).show() }
                 }
@@ -230,14 +232,15 @@ class MainActivity : ComponentActivity(), BenchActions {
                 Page.SYNC -> SyncScope(state, this, { page = Page.SETTINGS }, { page = Page.SYNC_LINE }) { page = Page.CARD_SETUP }
                 Page.SYNC_LINE -> SyncLineScreen(state) { page = Page.SYNC }
                 Page.BEAT -> BeatSyncScope(state) { page = Page.SETTINGS }
-                Page.STEREO -> StereoScreen(state, this) { page = home }
+                Page.STEREO -> StereoScreen(state, this, openBassEq = { page = Page.BASS_EQ }) { page = home }
+                Page.BASS_EQ -> org.beachsync.proto.ui.BassEqScreen(state, this) { page = Page.SETTINGS }
                 Page.ARTIST -> ArtistPhotoScreen(state, if (artistFrom == Page.KEPT) artistItem else null) { page = if (artistFrom == Page.KEPT) Page.KEPT else home; artistFrom = home }
                 Page.SWARM -> SwarmScreen { page = home }
                 Page.WHERE -> org.beachsync.proto.ui.WhereFromScreen(state.library, whereId, { page = whereFrom }) { page = Page.SWARM }
                 Page.WHERE_PICK -> org.beachsync.proto.ui.WhereFromPickScreen(state.library, { page = Page.SETTINGS }) { id -> whereId = id; whereFrom = Page.WHERE_PICK; page = Page.WHERE }
                 Page.BUFFER -> BufferScreen(state, { page = home }) { page = Page.SWARM }
                 Page.SATELLITES -> SatellitesScreen(state, this, { page = home }, { page = Page.SIGNALS })
-                Page.SETTINGS -> SettingsPage(state, this, { page = home }, { page = Page.CALIBRATION }, { page = Page.SATELLITES }, { page = Page.SYNC }, { page = Page.BEAT }, { page = Page.STEREO }, { page = Page.DATA }, { step, role -> identityAt = step to role; page = Page.IDENTITY }, { keptFrom = Page.SETTINGS; page = Page.KEPT }, { page = Page.WHERE_PICK }, { page = Page.CARD_SETUP }, openRealign = { from = Page.SETTINGS; page = Page.NUDGE }) { page = Page.NEWS }
+                Page.SETTINGS -> SettingsPage(state, this, { page = home }, { page = Page.CALIBRATION }, { page = Page.SATELLITES }, { page = Page.SYNC }, { page = Page.BEAT }, { page = Page.STEREO }, { page = Page.DATA }, { step, role -> identityAt = step to role; page = Page.IDENTITY }, { keptFrom = Page.SETTINGS; page = Page.KEPT }, { page = Page.WHERE_PICK }, { page = Page.CARD_SETUP }, openRealign = { from = Page.SETTINGS; page = Page.NUDGE }, openDeveloper = { benchFromSettings = true; page = Page.BENCH }, openBassEq = { page = Page.BASS_EQ }) { page = Page.NEWS }
                 Page.CARD_SETUP -> TestCardSetupScreen(state, this, { page = Page.SETTINGS }) { cardSetup = it; page = Page.CARD }
                 Page.CARD -> cardSetup?.let { TestCardScreen(state, this, it) { page = Page.CARD_SETUP } }
                 Page.NEWS -> NewsSettingsScreen(state.library) { page = Page.SETTINGS }
@@ -273,6 +276,7 @@ class MainActivity : ComponentActivity(), BenchActions {
     override fun onDestroy() {
         window.decorView.removeCallbacks(newsTicker)
         if (onRunStopped === runStopped) onRunStopped = null
+        if (bassHook === this) bassHook = null
         // Closing the app (Back out of it, or finished) stops the music. Home, the screen going off or a rotation don't.
         if (isFinishing && !isChangingConfigurations && session != null) { stopRun(); SessionService.end(this) }
         super.onDestroy()
@@ -378,8 +382,20 @@ class MainActivity : ComponentActivity(), BenchActions {
     /** The Woofer's crossover, level and polarity: saved, and sent to a run as one snapshot. */
     override fun setWoofer(p: WooferParams) {
         state.woofer = p
-        prefs.edit().putInt(KEY_WOOFER_HZ, p.crossoverHz).putInt(KEY_WOOFER_DB, p.levelDb).putBoolean(KEY_WOOFER_FLIP, p.flip).apply()
+        prefs.edit().putInt(KEY_WOOFER_HZ, p.crossoverHz).putInt(KEY_WOOFER_DB, p.levelDb).putBoolean(KEY_WOOFER_FLIP, p.flip).putString(KEY_WOOFER_EQ, p.encode()).apply()
         session?.setWoofer(p)
+    }
+
+    /** measure/bass_presets.py, through [BassTestReceiver] (adb only): a preset or saved settings, A/B, and the channel. */
+    fun applyBassFromAdb(i: Intent) {
+        var p = state.woofer
+        i.getStringExtra("bassPreset")?.let { id -> WooferParams.preset(id)?.let { p = it.copy(flip = p.flip, guard = p.guard) } }
+        i.getStringExtra("bassParams")?.let { WooferParams.decode(it)?.let { d -> p = d } }
+        if (i.hasExtra("bassBypass")) p = p.copy(bypass = i.getBooleanExtra("bassBypass", false))
+        if (p != state.woofer) setWoofer(p)
+        when (i.getStringExtra("channel")?.lowercase()) {
+            "woofer" -> setChannel(Renderer.WOOFER); "stereo", "both" -> setChannel(Renderer.BOTH); "left" -> setChannel(Renderer.LEFT); "right" -> setChannel(Renderer.RIGHT)
+        }
     }
 
     override fun setLocalTime(on: Boolean) {
@@ -542,6 +558,7 @@ class MainActivity : ComponentActivity(), BenchActions {
 
     private fun load() {
         takeTestFeatures(intent)
+        resetBenchAfterReboot()
         state.url = prefs.getString(KEY_URL, "http://192.168.1.10:8080") ?: ""
         // A station's key fetches the library over the Pears mesh instead of from the server. adb: am start ... --es station <64 hex digits>, or "-" for the server.
         state.stationKey = intent?.getStringExtra("station")?.let { if (it == "-") "" else it } ?: prefs.getString(KEY_STATION, "") ?: ""
@@ -552,11 +569,9 @@ class MainActivity : ComponentActivity(), BenchActions {
         state.stream = prefs.getBoolean(KEY_STREAM, false)
         state.policy = when (prefs.getString(KEY_POLICY, "AUTO")) { "GPS" -> Policy.GPS_ONLY; "NTP" -> Policy.NTP_ONLY; "PEER" -> Policy.PEER_ONLY; else -> Policy.AUTO }
         state.channel = Renderer.BOTH   // Stereo at every app start (hand-off 18); a change lasts until the app restarts
-        state.woofer = WooferParams(
-            prefs.getInt(KEY_WOOFER_HZ, 120).let { hz -> if (hz in WooferParams.CROSSOVERS) hz else 120 },
-            prefs.getInt(KEY_WOOFER_DB, 0).coerceIn(WooferParams.MIN_DB, WooferParams.MAX_DB),
-            prefs.getBoolean(KEY_WOOFER_FLIP, false),
-        )   // the Woofer's settings persist (hand-off 78); the channel doesn't
+        // The Woofer's settings persist (hand-off 78), including the bass equaliser (6 Dec 2026), and survive the reboot reset; the channel doesn't.
+        // Before the equaliser only the flip was kept from the old keys: the new default is the small-speaker preset.
+        state.woofer = WooferParams.decode(prefs.getString(KEY_WOOFER_EQ, null)) ?: WooferParams.DEFAULT.copy(flip = prefs.getBoolean(KEY_WOOFER_FLIP, false))
         state.pitch = prefs.getString(KEY_PITCH, "2000") ?: "2000"
         state.lag = prefs.getString(KEY_LAG, "0") ?: "0"
         state.satellites = prefs.getBoolean(KEY_SATELLITES, true)
@@ -567,6 +582,16 @@ class MainActivity : ComponentActivity(), BenchActions {
         PearsEngine.setShowCountry(state.showCountry)
         state.nudgeMode = if (prefs.getBoolean(KEY_NUDGE_MANUAL, false)) NudgeMode.MANUAL else NudgeMode.AUTO
         state.nudgePeriodS = prefs.getFloat(KEY_NUDGE_PERIOD, -1f).let { if (it > 0f) it.toDouble() else null }
+    }
+
+    /** After a device reboot (Settings.Global.BOOT_COUNT changed) the test-bench keys go back to their defaults; nothing else is touched. */
+    private fun resetBenchAfterReboot() {
+        val boot = try { android.provider.Settings.Global.getInt(contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1) } catch (_: Exception) { -1 }
+        if (boot < 0) return
+        val last = prefs.getInt(KEY_BOOT_COUNT, -1)
+        val e = prefs.edit().putInt(KEY_BOOT_COUNT, boot)
+        if (BenchReset.shouldReset(boot, last)) BenchReset.KEYS.forEach { e.remove(it) }
+        e.apply()
     }
 
     /** The library's source: the station's key over the mesh, or the server. Only acts on a change. */
@@ -597,11 +622,14 @@ class MainActivity : ComponentActivity(), BenchActions {
         if (state.library != null) applyStation()
     }
 
-    private enum class Page { NOW, BENCH, LOG, NUDGE, SETTINGS, SIGNALS, CALIBRATION, EARCUP, SATELLITES, SYNC, SYNC_LINE, BEAT, STEREO, ARTIST, SWARM, BUFFER, DATA, ADVANCED, DATALOG, IDENTITY, KEPT, CARD_SETUP, CARD, NEWS, PASS_GIVE, PASS_RECEIVE, SET_LIST, WHERE, WHERE_PICK, VIS, FIND }
+    private enum class Page { NOW, BENCH, LOG, NUDGE, SETTINGS, SIGNALS, CALIBRATION, EARCUP, SATELLITES, SYNC, SYNC_LINE, BEAT, STEREO, ARTIST, SWARM, BUFFER, DATA, ADVANCED, DATALOG, IDENTITY, KEPT, CARD_SETUP, CARD, NEWS, PASS_GIVE, PASS_RECEIVE, SET_LIST, WHERE, WHERE_PICK, VIS, FIND, BASS_EQ }
 
     companion object {
         /** Kept outside the activity, so a test run survives the screen being rebuilt. */
         var session: Session? = null
+
+        /** The live screen, for [BassTestReceiver]; null when there is none. */
+        var bassHook: MainActivity? = null
 
         /** The latest run's events, kept so they can still be read after Stop. */
         var eventLog: EventLog? = null
@@ -615,6 +643,7 @@ class MainActivity : ComponentActivity(), BenchActions {
             onRunStopped?.invoke()
         }
 
+        private const val KEY_BOOT_COUNT = "bootCountSeen"
         private const val KEY_URL = "url"
         private const val KEY_STATION = "station"
         private const val KEY_STREAM = "stream"
@@ -625,6 +654,7 @@ class MainActivity : ComponentActivity(), BenchActions {
         private const val KEY_WOOFER_HZ = "wooferHz"
         private const val KEY_WOOFER_DB = "wooferDb"
         private const val KEY_WOOFER_FLIP = "wooferFlip"
+        private const val KEY_WOOFER_EQ = "wooferEq"
         private const val KEY_SATELLITES = "satellites"
         private const val KEY_LOCAL_TIME = "localTime"
         private const val KEY_COUNTED = "counted"

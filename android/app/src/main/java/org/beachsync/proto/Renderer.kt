@@ -4,6 +4,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.log10
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -23,7 +24,7 @@ fun interface SegmentSource {
  * [WOOFER] (hand-off 78) plays (L+R)/2 through [Woofer]'s low-pass, level and limiter on both outputs.
  * It can change while playing (stereo pair): the audio thread reads it once a chunk and crossfades over [FADE_FRAMES]
  * (150 ms), so a switch never clicks. Left, Right and Stereo only pick which computed sample goes to which output, so they
- * add nothing to heard time. Woofer delays the music by [Woofer.delaySamples] (the filter's group delay at the crossover
+ * add nothing to heard time. Woofer delays the music by [Woofer.delaySamples] (the filters' group delay at a reference frequency
  * plus the limiter's look-ahead), so for that channel the stream is read that far ahead of [pos]: the bass is heard on
  * time, and [pos], the rate nudge and the clock loop are exactly as for the other channels.
  */
@@ -34,6 +35,17 @@ class Renderer(
     @Volatile var channel: Int = channel
     /** The Woofer's settings, one immutable snapshot; the audio thread reads the reference once a chunk. */
     @Volatile var woofer: WooferParams = WooferParams.DEFAULT
+    /** The media volume, 0..1 (NaN: unknown), set by the service when it changes; the Woofer's loudness contour and protection follow it. */
+    @Volatile var volume = Float.NaN
+    /** The Woofer limiter's smallest gain in the last chunk (1 = untouched), for the bass screen's clip light. Written once a chunk. */
+    @Volatile var wooferGain = 1.0
+    /** Limiter statistics for measure/bass_presets.py (read over adb by BassTestReceiver): chunks rendered, chunks limited by more than
+     *  0.1 dB, the sum of each chunk's gain reduction in dB, the smallest gain since [wooferMin] was last reset, and hard-clamp samples. */
+    @Volatile var wooferChunks = 0L
+    @Volatile var wooferLimited = 0L
+    @Volatile var wooferGrDbSum = 0.0
+    @Volatile var wooferMin = 1.0
+    @Volatile var wooferClamps = 0L
     private var shown = channel   // the mapping being faded to (or settled on); the audio thread only
     private var fadeFrom = channel
     private var fadeLeft = 0      // frames of the crossfade from [fadeFrom] still to go
@@ -136,9 +148,10 @@ class Renderer(
         val useBass = side == WOOFER || (fadeLeft > 0 && from == WOOFER)
         val usePlain = side != WOOFER || (fadeLeft > 0 && from != WOOFER)
         val wp = woofer               // one read a chunk
+        val vol = volume
         if (useBass) {
-            if (!bassRunning || jumped) bass.reset(wp)
-            bass.prepare(wp, frames)
+            if (!bassRunning || jumped) bass.reset(wp, vol)
+            bass.prepare(wp, frames, vol)
         }
         bassRunning = useBass
         val d0 = bass.delayStart
@@ -186,6 +199,14 @@ class Renderer(
             p += ratio
         }
         pos = p
+        if (useBass) {
+            val g = bass.takeMinGain()
+            wooferGain = g
+            wooferChunks++
+            if (g < 0.98855) { wooferLimited++; wooferGrDbSum -= 20.0 * log10(g) }
+            if (g < wooferMin) wooferMin = g
+            wooferClamps = bass.clamps
+        }
         if (soloCount > 0) soloGate(buf, frames, earUtc0)
     }
 

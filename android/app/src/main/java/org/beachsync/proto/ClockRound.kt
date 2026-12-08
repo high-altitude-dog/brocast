@@ -15,16 +15,21 @@ object ClockRounds {
 }
 
 /** The server's short name and city, for the chart's labels. The app knows the host, so it shows it (hand-off 75). */
-fun serverLabel(host: String): String = when {
-    host.endsWith("npl.co.uk") -> "NPL · London"
+fun serverLabel(host: String): String = listedLabel(host, NtpServers.hosts) ?: when {
+    // 6 Dec: listed hosts take their operator and city from assets/ntp-servers.json above. Before that every *.nist.gov showed
+    // "Gaithersburg", though NIST's -b hosts are in Boulder and -wwv in Fort Collins (Pixel in Edmonton: all 12 looked like one site).
+    host.endsWith("-g.nist.gov") -> "NIST · Gaithersburg"
+    host.endsWith("-b.nist.gov") -> "NIST · Boulder"
+    host.endsWith("-wwv.nist.gov") -> "NIST · Fort Collins"
+    host.endsWith("nist.gov") -> "NIST"
+    host.endsWith("npl.co.uk") -> "NPL · Teddington"
     host.endsWith("ptb.de") -> "PTB · Braunschweig"
     host.endsWith("oma.be") -> "ROB · Brussels"
     host == "ntp.metas.ch" -> "METAS · Bern"
-    host == "hora.roa.es" -> "ROA · Madrid"
+    host == "hora.roa.es" -> "ROA · San Fernando"
     host.endsWith("inrim.it") -> "INRiM · Turin"
     host == "ntp.obspm.fr" -> "OBSPM · Paris"
     host == "ntp.sp.se" -> "SP · Borås"
-    host.endsWith("nist.gov") -> "NIST · Gaithersburg"
     host.endsWith("colorado.edu") -> "NIST · Boulder"
     host.endsWith("usno.navy.mil") -> "USNO · Washington"
     host == "time.nrc.ca" -> "NRC · Ottawa"

@@ -18,7 +18,7 @@ object HoldStore {
      * ever had internet time, reopened with no internet and no GPS, otherwise had no fit at all, so flowtime was missing and nothing played.
      */
     fun save(ctx: Context) {
-        val g = FlowTime.gps?.takeIf { it !== FlowTime.gpsSuspect }   // BL-001: a fit made before a stamp step is never kept
+        val g = FlowTime.gps?.takeIf { it !== FlowTime.gpsSuspect && !FlowTime.gpsVetoed }   // BL-001: a fit made before a stamp step is never kept; nor one failing the clock check
         val n = FlowTime.ntp
         if (g == null && n == null) return
         // Cleared first, so a fit from an earlier boot can never be saved again under this boot's count.

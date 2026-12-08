@@ -168,6 +168,12 @@ fun VisualiserScreen(state: BenchState, query: String, fromSeam: Boolean = false
             }
         }, onRelease = { it.destroy(); view = null })
         if (note.isNotEmpty()) BasicText(note, Modifier.align(Alignment.Center).safeDrawingPadding().padding(24.dp), Tokens.Text.body.style(Ink.textSecondary))
+        // First-time helper (once per user): the page's own gestures, shown when the visual first draws; it fades by itself after 12 s.
+        var tip by remember { mutableStateOf(false) }
+        LaunchedEffect(pageReady) {
+            if (pageReady && !HelperFlags.seen(ctx, HelperFlags.VIS)) { HelperFlags.markSeen(ctx, HelperFlags.VIS); tip = true; kotlinx.coroutines.delay(12_000); tip = false }
+        }
+        if (tip) GestureHelperCard("☝", listOf("Drag to orbit", "Pinch to zoom · two fingers to pan", "Double-tap to recentre", "Leave it 8 s and it glides back"), Modifier.align(Alignment.BottomCenter).safeDrawingPadding()) { tip = false }
         if (cover > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = cover)))
         if (fromSeam) Box(
             Modifier.align(Alignment.TopCenter).safeDrawingPadding().fillMaxWidth().height(56.dp)

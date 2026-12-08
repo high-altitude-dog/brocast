@@ -33,6 +33,7 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
     @Volatile var onNote: ((String, String) -> Unit)? = null
     // BL-001 / BL-006 state, gnss thread only (reset by start()).
     private var guard = StampGuard()
+    private var link = StampLink()       // per engine registration: the chip re-latches its stamp when the engine restarts
     private var fitStarted = false        // this session's fitter has made a fit: the start gate no longer applies
     private var gateLogged = false
     private var lastRestartBoot = 0L
@@ -147,6 +148,7 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
         try { lm.unregisterGnssMeasurementsCallback(measurements); lm.removeUpdates(fixes) } catch (_: Exception) { }
         handler.postDelayed({
             if (!active || gen != g) return@postDelayed
+            link = StampLink()
             try {
                 lm.registerGnssMeasurementsCallback(GnssMeasurementRequest.Builder().setFullTracking(true).build(), exec, measurements)
                 lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, fixes, thread.looper)
@@ -170,6 +172,22 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
             "; restarts $engineRestarts of $MAX_RESTARTS"
         guardRow(arrival, if (why.startsWith("stamp before")) "negative" else "step", d, detail)
         onNote?.invoke(text, detail)
+    }
+
+    /**
+     * The chip's stamp was found synthetic (StampLink): from now on this engine session pairs reports with their arrival. A fit already
+     * published from the synthetic stamps carries the latch error: it is kept for this run only as suspect holdover and never saved.
+     */
+    private fun onSyntheticStamp(arrival: Long) {
+        val f = FlowTime.gps
+        val suspect = f != null && f === published
+        if (suspect) { FlowTime.gpsSuspect = f; HoldStore.dropGps(appCtx) }
+        if (fitStarted) { fitter = GpsFitter(); fitStarted = false; gateLogged = false }
+        val detail = "UTC minus the chip's elapsedRealtimeNanos is flat to ${StampLink.FLAT_NS} ns over ${StampLink.WINDOW} reports: the chip computes " +
+            "its stamp from its own GPS time, so its start-up time error stays in it. Reports are paired with their arrival minus the delivery " +
+            "delay measured on this session's first reports, ${link.dRef?.let { fmtMs(it) } ?: "-"} ms" + (if (suspect) "; the fit made before is kept for this run only" else "")
+        guardRow(arrival, "synthetic_stamp", lastArrivalMinusStamp, detail)
+        onNote?.invoke("GPS chip's clock stamp is synthetic: using arrival time", detail)
     }
 
     private fun fmtMs(ns: Long) = String.format(java.util.Locale.US, "%.1f", ns / 1e6)
@@ -205,7 +223,7 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
     fun start() {
         if (active) return
         handler.post {
-            fitter = GpsFitter(); guard = StampGuard(); fitStarted = false; gateLogged = false
+            fitter = GpsFitter(); guard = StampGuard(); link = StampLink(); fitStarted = false; gateLogged = false
             engineRestarts = 0; lastRestartBoot = 0L; leapMissingLogged = null; published = null
         }
         lastBoot = 0L
@@ -254,6 +272,19 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
         epochs++
         if (!c.hasFullBiasNanos()) { status = "waiting for GPS time"; return "no_full_bias" }
         val biasUnc = if (c.hasBiasUncertaintyNanos()) c.biasUncertaintyNanos else 0.0
+        val chipStamped = c.hasElapsedRealtimeNanos()
+        // Root cause of the moto g32's 189-720 ms errors (StampLink in Flow.kt): check the chip's stamp on every report, rough ones included,
+        // so the delivery delay is measured while the chip's latch is fresh (rough reports come before its time correction). Until 8 reports
+        // and the first fine one have been seen, nothing reaches the fitter.
+        if (chipStamped) {
+            val hasLeap0 = c.hasLeapSecond()
+            val utc0 = c.timeNanos - c.fullBiasNanos - Math.round(if (c.hasBiasNanos()) c.biasNanos else 0.0) + GPS_EPOCH_UNIX_NS - (if (hasLeap0) c.leapSecond else 18) * 1_000_000_000L
+            lastArrivalMinusStamp = arrival - c.elapsedRealtimeNanos
+            val was = link.kind
+            val k = link.add(utc0 - c.elapsedRealtimeNanos, arrival - c.elapsedRealtimeNanos, rough = biasUnc <= 0.0 || biasUnc > 1e6)
+            if (k == StampLink.Kind.SYNTHETIC && was != StampLink.Kind.SYNTHETIC) onSyntheticStamp(arrival)
+            if (k == StampLink.Kind.PROBING) { status = "checking the chip's clock stamps"; return "link_probe" }
+        }
         // A chip with no satellites in use and no uncertainty to report has no time solution, and its clock can be a whole second out
         // (seen on a Pixel 10 Pro on 2 Nov 2026: 1.03 s behind for three minutes). Ignore those reports and carry on from the last fit.
         if (used == 0 && biasUnc <= 0.0) { rejectedNoFix++; status = "no satellites in use: ignoring the chip's clock"; return "no_sats_in_use_no_bias_unc" }
@@ -263,11 +294,13 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
         val bias = if (c.hasBiasNanos()) c.biasNanos else 0.0
         val utc = c.timeNanos - c.fullBiasNanos - Math.round(bias) + GPS_EPOCH_UNIX_NS - leap * 1_000_000_000L
         if (!gpsDateValid(utc)) { status = "waiting for GPS date"; return "gps_date_invalid" }
-        val isGold = c.hasElapsedRealtimeNanos()
+        // A synthetic stamp is not used: the report is paired with its arrival minus the measured delivery delay, like a Silver phone's.
+        val synthetic = chipStamped && link.kind == StampLink.Kind.SYNTHETIC
+        val isGold = chipStamped && !synthetic
         gold = isGold
         leapFromChip = hasLeap
-        val boot = if (isGold) c.elapsedRealtimeNanos else arrival
-        val d = arrival - boot
+        val boot = if (isGold) c.elapsedRealtimeNanos else if (synthetic) link.bootOf(arrival) else arrival
+        val d = if (chipStamped) arrival - c.elapsedRealtimeNanos else 0L
         // BL-001 fixes 1-2: the chip's boot-clock link (Gold only; a Silver stamp is the arrival itself).
         if (isGold) {
             lastArrivalMinusStamp = d
@@ -311,12 +344,12 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
             leapMissingLogged = !hasLeap
         }
         val off = utc - boot
-        val erUnc = if (isGold && c.hasElapsedRealtimeUncertaintyNanos()) c.elapsedRealtimeUncertaintyNanos else 0.0
+        val erUnc = if (chipStamped && c.hasElapsedRealtimeUncertaintyNanos()) c.elapsedRealtimeUncertaintyNanos else 0.0
         val before = FlowTime.gps
         val resid = if (before != null) (off - (before.utcAt(boot) - boot)).toDouble() else Double.NaN
-        val link = (if (isGold) 0.0 else GpsFitter.SILVER_LINK_NS) + (if (hasLeap) 0.0 else GpsFitter.LEAP_UNKNOWN_NS)
+        val linkNs = (if (isGold) 0.0 else GpsFitter.SILVER_LINK_NS) + (if (hasLeap) 0.0 else GpsFitter.LEAP_UNKNOWN_NS)
         erUncNs = erUnc; biasUncNs = biasUnc
-        val fit = fitter.add(boot, off, sqrt(biasUnc * biasUnc + erUnc * erUnc), before, link)
+        val fit = fitter.add(boot, off, sqrt(biasUnc * biasUnc + erUnc * erUnc), before, linkNs)
         if (fit != null) {
             if (!fitStarted) {
                 fitStarted = true
@@ -336,7 +369,7 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
         accepted++
         status = if (FlowTime.gps == null) "collecting samples" else "tracking"
         log?.row(boot, off, isGold, biasUnc, erUnc, leap, hasLeap, resid,
-            c.hardwareClockDiscontinuityCount, d, used, tow, fit != null, FlowTime.gps?.errAt(boot))
+            c.hardwareClockDiscontinuityCount, if (chipStamped) d else null, used, tow, fit != null, FlowTime.gps?.errAt(boot))
         return "accepted"
     }
 
@@ -404,7 +437,7 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
         val bias = if (c.hasBiasNanos()) c.biasNanos else 0.0
         val leap = if (c.hasLeapSecond()) c.leapSecond else 18
         val utc = c.timeNanos - c.fullBiasNanos - Math.round(bias) + GPS_EPOCH_UNIX_NS - leap * 1_000_000_000L
-        val boot = if (c.hasElapsedRealtimeNanos()) c.elapsedRealtimeNanos else arrival
+        val boot = if (!c.hasElapsedRealtimeNanos()) arrival else if (link.kind == StampLink.Kind.SYNTHETIC) link.bootOf(arrival) else c.elapsedRealtimeNanos
         return (utc - boot) - (f.utcAt(boot) - boot)
     }
 

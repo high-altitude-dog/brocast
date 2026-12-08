@@ -32,7 +32,9 @@ import androidx.compose.ui.unit.dp
 
 /** Only the LISTENING section for now: the design's other sections have nothing behind them yet. */
 @Composable
-fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, openCalibration: () -> Unit, openSatellites: () -> Unit, openSync: () -> Unit, openBeat: () -> Unit, openStereo: () -> Unit, openData: () -> Unit, openIdentity: (step: Int, role: Int) -> Unit, openKept: () -> Unit, openWhereFrom: () -> Unit, openTestCard: () -> Unit = {}, openRealign: () -> Unit = {}, openNews: () -> Unit = {}) {
+fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, openCalibration: () -> Unit, openSatellites: () -> Unit, openSync: () -> Unit, openBeat: () -> Unit, openStereo: () -> Unit, openData: () -> Unit, openIdentity: (step: Int, role: Int) -> Unit, openKept: () -> Unit, openWhereFrom: () -> Unit, openTestCard: () -> Unit = {}, openRealign: () -> Unit = {}, openDeveloper: () -> Unit = {}, openBassEq: () -> Unit = {}, openNews: () -> Unit = {}) {
+    if (DefinitionsNav.open) { DefinitionsScreen { DefinitionsNav.open = false }; return }
+    if (NtpServersNav.open) { NtpServersScreen { NtpServersNav.open = false }; return }   // BL-103: Internet time servers
     rememberTick(SETTINGS_TICK_MS).value    // the output's name can change during a run
     val s = state.session
     Column(
@@ -88,6 +90,16 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
             NavRow("Your name", "$nym · made from your key") { openIdentity(4, 0) }
             NavRow("Back up your key", "24 words · demo, nothing is saved yet") { openIdentity(5, 0) }
             NavRow("Brocast on a computer", "Run a seeder that keeps sets online") { openIdentity(5, 1) }
+        }
+        Card {
+            var tipsReset by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            NavRow(if (tipsReset) "Tips will show again" else "Tips", if (tipsReset) "You will see each first-time hint once more" else "Show the first-time hints again") { HelperFlags.resetAll(ctx); tipsReset = true }
+            NavRow("Definitions", "Plain-English meanings of the terms used here") { DefinitionsNav.open = true }
+        }
+        BasicText("DEVELOPER", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
+        Card {
+            NavRow("Bass equaliser", "Woofer presets, filters and speaker protection · ${state.woofer.preset}") { openBassEq() }
+            NavRow("Developer options", "Test bench · resets after a reboot") { openDeveloper() }
         }
         androidx.compose.runtime.LaunchedEffect(Unit) { ScreenPrefs.load(ctx) }
         BasicText("SCREEN", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
@@ -246,6 +258,7 @@ private fun InternetTimeCard(ntp: org.beachsync.proto.NtpClient?, actions: Bench
         )
         KeepWarmChoice(actions)
         ClockSheetLink()   // hand-off 75: under the round interval
+        NavRow("Internet time servers", ntpServersSummary()) { NtpServersNav.open = true }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val last = ntp?.lastRoundWallMs ?: 0L
             BasicText(

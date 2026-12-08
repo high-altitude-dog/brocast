@@ -91,13 +91,17 @@ private const val FOV_DEG = 45.0
 private const val TILT0 = 7f
 private const val TOUR_MS = 6000L
 private val LEVELS = listOf("YOUR SKY", "ORBITS", "WHOLE EARTH")
-private const val HINT_MS = 8000L                 // the gesture hint: 4 s, played twice (hand-off 48)
+private const val HINT_LOOP = 6000L               // the gesture hint: a 2 s drag-to-rotate phase, then the 4 s pinch and tilt of hand-off 48, played twice
+private const val HINT_MS = 2 * HINT_LOOP
+private const val AUTO_TILT = 22f                 // entry: the globe tilts to this, then turns slowly until the first touch
+private const val AUTO_TILT_MS = 1500L
+private const val AUTO_DEG_PER_S = 6f
 
 private fun ease(x: Float) = x.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
 
 /** The hint's scripted camera at [t] ms into one 4 s loop: extra zoom (about 15 % farther) and extra tilt (+17°), back to nothing by the end. */
 private fun hintCamera(t: Long): Pair<Float, Float> {
-    val s = t / 1000f
+    val s = t / 1000f - 2f
     val z = 0.17f * when { s < 0.4f -> 0f; s < 1.6f -> ease((s - 0.4f) / 1.2f); s < 3.4f -> 1f; else -> 1f - ease((s - 3.4f) / 0.6f) }
     val tl = 17f * when { s < 2.2f -> 0f; s < 3.4f -> ease((s - 2.2f) / 1.2f); else -> 1f - ease((s - 3.4f) / 0.6f) }
     return z to tl
@@ -132,7 +136,7 @@ private object LandDots {
     fun get(ctx: Context): ShortArray = raw ?: runCatching {
         val b = ctx.assets.open("land-dots.bin").use { it.readBytes() }
         ShortArray(b.size / 2).also { ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(it) }
-    }.getOrDefault(ShortArray(0)).also { raw = it }
+    }.getOrNull()?.also { raw = it } ?: ShortArray(0)   // a failed read is not cached, so the next screen visit tries again
 }
 
 /** The camera for one frame: position, basis and focal length, and how to put a scene point on screen. Each level frames the whole Earth. */
@@ -233,10 +237,26 @@ internal fun Sky3D(sats: List<Sat>, position: Pair<Double, Double>?, picked: Str
     var tilt by remember { mutableFloatStateOf(TILT0) }
     var zoomTarget by remember { mutableFloatStateOf(0f) }
     var pinching by remember { mutableStateOf(false) }
+    // Entry: tilt a little, then turn slowly anticlockwise as seen from above (the near side moving right; reversed from BL-119) until the first touch of this visit. Reduced motion: still.
+    var autoRotate by remember { mutableStateOf(!reduceMotion) }
+    LaunchedEffect(Unit) {
+        if (reduceMotion) return@LaunchedEffect
+        val t0 = withFrameMillis { it }
+        var last = t0
+        while (autoRotate) {
+            val t = withFrameMillis { it }
+            val dt = (t - last) / 1000f; last = t
+            if (!autoRotate) break
+            val e = ease((t - t0) / AUTO_TILT_MS.toFloat())
+            tilt = TILT0 + (AUTO_TILT - TILT0) * e
+            if (t - t0 > AUTO_TILT_MS) heading = (heading - AUTO_DEG_PER_S * dt + 360f) % 360f
+        }
+    }
     val zoom by animateFloatAsState(zoomTarget, if (pinching || reduceMotion) snap() else tween(450), label = "zoom")
     val raw = remember { LandDots.get(ctx) }
     val posKey = position?.let { (it.first * 10).roundToInt() to (it.second * 10).roundToInt() }
-    val land = remember(posKey) { posKey?.let { landInScene(raw, it.first / 10.0, it.second / 10.0) } }
+    // The map never waits for a fix: with none yet it is drawn in the frame of (0, 0), and re-aimed when the first fix arrives.
+    val land = remember(posKey) { landInScene(raw, (posKey?.first ?: 0) / 10.0, (posKey?.second ?: 0) / 10.0) }
     val hits = remember { ArrayList<Pair<String, Offset>>() }
     val stars = remember { val r = java.util.Random(7); FloatArray(200) { r.nextFloat() } }
     val dotPaint = remember { android.graphics.Paint().apply { isAntiAlias = true; strokeCap = android.graphics.Paint.Cap.ROUND } }
@@ -271,13 +291,13 @@ internal fun Sky3D(sats: List<Sat>, position: Pair<Double, Double>?, picked: Str
     }
     val hintT = hintAt?.let { now - it }?.takeIf { it < HINT_MS }
     if (hintAt != null && hintT == null) { hintAt = null; hintEndedAt = now }
-    val (hintZoom, hintTilt) = hintT?.let { hintCamera(it % 4000) } ?: (0f to 0f)
+    val (hintZoom, hintTilt) = hintT?.let { hintCamera(it % HINT_LOOP) } ?: (0f to 0f)
     fun twoFingers() { if (!gestureUsed) { gestureUsed = true; prefs.edit().putBoolean("sat3d_two_finger", true).apply() } }
     /** Any touch stops the hint; the view stays where the hint had it, and the user's gesture carries on from there. */
     fun stopHint() {
         val at = hintAt ?: return
         val t = System.currentTimeMillis()
-        val (z, tl) = if (t - at < HINT_MS) hintCamera((t - at) % 4000) else (0f to 0f)
+        val (z, tl) = if (t - at < HINT_MS) hintCamera((t - at) % HINT_LOOP) else (0f to 0f)
         pinching = true; zoomTarget = (zoomTarget + z).coerceIn(0f, 2f); tilt = (tilt + tl).coerceIn(2f, 85f)
         hintAt = null; hintEndedAt = t
     }
@@ -330,7 +350,7 @@ internal fun Sky3D(sats: List<Sat>, position: Pair<Double, Double>?, picked: Str
     val used = sats.count { it.used }
     val sel = sats.firstOrNull { it.label == picked }
     val level = zoom.roundToInt().coerceIn(0, 2)
-    val summary = (if (opening == 1) "Pinch with two fingers to zoom, slide two fingers up or down to tilt, or use the zoom buttons. " else "") + "${sats.size} satellites in view, $used in use." + (sel?.let { " ${it.label} selected, ${"%,d".format(rangeOf(it).roundToInt())} km away." } ?: "")
+    val summary = (if (opening == 1) "The globe turns until you touch it. Drag to rotate, pinch with two fingers to zoom, slide two fingers up or down to tilt, or use the zoom buttons. " else "") + "${sats.size} satellites in view, $used in use." + (sel?.let { " ${it.label} selected, ${"%,d".format(rangeOf(it).roundToInt())} km away." } ?: "")
     val slop = LocalViewConfiguration.current.touchSlop
     val side = Tokens.Space.screenPaddingSide.dp
     val boxHeight by animateDpAsState(if (zoom < 0.5f) 470.dp else 420.dp, if (reduceMotion) snap() else tween(300), label = "box")
@@ -348,7 +368,7 @@ internal fun Sky3D(sats: List<Sat>, position: Pair<Double, Double>?, picked: Str
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
-                        stopHint(); stillCard = false
+                        autoRotate = false; stopHint(); stillCard = false
                         var turning = false; var acc = Offset.Zero
                         do {
                             val ev = awaitPointerEvent()
@@ -396,7 +416,7 @@ internal fun Sky3D(sats: List<Sat>, position: Pair<Double, Double>?, picked: Str
                 drawCircle(net.copy(alpha = 0.55f), er, ec, style = Stroke(1.2.dp.toPx()))
             }
             fun facing(x: Double, y: Double, z: Double) = x * (cam.px - x) + y * (cam.py - y) + z * (cam.pz - z) > 0
-            if (land != null && position != null) {
+            if (land.isNotEmpty()) {
                 val n = land.size / 3
                 val pts = FloatArray(n * 2); var k = 0
                 for (i in 0 until n) {
@@ -407,7 +427,7 @@ internal fun Sky3D(sats: List<Sat>, position: Pair<Double, Double>?, picked: Str
                 }
                 dotPaint.color = Color(0xFF5E6E7A).toArgb(); dotPaint.strokeWidth = (1.6.dp.toPx() * (4.9 * R / cam.dist).toFloat().coerceIn(0.45f, 1f))
                 drawIntoCanvas { it.nativeCanvas.drawPoints(pts, 0, k, dotPaint) }
-                val (lat0, lon0) = position
+                val (lat0, lon0) = position ?: (0.0 to 0.0)
                 val grid = Ink.grid.copy(alpha = 0.35f)
                 fun line(pts: List<DoubleArray>) {
                     for (j in 1 until pts.size) {
@@ -561,14 +581,7 @@ internal fun Sky3D(sats: List<Sat>, position: Pair<Double, Double>?, picked: Str
             hintT?.let { t -> drawHint(t, measurer) }
             if (stillCard) drawRect(Color.Black.copy(alpha = 0.35f))
         }
-        if (stillCard) androidx.compose.foundation.layout.Column(
-            Modifier.align(Alignment.Center).padding(24.dp).background(Color(0xF0101418), RoundedCornerShape(14.dp)).border(1.dp, Ink.border, RoundedCornerShape(14.dp)).padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            BasicText("◯◯", style = Tokens.Text.bodyStrong.style().copy(fontSize = 22.sp))
-            BasicText("Pinch to zoom · slide two fingers to tilt", style = Tokens.Text.bodyStrong.style())
-            BasicText("Got it", Modifier.border(1.dp, Ink.border, RoundedCornerShape(20.dp)).clickable(role = Role.Button) { stillCard = false; hintEndedAt = now }.padding(horizontal = 20.dp, vertical = 10.dp), Tokens.Text.body.style())
-        }
+        if (stillCard) GestureHelperCard("◯◯", listOf("Drag to rotate", "Pinch to zoom · slide two fingers to tilt"), Modifier.align(Alignment.Center)) { stillCard = false; hintEndedAt = now }
         // Controls stay in the box, all 44 dp.
         Row(Modifier.align(Alignment.TopStart).padding(10.dp).background(Color(0xCC0B0F14), RoundedCornerShape(10.dp)).border(1.dp, Ink.border, RoundedCornerShape(10.dp)).padding(3.dp)) {
             Seg("3D", true) {}
@@ -591,9 +604,9 @@ internal fun Sky3D(sats: List<Sat>, position: Pair<Double, Double>?, picked: Str
     }
     if (hintEndedAt != null && !gestureUsed && now - hintEndedAt!! < 20_000) Row(verticalAlignment = Alignment.CenterVertically) {
         BasicText("◯◯", style = Tokens.Text.small.style(Ink.textSecondary))
-        BasicText("Two fingers: pinch to zoom, slide to tilt · or use − +", Modifier.padding(start = 8.dp), Tokens.Text.small.style(Ink.textSecondary))
+        BasicText("Drag to rotate · two fingers: pinch to zoom, slide to tilt · or use − +", Modifier.padding(start = 8.dp), Tokens.Text.small.style(Ink.textSecondary))
     }
-    if (position == null) BasicText("The map and paths wait for a position fix. Your position stays on this phone.", style = Tokens.Text.small.style(Ink.textSecondary))
+    if (position == null) BasicText("The map is drawn without a fix, centred on 0°, 0°; it turns to you, and the paths appear, once there is a fix. Your position stays on this phone.", style = Tokens.Text.small.style(Ink.textSecondary))
     else if (picked == null) Row(verticalAlignment = Alignment.CenterVertically) {
         if (!reduceMotion) Canvas(Modifier.size(16.dp)) {
             drawCircle(Ink.track, size.minDimension / 2 - 1.dp.toPx(), style = Stroke(2.dp.toPx()))
@@ -658,8 +671,29 @@ private fun DrawScope.mark3d(s: Sat, p: Offset, color: Color, filled: Boolean, k
  * (Pinch to zoom), come together lower, then slide up together (Slide up or down to tilt), and fade. No accent colour: it's a hint, not data.
  */
 private fun DrawScope.drawHint(t: Long, measurer: androidx.compose.ui.text.TextMeasurer) {
-    val s = (t % 4000) / 1000f
+    val tl = t % HINT_LOOP
     drawRect(Color.Black.copy(alpha = 0.35f))
+    if (tl < 2000) {
+        // Drag to rotate: one finger slides sideways with a dashed arrow.
+        val u = tl / 2000f
+        val a = (if (u < 0.15f) u / 0.15f else if (u > 0.85f) (1f - u) / 0.15f else 1f).coerceIn(0f, 1f)
+        val dp1 = 1.dp.toPx(); val cy1 = size.height * 0.55f
+        val x = size.width / 2 - 40 * dp1 + 80 * dp1 * ease(u)
+        drawCircle(Color.White.copy(alpha = 0.18f * a), 16 * dp1, Offset(x, cy1))
+        drawCircle(Color.White.copy(alpha = 0.9f * a), 16 * dp1, Offset(x, cy1), style = Stroke(2 * dp1))
+        val x0 = size.width / 2 - 60 * dp1; val x1 = size.width / 2 + 60 * dp1
+        val wh = Color.White.copy(alpha = 0.8f * a)
+        drawLine(wh, Offset(x0, cy1 + 28 * dp1), Offset(x1, cy1 + 28 * dp1), 1.5f * dp1, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5 * dp1, 4 * dp1)))
+        drawLine(wh, Offset(x1, cy1 + 28 * dp1), Offset(x1 - 6 * dp1, cy1 + 23 * dp1), 1.5f * dp1); drawLine(wh, Offset(x1, cy1 + 28 * dp1), Offset(x1 - 6 * dp1, cy1 + 33 * dp1), 1.5f * dp1)
+        val m1 = measurer.measure("Drag to rotate", TextStyle(color = Color.White.copy(alpha = a), fontSize = 12.sp))
+        val pw1 = m1.size.width + 24 * dp1; val ph1 = m1.size.height + 12 * dp1
+        val top1 = Offset(size.width / 2 - pw1 / 2, cy1 + 56 * dp1)
+        drawRoundRect(Color(0xE6101418).copy(alpha = 0.9f * a), top1, androidx.compose.ui.geometry.Size(pw1, ph1), CornerRadius(ph1 / 2))
+        drawRoundRect(Color.White.copy(alpha = 0.6f * a), top1, androidx.compose.ui.geometry.Size(pw1, ph1), CornerRadius(ph1 / 2), style = Stroke(dp1))
+        drawText(m1, topLeft = Offset(top1.x + 12 * dp1, top1.y + 6 * dp1))
+        return
+    }
+    val s = (tl - 2000) / 1000f
     val alpha = when { s < 0.4f -> s / 0.4f; s > 3.4f -> 1f - (s - 3.4f) / 0.6f; else -> 1f }.coerceIn(0f, 1f)
     val cx = size.width / 2; val cy = size.height * 0.55f
     val dp = 1.dp.toPx()

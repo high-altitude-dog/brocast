@@ -88,22 +88,33 @@ class NtpClient(private val log: CsvLog?, private val locate: () -> Pair<Double,
 
     /**
      * BL-112. The servers for this round, and whether it is a survey. A survey (first round, then hourly or after a network change,
-     * at most once an hour per phone: [NtpSurvey]) asks the whole shortlist once, in prior order. Between surveys: the survey's
-     * nearest [SURVEY_KEEP] by measured RTT. With no usable survey yet (it failed or is waiting out its retry gap): the old rule,
+     * at most once an hour per phone: [NtpSurvey]) asks the nearest [SURVEY_ASK] of the pool once, in prior order (BL-103: the pool is
+     * every listed host, 112 on 6 Dec, so the explore slot reaches the rest over later rounds). Between surveys: the survey's
+     * nearest [SURVEY_KEEP] by measured RTT, slow hosts dropped and results over 24 h old forgotten ([rankBook]), with the last slot
+     * given to one unranked host, nearest untried first, so a nearer server is found without waiting for the next survey ([exploreHost],
+     * BL-007). With no usable survey yet (it failed or is waiting out its retry gap): the old rule,
      * hosts that have answered nearest first, topped up in prior order (distance from coarse location, else time zone).
      */
-    private fun pick(): Pair<List<String>, Boolean> {
-        val prior = { NtpServers.prior(locate()) }
-        if (NtpSurvey.claim()) return Pair(prior(), true)
-        NtpSurvey.ranking().takeIf { it.isNotEmpty() }?.let { return Pair(it, false) }
-        val measured = history.entries.filter { it.value.isNotEmpty() }
+    private fun pick(): Triple<List<String>, Boolean, String?> {
+        val base = NtpServers.pool()   // BL-103: every listed host (Auto), or the listener's ticked ones (Choose), plus hosts they added
+        val extra = NtpSurvey.sharedFor(base.toHashSet(), NtpServers.mode)   // BL-008: neighbours' hosts, never outside Choose's ticked ones
+        val pool = (extra + base).distinct()
+        val inPool = pool.toHashSet()
+        val prior = { withShared(NtpServers.prior(locate(), pool), extra) }
+        if (NtpSurvey.claim(inPool)) return Triple(surveyHosts(prior()), true, null)
+        NtpSurvey.ranking(inPool).takeIf { it.isNotEmpty() }?.let { ranked ->
+            val ex = NtpSurvey.explore(prior(), ranked)
+            return Triple(roundServers(ranked, ex), false, ex)
+        }
+        val now = SystemClock.elapsedRealtimeNanos()
+        val measured = history.entries.filter { e -> e.key in inPool && e.value.any { now - it.mid < RESULT_TTL_MS * 1_000_000L } }
             .sortedBy { e -> e.value.minOf { it.rtt } }.map { it.key }.take(TARGET)
         val want = if (measured.size < MIN_MEASURED) PROBE else TARGET + 2
-        return Pair((measured + prior().filter { it !in measured }).take(want), false)
+        return Triple((measured + prior().filter { it !in measured }).take(want), false, null)
     }
 
     private fun doRound(): Boolean {
-        val (servers, survey) = pick()
+        val (servers, survey, explore) = pick()
         val startMs = SystemClock.elapsedRealtime()
         val found = java.util.Collections.synchronizedList(ArrayList<Answer>())
         val probes = java.util.concurrent.ConcurrentHashMap<String, HostProbe>()
@@ -125,8 +136,10 @@ class NtpClient(private val log: CsvLog?, private val locate: () -> Pair<Double,
         val fresh = synchronized(found) { found.toList() }
         val roundMs = SystemClock.elapsedRealtime() - startMs
         val probeList = servers.map { probes[it] ?: HostProbe(it, false, 0, -1) }
-        if (survey) NtpSurvey.finished(rankSurvey(probeList))
-        if (NtpSettings.verbose) Log.i(TAG, "${if (survey) "survey" else "round"} ${roundMs} ms, asked ${servers.size}, answered ${fresh.size}: ${probesCsv(probeList)}")
+        NtpSurvey.record(probeList, survey)
+        if (NtpSettings.verbose) Log.i(TAG, "${if (survey) "survey" else "round"} ${roundMs} ms, asked ${servers.size}, answered ${fresh.size}" +
+            (explore?.let { e -> ", explore $e: " + (probes[e]?.takeIf { it.answered && it.stratum == 1 }?.let { "rtt ${fmt(it.rttNs / 1e6)} ms" } ?: "no stratum 1 answer") } ?: "") +
+            ": ${probesCsv(probeList)}")
         // No server answered this round (offline): it failed. Before 2 Dec the clock filter below re-used answers up to 20 min old, so an
         // offline round still "succeeded" and NTP stayed in charge, live, with nothing new.
         if (fresh.isEmpty()) { if (lastError == null) lastError = "no answers this round"; return false }
@@ -249,18 +262,45 @@ fun coarseHere(ctx: android.content.Context, satellitesOn: Boolean, fix: Pair<Do
     return r(p.first) to r(p.second)
 }
 
+/**
+ * One check of a host the listener typed (Settings > Internet time servers > Add): up to two NTP queries, [timeoutMs] each. Never on
+ * the UI or audio thread. answered = any valid reply; stratum 0 when none.
+ */
+fun checkHost(host: String, timeoutMs: Int = 3000): HostProbe {
+    val rnd = SecureRandom()
+    val addr = try { InetAddress.getByName(host) } catch (_: Exception) { return HostProbe(host, false, 0, -1) }
+    repeat(2) {
+        try {
+            val req = ByteArray(48); req[0] = 0x23
+            val nonce = ByteArray(8).also { rnd.nextBytes(it) }
+            nonce.copyInto(req, 40)
+            val resp = ByteArray(48)
+            DatagramSocket().use { s ->
+                s.soTimeout = timeoutMs
+                val b1 = SystemClock.elapsedRealtimeNanos()
+                s.send(DatagramPacket(req, 48, addr, 123))
+                s.receive(DatagramPacket(resp, 48))
+                val r = parseNtp(resp, nonce, b1, SystemClock.elapsedRealtimeNanos())
+                return HostProbe(host, true, r.stratum, r.rtt)
+            }
+        } catch (_: Exception) { }
+    }
+    return HostProbe(host, false, 0, -1)
+}
+
 /** A reply that isn't stratum 1: kept apart from no-answer so the survey can log the stratum. */
 class NotStratum1(val stratum: Int, val rtt: Long) : IOException("stratum $stratum, not 1")
 
 /**
- * BL-112: the survey's state, one per phone (shared by the idle clock's and a run's NtpClient, so the polite cap of one 24-host
- * survey an hour holds across both, and kept in prefs "ntp" across restarts). Holds host names and the survey's wall time only:
- * no location. The ranking is by measured RTT ([rankSurvey]); it replaces any prior order until the next survey.
+ * BL-112/BL-007: the survey's state, one per phone (shared by the idle clock's and a run's NtpClient, so the polite cap of one
+ * survey (at most SURVEY_ASK hosts) an hour holds across both, and kept in prefs "ntp" across restarts). Holds host names, RTTs and wall times only:
+ * no location. The ranking is by measured RTT ([rankBook]), updated by every round's results; it replaces any prior order.
  */
 object NtpSurvey {
     private var prefs: android.content.SharedPreferences? = null
     private var lastMs: Long? = null
-    private var rank: List<String> = emptyList()
+    /** BL-007: every host's latest result (RTT, wall time), from surveys and rounds; the ranking is read from it. */
+    private var book: Map<String, HostRecord> = emptyMap()
     private var usable = 0
     private var netGen = -1
 
@@ -268,28 +308,77 @@ object NtpSurvey {
         val p = ctx.getSharedPreferences("ntp", android.content.Context.MODE_PRIVATE)
         prefs = p
         lastMs = p.getLong("surveyWallMs", -1L).takeIf { it > 0 }
-        rank = p.getString("surveyRank", "")!!.split(',').filter { it.isNotEmpty() }
-        usable = p.getInt("surveyUsable", rank.size)
+        book = bookFromString(p.getString("surveyBook", "")!!)   // the pre-BL-007 "surveyRank" (names only) is ignored
+        usable = rankBook(book, System.currentTimeMillis()).size
+        seed = p.getLong("rerollSeed", 0L)
         netGen = -1   // the network may have changed while the app was closed; the hourly cap still holds
     }
 
-    /** True if a survey is due, and then claims it: the cap counts from now, even if nothing answers (then the 5 min retry applies). */
-    @Synchronized fun claim(): Boolean {
+    /**
+     * True if a survey is due, and then claims it: the cap counts from now, even if nothing answers (then the 5 min retry applies).
+     * Usable hosts are counted in [pool] only, so switching to a few chosen hosts that have no results yet brings a survey soon.
+     */
+    @Synchronized fun claim(pool: Set<String>): Boolean {
         val now = System.currentTimeMillis()
+        usable = rankBook(book.filterKeys { it in pool }, now).size
         if (!surveyDue(now, lastMs, usable, netGen >= 0 && netGen != NetWatch.gen)) return false
         lastMs = now; netGen = NetWatch.gen
         prefs?.edit()?.putLong("surveyWallMs", now)?.apply()
         return true
     }
 
-    /** The last survey that found any usable host; empty before one. */
-    @Synchronized fun ranking(): List<String> = rank
+    /**
+     * The hosts for rounds between surveys, from [pool] only: fresh stratum 1 results by RTT, slow ones dropped, [SITE_KEEP] (1)
+     * per site first, then a site's extra hosts as fill ([rankBook]); empty before one. The re-roll seed applies in Auto only (Choose: the listener's ticks decide).
+     */
+    @Synchronized fun ranking(pool: Set<String>): List<String> = rankBook(book.filterKeys { it in pool }, System.currentTimeMillis(),
+        site = siteKeys(NtpServers.hosts), seed = if (NtpServers.mode == NtpMode.AUTO) seed else 0L)
 
-    /** A survey with no usable host (offline) keeps the previous ranking, but counts as failed so it's retried after 5 min. */
-    @Synchronized fun finished(ranked: List<String>) {
-        usable = ranked.size
-        if (ranked.isNotEmpty()) rank = ranked
-        prefs?.edit()?.putString("surveyRank", rank.joinToString(","))?.putInt("surveyUsable", usable)?.apply()
+    /** Re-roll seed (0 = nearest sites by RTT). Kept in prefs so the drawn set survives a restart. */
+    private var seed = 0L
+
+    /**
+     * Re-roll (engine hook for the "Internet time servers" screen; UI waits for Desktop's design): draw a fresh set from the hosts
+     * that already answered at stratum 1 within the RTT limits, nearest site kept, the rest drawn at random. No extra packets: the
+     * next round simply asks the new set. [reset] true goes back to the nearest sites.
+     */
+    @Synchronized fun reroll(reset: Boolean = false) {
+        seed = if (reset) 0L else java.security.SecureRandom().nextLong().let { if (it == 0L) 1L else it }
+        prefs?.edit()?.putLong("rerollSeed", seed)?.apply()
+    }
+
+    /** BL-008: neighbours' host names with the wall time they arrived (memory only; they expire like results). */
+    private var shared: Map<String, Long> = emptyMap()
+
+    /** Neighbours' hosts (from [parseSharedHosts]) become candidates: not results, only names to try. */
+    @Synchronized fun addShared(hosts: List<String>) {
+        if (hosts.isEmpty()) return
+        val now = System.currentTimeMillis()
+        shared = shared.filterValues { now - it in 0 until RESULT_TTL_MS } + hosts.associateWith { now }
+    }
+
+    /** Shared hosts still fresh and allowed by [mode] and [pool], newest first. */
+    @Synchronized fun sharedFor(pool: Set<String>, mode: NtpMode): List<String> {
+        val now = System.currentTimeMillis()
+        return sharedCandidates(shared.filterValues { now - it in 0 until RESULT_TTL_MS }.entries.sortedByDescending { it.value }.map { it.key }, pool, mode)
+    }
+
+    /** This phone's best hosts to tell a neighbour (listed ones only), as the wire text; empty before any result. */
+    @Synchronized fun shareOut(): String {
+        val listed = NtpServers.hosts.mapTo(HashSet()) { it.host }
+        return shareHosts(rankBook(book, System.currentTimeMillis()), listed)
+    }
+
+    /** The explore slot's host for this round ([exploreHost]), or null. */
+    @Synchronized fun explore(prior: List<String>, ranked: List<String>): String? = exploreHost(prior, ranked, book, System.currentTimeMillis())
+
+    /** A round's or survey's results into the book. A survey with too few usable hosts counts as failed, so it's retried after 5 min. */
+    @Synchronized fun record(probes: List<HostProbe>, survey: Boolean) {
+        val now = System.currentTimeMillis()
+        book = recordProbes(book, probes, now, survey)
+        val n = rankBook(book, now).size
+        usable = n   // thinned by expiry or drops between surveys: below SURVEY_MIN_USABLE the next survey comes after 5 min
+        prefs?.edit()?.putString("surveyBook", bookToString(book))?.putInt("surveyUsable", usable)?.apply()
     }
 }
 

@@ -32,13 +32,15 @@ class SessionService : Service() {
     private var wake: PowerManager.WakeLock? = null
     private var focus: AudioFocusRequest? = null
     private var media: MediaSession? = null
+    /** Bass mode's speaker guard and the media volume for the Woofer (6 Dec 2026). */
+    private var guard: SpeakerGuard? = null
 
     /**
      * Headphones unplugged, or a Bluetooth headset or speaker switched off or out of range: Android is about to send the
      * music to the phone's own speaker, so stop it instead (user, 21 Nov 2026). Runs on the main thread.
      */
     private val noisy = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) { if (i.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) { Log.i(TAG, "output disconnected: stopping"); endRun() } }
+        override fun onReceive(c: Context, i: Intent) { if (i.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) { Log.i(TAG, "output disconnected: stopping"); guard?.outputLost("noisy"); endRun() } }
     }
     private var noisyOn = false
 
@@ -56,6 +58,7 @@ class SessionService : Service() {
         takeMediaButton()
         registerReceiver(noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), RECEIVER_NOT_EXPORTED)
         noisyOn = true
+        guard = SpeakerGuard(this).also { it.start() }
     }
 
     /**
@@ -128,6 +131,7 @@ class SessionService : Service() {
             Log.w(TAG, "foreground with location refused", e)
             try { startForeground(ID, notice(), music) } catch (e2: RuntimeException) { Log.w(TAG, "foreground refused", e2); stopSelf() }
         }
+        guard?.publishVolume()
         return START_NOT_STICKY
     }
 
@@ -139,6 +143,8 @@ class SessionService : Service() {
 
     override fun onDestroy() {
         if (noisyOn) { unregisterReceiver(noisy); noisyOn = false }
+        guard?.stop()
+        guard = null
         News.stop()
         media?.release()
         media = null

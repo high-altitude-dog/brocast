@@ -36,6 +36,7 @@ object NtpSettings {
         warmMin = ctx.getSharedPreferences("ntp", Context.MODE_PRIVATE).getInt("warmMin", 0).takeIf { it in WARM_CHOICES_MIN } ?: 0
         verbose = ctx.getSharedPreferences("test_features", Context.MODE_PRIVATE).getBoolean("on", false)
         NtpVsGps.dir = ctx.getExternalFilesDir(null) ?: ctx.filesDir
+        NtpServers.load(ctx)
         NtpSurvey.load(ctx)
     }
 
@@ -47,61 +48,88 @@ object NtpSettings {
     }
 
 /**
- * Public stratum 1 servers by region. Leap-smearing services (Google, Facebook, AWS, Apple, Microsoft) are left out on purpose:
- * a smeared second is wrong by up to half a second around a leap. The phone's region comes from its time zone, then locale.
+ * Public stratum 1 servers (BL-103): every host that answered stratum 1 from a laptop, read from assets/ntp-servers.json at app
+ * start, so the list can be updated without code. Leap-smearing services (Google, Facebook, AWS, Apple, Microsoft) are left out on
+ * purpose: a smeared second is wrong by up to half a second around a leap. The phone's region comes from its time zone, then locale.
+ * Also holds the listener's choice from Settings > Internet time servers (prefs "ntp_servers", which the test-bench reboot reset
+ * doesn't touch): Auto (default, every host, nearest by measured round trip) or Choose (ticked hosts only), plus hosts they added.
  */
 object NtpServers {
-    // Verified stratum 1 from a laptop on 6 Dec 2026 (BL-103), 24 hosts. All are national time labs or public-service servers that
-    // publish an open access policy (NIST/USNO, NPL, PTB, INRIM, ROA, METAS, GUM, RISE, NICT, HK Observatory, NPLI, ONBR, SHOA, NMISA);
-    // ntp2.nim.ac.cn has no stated policy but answers stratum 1. Dropped: stratum 2+ or dead (oma.be, obspm.fr, nrc.ca, jst.mfeed,
-    // kriss, stdtime.tw, utcnist*.colorado, ntsc/ntp1.nim, nml.csiro, inti, measurement.govt.nz, ntp.sp.se, ptbtime3, b.st1.ntp.br).
-    private val EU = listOf("ntp1.npl.co.uk", "ntp2.npl.co.uk", "ptbtime1.ptb.de", "ptbtime2.ptb.de", "ntp.metas.ch", "hora.roa.es",
-        "ntp1.inrim.it", "ntp2.inrim.it", "tempus1.gum.gov.pl", "ntp1.sp.se")
-    private val NA = listOf("time-a-b.nist.gov", "time-b-b.nist.gov", "time-d-g.nist.gov", "tick.usno.navy.mil", "tock.usno.navy.mil")
-    private val ASIA = listOf("ntp.nict.jp", "stdtime.gov.hk", "ntp2.nim.ac.cn", "time.nplindia.org")
-    private val SA = listOf("a.st1.ntp.br", "c.st1.ntp.br", "gps.ntp.br", "ntp.shoa.cl")
-    private val OCE = listOf("ntp.nict.jp", "stdtime.gov.hk", "ntp2.nim.ac.cn", "time.nplindia.org")  // no AU/NZ host answered stratum 1
-    private val AFR = listOf("time.nmisa.org", "ntp1.npl.co.uk", "ptbtime1.ptb.de", "hora.roa.es", "ntp1.inrim.it", "ntp.metas.ch")
-
-    /** Region lists, most likely nearest first; the rest of the world follows as the fallback. */
-    fun candidates(tzId: String = TimeZone.getDefault().id, country: String = Locale.getDefault().country): List<String> {
-        val first = when {
-            tzId.startsWith("Europe/") || tzId.startsWith("Atlantic/") -> EU
-            tzId.startsWith("America/") && country in setOf("BR", "AR", "CL", "UY", "PY", "PE", "CO", "VE", "BO", "EC") -> SA
-            tzId.startsWith("America/") || tzId.startsWith("US/") || tzId.startsWith("Canada/") -> NA
-            tzId.startsWith("Asia/") -> ASIA
-            tzId.startsWith("Australia/") || tzId.startsWith("Pacific/") -> OCE
-            tzId.startsWith("Africa/") -> AFR
-            else -> EU
-        }
-        return (first + EU + NA + ASIA + SA + AFR).distinct()
-    }
-
-    /**
-     * BL-112 prior: each shortlisted host's site as (lat, lon) in degrees. Approximate, city level: from the operator's published
-     * location, not the server's own. Only ever compared on the phone with its coarse location; measured RTT overrides it.
-     */
-    val COORDS: Map<String, Pair<Double, Double>> = mapOf(
-        "ntp1.npl.co.uk" to (51.43 to -0.34), "ntp2.npl.co.uk" to (51.43 to -0.34),            // Teddington
-        "ptbtime1.ptb.de" to (52.29 to 10.46), "ptbtime2.ptb.de" to (52.29 to 10.46),          // Braunschweig
-        "ntp.metas.ch" to (46.93 to 7.45),                                                     // Bern
-        "hora.roa.es" to (36.46 to -6.20),                                                     // San Fernando
-        "ntp1.inrim.it" to (45.07 to 7.69), "ntp2.inrim.it" to (45.07 to 7.69),                // Turin
-        "tempus1.gum.gov.pl" to (52.23 to 21.01),                                              // Warsaw
-        "ntp1.sp.se" to (57.72 to 12.94),                                                      // Borås
-        "time-a-b.nist.gov" to (40.01 to -105.27), "time-b-b.nist.gov" to (40.01 to -105.27),  // Boulder
-        "time-d-g.nist.gov" to (39.14 to -77.20),                                              // Gaithersburg
-        "tick.usno.navy.mil" to (38.92 to -77.07), "tock.usno.navy.mil" to (38.92 to -77.07),  // Washington DC
-        "ntp.nict.jp" to (35.71 to 139.49),                                                    // Tokyo
-        "stdtime.gov.hk" to (22.30 to 114.17),                                                 // Hong Kong
-        "ntp2.nim.ac.cn" to (39.90 to 116.40),                                                 // Beijing
-        "time.nplindia.org" to (28.63 to 77.17),                                               // New Delhi
-        "a.st1.ntp.br" to (-23.55 to -46.63), "c.st1.ntp.br" to (-23.55 to -46.63),            // São Paulo
-        "gps.ntp.br" to (-23.55 to -46.63),
-        "ntp.shoa.cl" to (-33.05 to -71.62),                                                   // Valparaíso
-        "time.nmisa.org" to (-25.75 to 28.19),                                                 // Pretoria
+    const val ASSET = "ntp-servers.json"
+    private const val PREFS = "ntp_servers"
+    /** Used only if the asset is missing or unreadable: a few national labs on each continent. */
+    private val FALLBACK = listOf(
+        NtpHost("ntp1.npl.co.uk", "EU", "NPL", "Teddington", 51.43, -0.34, "2026-12-06"),
+        NtpHost("ntp2.npl.co.uk", "EU", "NPL", "Teddington", 51.43, -0.34, "2026-12-06"),
+        NtpHost("ptbtime1.ptb.de", "EU", "PTB", "Braunschweig", 52.29, 10.46, "2026-12-06"),
+        NtpHost("ptbtime2.ptb.de", "EU", "PTB", "Braunschweig", 52.29, 10.46, "2026-12-06"),
+        NtpHost("ntp.metas.ch", "EU", "METAS", "Bern", 46.93, 7.45, "2026-12-06"),
+        NtpHost("hora.roa.es", "EU", "ROA", "San Fernando", 36.46, -6.20, "2026-12-06"),
+        NtpHost("ntp1.inrim.it", "EU", "INRIM", "Turin", 45.07, 7.69, "2026-12-06"),
+        NtpHost("time-a-b.nist.gov", "NA", "NIST", "Boulder", 39.99, -105.26, "2026-12-06"),
+        NtpHost("time-a-g.nist.gov", "NA", "NIST", "Gaithersburg", 39.14, -77.22, "2026-12-06"),
+        NtpHost("tick.usno.navy.mil", "NA", "USNO", "Washington DC", 38.92, -77.07, "2026-12-06"),
+        NtpHost("ntp.nict.jp", "ASIA", "NICT", "Tokyo", 35.71, 139.49, "2026-12-06"),
+        NtpHost("time1.nimt.or.th", "ASIA", "NIMT", "Pathum Thani", 14.07, 100.61, "2026-12-06"),
+        NtpHost("time.nplindia.org", "ASIA", "NPLI", "New Delhi", 28.63, 77.17, "2026-12-06"),
+        NtpHost("a.st1.ntp.br", "SA", "NIC.br", "Sao Paulo", -23.55, -46.63, "2026-12-06"),
+        NtpHost("ntp.shoa.cl", "SA", "SHOA", "Valparaiso", -33.05, -71.62, "2026-12-06"),
+        NtpHost("time.nmisa.org", "AFR", "NMISA", "Pretoria", -25.75, 28.19, "2026-12-06"),
     )
 
-    /** The whole shortlist in prior order: by distance from [here] (coarse, in memory only) if given, else by time-zone region. */
-    fun prior(here: Pair<Double, Double>?): List<String> = priorOrder(candidates(), COORDS, here)
+    @Volatile var hosts: List<NtpHost> = FALLBACK
+        private set
+    /** Each listed host's site as (lat, lon) in degrees: the operator's city, not the server's. Added hosts have none. */
+    @Volatile var COORDS: Map<String, Pair<Double, Double>> = coordsOf(FALLBACK)
+        private set
+    @Volatile var mode = NtpMode.AUTO
+        private set
+    @Volatile var chosen: Set<String> = emptySet()
+        private set
+    /** Hosts the listener added, each checked at stratum 1 when added. */
+    @Volatile var added: List<String> = emptyList()
+        private set
+    private var prefs: android.content.SharedPreferences? = null
+
+    private fun coordsOf(l: List<NtpHost>) = l.associate { it.host to (it.lat to it.lon) }
+
+    /** Replaces the list (the asset at start; simtest). An empty list keeps the current one. */
+    fun setHosts(l: List<NtpHost>) { if (l.isNotEmpty()) { hosts = l; COORDS = coordsOf(l) } }
+
+    fun load(ctx: Context) {
+        try { ctx.assets.open(ASSET).use { setHosts(parseNtpHosts(it.readBytes().toString(Charsets.UTF_8))) } } catch (_: Exception) { }
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs = p
+        mode = if (p.getString("mode", "auto") == "choose") NtpMode.CHOOSE else NtpMode.AUTO
+        chosen = p.getString("chosen", "")!!.split(',').filter { it.isNotEmpty() }.toSet()
+        added = p.getString("added", "")!!.split(',').filter { it.isNotEmpty() }
+    }
+
+    fun setMode(m: NtpMode) { mode = m; prefs?.edit()?.putString("mode", if (m == NtpMode.CHOOSE) "choose" else "auto")?.apply() }
+
+    fun setChosen(s: Set<String>) { chosen = s; prefs?.edit()?.putString("chosen", s.joinToString(","))?.apply() }
+
+    /** Adds a host already checked at stratum 1, and ticks it. */
+    fun addHost(h: String) {
+        if (h in added || hosts.any { it.host == h }) { setChosen(chosen + h); return }
+        added = added + h
+        prefs?.edit()?.putString("added", added.joinToString(","))?.apply()
+        setChosen(chosen + h)
+    }
+
+    fun removeHost(h: String) {
+        added = added - h
+        prefs?.edit()?.putString("added", added.joinToString(","))?.apply()
+        setChosen(chosen - h)
+    }
+
+    /** Every listed host in region order, the phone's region first. */
+    fun candidates(tzId: String = TimeZone.getDefault().id, country: String = Locale.getDefault().country): List<String> =
+        tzOrder(hosts, phoneRegion(tzId, country))
+
+    /** The hosts this phone may ask, in region order ([ntpPool]). */
+    fun pool(): List<String> = ntpPool(candidates(), added, mode, chosen)
+
+    /** The pool in prior order: by distance from [here] (coarse, in memory only) if given, else by time-zone region. */
+    fun prior(here: Pair<Double, Double>?, pool: List<String> = pool()): List<String> = priorOrder(pool, COORDS, here)
 }

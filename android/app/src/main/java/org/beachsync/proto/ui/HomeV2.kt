@@ -157,11 +157,10 @@ fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNu
             if (state.headphonesNameOffer && out.icon.bluetooth && !out.named) HeadphonesNameCard(actions::askHeadphonesName, actions::notNowHeadphonesName)
             // First run: nothing to play yet, so point at Find (user, 6 Dec). Hidden once there's a station or a library, or once dismissed.
             if (!ScreenPrefs.findHelpDismissed && state.stationKey.isEmpty() && (lib == null || lib.totalSets == 0)) FindHelpCard(openFind)
-            // The dock first (user, 6 Dec: a new user taps the top first), then the beat counter the previous Home had.
+            // Artist and title first, then the dock and the beat counter (user, 6 Dec).
+            NowPlayingCompact(state, lib, playing?.first, silentS, chUi, out.kind == org.beachsync.proto.OutputKind.HEADPHONES, openArtist, openKept, openSetList, s)
             EnterDock(seam, lib, playing, s != null, lockedByDownload, dueMissing, hearNs, listen, openVisual)
             BeatCounter(state, openBuffer)
-            // 3. Now playing, compact.
-            NowPlayingCompact(state, lib, playing?.first, silentS, chUi, out.kind == org.beachsync.proto.OutputKind.HEADPHONES, openArtist, openKept, openSetList, s)
             // 4. Time and sky.
             TimeSkyCard(s?.gps ?: state.idleGps, state.satellites, boot, hearNs, openSignals, openSatellites)
             // 6. Glance row.
@@ -173,7 +172,7 @@ fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNu
                 val keptS = lib?.editions?.flatMap { it.items }?.distinctBy { it.id }?.filter { lib.file(it.id).exists() }?.sumOf { it.seconds } ?: 0L
                 GlanceTile("AHEAD", aheadGlance(lib != null && playing != null, everythingHere, ahead), if (everythingHere) "${keptS / 3600} h kept" else if (dueMissing) "arriving" else "downloading", Modifier.weight(1f), mono = true, onClick = openBuffer)
                 val reacts = mesh?.reactCounts
-                val top = reacts?.indices?.filter { EMOJI[it].isNotEmpty() }?.maxByOrNull { reacts[it] } ?: 0
+                val top = reacts?.indices?.filter { EMOJI[it].isNotEmpty() && it != FACE }?.maxByOrNull { reacts[it] } ?: 0
                 GlanceTile("REACT", if (reacts == null) "—" else "${EMOJI[top]} ${reacts.sum()}", if (reacts == null) "no mesh" else "last min", Modifier.weight(1f)) {
                     if (reactY >= 0f) scope.launch { scroll.animateScrollTo(reactY.toInt()) }
                 }
@@ -188,7 +187,7 @@ fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNu
             }
             // Below the fold: React with Chat (h77), Mesh card, Sync detail, Ahead.
             mesh?.let {
-                Box(Modifier.onGloballyPositioned { c -> reactY = c.positionInParent().y }) { ReactionTray(it, lib, chat = { KeetChatChip(keet, privacy = !state.counted) }, hideZeroCounts = true) }
+                Box(Modifier.onGloballyPositioned { c -> reactY = c.positionInParent().y }) { ReactionTray(it, lib, hideZeroCounts = true, hideFace = true, chatInline = { KeetChatSaysChat(keet, privacy = !state.counted) }) }
                 Box(Modifier.onGloballyPositioned { c -> meshY = c.positionInParent().y }) { MeshCard(it, openSwarm, lib?.editions?.lastOrNull()?.let { e -> (e.startNs / 1_000_000L) + e.totalSeconds * 1000L }) }
             }
             SyncCard(s, boot, lagUncNs, out.kind.label.lowercase(), out.external, openSignals)
@@ -317,7 +316,7 @@ private fun SetListChip(lib: LibraryStore?, open: () -> Unit) {
     )
 }
 
-private enum class SkyState(val word: String) { STANDBY("STANDBY"), IN_CHARGE("IN CHARGE"), SEARCHING("SEARCHING"), TAKING_OVER("TAKING OVER"), OFF("OFF") }
+private enum class SkyState(val word: String) { STANDBY("STANDBY"), IN_CHARGE("IN CHARGE"), SEARCHING("SATELLITES"), TAKING_OVER("TAKING OVER"), OFF("OFF") }
 
 /** h84 Time and sky card: local time left, the live sky right. The left opens Time signals from its chip; the whole right half opens Satellites. */
 @Composable
@@ -348,7 +347,7 @@ private fun TimeSkyCard(gps: GpsTime?, satellitesOn: Boolean, boot: Long, hearNs
     val fix = when { used >= 4 -> "3D fix"; used == 3 -> "2D fix"; else -> "no fix" }
     val (line1, line2, line2Tint) = when (sky) {
         SkyState.OFF -> Triple("Off: Privacy mode", "Turn on ›", Ink.accent)
-        SkyState.SEARCHING -> Triple(if (used == 0) "${sats.size} seen, too weak" else "${sats.size} seen, $used used", "try a window", Ink.warn)
+        SkyState.SEARCHING -> Triple(if (used == 0) "${sats.size} seen, too weak" else "${sats.size} seen, $used used", "no satellites yet", Ink.warn)
         SkyState.TAKING_OVER -> Triple("$used of ${sats.size} · $fix", "taking over soon", Ink.cyan)
         SkyState.IN_CHARGE -> {
             val g = FlowTime.gps; val n = FlowTime.ntp
@@ -364,7 +363,7 @@ private fun TimeSkyCard(gps: GpsTime?, satellitesOn: Boolean, boot: Long, hearNs
     val localSecs = now?.let { LOCAL_SS.withZone(zone).format(it) } ?: ":--"
     val talk = "Local time ${now?.let { DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT).withZone(zone).format(it) } ?: "not known yet"}. " +
         (when (mode) { ClockMode.GPS -> "Satellite time"; ClockMode.HOLD -> "Holdover"; ClockMode.PEER -> "Borrowed time"; else -> "Internet time" }) + " in charge, plus or minus ${fit?.let { fmtDuration(it.errAt(boot)) } ?: "unknown"}. " +
-        "Satellites ${sky.word.lowercase()}" + (if (sky != SkyState.OFF && sats.isNotEmpty()) ", $used of ${sats.size} in use" else "") + "."
+        "Satellites ${if (sky == SkyState.SEARCHING) "searching" else sky.word.lowercase()}" + (if (sky != SkyState.OFF && sats.isNotEmpty()) ", $used of ${sats.size} in use" else "") + "."
     val shape = RoundedCornerShape(Tokens.Radius.card.dp)
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.border, shape).semantics { contentDescription = talk }) {
         // The clock is mono 34 where it fits; on a narrow phone or a large font it shrinks to fit its column rather than wrap or cut.
@@ -493,7 +492,7 @@ private fun EnterDock(seam: SeamState, lib: LibraryStore?, playing: Pair<Library
             val bpm = seam.bpm
             val head = buildList {
                 add(if (running) "NOW" else "LIVE")
-                if (bpm > 0.0) { add(if (running) "BARS ${seam.bar}–${seam.bar + 1}" else "BAR ${seam.bar}"); add("4/4"); add("${bpm.toInt()} BPM") }
+                if (bpm > 0.0) { add("4/4"); add("${bpm.toInt()} BPM") }
             }.joinToString(" · ")
             BasicText(head, Modifier.weight(1f), Tokens.Text.valueSmall.style(if (running) Ink.accent else Ink.textSecondary).copy(fontSize = 10.5.sp, letterSpacing = 0.12.em), maxLines = 1, overflow = TextOverflow.Ellipsis)
             val blocked = when {
@@ -510,10 +509,10 @@ private fun EnterDock(seam: SeamState, lib: LibraryStore?, playing: Pair<Library
             PlayStopButton(running, lockedByDownload, listen)
             Spacer(Modifier.width(12.dp))
             val (title, detail) = when {
-                running -> (playing?.first?.title?.ifEmpty { null } ?: "Playing") to (if (seam.bpm > 0.0) "bar ${seam.bar}" else "in step with everyone")
+                running -> "Playing" to "in step with everyone"
                 fit == null -> "Waiting for the clock" to "getting time"
                 lockedByDownload -> "Getting the next minute" to "set due now downloading"
-                seam.bpm > 0.0 -> "Enter the set" to "comes in on bar ${seam.bar + 1} · in ${"%.1f".format(Locale.ROOT, seam.toBar)} s"
+                seam.bpm > 0.0 -> "Enter the set" to "comes in on the next bar · in ${"%.1f".format(Locale.ROOT, seam.toBar)} s"
                 else -> "Enter the set" to "within ±${if (hearNs.isNaN()) "—" else fmtDuration(hearNs)} of everyone"
             }
             Column(Modifier.weight(1f).clickable(enabled = seam.nodes != null, role = Role.Button, onClickLabel = "Visualiser", onClick = openVisual), verticalArrangement = Arrangement.spacedBy(2.dp)) {

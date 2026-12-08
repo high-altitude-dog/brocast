@@ -36,6 +36,10 @@ object FlowTime {
      *  and dropped when its GPS session ends. Compared by identity with [gps]. */
     @Volatile var gpsSuspect: ClockFit? = null
     @Volatile var ntp: ClockFit? = null
+    /** True while the clock check fails (GPS and NTP differ by more than NTP's own bound and 50 ms for 10 s; Session sets it from Events).
+     *  Under AUTO the GPS fit is then not used and HoldStore doesn't save it (6 Dec: a moto g32 chip's boot-clock link was 189 ms out
+     *  for a whole session, with no step for the stamp guard to see). GPS_ONLY ignores it. */
+    @Volatile var gpsVetoed = false
     /** Time borrowed from peers (PeerTime), or null. Ranked below GPS and NTP: [reselect] stops using it as soon as either has a fit, and PeerTime clears it. */
     @Volatile var peer: ClockFit? = null
     /** The derived nym of the peer whose answer is best in [peer], for the screens. */
@@ -97,13 +101,13 @@ object FlowTime {
         if (intervalMin <= 0) 30L * 60_000_000_000L else 2L * intervalMin * 60_000_000_000L + 60_000_000_000L
 
     /** A new run keeps the fits already running (from the idle clock), so flowtime never goes missing when Play is pressed. */
-    fun beginRun(p: Policy) { policy = p; switches = 0; challengerSince = 0 }
+    fun beginRun(p: Policy) { policy = p; switches = 0; challengerSince = 0; gpsVetoed = false }
 
     /** True when GPS or NTP can set the clock under the current policy (always false under PEER_ONLY). */
     fun hasOwnFit(): Boolean = policy != Policy.PEER_ONLY && (gps != null || ntp != null)
 
     fun reset(p: Policy) {
-        gps = null; ntp = null; peer = null; peerNym = null; peerGoodBoot = 0L; policy = p; chosen = null; switches = 0; challengerSince = 0
+        gps = null; ntp = null; peer = null; peerNym = null; peerGoodBoot = 0L; policy = p; chosen = null; switches = 0; challengerSince = 0; gpsVetoed = false
     }
 
     /** The fit flowtime is using right now, or null before any source is ready. The audio thread calls this. */
@@ -122,7 +126,7 @@ object FlowTime {
     fun reselect(boot: Long) {
         val inf = Double.POSITIVE_INFINITY
         val own = hasOwnFit()
-        val eg = if (policy != Policy.NTP_ONLY && policy != Policy.PEER_ONLY) gps?.errAt(boot) ?: inf else inf
+        val eg = if (policy != Policy.NTP_ONLY && policy != Policy.PEER_ONLY && !(gpsVetoed && policy == Policy.AUTO && ntp != null)) gps?.errAt(boot) ?: inf else inf
         val en = if (policy != Policy.GPS_ONLY && policy != Policy.PEER_ONLY) ntp?.errAt(boot) ?: inf else inf
         val cur = chosen
         val eCur = when (cur) { Source.GPS -> eg; Source.NTP -> en; Source.PEER -> if (own) inf else peer?.errAt(boot) ?: inf; null -> inf }
@@ -275,6 +279,64 @@ class GpsFitter(private val window: Int = 60) {
         /** BL-006: a clock report without the chip's own leap second (the app assumes 18 s) is trusted less: this much more error. */
         const val LEAP_UNKNOWN_NS = 1_000_000.0
         const val HOLDOVER_DRIFT_NS_PER_S = 5000.0    // 5 ppm of rate change: a starting value until phones measure it
+    }
+}
+
+/**
+ * Root cause of the moto g32's 189 ms (6 Dec), 570 ms, 495 ms and 720 ms (3 Dec) GPS errors: its qcom HAL does not measure
+ * GnssClock.elapsedRealtimeNanos. It computes it from the chip's own GPS time plus an offset latched when the engine starts, often from
+ * rough (injected) time. UTC minus that stamp is then identical to the nanosecond all session (every moto session: 0 ns over 4590 s,
+ * where a real boot clock drifts 2-8 ppm against GPS, as on the Pixel and Galaxy), and when the chip corrects its rough time the stamp
+ * moves with it, so the latch error stays in every sample while the fit looks perfect. Arrival minus stamp shows it: 604-621 ms on the
+ * first reports of every session, then 414 / 112 / 38 / -110 / 680 ms after the chip's correction, and the GPS error against NTP
+ * matched 607 ms minus that figure (+189, -84 ms).
+ * So a stamp whose UTC-minus-stamp doesn't move over [WINDOW] reports ([FLAT_NS]) is synthetic: the report is then paired with its own
+ * arrival on the boot clock minus [dRef], the delivery delay measured on the session's first reports (while the latch is fresh). That
+ * keeps the real boot clock, drift included, and the chip's later time corrections no longer leak in. Plain Kotlin, tested in simtest.
+ */
+class StampLink {
+    enum class Kind { PROBING, REAL, SYNTHETIC }
+    private val offs = LongArray(WINDOW)
+    private val first = LongArray(WINDOW)       // d of the first reports (a hot start has no rough ones)
+    private val roughD = LongArray(MAX_ROUGH)   // d of the rough reports: all before the chip's time correction, so all on the fresh latch
+    private var n = 0
+    private var nRough = 0
+    private var sawFine = false
+    var kind = Kind.PROBING
+        private set
+    /** The chip's delivery delay (arrival minus a true stamp), ns: the median d of the rough-time reports before the first fine one, or of
+     *  the first [WINDOW] reports when the session starts on fine time. Fixed from then on. Null while probing. */
+    var dRef: Long? = null
+        private set
+
+    /** One chip-stamped report: [off] = its UTC minus its stamp, [d] = arrival minus stamp, [rough] = the chip's time is not yet fine
+     *  (bias uncertainty over 1 ms or none decoded). Returns the link's kind after it. */
+    fun add(off: Long, d: Long, rough: Boolean = false): Kind {
+        if (n < WINDOW) first[n] = d
+        offs[n % WINDOW] = off
+        n++
+        if (rough && !sawFine) { if (nRough < MAX_ROUGH) roughD[nRough++] = d }
+        if (!rough) sawFine = true
+        if (dRef == null && sawFine && n >= WINDOW) dRef = if (nRough > 0) median(roughD, nRough) else median(first, WINDOW)
+        if (n < WINDOW || dRef == null) return kind
+        if (kind != Kind.SYNTHETIC) {
+            var lo = Long.MAX_VALUE; var hi = Long.MIN_VALUE
+            for (v in offs) { if (v < lo) lo = v; if (v > hi) hi = v }
+            kind = if (hi - lo <= FLAT_NS) Kind.SYNTHETIC else Kind.REAL
+        }
+        return kind
+    }
+
+    private fun median(a: LongArray, k: Int): Long { val s = a.copyOf(k); s.sort(); return s[k / 2] }
+
+    /** The boot-clock instant of a report that arrived at [arrival]: the arrival minus the delivery delay (SYNTHETIC only). */
+    fun bootOf(arrival: Long): Long = arrival - (dRef ?: 0L)
+
+    companion object {
+        const val WINDOW = 8
+        /** Real stamps: never 8 reports within 5 ns in 35,000 Pixel and Galaxy reports (holdover runs still move 20-60 ns). Moto: 0-1 ns. */
+        const val FLAT_NS = 5L
+        const val MAX_ROUGH = 128
     }
 }
 

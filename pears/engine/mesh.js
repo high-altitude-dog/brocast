@@ -323,7 +323,7 @@ export class Mesh {
     if (!p) return false
     this.timePending.delete(token)
     if (!p.ch.opened || !a || !isPort(a.port)) return false
-    try { p.ch.timeMsg.send({ a: p.q, port: a.port, s: String(a.s || '').slice(0, 8) }) } catch { return false }
+    try { p.ch.timeMsg.send({ a: p.q, port: a.port, s: String(a.s || '').slice(0, 8), ...(typeof a.n === 'string' && a.n ? { n: a.n.slice(0, 200) } : {}) }) } catch { return false }
     return true
   }
 
@@ -348,7 +348,7 @@ export class Mesh {
       const raw = ch.conn?.rawStream
       const host = raw?.remoteHost ? String(raw.remoteHost) : null
       const path = ch.conn?.brocastPath || (ch.conn?.forcedRelay ? 'relayed' : null)
-      if (this.ontimeanswer) { try { this.ontimeanswer({ id: m.a, nym: ch.nym, host, path, port: m.port, s: String(m.s || '').slice(0, 8) }) } catch {} }
+      if (this.ontimeanswer) { try { this.ontimeanswer({ id: m.a, nym: ch.nym, host, path, port: m.port, s: String(m.s || '').slice(0, 8), n: typeof m.n === 'string' ? m.n.slice(0, 256) : '' }) } catch {} }
     }
   }
 

@@ -113,10 +113,11 @@ fun SatellitesScreen(state: BenchState, actions: BenchActions, back: () -> Unit,
             // Each satellite's distance, once a second while this screen is open, for the rate on its card.
             remember(boot) { sats.forEach { s -> tracks.getOrPut(s.label) { RangeTrack() }.add(boot / 1e9, rangeOf(s)) } }
             val used = sats.count { it.used }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                BasicText("YOUR SKY", Modifier.weight(1f), Tokens.Text.cardLabel.style())
-                BasicText("$used in use of ${sats.size}", style = Tokens.Text.valueSmall.style(Ink.accent))
-            }
+            BasicText("YOUR SKY", style = Tokens.Text.cardLabel.style())
+            // BL-119 follow-up: the count is the headline of this screen, big and plain, above the globe.
+            if (sats.isEmpty()) BasicText("No satellites in view of this device", style = Tokens.Text.bodyStrong.style(Ink.warn).copy(fontSize = 26.sp, lineHeight = 32.sp))
+            else BasicText("$used in use of ${sats.size}", style = Tokens.Text.bodyStrong.style(Color.White).copy(fontSize = 34.sp, lineHeight = 40.sp))
+            if (sats.isNotEmpty()) BasicText("satellites used, out of those in view", style = Tokens.Text.body.style(Ink.textSecondary))
             if (flat) {
                 BasicText("Show in 3D", Modifier.clickable { setFlat(false) }.padding(vertical = 6.dp), Tokens.Text.body.style(Ink.accent))
                 Sky(sats, picked, { picked = it })

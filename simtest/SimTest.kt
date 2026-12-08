@@ -1,7 +1,7 @@
 // Desktop tests of the app's pure timing code: NTP parsing, the GPS and NTP fits, and the playout loop.
-// Needs the Kotlin compiler (kotlinc) and the Android SDK's android.jar. From the beachsync-prototype folder:
+// Needs the Kotlin compiler (kotlinc) and the Android SDK's android.jar. From the app folder:
 //   P=android/app/src/main/java/org/beachsync/proto; J=$ANDROID_HOME/platforms/android-35/android.jar
-//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/Nym.kt
+//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/Nym.kt $P/BenchReset.kt
 //   java -cp /tmp/simtest:$J:<kotlinc folder>/lib/kotlin-stdlib.jar SimTestKt   (kotlinc 2.4.20 is at ~/kotlinc-2.4.20/kotlinc, 5 Dec 2026)
 import org.beachsync.proto.*
 import kotlin.math.abs
@@ -20,9 +20,18 @@ fun putNtp(p: ByteArray, i: Int, unixNs: Long) {
     putU32(p, i + 4, ((ns shl 32) + 500_000_000L) / 1_000_000_000L)
 }
 
+fun testBenchReset() {
+    println("Bench reset after reboot")
+    check(!BenchReset.shouldReset(5, 5), "same boot count: no reset")
+    check(BenchReset.shouldReset(6, 5), "new boot count: reset")
+    check(!BenchReset.shouldReset(6, -1), "no last-seen value: no reset")
+    check(!BenchReset.shouldReset(-1, 5), "boot count unavailable: no reset")
+    check(BenchReset.KEYS.containsAll(listOf("policy", "channel", "pitch", "lag", "url")) && "satellites" !in BenchReset.KEYS && "nym" !in BenchReset.KEYS && "station" !in BenchReset.KEYS, "keys cover the bench, not identity or station")
+}
+
 fun testNym() {
     println("Station nym")
-    val json = java.io.File("pears/engine/nym-words.json").readText()   // run from the beachsync-prototype folder
+    val json = java.io.File("pears/engine/nym-words.json").readText()   // run from the app folder
     val words = NymWords.parse(json)
     check(words.colours.size == 64 && words.fruits.size == 64 && words.animals.size == 256, "word lists are 64 / 64 / 256")
     check(nymOfKey(ByteArray(32) { it.toByte() }, words) == "OPAL BANANA SCALLOP", "key 00 01 .. 1f is OPAL BANANA SCALLOP")
@@ -147,6 +156,17 @@ fun testGpsEstimate() {
     FlowTime.peer = ClockFit(gold.boot0, x0, 0.0, 5e6, 0.0)
     FlowTime.reselect(gold.boot0)
     check(FlowTime.chosen == Source.PEER, "Peer only: a borrowed fit is used")
+    // Clock check failed (6 Dec, moto g32 GPS 189 ms off NTP): AUTO leaves GPS for NTP at once, and returns once the check passes
+    FlowTime.reset(Policy.AUTO)
+    FlowTime.gps = gold; FlowTime.ntp = ClockFit(gold.boot0, x0, 0.0, 15e6, 0.0)
+    FlowTime.reselect(gold.boot0)
+    FlowTime.gpsVetoed = true; FlowTime.reselect(gold.boot0 + 1_000_000_000L)
+    check(FlowTime.chosen == Source.NTP, "clock check failed: AUTO follows NTP, not GPS")
+    FlowTime.gpsVetoed = false
+    t = 1; while (FlowTime.chosen != Source.GPS && t < 60) { t += 1; FlowTime.reselect(gold.boot0 + t * 1_000_000_000L) }
+    check(FlowTime.chosen == Source.GPS && t in 11..13, "check passed: GPS back after ${t - 1} s")
+    FlowTime.reset(Policy.GPS_ONLY); FlowTime.gps = gold; FlowTime.gpsVetoed = true; FlowTime.reselect(gold.boot0)
+    check(FlowTime.chosen == Source.GPS, "GPS only ignores the clock check")
     FlowTime.reset(Policy.AUTO)
 }
 
@@ -427,7 +447,7 @@ fun testWoofer() {
         }
         return peak
     }
-    val p = WooferParams.DEFAULT
+    val p = WooferParams.CLASSIC
     val pass = peakOut(50.0, 0.5, p)
     check(abs(pass - 0.5 / (1 + Math.pow(50.0 / 120, 4.0))) < 0.01, "50 Hz passes at the LR4's level (${"%.3f".format(pass)})")
     val atFc = peakOut(120.0, 0.5, p)
@@ -435,7 +455,7 @@ fun testWoofer() {
     val stop = peakOut(2000.0, 0.5, p)
     check(stop < 0.5 * 1e-3, "2 kHz is more than 60 dB down (${"%.1e".format(stop)})")
     val loud = peakOut(60.0, 0.95, p.with(levelDb = 6))
-    check(loud <= Woofer.CEILING + 1e-4, "+6 dB on a loud bass never passes -1 dBFS (${"%.4f".format(loud)})")
+    check(loud <= Woofer.CLASSIC_CEILING + 1e-4, "+6 dB on a loud bass never passes -1 dBFS (${"%.4f".format(loud)})")
     val quiet = peakOut(60.0, 0.1, p.with(levelDb = 6))
     check(abs(quiet - 0.1 * 1.995 / (1 + Math.pow(60.0 / 120, 4.0))) < 0.01, "a quiet bass gets the full +6 dB (${"%.3f".format(quiet)})")
     val flipped = Woofer().also { it.reset(p.with(flip = true)) }
@@ -450,7 +470,7 @@ fun testWoofer() {
     val zeros = ShortArray(96000)
     val pulseAt = 24000
     val pulse = ShortArray(96000) { val i = it / 2 - pulseAt; (16000 * Math.exp(-0.5 * (i / 200.0) * (i / 200.0))).toInt().toShort() }
-    val r = Renderer(2000.0, SegmentSource { n -> if (n == 2L) pulse else zeros }, Renderer.WOOFER)
+    val r = Renderer(2000.0, SegmentSource { n -> if (n == 2L) pulse else zeros }, Renderer.WOOFER).also { it.woofer = p }
     val ear = start + 21_000_000_000L + 2_000_000_000L
     var best = 0f; var at = -1
     val buf = FloatArray(480)
@@ -460,6 +480,184 @@ fun testWoofer() {
     }
     check(abs(at - pulseAt) <= 24, "the Woofer's bass pulse is heard within 0.5 ms of its time (${"%.2f".format((at - pulseAt) / 48.0)} ms)")
     check(r.missingFrames == 0L && r.jumps == 0, "reading ahead adds no missing frames or jumps")
+}
+
+fun testBassEq() {
+    println("Bass equaliser (6 Dec 2026): presets, headroom, high-pass, loudness, protection, harmonics, settings round trip")
+    fun run(hz: Double, amp: Double, p: WooferParams, vol: Float = Float.NaN, seconds: Int = 1): FloatArray {
+        val w = Woofer(); w.reset(p, vol)
+        val out = FloatArray(seconds * 48000)
+        for (k in 0 until seconds * 200) {
+            w.prepare(p, 240, vol)
+            for (i in 0 until 240) { val n = k * 240 + i; out[n] = w.process((amp * kotlin.math.sin(2 * Math.PI * hz * n / 48000)).toFloat()) }
+        }
+        return out
+    }
+    fun peak(x: FloatArray, from: Int = x.size / 2) = (from until x.size).maxOf { abs(x[it].toDouble()) }
+    fun db(v: Double) = 20 * kotlin.math.log10(v)
+    val small = WooferParams.SMALL
+    check(small.crossoverHz == 120 && small.protectDb == 9 && small.ceilingDb == -3.0, "small speaker default: crossover 120 Hz, protection 9 dB, ceiling -3 dBFS")
+    for (pr in WooferParams.PRESETS) {
+        val loud = peak(run(60.0, 0.99, pr.copy(levelDb = 6), 1f))
+        check(db(loud) <= pr.ceilingDb + 0.01, "${pr.preset}: +6 dB on a full-scale bass at full volume stays under ${pr.ceilingDb} dBFS (${"%.2f".format(db(loud))})")
+    }
+    val dry = small.copy(harmonics = 0); val sub30 = peak(run(30.0, 0.5, dry)); val at90 = peak(run(90.0, 0.5, dry))
+    check(db(sub30 / at90) < -12, "small speaker: 30 Hz is >12 dB under 90 Hz, so the driver isn't asked for it (${"%.1f".format(db(sub30 / at90))} dB)")
+    val quiet = peak(run(60.0, 0.05, small, 0.1f)); val mid = peak(run(60.0, 0.05, small, 0.6f)); val full = peak(run(60.0, 0.05, small, 1f))
+    check(db(quiet / mid) > 3, "loudness: low volume gets more 60 Hz than half volume (${"%.1f".format(db(quiet / mid))} dB)")
+    check(db(full / mid) < -4, "protection: full volume gets less than half volume (${"%.1f".format(db(full / mid))} dB)")
+    // Harmonics: a 40 Hz tone under the 65 Hz high-pass gives energy at 80 and 120 Hz with harmonics on, not off.
+    fun band(x: FloatArray, f: Double): Double { var re = 0.0; var im = 0.0; for (n in 24000 until 48000) { re += x[n] * kotlin.math.cos(2 * Math.PI * f * n / 48000); im += x[n] * kotlin.math.sin(2 * Math.PI * f * n / 48000) }; return sqrt(re * re + im * im) / 12000 }
+    val withH = run(40.0, 0.3, small, 0.5f); val noH = run(40.0, 0.3, small.copy(harmonics = 0), 0.5f)
+    check(band(withH, 80.0) + band(withH, 120.0) > 4 * (band(noH, 80.0) + band(noH, 120.0)) + 1e-4, "harmonic bass adds 80 and 120 Hz overtones of a 40 Hz note")
+    val classicA = peak(run(60.0, 0.3, WooferParams.CLASSIC)); val bypassed = peak(run(60.0, 0.3, small.copy(crossoverHz = 120, bypass = true)))
+    check(abs(classicA - bypassed) < 1e-3, "A/B bypass plays the classic chain")
+    val rt = WooferParams.decode(WooferParams.LOUD_SAFE.copy(flip = true, guard = false).encode())
+    check(rt == WooferParams.LOUD_SAFE.copy(flip = true, guard = false), "settings survive encode and decode")
+    check(WooferParams.decode("junk") == null && WooferParams.decode(null) == null, "bad saved settings decode to nothing")
+    check(!BenchReset.KEYS.contains("wooferEq"), "the reboot reset leaves the bass settings alone")
+    val d = Woofer.delayMs(small)
+    check(d > 10 && d < 30, "small speaker's compensated delay is plausible (${"%.2f".format(d)} ms)")
+    // Timing: a bass pulse through the small-speaker chain is still heard at its time (peak of the response within 1.5 ms).
+    val start = 1_761_955_200_000_000_000L
+    val zeros = ShortArray(96000)
+    val pulseAt = 24000
+    val pulse = ShortArray(96000) { val i = it / 2 - pulseAt; (12000 * Math.exp(-0.5 * (i / 300.0) * (i / 300.0)) * kotlin.math.cos(2 * Math.PI * 80 * i / 48000)).toInt().toShort() }
+    val r = Renderer(2000.0, SegmentSource { n -> if (n == 2L) pulse else zeros }, Renderer.WOOFER).also { it.woofer = small.copy(harmonics = 0) }
+    val ear = start + 21_000_000_000L + 2_000_000_000L
+    val buf = FloatArray(480)
+    val env = DoubleArray(48000)
+    for (k in 0 until 200) { r.stream(buf, 240, ear + k * 5_000_000L, start, 21_000_000_000L); for (i in 0 until 240) env[k * 240 + i] = abs(buf[2 * i].toDouble()) }
+    // The centre of the response's energy, against the pulse's own (an 80 Hz burst, near the band's reference frequency).
+    var sw = 0.0; var st = 0.0
+    for (n in env.indices) { val e = env[n] * env[n]; sw += e; st += e * n }
+    val centre = st / sw
+    check(abs(centre - pulseAt) <= 48, "an 80 Hz bass burst through the small-speaker chain is heard within 1 ms of its time (${"%.2f".format((centre - pulseAt) / 48.0)} ms)")
+}
+
+fun testLowMid() {
+    println("Low-mid / rumble for woofers (6 Dec 2026): band response, no clamp, timing, presets, A/B, auto-protect")
+    class Out(val y: FloatArray, val clamps: Long)
+    fun run(p: WooferParams, vol: Float, sig: (Int) -> Double): Out {
+        val w = Woofer(); w.reset(p, vol)
+        val out = FloatArray(48000)
+        for (k in 0 until 200) { w.prepare(p, 240, vol); for (i in 0 until 240) { val n = k * 240 + i; out[n] = w.process(sig(n).toFloat()) } }
+        return Out(out, w.clamps)
+    }
+    fun sine(hz: Double, amp: Double): (Int) -> Double = { n -> amp * kotlin.math.sin(2 * Math.PI * hz * n / 48000) }
+    fun peak(x: FloatArray) = (24000 until x.size).maxOf { abs(x[it].toDouble()) }
+    fun db(v: Double) = 20 * kotlin.math.log10(v.coerceAtLeast(1e-9))
+    val small = WooferParams.SMALL.copy(harmonics = 0, lmOn = true)   // the band's own tests: Small's chain with its kept band settings
+    val off = small.copy(lmOn = false)
+    check(WooferParams.DEFAULT === WooferParams.SMALL && !WooferParams.SMALL.lmOn && WooferParams.SMALL.lmDb == -3 && WooferParams.SMALL.lmLoHz == 120 && WooferParams.SMALL.lmHiHz == 400,
+        "Small speaker stays the default, ships with low-mid off, band settings kept at -3 dB, 120-400 Hz")
+    check(!WooferParams.CLASSIC.lmOn && !WooferParams.SUB.lmOn && WooferParams.LOUD_SAFE.lmOn && WooferParams.LOUD_SAFE.lmDb < WooferParams.SMALL.lmDb && WooferParams.WARM.lmOn,
+        "presets: Classic and Woofer off, Loud-safe lower, Warm on")
+    val lv = mutableMapOf<Int, Double>()
+    for (hz in listOf(100, 200, 300, 500)) {
+        val on = db(peak(run(small, 0.5f, sine(hz.toDouble(), 0.05)).y)); val no = db(peak(run(off, 0.5f, sine(hz.toDouble(), 0.05)).y)); lv[hz] = on
+        val gain = on - no
+        when (hz) {
+            100 -> check(abs(gain) <= 4, "100 Hz (below the band): low-mid changes it by under 4 dB (${"%.1f".format(gain)} dB)")
+            200, 300 -> check(gain >= 10, "$hz Hz (in the band): low-mid adds at least 10 dB (${"%.1f".format(gain)} dB)")
+            else -> {}
+        }
+    }
+    check(lv[500]!! <= lv[300]!! - 6, "500 Hz (above the 400 Hz edge) is at least 6 dB under 300 Hz (${"%.1f".format(lv[500]!! - lv[300]!!)} dB)")
+    val curve300 = Woofer.responseDb(small, 300.0, 0.5f); val meas300 = lv[300]!! - db(0.05)
+    check(abs(curve300 - meas300) < 1.0, "the screen's curve matches the band at 300 Hz (${"%.1f".format(curve300)} vs ${"%.1f".format(meas300)} dB)")
+    // Full scale: the band at its loudest, punch full, auto-protect off, never clamps and never passes the ceiling.
+    val hot = small.copy(levelDb = 6, lmDb = 6, lmPunch = 100, lmAuto = false, lmHiHz = 500)
+    for (pr in listOf(WooferParams.SMALL.copy(lmOn = true), WooferParams.LOUD_SAFE, WooferParams.WARM, hot)) for ((name, sig) in listOf<Pair<String, (Int) -> Double>>(
+        "250 Hz" to sine(250.0, 0.99),
+        "kick-like 55+220 Hz" to { n -> 0.6 * kotlin.math.sin(2 * Math.PI * 55.0 * n / 48000) + 0.39 * kotlin.math.sin(2 * Math.PI * 220.0 * n / 48000) * (if ((n / 12000) % 2 == 0) 1.0 else 0.0) })) {
+        val o = run(pr, 1f, sig)
+        check(o.clamps == 0L && db(peak(o.y)) <= pr.ceilingDb + 0.01, "${pr.preset}${if (pr === hot) " (+6/+6, punch 100)" else ""}, full-scale $name: no clamp, peak ${"%.2f".format(db(peak(o.y)))} dBFS")
+    }
+    val cl = Woofer.delayMs(WooferParams.CLASSIC); val clByp = Woofer.delayMs(WooferParams.SMALL.copy(bypass = true, lmOn = true))
+    check(abs(cl - Woofer.delayMs(120)) < 0.02 && abs(cl - clByp) < 1e-9, "classic delay unchanged: LR4 at 120 Hz plus 10 ms, and the A/B classic chain the same (${"%.3f".format(cl)} ms)")
+    check(abs(Woofer.delayMs(small) - Woofer.delayMs(off)) < 1e-9, "the low-mid band doesn't change the chain's delay compensation")
+    val ab = peak(run(small.copy(lmAb = true), 0.5f, sine(300.0, 0.05)).y); val noBand = peak(run(off, 0.5f, sine(300.0, 0.05)).y)
+    check(abs(db(ab) - db(noBand)) < 0.1, "band-only A/B mutes just the band")
+    val prot = peak(run(small, 1f, sine(300.0, 0.01)).y); val noProt = peak(run(small.copy(lmAuto = false), 1f, sine(300.0, 0.01)).y)
+    check(db(noProt / prot) > 4, "auto-protect at full volume turns the band down (${"%.1f".format(db(noProt / prot))} dB)")
+    val rt = WooferParams.SMALL.copy(lmDb = 2, lmLoHz = 150, lmHiHz = 300, lmSlope = 12, lmPunch = 70, lmAuto = false, lmAb = true)
+    check(WooferParams.decode(rt.encode()) == rt, "low-mid settings survive encode and decode")
+    val old = WooferParams.SMALL.copy(preset = "Custom").encode().split(",").filter { !it.startsWith("lm") }.joinToString(",")
+    check(WooferParams.decode(old)?.lmOn == false, "settings saved before low-mid decode with the band off")
+    check(WooferParams.decode(WooferParams.SMALL.copy(lmOn = true).encode()) == WooferParams.SMALL, "an unedited Small speaker saved with the band on loads with it off (today's Small)")
+    check(WooferParams.decode(WooferParams.SMALL.copy(lmOn = true, preset = "Custom").encode())?.lmOn == true, "a Custom band switched on stays on")
+    check(small.copy(lmLoHz = 250, lmHiHz = 200).lmHiHz == 300, "the high edge stays 50 Hz above the low edge")
+    // Timing: a 250 Hz burst (the band's centre is 219 Hz) through the Woofer is heard within 1 ms of its time.
+    val start = 1_761_955_200_000_000_000L
+    val zeros = ShortArray(96000)
+    val pulseAt = 24000
+    val pulse = ShortArray(96000) { val i = it / 2 - pulseAt; (12000 * Math.exp(-0.5 * (i / 300.0) * (i / 300.0)) * kotlin.math.cos(2 * Math.PI * 250 * i / 48000)).toInt().toShort() }
+    val r = Renderer(2000.0, SegmentSource { n -> if (n == 2L) pulse else zeros }, Renderer.WOOFER).also { it.woofer = small.copy(lmPunch = 0) }
+    val ear = start + 21_000_000_000L + 2_000_000_000L
+    val buf = FloatArray(480)
+    val env = DoubleArray(48000)
+    for (k in 0 until 200) { r.stream(buf, 240, ear + k * 5_000_000L, start, 21_000_000_000L); for (i in 0 until 240) env[k * 240 + i] = abs(buf[2 * i].toDouble()) }
+    var sw = 0.0; var st = 0.0
+    for (n in env.indices) { val e = env[n] * env[n]; sw += e; st += e * n }
+    check(abs(st / sw - pulseAt) <= 48, "a 250 Hz burst through the low-mid band is heard within 1 ms of its time (${"%.2f".format((st / sw - pulseAt) / 48.0)} ms)")
+}
+
+fun testMorePresets() {
+    println("More presets (6 Dec 2026): values valid, distinct, named, described, no clamp at full scale, classic delay unchanged")
+    fun run(p: WooferParams, vol: Float, sig: (Int) -> Double): Pair<Double, Long> {
+        val w = Woofer(); w.reset(p, vol)
+        var pk = 0.0
+        for (k in 0 until 200) { w.prepare(p, 240, vol); for (i in 0 until 240) { val n = k * 240 + i; val y = abs(w.process(sig(n).toFloat()).toDouble()); if (n >= 24000 && y > pk) pk = y } }
+        return pk to w.clamps
+    }
+    fun sine(hz: Double, amp: Double): (Int) -> Double = { n -> amp * kotlin.math.sin(2 * Math.PI * hz * n / 48000) }
+    val kick: (Int) -> Double = { n -> 0.6 * kotlin.math.sin(2 * Math.PI * 55.0 * n / 48000) + 0.39 * kotlin.math.sin(2 * Math.PI * 220.0 * n / 48000) * (if ((n / 12000) % 2 == 0) 1.0 else 0.0) }
+    val ps = WooferParams.PRESETS
+    check(ps.size == 10 && ps.map { it.preset }.toSet().size == ps.size && ps.map { it.copy(preset = "x").encode() }.toSet().size == ps.size, "${ps.size} presets, every name and every setting distinct")
+    for (pr in ps) {
+        check(pr.copy() == pr, "${pr.preset}: every value already inside its valid range")
+        check(WooferParams.decode(pr.encode()) == pr, "${pr.preset}: survives encode and decode")
+        check(WooferParams.preset(pr.preset) === pr, "${pr.preset}: adb name resolves")
+        check(WooferParams.DESCRIPTIONS[pr.preset]?.isNotBlank() == true, "${pr.preset}: has a one-line description")
+        if (pr !== WooferParams.CLASSIC) { val d = Woofer.delayMs(pr); check(d > 10 && d < 30, "${pr.preset}: compensated delay plausible (${"%.2f".format(d)} ms)") }
+        for (vol in listOf(1f, 0.1f)) for ((name, sig) in listOf("60 Hz" to sine(60.0, 0.99), "250 Hz" to sine(250.0, 0.99), "kick 55+220 Hz" to kick)) {
+            val hot = pr.copy(levelDb = 6)
+            val (pk, cl) = run(hot, vol, sig)
+            val db = 20 * kotlin.math.log10(pk.coerceAtLeast(1e-9))
+            // Classic (hard knee) and Warm (+6 dB level and +12 dB of shelf and loudness at 10% volume) graze the ceiling: the limiter
+            // lands on it and the last clamp trims a few samples by float rounding (peak still at the ceiling). Both are unchanged
+            // presets; every new preset must not clamp at all.
+            val known = pr === WooferParams.CLASSIC || pr === WooferParams.WARM
+            check((cl == 0L || (known && cl <= 8)) && db <= pr.ceilingDb + 0.01, "${pr.preset} +6 dB, full-scale $name at volume ${(vol * 100).toInt()}%: ${if (cl == 0L) "no clamp" else "$cl samples grazed (rounding)"}, peak ${"%.2f".format(db)} dBFS")
+        }
+    }
+    check(abs(Woofer.delayMs(WooferParams.CLASSIC) - Woofer.delayMs(120)) < 0.02, "classic delay unchanged (${"%.3f".format(Woofer.delayMs(WooferParams.CLASSIC))} ms)")
+    for (pr in ps) check(abs(Woofer.delayMs(pr.copy(bypass = true)) - Woofer.delayMs(pr.crossoverHz)) < 0.02, "${pr.preset} A/B classic chain has the classic delay")
+    check(!WooferParams.TIGHT.lmOn && !WooferParams.NIGHT.lmOn && !WooferParams.SAFE_MAX.lmOn && WooferParams.RUMBLE.lmOn && WooferParams.CLUB.lmOn, "low-mid: off in Tight, Night, Speaker-safe max; on in Rumble and Club")
+    check(WooferParams.SAFE_MAX.hpHz == 80 && WooferParams.SAFE_MAX.protectDb >= 9 && WooferParams.TIGHT.hpHz == 60 && WooferParams.TIGHT.protectDb == 9, "Tight is hp60+protection 9; Speaker-safe max is hp80 with at least 9 dB protection")
+    check(WooferParams.stepPreset("Classic", -1) === ps.last() && WooferParams.stepPreset(ps.last().preset, 1) === ps.first() && WooferParams.stepPreset("Custom", 1) === ps.first(), "Previous / Next wrap, and start from the ends on Custom")
+}
+
+fun testSpeakerGuard() {
+    println("Speaker guard (6 Dec 2026): mute on loss, ignore flaps under 1 s, then volume to 20%")
+    val g = SpeakerGuardLogic()
+    check(!g.onLost(true, Renderer.BOTH, false, 0), "stereo: no action")
+    check(!g.onLost(false, Renderer.WOOFER, false, 0), "guard off: no action")
+    check(!g.onLost(true, Renderer.WOOFER, true, 0), "another external output still there: no action")
+    check(g.onLost(true, Renderer.WOOFER, false, 1000), "woofer losing its speaker: mute now")
+    check(g.onLost(true, Renderer.WOOFER, false, 1500) && g.lostAtMs == 1000L, "a second event inside the window keeps the first time")
+    check(g.settle(1900, false, 12, 15) == null, "nothing decided before 1 s")
+    val o = g.settle(2000, false, 12, 15)
+    check(o != null && o.lowerTo == 3 && !o.flap, "after 1 s with no speaker: 12 of 15 goes to 3 (20%)")
+    check(g.settle(2100, false, 12, 15) == null, "decided once")
+    g.onLost(true, Renderer.WOOFER, false, 5000)
+    val flap = g.settle(6000, true, 12, 15)
+    check(flap != null && flap.flap && flap.lowerTo == null, "speaker back within 1 s: a flap, volume left alone")
+    g.onLost(true, Renderer.WOOFER, false, 9000)
+    val low = g.settle(10000, false, 2, 15)
+    check(low != null && low.lowerTo == null, "already below 20%: volume left alone")
+    check(SpeakerGuardLogic.lowVolume(150) == 30 && SpeakerGuardLogic.lowVolume(3) == 1, "20% rounds, at least 1")
 }
 
 fun testNotOnAir() {
@@ -1001,6 +1199,59 @@ fun testIqrMinWidth() {
     check(fw == f0 && abs(fw.first - 0.0175) < 1e-12 && abs(fw.second - 0.0525) < 1e-12, "wide spread: fences unchanged [Q1, Q3] = [17.5, 52.5] ms")
 }
 
+/** Replays the moto g32's synthetic-stamp pattern (6 Dec run 183310 and 3/6 Dec runs) and real Gold stamps through StampLink + GpsFitter. */
+fun testStampLink() {
+    println("GPS synthetic chip stamp (moto g32 root cause)")
+    val ms = 1_000_000L
+    val truth = 1_796_603_924_159_000_000L          // true UTC minus boot at boot 0
+    val ppm = 3.0                                      // the boot clock's real drift against GPS
+    fun trueOff(b: Long) = truth + (b * ppm / 1e6).toLong()
+    val rnd = java.util.Random(7)
+    // errMs: the chip's start-up time error. Rough phase: stamp latched from rough time, so ER is right and UTC is wrong.
+    // After the chip corrects its time, UTC is right and ER moves by the same amount: UTC-ER stays at the latch value (flat to 1 ns).
+    fun replay(errMs: Long, synthetic: Boolean): Pair<Double, Double> {
+        val link = StampLink(); val fitter = GpsFitter(); var fit: ClockFit? = null; var naive: ClockFit? = null; val nf = GpsFitter()
+        var latch = 0L
+        for (i in 0 until 300) {
+            val b = 4_587_000_000_000L + i * 1_000_000_000L       // true boot instant of the measurement
+            val arrival = b + 607 * ms + ((rnd.nextGaussian() * 6.0) * ms).toLong()
+            val rough = i < 30
+            val utc = trueOff(b) + b + (if (rough) errMs * ms else 0L)
+            val er: Long
+            if (synthetic) { if (i == 0) latch = utc - b; er = utc - latch + (if (i % 2 == 0) 0 else 1) }
+            else er = b + ((rnd.nextGaussian() * 2000.0)).toLong()
+            val k = link.add(utc - er, arrival - er, rough)
+            if (k == StampLink.Kind.PROBING || rough) continue
+            val boot = if (k == StampLink.Kind.SYNTHETIC) link.bootOf(arrival) else er
+            fitter.add(boot, utc - boot, 5e6, fit, 5e6)?.let { fit = it }
+            nf.add(er, utc - er, 5e6, naive, 0.0)?.let { naive = it }
+        }
+        val b = 4_587_000_000_000L + 299 * 1_000_000_000L
+        return ((fit!!.utcAt(b) - b - trueOff(b)) / 1e6) to ((naive!!.utcAt(b) - b - trueOff(b)) / 1e6)
+    }
+    for (e in listOf(-197L, -570L, -495L, -720L, 68L)) {
+        val (fixed, old) = replay(e, true)
+        check(abs(fixed) < 5.0 && abs(old - e) < 1.0, "synthetic stamp, start-up error $e ms: old pairing ${"%.1f".format(old)} ms off, new ${"%.2f".format(fixed)} ms")
+    }
+    val (real, _) = replay(-197L, false)
+    check(abs(real) < 0.1, "real Gold stamps (3 ppm drift, 2 us noise) stay on the chip stamp: ${"%.3f".format(real)} ms")
+    val rl = StampLink()
+    // Galaxy holdover (3 Dec 190510): UTC-ER moves 20-60 ns over 8 reports, with 250 ns quantum steps: must stay REAL.
+    var k = StampLink.Kind.PROBING
+    for (i in 0 until 40) k = rl.add(29_014_406L + i * 30L + (if (i % 5 == 4) 250L else 0L), 110 * ms)
+    check(k == StampLink.Kind.REAL, "Galaxy holdover stamps (tens of ns per report) stay real")
+    val pl = StampLink(); for (i in 0 until 7) pl.add(0L, 607 * ms)
+    check(pl.kind == StampLink.Kind.PROBING && pl.dRef == null, "the first 7 reports only probe (nothing reaches the fitter)")
+    pl.add(1L, 607 * ms)
+    check(pl.kind == StampLink.Kind.SYNTHETIC && pl.dRef == 607 * ms, "hot start, 8 flat fine reports: synthetic, delivery 607 ms")
+    val rp = StampLink(); for (i in 0 until 20) rp.add(0L, (605 + i % 3 * 5) * ms, rough = true)
+    check(rp.kind == StampLink.Kind.PROBING, "rough reports alone only probe")
+    for (i in 0 until 8) rp.add(1L, 414 * ms)
+    check(rp.kind == StampLink.Kind.SYNTHETIC && rp.dRef == 610 * ms, "6 Dec 183310: delivery from the rough reports (610 ms), not the 414 ms after the correction")
+    pl.add(500 * ms, 414 * ms)
+    check(pl.kind == StampLink.Kind.SYNTHETIC && pl.dRef == 607 * ms, "a later latch change or d step keeps it synthetic with the start-up delivery")
+}
+
 fun testStampGuard() {
     println("GPS stamp guard (BL-001)")
     val ms = 1_000_000L
@@ -1067,15 +1318,16 @@ fun testNtpRank() {
     val london = 51.5 to -0.1
     val d = greatCircleKm(51.5, -0.1, 40.7, -74.0)
     check(abs(d - 5570) < 30, "great-circle London-New York about 5570 km: ${d.toInt()}")
+    NtpServers.setHosts(parseNtpHosts(java.io.File("android/app/src/main/assets/ntp-servers.json").readText()))   // run from app
     val tz = NtpServers.candidates("America/New_York", "US")
-    check(tz.size == 24 && tz.first() == "time-a-b.nist.gov", "time-zone order: 24 hosts, NA first")
-    check(NtpServers.COORDS.keys == tz.toSet(), "every shortlisted host has coordinates")
+    check(tz.size == NtpServers.hosts.size && tz.first() == "time-a-g.nist.gov", "time-zone order: all ${tz.size} hosts, NA first")
+    check(NtpServers.COORDS.keys == tz.toSet(), "every listed host has coordinates")
     check(NtpServers.prior(null) == NtpServers.candidates(), "no location: time-zone order unchanged")
     val fromLondon = priorOrder(tz, NtpServers.COORDS, london)
-    check(fromLondon.take(2).toSet() == setOf("ntp1.npl.co.uk", "ntp2.npl.co.uk") && fromLondon.last() == "ntp.shoa.cl",
-        "London: NPL first, a far host last (${fromLondon.last()})")
+    check(fromLondon.take(5).all { it.endsWith(".co.uk") || it == "ntp1.leontp.com" } && fromLondon.last() == "ntp.shoa.cl",
+        "London: London-area hosts first, a far host last (${fromLondon.last()})")
     val fromSantiago = priorOrder(tz, NtpServers.COORDS, -33.4 to -70.6)
-    check(fromSantiago.first() == "ntp.shoa.cl" && fromSantiago.drop(1).take(3).all { it.endsWith("ntp.br") }, "Santiago: SHOA first, then Brazil")
+    check(fromSantiago.first() == "ntp.shoa.cl" && fromSantiago.drop(1).take(5).all { it.endsWith(".br") }, "Santiago: SHOA first, then Brazil")
     check(priorOrder(listOf("x", "ntp.nict.jp", "y"), NtpServers.COORDS, 35.0 to 139.0) == listOf("ntp.nict.jp", "x", "y"), "hosts without coordinates follow in time-zone order")
     val h = 3_600_000L
     check(surveyDue(0, null, 0, false), "first round: survey")
@@ -1087,7 +1339,140 @@ fun testNtpRank() {
         probesCsv(listOf(HostProbe("a", true, 1, 23_450_000L), HostProbe("b", false, 0, -1))) == "a:1:1:23.5;b:0:0:", "ntp.csv host column")
 }
 
+fun testNtpExplore() {
+    println("NTP explore slot, RTT drop, 24 h expiry (BL-007)")
+    val ms = 1_000_000L
+    val h = 3_600_000L
+    val t0 = 10 * 24 * h
+    val survey = listOf(HostProbe("a", true, 1, 20 * ms), HostProbe("b", true, 1, 25 * ms), HostProbe("c", true, 1, 30 * ms),
+        HostProbe("d", true, 1, 35 * ms), HostProbe("e", true, 1, 40 * ms), HostProbe("f", true, 1, 45 * ms),
+        HostProbe("g", true, 1, 48 * ms), HostProbe("slow", true, 1, 200 * ms), HostProbe("s2", true, 2, 5 * ms), HostProbe("dead", false, 0, -1))
+    var book = recordProbes(emptyMap(), survey, t0, true)
+    val ranked = rankBook(book, t0)
+    check(ranked == listOf("a", "b", "c", "d", "e", "f", "g"), "survey ranked by RTT; stratum 2, dead and over-3x-best hosts left out: $ranked")
+    val prior = listOf("near", "a", "b", "c", "d", "e", "f", "g", "slow", "s2", "dead")
+    check(exploreHost(prior, ranked, book, t0) == "near", "explore slot: nearest untried host first")
+    check(roundServers(ranked, "near").last() == "near" && roundServers(ranked, "near").size == ranked.size + 1, "explore host takes one slot")
+    val twelve = (0 until 12).map { "r$it" }
+    check(roundServers(twelve, "x").size == SURVEY_KEEP && roundServers(twelve, "x").last() == "x", "a full ranking gives up its last slot to the explore host")
+    book = recordProbes(book, listOf(HostProbe("near", true, 1, 10 * ms)), t0 + 60_000, false)
+    check(rankBook(book, t0 + 60_000).first() == "near", "a nearer host found by exploring moves to the top at once")
+    val ex2 = exploreHost(prior, rankBook(book, t0 + 60_000), book, t0 + 60_000)
+    check(rankBook(book, t0 + 60_000).size == 6, "best now 10 ms: f, g (over 40 ms) drop out beyond the nearest 6")
+    check(ex2 == "f", "all tried: the unranked host tried longest ago, nearest first ($ex2)")
+    book = recordProbes(book, listOf(HostProbe("a", false, 0, -1)), t0 + 120_000, false)
+    check("a" in rankBook(book, t0 + 120_000), "one lost packet between surveys keeps a good host")
+    book = recordProbes(book, listOf(HostProbe("b", true, 2, 25 * ms)), t0 + 120_000, false)
+    check("b" !in rankBook(book, t0 + 120_000), "a host that turns stratum 2 is dropped at once")
+    val resurvey = recordProbes(book, listOf(HostProbe("a", false, 0, -1)), t0 + h, true)
+    check("a" !in rankBook(resurvey, t0 + h), "a survey's non-answer removes the host")
+    check(rankBook(book, t0 + 25 * h).isEmpty() && exploreHost(prior, emptyList(), book, t0 + 25 * h) == "near", "results expire after 24 h: host untried again")
+    check(recordProbes(book, emptyList(), t0 + 25 * h, false).isEmpty(), "expired results are removed from the book")
+    val few = recordProbes(emptyMap(), listOf(HostProbe("x", true, 1, 10 * ms), HostProbe("y", true, 1, 200 * ms), HostProbe("z", true, 1, 240 * ms)), t0, true)
+    check(rankBook(few, t0) == listOf("x", "y", "z"), "the nearest 6 always stay, however slow")
+    check(bookFromString(bookToString(book)).mapValues { it.value.rttNs to it.value.atMs } == book.mapValues { it.value.rttNs to it.value.atMs }, "book survives prefs round trip")
+    check(bookFromString("").isEmpty() && bookFromString("bad,a:1").isEmpty(), "bad prefs string: empty book")
+    check(exploreHost(listOf("a"), listOf("a"), book, t0) == null, "everything ranked: no explore host")
+}
+
+fun testNtpHostList() {
+    println("NTP host list and server choice (BL-103)")
+    val hosts = parseNtpHosts(java.io.File("android/app/src/main/assets/ntp-servers.json").readText())
+    check(hosts.size >= 100, "asset lists ${hosts.size} stratum 1 hosts")
+    check(hosts.map { it.host }.toSet().size == hosts.size, "no duplicate host names")
+    check(hosts.all { it.region in NTP_REGIONS && it.verified.isNotEmpty() && it.operator.isNotEmpty() }, "every host has a known region, operator and verified date")
+    val smear = listOf("google", "facebook", "amazonaws", "apple", "windows", "microsoft", "cloudflare")
+    check(hosts.none { h -> smear.any { it in h.host } } && hosts.none { it.host == "time.nist.gov" || it.host == "ntp.se" }, "no leap-smearing or site-less round-robin names")
+    check(NTP_REGIONS.all { r -> hosts.any { it.region == r } }, "every region has at least one host")
+    val js = "{\"hosts\": [ {\"host\": \"A.Example.org\", \"region\": \"eu\", \"lat\": 1.5, \"lon\": -2}, {\"host\": \"nocoords.org\"}, {\"host\": \"a.example.org\", \"lat\": 0, \"lon\": 0} ]}"
+    val p = parseNtpHosts(js)
+    check(p.size == 1 && p[0].host == "a.example.org" && p[0].region == "EU" && p[0].lon == -2.0, "parser: cleans names, skips no-coordinate and duplicate entries")
+    check(parseNtpHosts("not json").isEmpty(), "parser: garbage gives an empty list (the app keeps its fallback)")
+    check(tzOrder(hosts, "ASIA").first() == hosts.first { it.region == "ASIA" }.host && tzOrder(hosts, "AFR").take(2) == listOf("time.nmisa.org", "ntp1.npl.co.uk"), "region order: own region first, Africa then Europe")
+    check(phoneRegion("Australia/Sydney", "AU") == "ASIA" && phoneRegion("America/Santiago", "CL") == "SA" && phoneRegion("America/Chicago", "US") == "NA", "phone region from time zone")
+    val ordered = listOf("a", "b", "c", "d")
+    check(ntpPool(ordered, listOf("mine.org"), NtpMode.AUTO, setOf("a")) == listOf("a", "b", "c", "d", "mine.org"), "Auto: every listed host plus added ones, choice ignored")
+    check(ntpPool(ordered, listOf("mine.org"), NtpMode.CHOOSE, setOf("c", "mine.org", "gone.org")) == listOf("c", "mine.org"), "Choose: only ticked hosts that still exist")
+    check(ntpPool(ordered, emptyList(), NtpMode.CHOOSE, emptySet()) == ordered, "Choose with nothing ticked: falls back to all")
+    check(surveyHosts(hosts.map { it.host }).size == SURVEY_ASK && surveyHosts(listOf("x")).size == 1, "a survey asks at most $SURVEY_ASK hosts")
+    val ms = 1_000_000L
+    val t0 = 1_000_000_000_000L
+    val pool = setOf("a", "b")
+    val book = recordProbes(emptyMap(), listOf(HostProbe("a", true, 1, 20 * ms), HostProbe("z", true, 1, 5 * ms)), t0, true)
+    check(rankBook(book.filterKeys { it in pool }, t0) == listOf("a"), "ranking keeps to the pool: a faster host outside it isn't used")
+    check(exploreHost(listOf("a", "b"), listOf("a"), book, t0) == "b", "explore slot stays in the pool")
+    val dead = recordProbes(book, listOf(HostProbe("b", false, 0, -1)), t0 + 1000, false)
+    check("b" !in rankBook(dead, t0 + 1000) && exploreHost(listOf("a", "b", "c"), listOf("a"), dead, t0 + 1000) == "c", "a host that doesn't answer is skipped; untried hosts come first")
+    check(exploreHost(listOf("a", "b"), listOf("a"), dead, t0 + 2000) == "b", "...and it is tried again later")
+    check(cleanHostName("  NTP://Time.Example.ORG:123/ ") == "time.example.org" && cleanHostName("time.example.org.") == "time.example.org", "typed host cleaned")
+    check(cleanHostName("192.0.2.1") == "192.0.2.1" && cleanHostName("999.1.1.1") == null, "IPv4 accepted, bad IPv4 refused")
+    check(cleanHostName("localhost") == null && cleanHostName("bad_name.org") == null && cleanHostName("") == null && cleanHostName("-x.org") == null, "names without a dot or with bad characters refused")
+    check(addHostVerdict(HostProbe("x.org", true, 1, 5 * ms)) == null, "stratum 1 answer: added")
+    check(addHostVerdict(HostProbe("x.org", true, 2, 5 * ms))?.contains("Not added") == true && addHostVerdict(HostProbe("x.org", false, 0, -1))?.startsWith("No answer") == true, "stratum 2 or no answer: warned, not added")
+}
+
+fun testNtpShare() {
+    val listed = setOf("a.org", "b.org", "c.org", "d.org", "e.org", "f.org", "g.org", "h.org")
+    val out = shareHosts(listOf("a.org", "mine.example", "b.org", "c.org", "d.org", "e.org", "f.org", "g.org", "h.org"), listed)
+    check(out == "a.org,b.org,c.org,d.org,e.org,f.org", "share: listed hosts only, best first, at most $SHARE_MAX")
+    check(shareHosts(emptyList(), listed) == "" && shareHosts(listOf("x.org"), listed) == "", "share: nothing ranked or nothing listed: empty")
+    check(shareHosts(List(40) { "h$it.example.org" }, List(40) { "h$it.example.org" }.toSet()).length <= SHARE_MAX_CHARS, "share: capped in size")
+    check(parseSharedHosts("A.org, b.org ,192.0.2.7,10.0.0.1:123,bad_name,,a.org,x.y.z") == listOf("a.org", "b.org", "x.y.z"), "parse: cleaned, no IPs, no junk, distinct")
+    check(parseSharedHosts("a1.org,a2.org,a3.org,a4.org,a5.org,a6.org,a7.org,a8.org").size == SHARE_MAX && parseSharedHosts("").isEmpty(), "parse: at most $SHARE_MAX")
+    check(parseSharedHosts("a.org,\u0000b.org,<script>.org").none { '<' in it || '\u0000' in it }, "parse: no control or markup characters")
+    val pool = setOf("a.org", "b.org")
+    val shared = listOf("z.org", "b.org")
+    check(sharedCandidates(shared, pool, NtpMode.CHOOSE) == listOf("b.org"), "Choose: only the ticked hosts from neighbours")
+    check(sharedCandidates(shared, pool, NtpMode.AUTO) == shared, "Auto: all shared hosts are candidates")
+    check(withShared(listOf("a.org", "b.org", "c.org"), listOf("z.org", "b.org")) == listOf("z.org", "b.org", "a.org", "c.org"), "shared hosts go first in the prior, no duplicates")
+    // A fresh phone: the first survey asks the neighbour's hosts first; they are only candidates, so an unanswering one never ranks.
+    val prior = withShared(listOf("a.org", "b.org", "c.org"), listOf("z.org"))
+    check(surveyHosts(prior).first() == "z.org", "fresh phone's survey starts with the neighbour's host")
+    val ms = 1_000_000L; val t0 = 1_000_000_000_000L
+    val book = recordProbes(emptyMap(), listOf(HostProbe("z.org", true, 2, 5 * ms), HostProbe("a.org", true, 1, 9 * ms)), t0, true)
+    check(rankBook(book, t0) == listOf("a.org"), "a shared host that isn't stratum 1 is never ranked")
+}
+
+fun testNtpSites() {
+    println("NTP site spread, labels and re-roll (6 Dec, Pixel in Edmonton all NIST)")
+    val hosts = parseNtpHosts(java.io.File("android/app/src/main/assets/ntp-servers.json").readText())
+    val site = siteKeys(hosts)
+    check(listedLabel("time-a-b.nist.gov", hosts) == "NIST · Boulder" && listedLabel("time-d-wwv.nist.gov", hosts) == "NIST · Fort Collins" &&
+        listedLabel("time-e-g.nist.gov", hosts) == "NIST · Gaithersburg" && listedLabel("mine.example", hosts) == null, "labels: NIST hosts by their own city, not all Gaithersburg")
+    // The Pixel's 16:09 round (RTT ms), plus the rest of the NA survey.
+    val ms = 1_000_000L; val t0 = 1_000_000_000_000L
+    val rtt = mapOf("time-d-b.nist.gov" to 76, "time-a-wwv.nist.gov" to 77, "time-e-b.nist.gov" to 82, "time-e-wwv.nist.gov" to 83, "time-b-b.nist.gov" to 89,
+        "time-b-wwv.nist.gov" to 89, "time-c-wwv.nist.gov" to 90, "tick.usnogps.navy.mil" to 92, "time-c-b.nist.gov" to 95,
+        "time-a-b.nist.gov" to 96, "time-d-wwv.nist.gov" to 100, "ntp1.net.berkeley.edu" to 105, "ntp.ucsd.edu" to 110, "ntp.your.org" to 112,
+        "navobs1.wustl.edu" to 115, "time-e-g.nist.gov" to 122, "time-a-g.nist.gov" to 125, "tick.usno.navy.mil" to 128, "navobs1.gatech.edu" to 135)
+    val book = recordProbes(emptyMap(), rtt.map { HostProbe(it.key, true, 1, it.value * ms) }, t0, true)
+    val plain = rankBook(book, t0)
+    check(plain.count { it.endsWith("nist.gov") } >= 10, "without sites: ${plain.count { it.endsWith("nist.gov") }} of 12 NIST (Pixel: 11)")
+    val spread = rankBook(book, t0, site = site)
+    val bySite = spread.groupBy { site.getValue(it) }
+    // Every site gets SITE_KEEP hosts before any site gets more; a site's extra hosts only fill the round after that.
+    val nSites = rtt.keys.map { site.getValue(it) }.distinct().size
+    val capped = { r: List<String> -> r.take(minOf(SURVEY_KEEP, nSites * SITE_KEEP)).groupBy { site.getValue(it) }.values.all { it.size <= SITE_KEEP } }
+    check(spread.size == SURVEY_KEEP && capped(spread), "with sites: 12 hosts, at most $SITE_KEEP per site before any fill: ${bySite.mapValues { it.value.size }}")
+    check(bySite.size >= 6 && spread.first() == "time-d-b.nist.gov", "with sites: ${bySite.size} sites, nearest host still first")
+    check(SITE_KEEP != 1 || bySite.size == minOf(nSites, SURVEY_KEEP), "one per site: every one of the $nSites sites gets a slot (${bySite.size})")
+    val few = recordProbes(emptyMap(), (1..8).map { HostProbe("time-$it.example", true, 1, (20 + it) * ms) }, t0, true)
+    check(rankBook(few, t0, site = mapOf("time-1.example" to "x", "time-2.example" to "x", "time-3.example" to "x", "time-4.example" to "x", "time-5.example" to "x")).size == 8,
+        "one site nearby: its extra hosts still fill the round")
+    val r1 = rankBook(book, t0, site = site, seed = 42L); val r2 = rankBook(book, t0, site = site, seed = 7L)
+    check(r1 != spread || r2 != spread, "re-roll draws a different set")
+    check(r1 == rankBook(book, t0, site = site, seed = 42L), "re-roll is repeatable for one seed (survives a restart)")
+    check(listOf(r1, r2).all { r -> r.size == SURVEY_KEEP && r.toSet().all { it in plain || it in rtt } && capped(r) },
+        "re-roll: full round, only verified hosts, site cap kept")
+    val head = r1.take(minOf(SURVEY_KEEP, nSites * SITE_KEEP))
+    check(listOf(r1, r2).all { r -> r.any { site[it] == site.getValue("time-d-b.nist.gov") } } && head == head.sortedBy { rtt.getValue(it) }, "re-roll keeps the nearest site and RTT order")
+    val slow = recordProbes(book, listOf(HostProbe("far.example", true, 1, 900 * ms)), t0, true)
+    check((1L..20L).none { "far.example" in rankBook(slow, t0, site = site, seed = it) }, "re-roll never brings in a host the RTT rule dropped")
+}
+
 fun main() {
+    testNtpShare()
+    testNtpSites()
     testLibrary()
     testOpusBlock()
     testEarcupAnalysis()
@@ -1095,7 +1480,7 @@ fun main() {
     testFetchPlan()
     testTickPattern()
     testSoloGate()
-    testNym()
-    testNtp(); testNtpRound(); testIqrMinWidth(); testGps(); testStampGuard(); testRttCap(); testNtpRank(); testGpsWeighting(); testGpsEstimate(); testNtpFit(); testPlayout(); testTickTiming(); testChannel(); testChannelSwitch(); testWoofer(); testEvents(); testClockCheck(); testLibraryNow(); testNotOnAir(); testBeats(); testBeatGrid(); testNudge()
+    testNym(); testBenchReset()
+    testNtp(); testNtpRound(); testIqrMinWidth(); testGps(); testStampGuard(); testStampLink(); testRttCap(); testNtpRank(); testNtpExplore(); testNtpHostList(); testGpsWeighting(); testGpsEstimate(); testNtpFit(); testPlayout(); testTickTiming(); testChannel(); testChannelSwitch(); testWoofer(); testBassEq(); testLowMid(); testMorePresets(); testSpeakerGuard(); testEvents(); testClockCheck(); testLibraryNow(); testNotOnAir(); testBeats(); testBeatGrid(); testNudge()
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
 }

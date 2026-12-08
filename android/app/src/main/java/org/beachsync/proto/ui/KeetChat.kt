@@ -14,6 +14,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -111,8 +112,32 @@ internal fun KeetChatChip(k: KeetChat, privacy: Boolean) {
     if (PearsEngine.chat == null) return
     val ctx = LocalContext.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!k.installed) BasicText("No Keet app", Modifier.widthIn(max = 120.dp), Tokens.Text.small.style(Ink.textSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Chip(if (k.installed) "Chat" else "Get Keet", k.installed, privacy) { tap(ctx, k, privacy) }
+        if (!k.installed) BasicText("Chat app missing", Modifier.widthIn(max = 120.dp), Tokens.Text.small.style(Ink.textSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Chip(if (k.installed) "Chat" else "Get chat app", k.installed, privacy) { tap(ctx, k, privacy) }
+    }
+}
+
+/** BL-097 follow-up: the real Keet parakeet with a speech bubble above it saying "chat", for the React card's gesture row. Same tap and accessibility as the Chat chip. Nothing without a link. */
+@Composable
+internal fun KeetChatSaysChat(k: KeetChat, privacy: Boolean) {
+    if (PearsEngine.chat == null) return
+    val ctx = LocalContext.current
+    val colour = if (privacy && k.installed) Ink.muted else Ink.text
+    val station = PearsEngine.STATION_NAME
+    Column(
+        Modifier.wrapContentHeight(Alignment.Bottom, unbounded = true).padding(horizontal = 2.dp).clickable(role = Role.Button) { tap(ctx, k, privacy) }
+            .semantics(mergeDescendants = true) { contentDescription = if (k.installed) "Chat" + (if (privacy) ". Privacy mode is on" else "") + ". Opens $station's room in the Keet app" else "Chat. Get the chat app: chat runs in Keet, which isn't on this phone" },
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        // The bubble sits above the parakeet; its tail points down at the beak (the bird faces right). the parakeet is a 48 dp ring like the other reactions (the bird fills ~60% of it = same weight as their 24 dp glyphs); the bubble and tail rise above the row into its top padding.
+        Box(Modifier.background(colour, RoundedCornerShape(7.dp)).padding(horizontal = 7.dp, vertical = 1.dp)) {
+            BasicText("chat", style = Tokens.Text.small.style(Ink.bg).copy(fontSize = 11.sp), maxLines = 1)
+        }
+        Canvas(Modifier.size(width = 10.dp, height = 4.dp).offset(x = 8.dp)) {   // the tail, pointing down
+            val w = size.width; val h = size.height
+            drawPath(Path().apply { moveTo(0f, 0f); lineTo(w, 0f); lineTo(w * 0.5f, h); close() }, colour)
+        }
+        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(org.beachsync.proto.R.drawable.keet_parakeet), null, Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape).border(1.dp, Ink.border, androidx.compose.foundation.shape.CircleShape))
     }
 }
 
@@ -124,7 +149,7 @@ internal fun KeetStationRow(k: KeetChat, privacy: Boolean) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         BasicText("Chat", Modifier.width(96.dp).padding(top = 12.dp), Tokens.Text.body.style(Ink.textSecondary))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Chip(if (k.installed) "Open in Keet" else "Get Keet", k.installed, privacy) { tap(ctx, k, privacy) }
+            Chip(if (k.installed) "Open in Keet" else "Get chat app", k.installed, privacy) { tap(ctx, k, privacy) }
             BasicText("${PearsEngine.STATION_NAME}'s room · keet:// link signed with the station's catalog", style = Tokens.Text.small.style(Ink.textSecondary))
         }
     }
@@ -138,7 +163,7 @@ private fun Chip(label: String, installed: Boolean, privacy: Boolean, onClick: (
     val station = PearsEngine.STATION_NAME
     Box(
         Modifier.heightIn(min = Tokens.Space.touchTarget.dp).clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = if (installed) "Chat, opens $station's room in the Keet app" + (if (privacy) ". Privacy mode is on" else "") else "Get Keet. Keet isn't on this phone" },
+            .semantics { contentDescription = if (installed) "Chat, opens $station's room in the Keet app" + (if (privacy) ". Privacy mode is on" else "") else "Get the chat app. Chat runs in Keet, which isn't on this phone" },
         Alignment.Center,
     ) {
         Row(
@@ -177,9 +202,9 @@ internal fun KeetChatSheets(k: KeetChat) {
         }
         KeetSheet.MISSING -> Sheet(close) {
             BasicText("Chat opens in Keet", style = Tokens.Text.screenTitle.style().copy(fontSize = 20.sp))
-            BasicText("Keet isn't installed. Get it from keet.io, then come back and tap Chat.", style = Tokens.Text.body.style(Ink.textSecondary))
+            BasicText("Chat runs in Keet, a free peer-to-peer chat app, and it isn't installed on this phone. Get it from keet.io, then come back and tap Chat.", style = Tokens.Text.body.style(Ink.textSecondary))
             Explanation()
-            Buttons("Not now", close, "Get Keet") { openSite(ctx); k.sheet = null }
+            Buttons("Not now", close, "Get chat app") { openSite(ctx); k.sheet = null }
         }
         KeetSheet.PRIVACY -> Sheet(close) {
             val shape = RoundedCornerShape(Tokens.Radius.card.dp)

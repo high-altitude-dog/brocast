@@ -38,6 +38,8 @@ import org.beachsync.proto.playingAt
 
 /** Silent reactions (hand-off 53, 77): fire, Bolt, love, wow, party, Arooo. Slots 1 and 5 are drawn (REACT_ICON), never an emoji font. */
 val EMOJI = listOf("🔥", "", "❤️", "😮", "🎉", "")
+/** The "wow" slot. Home hides it from the gesture row and counts; it is still sent and received as before, so old phones count together. */
+const val FACE = 3
 val REACT_NAMES = listOf("fire", "Bolt", "love", "wow", "party", "Arooo")
 /** Hand-off 77: Bolt replaces 🙌 and Arooo replaces 👋. A received 🙌 or 👋 index is the same slot, so old and new phones count together. */
 private val REACT_ICON = mapOf(1 to R.drawable.emoji_bolt, 5 to R.drawable.emoji_arooo)
@@ -85,7 +87,7 @@ fun msToNextBar(lib: LibraryStore, utc: Long): Long? {
 /** The tray under the mesh card on Now playing; the Chat chip sits in its header (hand-off 77). [chat] draws it, and is null-safe when the station has no Keet room. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ReactionTray(v: MeshView, lib: LibraryStore?, chat: @Composable () -> Unit = {}, hideZeroCounts: Boolean = false) {
+fun ReactionTray(v: MeshView, lib: LibraryStore?, chat: @Composable () -> Unit = {}, hideZeroCounts: Boolean = false, hideFace: Boolean = false, chatInline: (@Composable () -> Unit)? = null) {
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { ReactPrefs.load(ctx) }
     val hasChat = PearsEngine.chat != null
@@ -111,7 +113,7 @@ fun ReactionTray(v: MeshView, lib: LibraryStore?, chat: @Composable () -> Unit =
             FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.Center) {
                 BasicText("REACT", Modifier.align(Alignment.CenterVertically), Tokens.Text.cardLabel.style())
                 if (ReactPrefs.show) {
-                    val top = v.reactCounts.withIndex().filter { it.value > 0 }.sortedByDescending { it.value }.take(2)
+                    val top = v.reactCounts.withIndex().filter { it.value > 0 && !(hideFace && it.index == FACE) }.sortedByDescending { it.value }.take(2)
                     if (top.isEmpty()) BasicText("quiet · last min", Modifier.align(Alignment.CenterVertically), Tokens.Text.small.style(Ink.textSecondary))
                     else Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         top.forEachIndexed { n, t ->
@@ -125,8 +127,9 @@ fun ReactionTray(v: MeshView, lib: LibraryStore?, chat: @Composable () -> Unit =
             chat()
         }
         Box {
-            if (ReactPrefs.send) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            if (ReactPrefs.send) Row(Modifier.fillMaxWidth().padding(top = if (chatInline != null && hasChat) 18.dp else 0.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 for (i in EMOJI.indices) {
+                    if (hideFace && i == FACE) continue
                     val mine = sent?.first == i && cooling
                     Column(
                         Modifier.alpha(if (cooling && !mine) 0.35f else 1f).clickable(enabled = !cooling, role = Role.Button) { sent = i to android.os.SystemClock.uptimeMillis(); PearsEngine.react(i) }
@@ -139,6 +142,10 @@ fun ReactionTray(v: MeshView, lib: LibraryStore?, chat: @Composable () -> Unit =
                         // hideZeroCounts (new Home only): no blank count line under the emoji while nobody has reacted.
                         if (ReactPrefs.show && !(hideZeroCounts && v.reactCounts.all { it == 0 })) BasicText(if (v.reactCounts[i] > 0) count(v.reactCounts[i]) else " ", style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 10.sp))
                     }
+                }
+                if (chatInline != null && hasChat) {
+                    Box(Modifier.width(1.dp).height(48.dp).background(Ink.border))
+                    Box(Modifier.height(48.dp), Alignment.Center) { chatInline() }
                 }
             }
             for ((e, at, x) in floats) {
