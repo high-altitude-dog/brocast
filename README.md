@@ -60,7 +60,6 @@ A silent disco needs headphones, a transmitter and a crowd in one place. Streami
 </details>
 
 <a name="how-it-works"></a>
-<a name="how-it-works"></a>
 <details>
 <summary><b>How it works</b></summary>
 
@@ -81,7 +80,6 @@ A silent disco needs headphones, a transmitter and a crowd in one place. Streami
 4. **Each speaker corrected.** The delay of each speaker or pair of headphones (Bluetooth codecs included) is measured and subtracted, and playback is nudged continuously to stay locked.
 </details>
 
-<a name="tech"></a>
 <a name="tech"></a>
 <details>
 <summary><b>Tech and repository layout</b></summary>
