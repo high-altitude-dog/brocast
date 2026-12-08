@@ -42,7 +42,7 @@ $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;an
 Build:
 
 ```bash
-cd beachsync-prototype/android
+cd app/android
 chmod +x gradlew
 echo "sdk.dir=$HOME/android-sdk" > local.properties
 ./gradlew assembleDebug

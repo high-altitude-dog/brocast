@@ -5,7 +5,7 @@ Written 7 Nov 2026 by the main session. Read this file, then your memory index (
 ## Where you work
 
 - **Worktree:** `~/Documents/brocast/pears-spike`, on branch `pears-spike`, cut from `edaade6`.
-- **Main tree:** `~/Documents/brocast/beachsync-prototype` belongs to the main session. Don't edit it, and don't commit on its branch.
+- **Main tree:** `~/Documents/brocast/app` belongs to the main session. Don't edit it, and don't commit on its branch.
 - Commit on `pears-spike` as you go. **Never push.** The main session merges your work after the user has looked at it.
 
 ## Goal

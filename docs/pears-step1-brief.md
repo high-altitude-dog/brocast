@@ -5,7 +5,7 @@ Written 7 Nov 2026 by the main session. Read this file, then `MEMORY.md`, then `
 ## Where you work
 
 - **This worktree:** `~/Documents/brocast/pears-step1`, on branch `pears-step1`, cut from `dfeca88`.
-- **The main tree** (`~/Documents/brocast/beachsync-prototype`) belongs to the main session. Don't edit it.
+- **The main tree** (`~/Documents/brocast/app`) belongs to the main session. Don't edit it.
 - **Never push.** Commit on `pears-step1` as you go; the main session merges.
 - **Don't touch `android/`,** the main app. Step 1 is a separate test app.
 

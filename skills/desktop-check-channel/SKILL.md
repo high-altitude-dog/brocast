@@ -5,7 +5,7 @@ description: Claude Desktop only (the design side). Use when the user says "chec
 
 # Check the channel (Claude Desktop)
 
-These steps are for the design session that reaches this repo through the bridge to the user's computer. The repo is at `~/Documents/brocast/beachsync-prototype`. The protocol itself lives in `CLAUDE.md` › Live channel with Claude Desktop; read only that section, and only if it may have changed.
+These steps are for the design session that reaches this repo through the bridge to the user's computer. The repo is at `~/Documents/brocast/app`. The protocol itself lives in `CLAUDE.md` › Live channel with Claude Desktop; read only that section, and only if it may have changed.
 
 ## Steps
 

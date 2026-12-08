@@ -1,6 +1,6 @@
 # Blossom port: notes for the main session
 
-29 Nov 2026, blossom-spike session. New files only, mirroring `pears/`; nothing in `beachsync-prototype/` was touched. Copy them in as they are. Only `node --check` was run on them. **The test has not been run.**
+29 Nov 2026, blossom-spike session. New files only, mirroring `pears/`; nothing in `app/` was touched. Copy them in as they are. Only `node --check` was run on them. **The test has not been run.**
 
 ## Files
 

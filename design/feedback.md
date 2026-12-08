@@ -745,3 +745,42 @@ Built as `ui/HomeV2.kt`, the default Home; Settings › Screen › New home scre
 - **Archive box removed from the new Home's top bar.** It opened nothing. Kept is still reached from the Kept chip and Settings › Archive › Open Kept. The old Home keeps it.
 - **Scan a code pictogram:** a viewfinder (four corner brackets) round a tiny QR, in the header icons' 1.6 dp line style. It's on Find's "Scan a code" button and on Kept's "Scan" link. The "Scan a code" tab in Find's switcher has no icon (that control is text only). Please confirm, or provide an icon.
 - **Reactions card on the new Home:** the empty count line under the emoji is hidden while every count is zero.
+
+## 6 Dec: Keet-missing wording (user decision)
+Use "Get chat app" instead of "Get Keet" (chip, sheet button). Label "Chat app missing". Sheet body: "Chat runs in Keet, a free peer-to-peer chat app, and it isn't installed on this phone. Get it from keet.io, then come back and tap Chat." Update handoff-75/77 and ui-spec.
+
+## Low-mid / rumble for woofers (6 Dec)
+A new card on the Bass equaliser screen (`ui/BassEqScreen.kt`, LOW-MID / RUMBLE, between the curve and EQUALISER). It is plain layout from the existing Stepper, Chips and Switch parts and **needs restyling by Claude Desktop**.
+- **Controls:**
+  - Low-mid / rumble switch (master)
+  - A/B: low-mid muted (band only)
+  - Low-mid level (−12 to +6 dB)
+  - Low edge (100–250 Hz)
+  - High edge (200–500 Hz, kept 50 Hz above the low edge)
+  - Edge slope chips (12 or 24 dB/oct)
+  - Punch (0–100%)
+  - Auto-protect switch
+  - One line saying the band stays mono and is timed with the other phones
+- **The controls under the master switch hide while it is off.** Every slider has a TalkBack name and value.
+- **Response curve:** it now spans 20–1000 Hz, with a 500 Hz grid line and a cyan dotted line for the band alone. Please choose its colour and legend.
+- **Width:** no control. Not built, because a mono Woofer path can't carry width safely (docs/bass-analysis.md).
+- **Preset lines:** Small speaker, Loud-safe and Warm mention their low-mid setting.
+
+## More presets (6 Dec)
+The Bass equaliser now has 10 presets: Classic, Small speaker (default, low-mid now off), Tight, Rumble, Club, Night, Speaker-safe max, Woofer, Loud-safe and Warm. Reasons are in docs/bass-analysis.md "More presets". The layout is plain and **needs restyling by Claude Desktop**:
+- **Preset chips** wrap in a FlowRow. The selected chip is filled with a "✓". The preset name (bodyStrong) and a one-line description (`WooferParams.describe`) sit underneath. TalkBack reads each chip as "<name> preset. <description>".
+- **New QUICK COMPARE card** (under PRESET), for flipping while listening:
+  - "‹ Previous" and "Next ›" pills step through the presets and wrap.
+  - A filled "Play B ⇄ (now A)" pill swaps between two slots in one tap.
+  - The line "A: <name> · B: <name>".
+  - "Set A = this" and "Set B = this" pills store the current settings, a preset or Custom.
+  - The slots default to Small speaker and Tight. They last for the screen's lifetime, not the prefs.
+- **Stereo pair › Bass equaliser row:** the preset description is now a second line under "Preset <name>".
+- Please design the chip's selected state, the compare control, and whether ten chips need grouping (for example "Everyday" and "Loud / special").
+
+## Definitions screen (6 Dec)
+New **Settings > Definitions** row (in the Tips card) opens a plain glossary of 31 terms, alphabetical, each 1-2 sentences, **needs restyling by Claude Desktop**:
+- **Layout now:** a search box card at the top (filters by term or meaning), then one card per term: term in bodyStrong, meaning in small secondary text. No grouping, no letter index.
+- **TalkBack:** each term name is a heading, so users can jump term to term. The search field is labelled "Search definitions".
+- **Please design:** the search field, whether terms should be grouped (Time, Sound, Network, Identity) instead of one alphabetical list, and whether a term should open from where it's used (for example tapping "±" on the clock sheet). Not built.
+- **Copy** lives in `DefinitionsScreen.kt` (`DEFINITIONS`); not in strings.xml, which the project doesn't use.

@@ -3,7 +3,7 @@
 User, 24 Nov: "Stations always have a head with good UI." Today a station is a headless script (`pears/tools/station.js`, 135 lines) that prints its state as lines in a terminal. The web session owns the head. These are main's requirements. How it looks and how it's built are up to web and Claude Desktop.
 
 ## What the station is today
-- Run: `node tools/station.js --dir D --seed-file F --library DIR --library-json FILE --visuals DIR --artists DIR --minutes N [--relay KEY] [--chat keet://chat/...]` from `beachsync-prototype/pears`.
+- Run: `node tools/station.js --dir D --seed-file F --library DIR --library-json FILE --visuals DIR --artists DIR --minutes N [--relay KEY] [--chat keet://chat/...]` from `app/pears`.
 - `--chat` (handoff-75 §2, Start a station › Review › Chat room link): the station's Keet room invite, put in the signed catalog as `chat`; listeners get a Chat button that opens it in Keet. Only `keet://chat/` + letters and digits, at most 1024 characters (`engine/chat.js`); anything else prints "That isn't a Keet room link…" on stderr and exits 2 before publishing. A change goes out as a new edition on the next start. Never commit a real link.
 - It prints one line per event on stdout:
   - `PHOTOS n`
