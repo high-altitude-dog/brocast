@@ -199,7 +199,7 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
         }
         SyncCard(s, boot, lagUncNs, out.kind.label.lowercase(), out.external, openSignals)
         // Flowtime realignment (was the Stream gap row) lives in Settings › Time now (user, 29 Nov); the slim bar above BAR · BEAT · BPM shows one in progress.
-        mesh?.let { MeshCard(it, openSwarm, lib?.editions?.lastOrNull()?.let { e -> (e.startNs / 1_000_000L) + e.totalSeconds * 1000L }) }
+        mesh?.let { MeshCard(it, openSwarm, orderEndMs(lib)) }
         mesh?.let { ReactionTray(it, state.library, chat = { KeetChatChip(keet, privacy = !state.counted) }) }
         Row(Modifier.fillMaxWidth().height(IntrinsicTile), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val gpsNow = s?.gps ?: state.idleGps
@@ -285,7 +285,7 @@ private fun Masthead(s: Session?, openBench: () -> Unit, openSwarm: () -> Unit, 
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (icon in listOf(HeaderIcon.SETTINGS, HeaderIcon.TIME, HeaderIcon.CALIBRATION, HeaderIcon.ARCHIVE))
-                        IconBox(icon, when (icon) { HeaderIcon.SETTINGS -> openSettings; HeaderIcon.TIME -> openSignals; HeaderIcon.CALIBRATION -> openCalibration; else -> null })
+                        IconBox(icon, when (icon) { HeaderIcon.SETTINGS -> openSettings; HeaderIcon.TIME -> openSignals; HeaderIcon.CALIBRATION -> openCalibration; else -> null }, station = icon == HeaderIcon.TIME || icon == HeaderIcon.CALIBRATION)
                     ShareIconButton(openShare)   // hand-off 74: right of Archive
                 }
                 Spacer(Modifier.weight(1f))
@@ -316,9 +316,11 @@ private fun NymLine(nym: String, listening: String) {
 internal enum class HeaderIcon(val label: String) { TIME("Time signals"), CALIBRATION("Calibration"), ARCHIVE("Archive, not available yet"), SETTINGS("Settings") }
 
 @Composable
-internal fun IconBox(icon: HeaderIcon, onClick: (() -> Unit)?) {
+internal fun IconBox(icon: HeaderIcon, onClick: (() -> Unit)?, station: Boolean = false) {
+    val tint = if (station) Ink.accent else Ink.text
+    val edge = if (station) Ink.cardBorder else Ink.border
     Canvas(
-        Modifier.size(Tokens.Space.touchTarget.dp).alpha(if (onClick != null) 1f else 0.45f).border(Tokens.Stroke.card.dp, Ink.border, RoundedCornerShape(Tokens.Radius.control.dp))
+        Modifier.size(Tokens.Space.touchTarget.dp).alpha(if (onClick != null) 1f else 0.45f).border(Tokens.Stroke.card.dp, edge, RoundedCornerShape(Tokens.Radius.control.dp))
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier).padding(12.dp)
             .semantics { contentDescription = icon.label },
     ) {
@@ -326,25 +328,25 @@ internal fun IconBox(icon: HeaderIcon, onClick: (() -> Unit)?) {
         val line = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round)
         when (icon) {
             HeaderIcon.TIME -> {
-                drawCircle(Ink.text, w * 0.45f, style = line)
-                drawLine(Ink.text, center, Offset(w * 0.5f, w * 0.22f), line.width, StrokeCap.Round)
-                drawLine(Ink.text, center, Offset(w * 0.7f, w * 0.6f), line.width, StrokeCap.Round)
+                drawCircle(tint, w * 0.45f, style = line)
+                drawLine(tint, center, Offset(w * 0.5f, w * 0.22f), line.width, StrokeCap.Round)
+                drawLine(tint, center, Offset(w * 0.7f, w * 0.6f), line.width, StrokeCap.Round)
             }
             HeaderIcon.CALIBRATION -> {
-                drawArc(Ink.text, 180f, 180f, false, Offset(w * 0.08f, w * 0.1f), Size(w * 0.84f, w * 0.84f), style = line)
-                drawRoundRect(Ink.text, Offset(w * 0.04f, w * 0.55f), Size(w * 0.2f, w * 0.36f), CornerRadius(w * 0.06f))
-                drawRoundRect(Ink.text, Offset(w * 0.76f, w * 0.55f), Size(w * 0.2f, w * 0.36f), CornerRadius(w * 0.06f))
+                drawArc(tint, 180f, 180f, false, Offset(w * 0.08f, w * 0.1f), Size(w * 0.84f, w * 0.84f), style = line)
+                drawRoundRect(tint, Offset(w * 0.04f, w * 0.55f), Size(w * 0.2f, w * 0.36f), CornerRadius(w * 0.06f))
+                drawRoundRect(tint, Offset(w * 0.76f, w * 0.55f), Size(w * 0.2f, w * 0.36f), CornerRadius(w * 0.06f))
             }
             HeaderIcon.ARCHIVE -> {
-                drawRoundRect(Ink.text, Offset(w * 0.04f, w * 0.12f), Size(w * 0.92f, w * 0.24f), CornerRadius(w * 0.04f), style = line)
-                drawRoundRect(Ink.text, Offset(w * 0.12f, w * 0.36f), Size(w * 0.76f, w * 0.52f), CornerRadius(w * 0.04f), style = line)
-                drawLine(Ink.text, Offset(w * 0.38f, w * 0.54f), Offset(w * 0.62f, w * 0.54f), line.width, StrokeCap.Round)
+                drawRoundRect(tint, Offset(w * 0.04f, w * 0.12f), Size(w * 0.92f, w * 0.24f), CornerRadius(w * 0.04f), style = line)
+                drawRoundRect(tint, Offset(w * 0.12f, w * 0.36f), Size(w * 0.76f, w * 0.52f), CornerRadius(w * 0.04f), style = line)
+                drawLine(tint, Offset(w * 0.38f, w * 0.54f), Offset(w * 0.62f, w * 0.54f), line.width, StrokeCap.Round)
             }
             HeaderIcon.SETTINGS -> {
                 for ((y, x) in listOf(0.3f to 0.66f, 0.7f to 0.34f)) {
-                    drawLine(Ink.text, Offset(0f, w * y), Offset(w, w * y), line.width, StrokeCap.Round)
+                    drawLine(tint, Offset(0f, w * y), Offset(w, w * y), line.width, StrokeCap.Round)
                     drawCircle(Ink.bg, w * 0.13f, Offset(w * x, w * y))
-                    drawCircle(Ink.text, w * 0.13f, Offset(w * x, w * y), style = line)
+                    drawCircle(tint, w * 0.13f, Offset(w * x, w * y), style = line)
                 }
             }
         }

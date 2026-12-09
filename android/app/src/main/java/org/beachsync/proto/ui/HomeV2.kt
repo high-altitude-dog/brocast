@@ -142,7 +142,7 @@ fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNu
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     // No Archive box here: it opened nothing; Kept is reached from the Kept chip and Settings › Archive.
                     for (icon in listOf(HeaderIcon.SETTINGS, HeaderIcon.TIME, HeaderIcon.CALIBRATION))
-                        IconBox(icon, when (icon) { HeaderIcon.SETTINGS -> openSettings; HeaderIcon.TIME -> openSignals; HeaderIcon.CALIBRATION -> openCalibration; else -> null })
+                        IconBox(icon, when (icon) { HeaderIcon.SETTINGS -> openSettings; HeaderIcon.TIME -> openSignals; HeaderIcon.CALIBRATION -> openCalibration; else -> null }, station = icon == HeaderIcon.TIME || icon == HeaderIcon.CALIBRATION)
                     ShareIconButton { shareOpen = true }
                 }
                 Spacer(Modifier.weight(1f))
@@ -166,7 +166,7 @@ fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNu
             // 6. Glance row.
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val m = meshGlance(mesh)
-                GlanceTile("MESH", m.first, m.second, Modifier.weight(1f), mono = true, valueTint = Ink.cyan) {
+                GlanceTile("MESH", m.first, m.second, Modifier.weight(1f), mono = true, valueTint = Ink.accent) {
                     if (meshY >= 0f) scope.launch { scroll.animateScrollTo(meshY.toInt()) } else openSwarm()
                 }
                 val keptS = lib?.editions?.flatMap { it.items }?.distinctBy { it.id }?.filter { lib.file(it.id).exists() }?.sumOf { it.seconds } ?: 0L
@@ -188,7 +188,7 @@ fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNu
             // Below the fold: React with Chat (h77), Mesh card, Sync detail, Ahead.
             mesh?.let {
                 Box(Modifier.onGloballyPositioned { c -> reactY = c.positionInParent().y }) { ReactionTray(it, lib, hideZeroCounts = true, hideFace = true, chatInline = { KeetChatSaysChat(keet, privacy = !state.counted) }) }
-                Box(Modifier.onGloballyPositioned { c -> meshY = c.positionInParent().y }) { MeshCard(it, openSwarm, lib?.editions?.lastOrNull()?.let { e -> (e.startNs / 1_000_000L) + e.totalSeconds * 1000L }) }
+                Box(Modifier.onGloballyPositioned { c -> meshY = c.positionInParent().y }) { MeshCard(it, openSwarm, orderEndMs(lib)) }
             }
             SyncCard(s, boot, lagUncNs, out.kind.label.lowercase(), out.external, openSignals)
             ReceivingBox(lib, openSwarm, openWhere)
@@ -227,7 +227,7 @@ private fun StationLineV2(mesh: MeshView?, openSwarm: () -> Unit, openBench: () 
     val (chip, tint) = when {
         mesh == null -> "LOOKING" to Ink.muted
         mesh.stations.isNotEmpty() -> "FROM STATION" to Ink.accent
-        mesh.listenerPeers.isNotEmpty() -> "FROM LISTENERS" to Ink.cyan
+        mesh.listenerPeers.isNotEmpty() -> "FROM LISTENERS" to Ink.accent
         else -> "LOOKING" to Ink.muted
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -251,7 +251,7 @@ private fun StationLineV2(mesh: MeshView?, openSwarm: () -> Unit, openBench: () 
 @Composable
 private fun NowPlayingCompact(state: BenchState, lib: LibraryStore?, item: LibraryItem?, silentS: Long, chUi: ChannelUi, headphones: Boolean, openArtist: () -> Unit, openKept: () -> Unit, openSetList: () -> Unit, s: Session?) {
     val shape = RoundedCornerShape(14.dp)
-    Column(Modifier.fillMaxWidth().background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.border, shape).padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 2.dp)) {   // the chips' touch targets already leave ~9 dp below
+    Column(Modifier.fillMaxWidth().background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.cardBorder, shape).padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 2.dp)) {   // the chips' touch targets already leave ~9 dp below
         Row(Modifier.fillMaxWidth()) {
             ArtistThumb(lib, item, 84.dp, emptyList(), openArtist)
             Spacer(Modifier.width(10.dp))
@@ -310,7 +310,7 @@ private fun SetListChip(lib: LibraryStore?, open: () -> Unit) {
     val shape = RoundedCornerShape(Tokens.Radius.pill.dp)
     BasicText(
         if (total > 0) "☰ $have of $total ›" else "☰ Set list ›",
-        Modifier.height(Tokens.Space.touchTarget.dp).clickable(role = Role.Button, onClick = open).padding(vertical = 9.dp).border(Tokens.Stroke.card.dp, Ink.border, shape).padding(horizontal = 9.dp, vertical = 4.dp)
+        Modifier.height(Tokens.Space.touchTarget.dp).clickable(role = Role.Button, onClick = open).padding(vertical = 9.dp).border(Tokens.Stroke.card.dp, Ink.cardBorder, shape).padding(horizontal = 9.dp, vertical = 4.dp)
             .semantics { contentDescription = if (total > 0) "Set list: $have of $total sets on this phone. Opens the set list" else "Set list. Opens the set list" },
         Tokens.Text.badge.style(Ink.text).copy(fontSize = 10.5.sp, letterSpacing = 0.04.em), maxLines = 1,
     )
@@ -324,13 +324,20 @@ private fun TimeSkyCard(gps: GpsTime?, satellitesOn: Boolean, boot: Long, hearNs
     val fit = FlowTime.fit()
     val now = fit?.let { Instant.ofEpochSecond(0, it.utcAt(boot)) }
     val zone = ZoneId.systemDefault()
-    val zoneLabel = zone.id.takeIf { '/' in it && !it.startsWith("Etc/") }?.substringAfterLast('/')?.replace('_', ' ')?.uppercase()
-        ?: shortZone(DateTimeFormatter.ofPattern("'GMT'xxx", Locale.ROOT).withZone(zone).format(now ?: Instant.now())).replace("-", "−")
+    val offSec = zone.rules.getOffset(now ?: Instant.now()).totalSeconds
+    val zoneLabel = run {
+        val id = zone.id
+        val city = id.substringAfterLast('/').replace('_', ' ')
+        if (id.contains('/') && city.isNotBlank() && !id.startsWith("Etc/")) city else {
+            val m = Math.abs(offSec) / 60
+            if (offSec == 0) "GMT" else "GMT" + (if (offSec < 0) "\u2212" else "+") + (m / 60) + if (m % 60 != 0) ":%02d".format(Locale.ROOT, m % 60) else ""
+        }
+    }
     val mode = FlowTime.mode(boot)
     val (srcWord, srcTint) = when (mode) {
         ClockMode.GPS -> "GPS" to Ink.accent
         ClockMode.HOLD -> "HOLD" to Ink.warn
-        ClockMode.PEER -> "PEER" to Ink.cyan
+        ClockMode.PEER -> "PEER" to Ink.accent
         ClockMode.NTP -> "NTP" to Ink.textSecondary
         null -> "NTP" to Ink.muted
     }
@@ -348,7 +355,7 @@ private fun TimeSkyCard(gps: GpsTime?, satellitesOn: Boolean, boot: Long, hearNs
     val (line1, line2, line2Tint) = when (sky) {
         SkyState.OFF -> Triple("Off: Privacy mode", "Turn on ›", Ink.accent)
         SkyState.SEARCHING -> Triple(if (used == 0) "${sats.size} seen, too weak" else "${sats.size} seen, $used used", "no satellites yet", Ink.warn)
-        SkyState.TAKING_OVER -> Triple("$used of ${sats.size} · $fix", "taking over soon", Ink.cyan)
+        SkyState.TAKING_OVER -> Triple("$used of ${sats.size} · $fix", "taking over soon", Ink.accent)
         SkyState.IN_CHARGE -> {
             val g = FlowTime.gps; val n = FlowTime.ntp
             val l2 = if (g != null && n != null) {
@@ -365,7 +372,7 @@ private fun TimeSkyCard(gps: GpsTime?, satellitesOn: Boolean, boot: Long, hearNs
         (when (mode) { ClockMode.GPS -> "Satellite time"; ClockMode.HOLD -> "Holdover"; ClockMode.PEER -> "Borrowed time"; else -> "Internet time" }) + " in charge, plus or minus ${fit?.let { fmtDuration(it.errAt(boot)) } ?: "unknown"}. " +
         "Satellites ${if (sky == SkyState.SEARCHING) "searching" else sky.word.lowercase()}" + (if (sky != SkyState.OFF && sats.isNotEmpty()) ", $used of ${sats.size} in use" else "") + "."
     val shape = RoundedCornerShape(Tokens.Radius.card.dp)
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.border, shape).semantics { contentDescription = talk }) {
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.cardBorder, shape).semantics { contentDescription = talk }) {
         // The clock is mono 34 where it fits; on a narrow phone or a large font it shrinks to fit its column rather than wrap or cut.
         // Width from onSizeChanged, not BoxWithConstraints: this Row uses IntrinsicSize.Min, which a SubcomposeLayout can't answer (crash, 6 Dec).
         var colPx by remember { mutableStateOf(0) }
@@ -395,12 +402,12 @@ private fun TimeSkyCard(gps: GpsTime?, satellitesOn: Boolean, boot: Long, hearNs
             )
         }
         }
-        Box(Modifier.width(1.dp).fillMaxHeight().padding(vertical = 10.dp).background(Ink.border))
+        Box(Modifier.width(1.dp).fillMaxHeight().padding(vertical = 10.dp).background(Ink.cardBorder))
         Column(
             Modifier.width(132.dp).fillMaxHeight().clickable(role = Role.Button, onClickLabel = "Satellites", onClick = openSatellites).padding(horizontal = 8.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            val wordTint = when (sky) { SkyState.IN_CHARGE -> Ink.accent; SkyState.OFF -> Ink.muted; else -> Ink.cyan }
+            val wordTint = when (sky) { SkyState.IN_CHARGE -> Ink.accent; SkyState.OFF -> Ink.muted; else -> Ink.accent }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 BasicText(sky.word, Modifier.weight(1f), Tokens.Text.cardLabel.style(wordTint).copy(fontSize = 9.5.sp), maxLines = 1)
                 BasicText("›", style = Tokens.Text.bodyStrong.style(Ink.textSecondary))
@@ -444,7 +451,7 @@ private fun PolarSky(sats: List<Sat>, sky: SkyState, size: Dp) {
             drawText(m, topLeft = Offset(at.x - m.size.width / 2f, at.y - m.size.height / 2f))
         }
         if (sky == SkyState.SEARCHING) rotate(turn, c) {
-            drawCircle(Ink.cyan.copy(alpha = 0.5f), r * 0.82f, c, style = Stroke(thin, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx()))))
+            drawCircle(Ink.accent.copy(alpha = 0.5f), r * 0.82f, c, style = Stroke(thin, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx()))))
         }
         if (sky == SkyState.OFF) {
             val m = measurer.measure("off", TextStyleCache.of(Ink.muted))
@@ -484,7 +491,7 @@ private fun EnterDock(seam: SeamState, lib: LibraryStore?, playing: Pair<Library
     val shape = RoundedCornerShape(18.dp)
     val fit = FlowTime.fit()
     Column(
-        Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xFF161B22), Color(0xFF0E1217))), shape).border(Tokens.Stroke.card.dp, Ink.border, shape)
+        Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xFF161B22), Color(0xFF0E1217))), shape).border(Tokens.Stroke.card.dp, Ink.cardBorder, shape)
             .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -498,11 +505,10 @@ private fun EnterDock(seam: SeamState, lib: LibraryStore?, playing: Pair<Library
             val blocked = when {
                 lockedByDownload || (running && dueMissing) -> "DOWNLOADING ${(lib?.partPct ?: 0).coerceAtLeast(0)} %"
                 hearNs.isNaN() -> "no clock"
-                hearNs > 5e6 && !running -> "clock ±" + fmtDuration(hearNs)
+                hearNs > 5e6 -> "sync error above 5 ms"
                 else -> null
             }
-            val chipTint = if (blocked != null) Ink.warn else Ink.textSecondary
-            BasicText(blocked ?: ("±" + fmtDuration(hearNs)), Modifier.border(Tokens.Stroke.control.dp, chipTint.copy(alpha = 0.6f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp), Tokens.Text.valueSmall.style(chipTint).copy(fontSize = 10.5.sp), maxLines = 1)
+            if (blocked != null) BasicText(blocked, Modifier.border(Tokens.Stroke.control.dp, Ink.warn.copy(alpha = 0.6f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp), Tokens.Text.valueSmall.style(Ink.warn).copy(fontSize = 10.5.sp), maxLines = 1)
         }
         LiveSeam(seam, lib, openVisual)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -550,7 +556,7 @@ private fun aheadGlance(known: Boolean, all: Boolean, seconds: Long?): String = 
 private fun GlanceTile(label: String, value: String, detail: String, modifier: Modifier, mono: Boolean = false, valueTint: Color = Ink.text, onClick: () -> Unit) {
     val shape = RoundedCornerShape(Tokens.Radius.tile.dp)
     Column(
-        modifier.fillMaxHeight().background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.border, shape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 7.dp)
+        modifier.fillMaxHeight().background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.cardBorder, shape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 7.dp)
             .semantics(mergeDescendants = true) { contentDescription = "$label: $value, $detail" },
         verticalArrangement = Arrangement.spacedBy(1.dp),
     ) {

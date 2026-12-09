@@ -241,6 +241,12 @@ class Run {
     trace('set list: ' + this.catalog.length + ' editions')
     await this.readEdition()
     // A newer edition (new sets, a new list) is read as soon as it arrives, from the station or any peer that has it.
+    // Gossip evidence: which peer each catalog block came from (the 'download' event's `from` is the replicating peer).
+    this.catalogFrom = new Map()
+    this.catalog.on('download', (index, byteLength, from) => {
+      const k = from?.remotePublicKey ? hex(from.remotePublicKey) : null
+      if (k) { this.catalogFrom.set(index, k); if (this.catalogFrom.size > 50) this.catalogFrom.delete(this.catalogFrom.keys().next().value) }
+    })
     this.catalog.on('append', () => this.readEdition().catch((e) => fail('CATALOG', e)))
     this.window = Math.max(2, Math.round(16 / this.bs)) // in flight by bytes, about 300 KB
     this.pump = setInterval(() => this.fetchMore(), 50)
@@ -526,6 +532,13 @@ class Run {
     const ed = JSON.parse(b4a.toString(await this.catalog.get(this.catalog.length - 1)))
     if (ed.edition === this.edition) return
     this.edition = ed.edition
+    {
+      const k = this.catalogFrom?.get(this.catalog.length - 1)
+      let route = '?'
+      if (k) for (const c of this.mesh.conns) if (c.outcome === 'open' && c.peer === k.slice(0, 8)) route = c.path
+      const role = k ? (k === hex(this.stationKey) ? 'station' : 'listener') : 'local'
+      trace('edition ' + ed.edition + ' from ' + (k ? k.slice(0, 8) : 'disk/unknown') + ' (' + route + ', ' + role + ') at ' + new Date().toISOString())
+    }
     this.seeds = new Set(ed.seeds)
     this.bs = ed.block_seconds
     // The station's library list, as the server's library.json, so the app's timeline is the same whichever way the sets arrive.

@@ -141,7 +141,7 @@ fun MeshCard(v: MeshView, openSwarm: () -> Unit, orderEndMs: Long? = null) {
     val starting = m != null && !m.firstMusicDone
     val (status, statusColor) = when {
         starting -> "STARTING" to Ink.accent
-        offline -> "FROM LISTENERS" to Ink.cyan   // cyan, not a warning, while listeners hold the sets (hand-off 69)
+        offline -> "FROM LISTENERS" to Ink.accent   // cyan, not a warning, while listeners hold the sets (hand-off 69)
         !v.sharing -> "RECEIVE-ONLY" to Ink.textSecondary
         listeners.isNotEmpty() -> "SHARING" to Ink.accent
         else -> "RECEIVING" to Ink.accent
@@ -166,8 +166,8 @@ fun MeshCard(v: MeshView, openSwarm: () -> Unit, orderEndMs: Long? = null) {
     val passed = "${v.upBytes / 1_000_000L} MB" + (m?.let { " since " + SINCE.format(Instant.ofEpochMilli(it.startedMs).atZone(ZoneId.systemDefault())) } ?: " today")
     val shape = RoundedCornerShape(Tokens.Radius.card.dp)
     Column(
-        Modifier.fillMaxWidth().background(if (offline) Ink.cyan.copy(alpha = 0.10f) else Ink.surface, shape)
-            .border(if (offline) 1.dp else Tokens.Stroke.card.dp, if (offline) Ink.cyan else Ink.border, shape)
+        Modifier.fillMaxWidth().background(if (offline) Ink.cardTint else Ink.surface, shape)
+            .border(if (offline) 1.dp else Tokens.Stroke.card.dp, if (offline) Ink.accent else Ink.cardBorder, shape)
             .clickable(role = Role.Button, onClick = openSwarm).padding(12.dp)
             .semantics { contentDescription = "Mesh, $status. Connected $connected. In $inLine. Passed on $passed. Opens Swarm." },
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -181,11 +181,11 @@ fun MeshCard(v: MeshView, openSwarm: () -> Unit, orderEndMs: Long? = null) {
             fun at(ms: Long) = hm.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
             BasicText("Playing from listeners", style = Tokens.Text.bodyStrong.style())
             BasicText("The station is offline" + (m?.stationOfflineSinceMs?.let { " (since ${at(it)})" } ?: "") + ". " +
-                (orderEndMs?.let { "The published order runs to ${at(it)}." } ?: "Listeners carry the music."), style = Tokens.Text.body.style(Ink.textSecondary))
+                (orderEndMs?.let { "New music until ${at(it)}, then the order repeats." } ?: "Listeners carry the music."), style = Tokens.Text.body.style(Ink.textSecondary))
             // Amber only 30 minutes before the order runs out.
             if (orderEndMs != null && orderEndMs - System.currentTimeMillis() < 30 * 60_000L) {
                 val e = at(orderEndMs)
-                NoticeCard(false, "Nothing published after $e", "The station hasn't published past then. Playing stops at $e unless it comes back; Kept sets still play.")
+                NoticeCard(false, "Repeating from $e", "The station hasn't published past $e, so listeners repeat the current order from the start until it's back.")
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -230,3 +230,7 @@ fun MeshCard(v: MeshView, openSwarm: () -> Unit, orderEndMs: Long? = null) {
         }
     }
 }
+
+/** End of the last published music: max over editions not called off, from their start, allowing for the fromS offset. The order then repeats. */
+internal fun orderEndMs(lib: org.beachsync.proto.LibraryStore?): Long? =
+    lib?.editions?.filter { it.startNs !in lib.calledOff }?.maxOfOrNull { (it.startNs / 1_000_000L) + (it.totalSeconds - it.fromS).coerceAtLeast(0L) * 1000L }

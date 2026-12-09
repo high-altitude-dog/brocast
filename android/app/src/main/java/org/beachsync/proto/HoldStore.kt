@@ -17,16 +17,29 @@ object HoldStore {
      * Saves the current GPS and NTP fits, if there are any. Called when the app leaves the screen. NTP is kept too (2 Dec): a phone that only
      * ever had internet time, reopened with no internet and no GPS, otherwise had no fit at all, so flowtime was missing and nothing played.
      */
+    @Synchronized
     fun save(ctx: Context) {
-        val g = FlowTime.gps?.takeIf { it !== FlowTime.gpsSuspect && !FlowTime.gpsVetoed }   // BL-001: a fit made before a stamp step is never kept; nor one failing the clock check
+        val cur = FlowTime.gps
+        // 7 Dec: a fit that was only restored is never saved again: the stored one stays as it was and ages out (FlowTime.restoredGpsUsable).
+        val restoredOnly = cur != null && cur === FlowTime.gpsRestored
+        val g = cur?.takeIf { !restoredOnly && it !== FlowTime.gpsSuspect && it !== FlowTime.gpsFewSat && !FlowTime.gpsVetoed }   // BL-001: a fit made before a stamp step is never kept; nor one failing the clock check; BL-169: nor a few-sat fit
         val n = FlowTime.ntp
         if (g == null && n == null) return
-        // Cleared first, so a fit from an earlier boot can never be saved again under this boot's count.
-        val e = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().putInt("boot", bootCount(ctx))
-        if (g != null) put(e, "", g)
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val boot = bootCount(ctx)
+        val e = p.edit()
+        if (restoredOnly && p.getInt("boot", -2) == boot) {
+            for (k in KEYS) e.remove("ntp.$k")
+        } else {
+            // Cleared first, so a fit from an earlier boot can never be saved again under this boot's count.
+            e.clear().putInt("boot", boot)
+            if (g != null) put(e, "", g)
+        }
         if (n != null) put(e, "ntp.", n)
         e.apply()
     }
+
+    private val KEYS = listOf("boot0", "off0", "slope", "err0", "growth")
 
     /** BL-001: forgets the saved GPS fit (a stamp step was seen, so it may be from the bad link). The saved NTP fit stays. */
     fun dropGps(ctx: Context) {
@@ -52,7 +65,8 @@ object HoldStore {
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val boot = bootCount(ctx)
         if (boot < 0 || p.getInt("boot", -2) != boot) return
-        if (FlowTime.gps == null) get(p, "")?.let { FlowTime.gps = it }
+        // 7 Dec: a GPS fit over an hour old is not restored (its rate came from a minute of noisy samples on the moto: -562 ms after 4 h).
+        if (FlowTime.gps == null) get(p, "")?.takeIf { FlowTime.restoredGpsUsable(it, Session.nowBoot()) }?.let { FlowTime.gps = it; FlowTime.gpsRestored = it }
         if (FlowTime.ntp == null) get(p, "ntp.")?.let { FlowTime.ntp = it }
         FlowTime.reselect(Session.nowBoot())
     }

@@ -471,7 +471,7 @@ class EventDetector {
 }
 
 /** The newest events for the screen. Every event also goes to [sink], which writes the full record. */
-class EventLog(private val keep: Int = 1000, private val sink: (Event) -> Unit = {}) {
+class EventLog(private val keep: Int = 20000, private val sink: (Event) -> Unit = {}) {
     private val list = ArrayDeque<Event>()
 
     /** How many events have ever been added, so the screen can tell when to redraw. */

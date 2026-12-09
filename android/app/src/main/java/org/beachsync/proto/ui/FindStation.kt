@@ -83,9 +83,9 @@ internal fun FindButton(open: () -> Unit) {
                     .semantics { contentDescription = "Find a station" },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RadarIcon(if (first) Ink.bg else Ink.text, sweep = first && !still)
+                RadarIcon(if (first) Ink.bg else Ink.accent, sweep = first && !still)
                 Spacer(Modifier.width(8.dp))
-                BasicText("Find", style = Tokens.Text.bodyStrong.style(if (first) Ink.bg else Ink.text))
+                BasicText("Find", style = Tokens.Text.bodyStrong.style(if (first) Ink.bg else Ink.accent))
             }
         }
         if (first) BasicText("New: find more stations, or scan one from a friend's phone", Modifier.padding(top = 8.dp).widthIn(max = 200.dp), Tokens.Text.small.style(Ink.text))

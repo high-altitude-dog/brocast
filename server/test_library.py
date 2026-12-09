@@ -62,6 +62,19 @@ def main():
         stream = subprocess.Popen([sys.executable, os.path.join(HERE, "beachsync_server.py"), "--clicks-split",
                                    "--library", lib, "--port", str(STREAM), "--bind", "127.0.0.1"], stdout=subprocess.DEVNULL)
         try:
+            print("Opus length without decoding")
+            sys.path.insert(0, HERE)
+            import brocast_admin
+            for secs in ("3", "2.987"):
+                op = os.path.join(t, f"len{secs}.opus")
+                subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency=440:duration={secs}:sample_rate=48000",
+                                "-ac", "2", "-c:a", "libopus", "-b:a", "160k", "-frame_duration", "20", op], check=True, timeout=60)
+                g, d = brocast_admin.granule_frames(op), brocast_admin.decoded_frames(op)
+                check(g == d, f"a {secs} s Opus file's granule count matches its decoded count ({g} vs {d})")
+            late = os.path.join(t, "late.opus")   # a copied stream whose granules don't start at 0, as some uploads do
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", op, "-c:a", "copy", "-output_ts_offset", "0.0005", late], check=True, timeout=60)
+            g, d = brocast_admin.granule_frames(late), brocast_admin.decoded_frames(late)
+            check(g == d, f"and so does one starting at granule 24 ({g} vs {d})")
             time.sleep(1)
             print("Access")
             check(call(ADMIN, "DELETE", "/api/air", headers=False)[0] == 403, "a change without the page's header is refused")

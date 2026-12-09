@@ -39,6 +39,7 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
     private var lastRestartBoot = 0L
     private var engineRestarts = 0
     private var leapMissingLogged: Boolean? = null
+    private var lastSaveBoot = 0L   // gnss thread only
     private var published: ClockFit? = null   // the last fit this session put in FlowTime.gps
     @Volatile private var gen = 0             // start/stop generation, so a delayed re-registration can't outlive a stop
     /** Times the chip's boot-clock link was found to step this session (BL-001), for the screens and status. */
@@ -106,6 +107,7 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
             towSats = tow
             val verdict = onClock(event.clock, arrival, tow)
             diagnose(event, arrival, verdict)
+            if (GnssAb.fewSat) fewSatTime(event, arrival)
         }
     }
 
@@ -165,6 +167,8 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
         if (suspect) FlowTime.gpsSuspect = f
         HoldStore.dropGps(appCtx)   // a fit saved earlier this session may be from the bad link: never restore it
         fitter = GpsFitter(); fitStarted = false; gateLogged = false
+        fewFitter = GpsFitter(rejectFloorNs = FEW_REJECT_NS); fewPublished = null
+        if (FlowTime.gpsFewSat === f && suspect) FlowTime.gpsFewSat = null
         val restarted = restartEngine(arrival)
         val text = "GPS boot-clock link stepped: samples held, " + (if (restarted) "satellites restarted" else "restart limit reached")
         val detail = "$why; arrival-stamp ${fmtMs(d)} ms, band ${guard.band?.let { fmtMs(it) } ?: "none"} ms; " +
@@ -198,6 +202,9 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
             var u = 0
             for (i in 0 until s.satelliteCount) if (s.usedInFix(i)) u++
             used = u; seen = s.satelliteCount
+            val el = HashMap<Int, Float>(s.satelliteCount * 2)
+            for (i in 0 until s.satelliteCount) el[s.getConstellationType(i) * 1000 + s.getSvid(i)] = s.getElevationDegrees(i)
+            elevations = el
             // Chips list a satellite once per signal (GPS L1 and L5, for example): one mark per satellite, the strongest signal, in use if any is.
             sats = (0 until s.satelliteCount).groupBy { s.getConstellationType(it) * 1000 + s.getSvid(it) }.values.map { idx ->
                 val best = idx.maxByOrNull { s.getCn0DbHz(it) }!!
@@ -208,7 +215,56 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
 
     // The GNSS engine only runs while someone asks for position fixes. The fix is kept in memory only, for the Satellites screen's map
     // (hand-off 42): never logged, saved or sent.
-    private val fixes = LocationListener { l -> position = l.latitude to l.longitude; accuracyM = if (l.hasAccuracy()) l.accuracy else Float.NaN }
+    private val fixes = LocationListener { l ->
+        position = l.latitude to l.longitude; accuracyM = if (l.hasAccuracy()) l.accuracy else Float.NaN
+        if (netAidOn) { stopNetAid(); onNote?.invoke("A/B net-position-aid: first GPS fix, network requests stopped", "after ${(SystemClock.elapsedRealtimeNanos() - netAidStart) / 1_000_000_000L} s; network fixes received $netFixes") }
+    }
+
+    // ---- A/B net-position-aid (GnssAb.netAid): network fixes while the GPS has none. The framework injects them into the chip. Position never kept.
+    @Volatile private var netAidOn = false
+    private var netAidStart = 0L
+    @Volatile private var netFixes = 0
+    private val netListener = LocationListener { l ->
+        netFixes++
+        if (netFixes == 1) onNote?.invoke("A/B net-position-aid: first network fix", "after ${(SystemClock.elapsedRealtimeNanos() - netAidStart) / 1_000_000_000L} s, accuracy ${if (l.hasAccuracy()) "%.0f m".format(l.accuracy) else "unknown"}")
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startNetAid() {
+        if (!GnssAb.netAid) return
+        if (!lm.allProviders.contains(LocationManager.NETWORK_PROVIDER) || !lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+            onNote?.invoke("A/B net-position-aid: no network location provider", "nothing to inject (de-Googled phone, or Location accuracy / Wi-Fi scanning off)")
+            injectLastFix(); return
+        }
+        netAidOn = true; netAidStart = SystemClock.elapsedRealtimeNanos(); netFixes = 0
+        try { lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 1000L, 0f, netListener, thread.looper) } catch (e: Exception) { netAidOn = false; onNote?.invoke("A/B net-position-aid failed", e.message ?: ""); return }
+        onNote?.invoke("A/B net-position-aid: network fixes requested", "every 1 s until the first GPS fix or 3 min")
+        val g = gen
+        handler.postDelayed({ if (netAidOn && gen == g) { stopNetAid(); onNote?.invoke("A/B net-position-aid: 3 min cap, network requests stopped", "network fixes received $netFixes") } }, 180_000L)
+    }
+
+    /**
+     * BL-169: with no network provider, inject the last known GPS position into the chip instead. LocationManager.injectLocation is a
+     * @SystemApi needing LOCATION_HARDWARE (signature|privileged): a normal app never holds it, so this only logs that, with the fix's age.
+     * (A mock "network" test provider would need the developer-options mock-location app setting, and the framework marks mock fixes.)
+     */
+    @SuppressLint("MissingPermission")
+    private fun injectLastFix() {
+        val l = try { lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) } catch (_: Exception) { null }
+        val age = l?.let { "%.0f min".format(java.util.Locale.US, (SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos) / 6e10) } ?: "none"
+        if (appCtx.checkSelfPermission("android.permission.LOCATION_HARDWARE") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            onNote?.invoke("A/B net-position-aid: position injection not possible", "injectLocation needs LOCATION_HARDWARE (system apps only); last GPS fix age $age"); return
+        }
+        if (l == null) { onNote?.invoke("A/B net-position-aid: no last GPS fix to inject", ""); return }
+        val ok = try { LocationManager::class.java.getMethod("injectLocation", android.location.Location::class.java).invoke(lm, l) as? Boolean ?: false } catch (e: Exception) { false }
+        onNote?.invoke("A/B net-position-aid: last GPS fix injected: $ok", "fix age $age")
+    }
+
+    private fun stopNetAid() {
+        if (!netAidOn) return
+        netAidOn = false
+        try { lm.removeUpdates(netListener) } catch (_: Exception) { }
+    }
 
     /** The last fix's horizontal accuracy in metres (68 %), for the event log. NaN before a fix. The position itself is never logged. */
     @Volatile var accuracyM = Float.NaN
@@ -225,6 +281,7 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
         handler.post {
             fitter = GpsFitter(); guard = StampGuard(); link = StampLink(); fitStarted = false; gateLogged = false
             engineRestarts = 0; lastRestartBoot = 0L; leapMissingLogged = null; published = null
+            fewFitter = GpsFitter(rejectFloorNs = FEW_REJECT_NS); fewPublished = null; fewNoteFit = false; lastPosQuery = 0L
         }
         lastBoot = 0L
         gen++
@@ -233,6 +290,8 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
         lm.registerGnssMeasurementsCallback(req, exec, measurements)
         lm.registerGnssStatusCallback(exec, satellites)
         lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, fixes, thread.looper)
+        lastFewNote = 0L; lastChipBias = Double.NaN
+        startNetAid()
         status = when {
             !reportsRaw -> "this phone does not report raw GNSS clocks"
             !lm.isLocationEnabled -> "Location is off in the phone's settings"
@@ -248,6 +307,7 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
         lm.unregisterGnssMeasurementsCallback(measurements)
         lm.unregisterGnssStatusCallback(satellites)
         lm.removeUpdates(fixes)
+        stopNetAid()
         used = 0; seen = 0
         status = "off"
         // BL-001 fix 4: a fit made before a stamp step never carries past its GPS session (it caused the 715 ms alarm and 727 ms jump in the next run).
@@ -306,7 +366,7 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
             lastArrivalMinusStamp = d
             // A step must be confirmed by the fit (5 Dec): how far this report's UTC-boot is from the trusted GPS fit, null with none.
             val tf = FlowTime.gps
-            val fitMoved = if (tf != null && tf !== FlowTime.gpsSuspect) kotlin.math.abs(utc - boot - (tf.utcAt(boot) - boot)) else null
+            val fitMoved = if (tf != null && tf !== FlowTime.gpsSuspect && tf !== FlowTime.gpsFewSat) kotlin.math.abs(utc - boot - (tf.utcAt(boot) - boot)) else null
             when (guard.check(d, fitMoved)) {
                 StampGuard.Verdict.NEGATIVE -> { stampTrigger(arrival, d, "stamp before arrival (impossible)"); status = "GPS clock link wrong: restarting satellites"; return "stamp_negative" }
                 StampGuard.Verdict.STEP -> { stampTrigger(arrival, d, "arrival-stamp left its band on 3 reports in a row"); status = "GPS clock link stepped: restarting satellites"; return "stamp_step" }
@@ -347,16 +407,25 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
         val erUnc = if (chipStamped && c.hasElapsedRealtimeUncertaintyNanos()) c.elapsedRealtimeUncertaintyNanos else 0.0
         val before = FlowTime.gps
         val resid = if (before != null) (off - (before.utcAt(boot) - boot)).toDouble() else Double.NaN
-        val linkNs = (if (isGold) 0.0 else GpsFitter.SILVER_LINK_NS) + (if (hasLeap) 0.0 else GpsFitter.LEAP_UNKNOWN_NS)
+        val linkNs = (if (isGold) 0.0 else GpsFitter.SILVER_LINK_NS) + (if (hasLeap) 0.0 else GpsFitter.LEAP_UNKNOWN_NS) +
+            (if (synthetic) GpsFitter.SYNTHETIC_BIAS_NS else 0.0)   // 7 Dec: arrival-paired GPS sat ~20 ms off NTP on the moto
+        val ext = if (FlowTime.ntpLive(boot)) FlowTime.ntpRate else null   // NTP's long-run rate, while NTP is live
         erUncNs = erUnc; biasUncNs = biasUnc
-        val fit = fitter.add(boot, off, sqrt(biasUnc * biasUnc + erUnc * erUnc), before, linkNs)
+        val fit = fitter.add(boot, off, sqrt(biasUnc * biasUnc + erUnc * erUnc), before, linkNs, ext)
         if (fit != null) {
             if (!fitStarted) {
                 fitStarted = true
                 guardRow(arrival, "fit_started", if (isGold) d else Long.MIN_VALUE, "$used in use, $tow with time decoded, leap ${if (hasLeap) "from chip" else "assumed 18 s"}")
             }
+            if (FlowTime.gpsFewSat != null) {   // BL-169: the chip's own time solution replaces the few-sat fit
+                FlowTime.gpsFewSat = null
+                onNote?.invoke("few-sat fit: replaced by the chip's own GPS time", "$used in use, $tow with time decoded")
+            }
             FlowTime.gps = fit; published = fit
+            TelTrack.sample("GPS", boot, boot + off)   // logging only (7 Dec): TEL minus GPS, this report's own UTC
             if (FlowTime.gpsSuspect != null) FlowTime.gpsSuspect = null   // the suspect fit is replaced by one from good stamps
+            // 7 Dec: fresh fits are saved every few minutes, not only when the app leaves the screen (a killed app kept a 19:24 fit).
+            if (lastSaveBoot == 0L || boot - lastSaveBoot >= SAVE_EVERY_NS) { lastSaveBoot = boot; HoldStore.save(appCtx) }
         }
         if (isGold) { guard.accepted(d); stampBand = guard.band }
         val line = fitter.last
@@ -441,12 +510,167 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
         return (utc - boot) - (f.utcAt(boot) - boot)
     }
 
+    // ---- A/B few-sat-time (GnssAb.fewSat). Off: nothing here runs. On: logs every 10 s and (BL-169) feeds its own fitter.
+    // With time of week decoded, a satellite's signal left it at receivedSvTimeNanos and arrives range/c later. The range follows from the
+    // satellite's elevation alone (orbit radius known): r = sqrt(Rs^2 - Re^2 cos^2 el) - Re sin el. So 1 satellite + the chip's elevation give
+    // GPS time to about +-1 ms (orbit eccentricity up to ~0.5 ms, satellite clock up to ~1 ms, elevation rounding ~0.3 ms/deg), without a
+    // position fix or 4 satellites. The chip's elevations come from its own position: a known position (last GPS fix) is required, and the
+    // distance the phone may have moved since bounds the range error (moving d metres changes a range by at most d).
+    // BL-169 needs 2 satellites, not 1: a single weak satellite's ms ambiguity, wrong TOW or multipath would go unseen; with 2 their spread
+    // shows it (spread over FEW_MAX_SPREAD_NS: no sample), and the bound includes the spread.
+    @Volatile private var elevations: Map<Int, Float> = emptyMap()
+    private var lastFewNote = 0L
+    private var lastChipBias = Double.NaN
+    private var fewFitter = GpsFitter(rejectFloorNs = FEW_REJECT_NS)
+    private var fewPublished: ClockFit? = null
+    private var fewNoteFit = false             // the first few-sat fit of this GPS session has been announced
+    private var lastPosQuery = 0L
+    private var posAgeNs = Long.MIN_VALUE      // age of the last known GPS fix (Long.MIN_VALUE: none); the position itself is never read out
+    private var posAccM = Float.NaN
+    private var posSource = "none"
+
+    /** Age and accuracy of the last GPS fix (this run's, else Android's last known GPS location). Only age and accuracy are kept. */
+    @SuppressLint("MissingPermission")
+    private fun refreshPosition(now: Long) {
+        if (lastPosQuery != 0L && now - lastPosQuery < 10_000_000_000L) return
+        lastPosQuery = now
+        val l = try { lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) } catch (_: Exception) { null }
+        if (l == null) { posAgeNs = Long.MIN_VALUE; posAccM = Float.NaN; posSource = "none"; return }
+        posAgeNs = maxOf(0L, now - l.elapsedRealtimeNanos)
+        posAccM = if (l.hasAccuracy()) l.accuracy else Float.NaN
+        posSource = if (position != null) "GPS fix this run" else "Android's last GPS fix"
+    }
+
+    private fun fewSatTime(event: GnssMeasurementsEvent, arrival: Long) {
+        if (!active) return
+        val c = event.clock
+        if (!c.hasFullBiasNanos()) return
+        val bias = if (c.hasBiasNanos()) c.biasNanos else 0.0
+        val chipBias = c.fullBiasNanos + bias
+        // A step in the chip's own GPS time (its correction when it gets a real solution): compare with the few-sat corrections logged before it.
+        val prev = lastChipBias; lastChipBias = chipBias
+        if (!prev.isNaN() && kotlin.math.abs(chipBias - prev) > 200_000.0)
+            onNote?.invoke("A/B few-sat-time: chip GPS time stepped %+.3f ms".format(java.util.Locale.US, -(chipBias - prev) / 1e6),
+                "bias unc now ${if (c.hasBiasUncertaintyNanos()) "%.3f ms".format(java.util.Locale.US, c.biasUncertaintyNanos / 1e6) else "-"}; compare with the few-sat corrections just before")
+        val noteDue = lastFewNote == 0L || arrival - lastFewNote >= 10_000_000_000L
+        val el = elevations
+        val week = 604_800_000_000_000L
+        // The chip's GPS time at the clock's TimeNanos, in ns since the GPS epoch, kept in Long (a double of ~1.4e18 ns is only good to 256 ns).
+        val tChip = c.timeNanos - c.fullBiasNanos - Math.round(bias)
+        val sb = StringBuilder(); var sum = 0.0; var n = 0; var lo = Double.MAX_VALUE; var hi = -Double.MAX_VALUE; var noEl = 0
+        val seenKeys = HashSet<Int>()
+        for (m in event.measurements) {
+            val sys = m.constellationType
+            val rs = when (sys) { GnssStatus.CONSTELLATION_GPS -> 26_560e3; GnssStatus.CONSTELLATION_GALILEO -> 29_600e3; else -> continue }
+            // Galileo E14 and E18 are in eccentric orbits (e ~0.16): their radius is thousands of km off 29,600 km.
+            if (sys == GnssStatus.CONSTELLATION_GALILEO && (m.svid == 14 || m.svid == 18)) continue
+            if (m.state and (GnssMeasurement.STATE_TOW_DECODED or GnssMeasurement.STATE_TOW_KNOWN) == 0) continue
+            val key = sys * 1000 + m.svid
+            if (!seenKeys.add(key)) continue   // one signal per satellite
+            val e = el[key]
+            if (e == null || e <= 0f || e > 90f) { noEl++; continue }
+            val er = Math.toRadians(e.toDouble()); val re = 6_371e3
+            val range = sqrt(rs * rs - re * re * Math.cos(er) * Math.cos(er)) - re * Math.sin(er)
+            val tauNs = range / 0.299792458   // m to ns
+            // The chip's GPS time at this measurement, as time of week.
+            val tRxTow = (((tChip % week) + week) % week) + m.timeOffsetNanos
+            var d = m.receivedSvTimeNanos + tauNs - tRxTow
+            if (d > week / 2) d -= week; if (d < -week / 2) d += week
+            if (kotlin.math.abs(d) > 1e9) continue   // not this week's time of week: skip
+            sum += d; n++; lo = minOf(lo, d); hi = maxOf(hi, d)
+            if (noteDue && sb.length < 300) sb.append("${Sat(m.svid, sys, 0f, e, 0f, false).label} el ${e.toInt()} %+.3f ms; ".format(java.util.Locale.US, d / 1e6))
+        }
+        if (noteDue) lastFewNote = arrival
+        if (n == 0) { if (noteDue && noEl > 0) onNote?.invoke("A/B few-sat-time: no usable elevation", "$noEl satellite(s) with time decoded but elevation 0 or unknown (chip has no position yet)"); return }
+        val mean = sum / n
+        val spread = hi - lo
+        if (noteDue) {
+            val unc = if (c.hasBiasUncertaintyNanos()) "%.3f ms".format(java.util.Locale.US, c.biasUncertaintyNanos / 1e6) else "-"
+            val text = "A/B few-sat-time: true minus chip GPS time %+.3f ms from $n sat(s), spread %.3f ms".format(java.util.Locale.US, mean / 1e6, spread / 1e6)
+            val detail = "chip bias unc $unc, $used in use; ${sb}(~+-1 ms expected from range-by-elevation and satellite clocks)"
+            android.util.Log.i(TAG, "$text; $detail")
+            onNote?.invoke(text, detail)
+        }
+        fewSample(c, arrival, tChip, mean, spread, n, noteDue)
+    }
+
+    /**
+     * BL-169: one GPS-time sample from the few-sat correction into [fewFitter], while this GPS session's own fit hasn't started.
+     *   UTC = chip GPS time + (true minus chip) + GPS epoch - leap; paired with the boot clock as the main path pairs it.
+     * Bound (1 sigma to the fitter, which doubles it): max(2 ms, spread, position term), where the position term is how far the phone
+     * could have moved since the last fix at [FEW_MOVE_M_PER_S] plus that fix's accuracy, as light time. Logged every 10 s.
+     */
+    private fun fewSample(c: GnssClock, arrival: Long, tChip: Long, meanNs: Double, spreadNs: Double, n: Int, noteDue: Boolean) {
+        if (fitStarted) return   // the chip's own time solution is fitting: it alone sets GPS time from here
+        refreshPosition(arrival)
+        fun skip(why: String) { if (noteDue) { android.util.Log.i(TAG, "few-sat fit: no sample, $why"); onNote?.invoke("few-sat fit: no sample, $why", "$n sat(s), spread %.3f ms".format(java.util.Locale.US, spreadNs / 1e6)) } }
+        if (n < FEW_MIN_SATS) return skip("$n sat(s) with time and elevation (needs $FEW_MIN_SATS)")
+        if (spreadNs > FEW_MAX_SPREAD_NS) return skip("satellites disagree by %.1f ms".format(java.util.Locale.US, spreadNs / 1e6))
+        if (posAgeNs == Long.MIN_VALUE) return skip("no known position (no GPS fix on this phone yet)")
+        if (posAgeNs > FEW_MAX_POS_AGE_NS) return skip("known position too old (%.0f min)".format(java.util.Locale.US, posAgeNs / 6e10))
+        val posTermNs = (posAgeNs / 1e9 * FEW_MOVE_M_PER_S + (if (posAccM.isNaN()) 0.0 else posAccM.toDouble())) / 0.299792458
+        val bound = maxOf(FEW_FLOOR_NS, spreadNs, posTermNs)
+        val hasLeap = c.hasLeapSecond()
+        val leap = if (hasLeap) c.leapSecond else 18
+        val utc = tChip + Math.round(meanNs) + GPS_EPOCH_UNIX_NS - leap * 1_000_000_000L
+        if (!gpsDateValid(utc)) return skip("GPS date not valid")
+        // Boot-clock pairing, as onClock: a real chip stamp; else the arrival minus the delivery delay (synthetic, or still probing, as the
+        // moto g32 stays while its time is rough); else the arrival (Silver). The link terms are onClock's.
+        val chipStamped = c.hasElapsedRealtimeNanos()
+        val boot: Long; var linkNs: Double; val pairing: String
+        when {
+            !chipStamped -> { boot = arrival; linkNs = GpsFitter.SILVER_LINK_NS; pairing = "arrival" }
+            link.kind == StampLink.Kind.REAL -> { boot = c.elapsedRealtimeNanos; linkNs = 0.0; pairing = "chip stamp" }
+            else -> {
+                val dr = link.dRefOrProvisional() ?: return skip("delivery delay not measured yet")
+                boot = arrival - dr; linkNs = GpsFitter.SYNTHETIC_BIAS_NS
+                pairing = if (link.kind == StampLink.Kind.SYNTHETIC) "arrival (synthetic stamp)" else "arrival (stamp still probing)"
+            }
+        }
+        if (!hasLeap) linkNs += GpsFitter.LEAP_UNKNOWN_NS
+        val off = utc - boot
+        val ext = if (FlowTime.ntpLive(boot)) FlowTime.ntpRate else null
+        val fit = fewFitter.add(boot, off, bound, fewPublished, linkNs, ext)
+        if (noteDue) {
+            val text = "few-sat fit: sample from $n sats, bound %.1f ms, pos age %.0f min".format(java.util.Locale.US, bound / 1e6, posAgeNs / 6e10)
+            val detail = "position: $posSource${if (posAccM.isNaN()) "" else ", accuracy %.0f m".format(java.util.Locale.US, posAccM)}; spread %.3f ms; boot pairing $pairing, link +%.1f ms; ".format(java.util.Locale.US, spreadNs / 1e6, linkNs / 1e6) +
+                "fitter ${fewFitter.last?.n ?: 0} samples, ${fewFitter.rejected} rejected, ${fewFitter.resets} resets; fit err ${fewPublished?.let { "%.1f ms".format(java.util.Locale.US, it.errAt(boot) / 1e6) } ?: "-"}"
+            android.util.Log.i(TAG, "$text; $detail")
+            onNote?.invoke(text, detail)
+        }
+        if (fit == null) return
+        fewPublished = fit
+        // Published only over nothing, over an earlier few-sat or suspect fit, or over a holdover with a larger error now.
+        val cur = FlowTime.gps
+        if (cur != null && cur !== FlowTime.gpsFewSat && cur !== FlowTime.gpsSuspect && cur.errAt(boot) <= fit.errAt(boot)) return
+        FlowTime.gps = fit; FlowTime.gpsFewSat = fit; published = fit
+        if (FlowTime.gpsSuspect != null && cur === FlowTime.gpsSuspect) FlowTime.gpsSuspect = null
+        FlowTime.gpsSampleBoot = boot; lastBoot = boot
+        fitN = fewFitter.last?.n ?: 0; rmsNs = fewFitter.last?.rms ?: Double.NaN
+        accepted++
+        status = "few-satellite time (±%.1f ms)".format(java.util.Locale.US, fit.err0 / 1e6)
+        if (!fewNoteFit) {
+            fewNoteFit = true
+            onNote?.invoke("few-sat fit: GPS time from $n satellites, ±%.1f ms".format(java.util.Locale.US, fit.err0 / 1e6),
+                "weaker than the chip's own time solution: never saved; replaced when the chip's fit starts; pos age %.0f min, pairing $pairing".format(java.util.Locale.US, posAgeNs / 6e10))
+        }
+    }
+
     companion object {
         const val GPS_EPOCH_UNIX_NS = 315_964_800_000_000_000L   // 6 Jan 1980, in Unix-epoch ns
         const val TAG = "BrocastGPS"
         /** BL-001 fix 3: satellites in use, and with time of week decoded, before a session's first fit. */
         const val START_SATS = 4
         const val MAX_RESTARTS = 3
+        const val SAVE_EVERY_NS = 180_000_000_000L
+        /** BL-169 few-sat fit: satellites needed, their largest spread, the bound's floor, the known position's top age, a fast move speed,
+         *  and the fitter's outlier floor (a satellite joining or leaving moves the mean by ~1 ms). */
+        const val FEW_MIN_SATS = 2
+        const val FEW_MAX_SPREAD_NS = 5_000_000.0
+        const val FEW_FLOOR_NS = 2_000_000.0
+        const val FEW_MAX_POS_AGE_NS = 6 * 3600 * 1_000_000_000L
+        const val FEW_MOVE_M_PER_S = 100.0
+        const val FEW_REJECT_NS = 5_000_000.0
     }
 }
 

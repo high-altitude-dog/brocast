@@ -48,7 +48,9 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
     // BL-001/BL-006 guard: one row per trigger (stamp step, restart, recovery, start gate, fit start, leap missing), also in the event log.
     private val gpsGuardLog = CsvLog(File(dir, "$name-gps-guard.csv"), "arrival_boot_ns,kind,arrival_minus_stamp_ns,band_ns,sats_used,tow_decoded,leap_from_chip,restarts,detail")
     val gps = GpsTime(ctx, gpsLog, gnssDiagLog, gpsGuardLog).also { g -> g.onNote = { text, detail -> note(Lane.CLOCK, text, Kind.SATELLITE, detail) } }
-    val ntp = NtpClient(ntpLog) { coarseHere(appCtx, gps.active, gps.position) }
+    val ntp = NtpClient(ntpLog)
+    // Logging only (7 Dec): TEL (phone wall clock) minus NTP and GPS, and its steps.
+    private val telLog = CsvLog(File(dir, "$name-tel.csv"), TelTrack.HEADER).also { l -> TelTrack.log = l; TelTrack.onStep = { t, d -> note(Lane.CLOCK, t, Kind.SYNC, d) } }
     val stream = if (s.stream) StreamClient(if (s.library) LocalSupply(LibraryStore.get(ctx)) else HttpSupply(s.url), lagNs) else null
     val renderer = Renderer(s.pitchHz, stream, s.channel, s.tickPattern, s.soloSlot, s.soloCount).also { it.woofer = s.woofer }
     val nudge = NudgeControl(s.nudgeMode, s.nudgePeriodS) { note(Lane.AUDIO, it, Kind.SYNC, nudgeDetail()) }
@@ -81,6 +83,7 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
 
     // Assistance while the run is alive, on its own low-priority thread (never the UI or audio thread): once online, then at most every 6 h
     // (docs/gnss-indoor-research.md rec. 3). The time of the last request is shared with the between-sessions job (WarmJob), in prefs.
+    @Volatile private var assistedThisRun = false
     private val warmer = Thread({
         Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
         while (watching) {
@@ -89,7 +92,12 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
             val located = appCtx.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
             if (located && FlowTime.netUp && WarmJob.assistDue(appCtx)) {
                 WarmJob.markAssist(appCtx)
+                assistedThisRun = true
                 note(Lane.CLOCK, "satellite assistance requested: " + gps.requestAssistance(), Kind.SYNC)
+            } else if (located && FlowTime.netUp && GnssAb.assistEveryStart && !assistedThisRun) {
+                // A/B assist-every-start: once per run, ignoring the 6 h limit (the limit is not reset by it)
+                assistedThisRun = true
+                note(Lane.CLOCK, "A/B assist-every-start: satellite assistance requested: " + gps.requestAssistance(), Kind.SYNC)
             }
         }
     }, "assist")
@@ -101,6 +109,7 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
             "${Build.MANUFACTURER} ${Build.MODEL}, API ${Build.VERSION.SDK_INT}; GNSS chip ${gps.chip}, raw clocks ${gps.reportsRaw}; " +
                 "NTP: stratum 1 only, nearest first, clock filter then Marzullo intersection (IQR mean when no majority), every ${NtpSettings.intervalMin} min after a 4-round burst; " +
                 "${info().lineSequence().first { it.startsWith("mode:") }}; ${outputDetail(outputInfo(), null)}")
+        note(Lane.CLOCK, GnssAb.line(appCtx), Kind.SYNC)
         if (satellitesOn) gps.start()
         ntp.start()
         stream?.start()
@@ -128,6 +137,8 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
         warmer.interrupt(); warmer.join(500)
         note(Lane.CLOCK, "Run stopped", Kind.YOU, "underruns ${play.underruns}, jumps ${renderer.jumps}, missing frames ${renderer.missingFrames}, source switches ${FlowTime.switches}, NTP rounds ${ntp.samples}")
         statusLog.close(); gpsLog.close(); gnssDiagLog.close(); gpsGuardLog.close(); ntpLog.close(); eventCsv.close()
+        if (TelTrack.log === telLog) { TelTrack.log = null; TelTrack.onStep = null }
+        telLog.close()
     }
 
     /** The stereo side, changed while playing; the audio thread picks it up on its next chunk. */

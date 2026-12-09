@@ -10,14 +10,14 @@ import java.security.SecureRandom
 import kotlin.math.roundToLong
 
 /**
- * NTP in rounds (user, 25 Nov). Each round asks the nearest public stratum 1 servers, 150 ms apart and never one server more
- * than once per 4 s; keeps each server's lowest-delay answer of its last few (NTP's clock filter); then (decideRound, NtpRound.kt)
+ * NTP in rounds (user, 25 Nov). Each round asks every stratum 1 server in the pool (user rule, 7 Dec: no choice by distance or RTT
+ * rank), 150 ms apart and never one server more than once per 4 s; drops answers over the RTT cap; keeps each server's lowest-delay answer of its last few (NTP's clock filter); then (decideRound, NtpRound.kt)
  * Marzullo-intersects them to drop falsetickers, rejects survivors outside the IQR fences and averages the rest into one sample
  * for the NtpFitter and GPS comparison. Each round is published whole as [lastSnapshot].
  * The first round runs at once; a short burst of rounds follows so the fit can measure drift; then one round every
  * [NtpSettings.intervalMin] minutes. With Test features on, every answer and round goes to logcat under [TAG].
  */
-class NtpClient(private val log: CsvLog?, private val locate: () -> Pair<Double, Double>? = { null }) : Thread("ntp") {
+class NtpClient(private val log: CsvLog?) : Thread("ntp") {
     @Volatile var running = true
     @Volatile var host = ""
     @Volatile var stratum = 0
@@ -87,34 +87,19 @@ class NtpClient(private val log: CsvLog?, private val locate: () -> Pair<Double,
     }
 
     /**
-     * BL-112. The servers for this round, and whether it is a survey. A survey (first round, then hourly or after a network change,
-     * at most once an hour per phone: [NtpSurvey]) asks the nearest [SURVEY_ASK] of the pool once, in prior order (BL-103: the pool is
-     * every listed host, 112 on 6 Dec, so the explore slot reaches the rest over later rounds). Between surveys: the survey's
-     * nearest [SURVEY_KEEP] by measured RTT, slow hosts dropped and results over 24 h old forgotten ([rankBook]), with the last slot
-     * given to one unranked host, nearest untried first, so a nearer server is found without waiting for the next survey ([exploreHost],
-     * BL-007). With no usable survey yet (it failed or is waiting out its retry gap): the old rule,
-     * hosts that have answered nearest first, topped up in prior order (distance from coarse location, else time zone).
+     * The servers for this round (user rule, 7 Dec; evidence measure/BL-081-ntp-vs-gps.md): every host in the pool, every round. No
+     * ranking or shortlist by distance, location or measured RTT: slow answers are dropped per round by the RTT cap, then the
+     * intersection, IQR and mean decide ([decideRound]). The pool is every listed host (Auto) or the listener's ticked ones (Choose),
+     * plus hosts they added, plus neighbours' shared hosts (BL-008, accepted as extra candidates, not ranked).
      */
-    private fun pick(): Triple<List<String>, Boolean, String?> {
-        val base = NtpServers.pool()   // BL-103: every listed host (Auto), or the listener's ticked ones (Choose), plus hosts they added
-        val extra = NtpSurvey.sharedFor(base.toHashSet(), NtpServers.mode)   // BL-008: neighbours' hosts, never outside Choose's ticked ones
-        val pool = (extra + base).distinct()
-        val inPool = pool.toHashSet()
-        val prior = { withShared(NtpServers.prior(locate(), pool), extra) }
-        if (NtpSurvey.claim(inPool)) return Triple(surveyHosts(prior()), true, null)
-        NtpSurvey.ranking(inPool).takeIf { it.isNotEmpty() }?.let { ranked ->
-            val ex = NtpSurvey.explore(prior(), ranked)
-            return Triple(roundServers(ranked, ex), false, ex)
-        }
-        val now = SystemClock.elapsedRealtimeNanos()
-        val measured = history.entries.filter { e -> e.key in inPool && e.value.any { now - it.mid < RESULT_TTL_MS * 1_000_000L } }
-            .sortedBy { e -> e.value.minOf { it.rtt } }.map { it.key }.take(TARGET)
-        val want = if (measured.size < MIN_MEASURED) PROBE else TARGET + 2
-        return Triple((measured + prior().filter { it !in measured }).take(want), false, null)
+    private fun pick(): List<String> {
+        val base = NtpServers.pool()
+        val extra = NtpSurvey.sharedFor(base.toHashSet(), NtpServers.mode)
+        return (extra + base).distinct()
     }
 
     private fun doRound(): Boolean {
-        val (servers, survey, explore) = pick()
+        val servers = pick()
         val startMs = SystemClock.elapsedRealtime()
         val found = java.util.Collections.synchronizedList(ArrayList<Answer>())
         val probes = java.util.concurrent.ConcurrentHashMap<String, HostProbe>()
@@ -136,10 +121,8 @@ class NtpClient(private val log: CsvLog?, private val locate: () -> Pair<Double,
         val fresh = synchronized(found) { found.toList() }
         val roundMs = SystemClock.elapsedRealtime() - startMs
         val probeList = servers.map { probes[it] ?: HostProbe(it, false, 0, -1) }
-        NtpSurvey.record(probeList, survey)
-        if (NtpSettings.verbose) Log.i(TAG, "${if (survey) "survey" else "round"} ${roundMs} ms, asked ${servers.size}, answered ${fresh.size}" +
-            (explore?.let { e -> ", explore $e: " + (probes[e]?.takeIf { it.answered && it.stratum == 1 }?.let { "rtt ${fmt(it.rttNs / 1e6)} ms" } ?: "no stratum 1 answer") } ?: "") +
-            ": ${probesCsv(probeList)}")
+        NtpSurvey.record(probeList, false)   // the book now only feeds BL-008 sharing and the Choose screen's starting ticks
+        if (NtpSettings.verbose) Log.i(TAG, "round ${roundMs} ms, asked ${servers.size} (all), answered ${fresh.size}: ${probesLog(probeList, NtpSettings.MAX_RTT_MS)}")
         // No server answered this round (offline): it failed. Before 2 Dec the clock filter below re-used answers up to 20 min old, so an
         // offline round still "succeeded" and NTP stayed in charge, live, with nothing new.
         if (fresh.isEmpty()) { if (lastError == null) lastError = "no answers this round"; return false }
@@ -160,7 +143,8 @@ class NtpClient(private val log: CsvLog?, private val locate: () -> Pair<Double,
         // RTT cap (5 Dec), before the intersection and IQR: long round trips carried the large errors.
         val cap = capByRtt(filtered, NtpSettings.MAX_RTT_MS * 1_000_000L) { it.rtt }
         val best = cap.kept
-        for (a in cap.ignored) Log.i(TAG, "${a.host} ignored: rtt ${fmt(a.rtt / 1e6)} ms over the ${NtpSettings.MAX_RTT_MS} ms cap")
+        if (cap.ignored.isNotEmpty()) Log.i(TAG, "rtt cap ${NtpSettings.MAX_RTT_MS} ms dropped ${cap.ignored.size} of ${filtered.size}: " +
+            cap.ignored.sortedBy { it.rtt }.joinToString(", ") { "${it.host} ${fmt(it.rtt / 1e6)} ms (RTT ${Math.round(it.rtt / 1e6)} ms > ${NtpSettings.MAX_RTT_MS} cap)" })
         if (cap.fellBack) Log.w(TAG, "every answer over the ${NtpSettings.MAX_RTT_MS} ms rtt cap: using the lowest, ${best[0].host} at ${fmt(best[0].rtt / 1e6)} ms")
         val bootRef = best.minOf { it.mid }
         val base = best[0].off
@@ -172,6 +156,9 @@ class NtpClient(private val log: CsvLog?, private val locate: () -> Pair<Double,
         val prev = FlowTime.ntp
         val residual = if (prev != null) (off - (prev.utcAt(mid) - mid)).toDouble() else Double.NaN
         FlowTime.ntp = fitter.add(NtpFitter.Sample(mid, off, bound))
+        TelTrack.sample("NTP", mid, mid + off)   // logging only (7 Dec): TEL minus NTP
+        // 7 Dec: NTP's long-run rate, for GPS holdover (GpsFitter): only from a line over 10+ minutes.
+        FlowTime.ntpRate = fitter.lastLine?.takeIf { it.span >= 600.0 }?.let { Rate(it.slope, it.slopeSe(), it.span) }
         val g = FlowTime.gps
         minusGpsUs = if (g != null) (off - (g.utcAt(mid) - mid)) / 1e3 else Double.NaN
         val kept = best.filterIndexed { i, _ -> res.fate[i] == NtpFate.KEPT }.ifEmpty { best }
@@ -194,7 +181,7 @@ class NtpClient(private val log: CsvLog?, private val locate: () -> Pair<Double,
         FlowTime.ntpGoodBoot = SystemClock.elapsedRealtimeNanos(); FlowTime.ntpFails = 0
         synchronized(roundList) { roundList.add(listOf(lastRoundWallMs.toDouble(), res.used.toDouble(), res.of.toDouble(), bound / 1e6)); while (roundList.size > 6) roundList.removeAt(0) }
         log?.row(mid, off, nearest.rtt, bound.roundToLong(), nearest.stratum, nearest.refId, "${nearest.host} (${res.used} of ${res.of}, ${res.method})", minusGpsUs,
-            roundMs, if (survey) 1 else 0, servers.size, fresh.size, res.of, probesCsv(probeList))
+            roundMs, 0, servers.size, fresh.size, res.of, probesCsv(probeList))
         if (NtpSettings.verbose) NtpVsGps.round(samples, fresh) { a -> best.indexOfFirst { it === a }.let { i -> if (i >= 0) res.fate[i].toString() else if (cap.ignored.any { it === a }) "rtt_over_cap" else "filtered" } }
         if (NtpSettings.verbose) {
             best.forEachIndexed { i, a ->
@@ -234,9 +221,6 @@ class NtpClient(private val log: CsvLog?, private val locate: () -> Pair<Double,
         private const val SPACING_MS = 150L
         private const val MIN_GAP_MS = 4_000L
         private const val FILTER = 4
-        private const val TARGET = 10
-        private const val PROBE = 14
-        private const val MIN_MEASURED = 8
         private const val BURST_ROUNDS = 4
         private const val BURST_GAP_MS = 45_000L
         private const val MAX_AGE_NS = 20L * 60_000_000_000L
@@ -245,30 +229,12 @@ class NtpClient(private val log: CsvLog?, private val locate: () -> Pair<Double,
 }
 
 /**
- * BL-112 prior: the phone's coarse location (rounded to 0.5 degree), or null. Only when the listener has satellites on (Privacy mode
- * off) and location permission is already granted; never asks for it. The last GPS fix in memory, else the OS's last known
- * location (no new request). Used only to order the NTP shortlist on the phone: never logged, saved or sent.
- */
-fun coarseHere(ctx: android.content.Context, satellitesOn: Boolean, fix: Pair<Double, Double>?): Pair<Double, Double>? {
-    if (!satellitesOn) return null
-    val granted = listOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)
-        .any { ctx.checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED }
-    if (!granted) return null
-    val p = fix ?: try {
-        val lm = ctx.getSystemService(android.location.LocationManager::class.java)
-        lm?.getProviders(true)?.mapNotNull { lm.getLastKnownLocation(it) }?.maxByOrNull { it.elapsedRealtimeNanos }?.let { it.latitude to it.longitude }
-    } catch (_: SecurityException) { null } ?: return null
-    val r = { v: Double -> Math.round(v * 2) / 2.0 }
-    return r(p.first) to r(p.second)
-}
-
-/**
  * One check of a host the listener typed (Settings > Internet time servers > Add): up to two NTP queries, [timeoutMs] each. Never on
  * the UI or audio thread. answered = any valid reply; stratum 0 when none.
  */
 fun checkHost(host: String, timeoutMs: Int = 3000): HostProbe {
     val rnd = SecureRandom()
-    val addr = try { InetAddress.getByName(host) } catch (_: Exception) { return HostProbe(host, false, 0, -1) }
+    val addr = try { InetAddress.getByName(host) } catch (_: Exception) { return HostProbe(host, false, 0, -1, dnsFailed = true) }
     repeat(2) {
         try {
             val req = ByteArray(48); req[0] = 0x23

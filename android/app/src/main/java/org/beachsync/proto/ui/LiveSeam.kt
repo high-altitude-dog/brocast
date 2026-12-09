@@ -254,15 +254,15 @@ private fun DrawScope.drawNodes(n: SeamNodes, flow: Double, reveal: Float, still
  * The dock's roll in small (design/handoff-70.md): one lane per instrument in its colour, bar lines (stronger every 4), a white playhead,
  * scrolling with flowtime. A cell is one node: brightness is how loud it is against its instrument's loud level in this set; played cells 35%,
  * coming ones 65-100%. The node file has no note length or hit/held flag, so every cell is a short tick of a sixteenth of a beat or more.
- * Still mode draws the set's first two bars and does not move.
+ * Still mode scrolls the same way; it only skips the flashing and reveal effects.
  */
 private fun DrawScope.drawRoll(n: SeamNodes, flowNow: Double, bpm: Double, toBar: Double, bar: Long, reveal: Float, still: Boolean, area: Rect) {
     val ni = n.colours.size
     if (ni == 0) return
-    val flow = if (still) 0.0 else flowNow
+    val flow = flowNow
     val beat = if (bpm > 0.0) 60.0 / bpm else 0.5
     val span = 8 * beat                                   // two bars across
-    val head = if (still) 0.0 else 0.3                    // the playhead sits 30% in
+    val head = 0.3                                        // the playhead sits 30% in
     val t0 = flow - head * span
     val laneH = area.height / ni
     val dp = 1.dp.toPx()
@@ -292,7 +292,7 @@ private fun DrawScope.drawRoll(n: SeamNodes, flowNow: Double, bpm: Double, toBar
             i++
         }
         // Bar lines: every bar, stronger every 4th. Without a beat grid there are none.
-        if (bpm > 0.0 && !still) {
+        if (bpm > 0.0) {
             var k = 0
             var t = flow + toBar
             while (t > t0 && k < 12) { t -= 4 * beat; k++ }   // back to the first bar line on screen

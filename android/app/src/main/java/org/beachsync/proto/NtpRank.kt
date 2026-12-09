@@ -15,7 +15,7 @@ import kotlin.math.sqrt
  */
 
 /** One host's answer to a survey: answered (any reply at all), its stratum (0 if none) and RTT in ns (-1 if none). */
-class HostProbe(val host: String, val answered: Boolean, val stratum: Int, val rttNs: Long)
+class HostProbe(val host: String, val answered: Boolean, val stratum: Int, val rttNs: Long, val dnsFailed: Boolean = false)
 
 /** Hosts kept for the following rounds = TARGET + 2 in NtpClient. */
 const val SURVEY_KEEP = 12
@@ -275,9 +275,16 @@ fun cleanHostName(typed: String): String? {
 
 /** The verdict on a typed host after one check: added only when it answered at stratum 1. */
 fun addHostVerdict(probe: HostProbe): String? = when {
-    !probe.answered -> "No answer from ${probe.host}. Not added."
+    probe.dnsFailed -> "Can't find ${probe.host}: the name didn't resolve. Check the spelling and your connection. Not added."
+    !probe.answered -> "${probe.host} didn't answer as a time server (no NTP reply in 3 s). It may not be an NTP server, or this network blocks NTP. Not added."
     probe.stratum != 1 -> "${probe.host} answered, but it isn't a primary time server (level ${probe.stratum}, needs 1). Not added."
     else -> null
+}
+
+/** BL-108: the verbose log's per-host list, like [probesCsv] but a round trip over [capMs] gets " (RTT 312 ms > 250 cap)". The CSV is unchanged. */
+fun probesLog(probes: List<HostProbe>, capMs: Long): String = probes.joinToString("; ") { p ->
+    val base = probesCsv(listOf(p))
+    if (p.rttNs > capMs * 1_000_000L) "$base (RTT ${Math.round(p.rttNs / 1e6)} ms > $capMs cap)" else base
 }
 
 /*

@@ -281,7 +281,7 @@ internal fun PlayNewsBox() {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     rememberTick(250).value
     val busy = News.phase != News.Phase.IDLE
-    Card {
+    Card(borderColor = Ink.cardBorder) {
         BasicText("PLAY NEWS", style = Tokens.Text.cardLabel.style())
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             HoldButton(Modifier.weight(1f), { News.playFrom(ctx, News.Source.BBC) }) { BbcMark() }

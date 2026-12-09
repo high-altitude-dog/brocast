@@ -1,5 +1,5 @@
 {
-  "note": "Public stratum 1 internet time servers for Brocast (BL-103). Each answered stratum 1 to an NTP query from a laptop on the verified date. Leap-smearing services (Google, Facebook, AWS, Apple, Microsoft) and anycast or round-robin names whose site is unknown (time.nist.gov, ntp.se) are left out. Coordinates are the operator's city, not the server's. Update this file to change the list; the app reads it at start.",
+  "note": "Public stratum 1 internet time servers for Brocast (BL-103). Each answered stratum 1 to an NTP query from a laptop on the verified date. Leap-smearing services (Google, Facebook, AWS, Apple, Microsoft) and anycast or round-robin names whose site is unknown (time.nist.gov, ntp.se) are left out. tick.usno.navy.mil, tock.usno.navy.mil and time-c-g.nist.gov were removed on 7 Dec (BL-081: steady bias or large spread against GPS). Coordinates are the operator's city, not the server's. Update this file to change the list; the app reads it at start.",
   "updated": "2026-12-06",
   "hosts": [
     {"host": "ntp1.npl.co.uk", "region": "EU", "operator": "NPL", "city": "Teddington", "lat": 51.43, "lon": -0.34, "verified": "2026-12-06"},
@@ -71,7 +71,6 @@
     {"host": "ntp.time.in.ua", "region": "EU", "operator": "time.in.ua", "city": "Kyiv", "lat": 50.45, "lon": 30.52, "verified": "2026-12-06"},
     {"host": "time-a-g.nist.gov", "region": "NA", "operator": "NIST", "city": "Gaithersburg", "lat": 39.14, "lon": -77.22, "verified": "2026-12-06"},
     {"host": "time-b-g.nist.gov", "region": "NA", "operator": "NIST", "city": "Gaithersburg", "lat": 39.14, "lon": -77.22, "verified": "2026-12-06"},
-    {"host": "time-c-g.nist.gov", "region": "NA", "operator": "NIST", "city": "Gaithersburg", "lat": 39.14, "lon": -77.22, "verified": "2026-12-06"},
     {"host": "time-d-g.nist.gov", "region": "NA", "operator": "NIST", "city": "Gaithersburg", "lat": 39.14, "lon": -77.22, "verified": "2026-12-06"},
     {"host": "time-e-g.nist.gov", "region": "NA", "operator": "NIST", "city": "Gaithersburg", "lat": 39.14, "lon": -77.22, "verified": "2026-12-06"},
     {"host": "time-a-b.nist.gov", "region": "NA", "operator": "NIST", "city": "Boulder", "lat": 39.99, "lon": -105.26, "verified": "2026-12-06"},
@@ -84,8 +83,6 @@
     {"host": "time-c-wwv.nist.gov", "region": "NA", "operator": "NIST", "city": "Fort Collins", "lat": 40.68, "lon": -105.04, "verified": "2026-12-06"},
     {"host": "time-d-wwv.nist.gov", "region": "NA", "operator": "NIST", "city": "Fort Collins", "lat": 40.68, "lon": -105.04, "verified": "2026-12-06"},
     {"host": "time-e-wwv.nist.gov", "region": "NA", "operator": "NIST", "city": "Fort Collins", "lat": 40.68, "lon": -105.04, "verified": "2026-12-06"},
-    {"host": "tick.usno.navy.mil", "region": "NA", "operator": "USNO", "city": "Washington DC", "lat": 38.92, "lon": -77.07, "verified": "2026-12-06"},
-    {"host": "tock.usno.navy.mil", "region": "NA", "operator": "USNO", "city": "Washington DC", "lat": 38.92, "lon": -77.07, "verified": "2026-12-06"},
     {"host": "ntp2.usno.navy.mil", "region": "NA", "operator": "USNO", "city": "Washington DC", "lat": 38.92, "lon": -77.07, "verified": "2026-12-06"},
     {"host": "tick.usnogps.navy.mil", "region": "NA", "operator": "USNO", "city": "Colorado Springs", "lat": 38.8, "lon": -104.53, "verified": "2026-12-06"},
     {"host": "tock.usnogps.navy.mil", "region": "NA", "operator": "USNO", "city": "Colorado Springs", "lat": 38.8, "lon": -104.53, "verified": "2026-12-06"},

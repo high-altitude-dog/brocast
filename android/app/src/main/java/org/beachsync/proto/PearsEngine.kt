@@ -214,7 +214,12 @@ object PearsEngine {
             EV_BUILT -> library?.meshBuilt()
             EV_VISUAL -> JSONObject(text).optString("setId").let { Log.i("BeachSync", "Mesh: visual for $it built"); library?.visualArrived(it) }
             EV_PHOTO -> library?.photosArrived()
-            EV_WARNING -> Log.w("BeachSync", "Mesh: $text")
+            EV_WARNING -> {
+                Log.w("BeachSync", "Mesh: $text")
+                // Conn trace lines (peer, path, outcome) and edition sources go to the events CSV as well as logcat.
+                val tr = if (text.contains("\"code\":\"TRACE\"")) runCatching { JSONObject(text).optString("text") }.getOrDefault("") else ""
+                if (tr.startsWith("conn ") || tr.startsWith("edition ")) log("Mesh: " + tr, "", Kind.MESH)
+            }
             EV_FATAL -> {
                 error = JSONObject(text).optString("text").lineSequence().firstOrNull() ?: "engine stopped"; Log.e("BeachSync", "Mesh: $text")
                 log("Mesh engine stopped: $error", "Bare worklet sent a fatal event; mesh blocks stop until it restarts. Engine text: ${text.take(400)}", Kind.ERROR)

@@ -60,6 +60,7 @@ import kotlinx.coroutines.delay
 import org.beachsync.proto.Event
 import org.beachsync.proto.EventLog
 import org.beachsync.proto.FlowTime
+import org.beachsync.proto.GnssAb
 import org.beachsync.proto.Lane
 import org.beachsync.proto.NudgeMode
 import org.beachsync.proto.Policy
@@ -224,7 +225,25 @@ fun TestBench(state: BenchState, actions: BenchActions, openLog: (Lane?) -> Unit
                 BasicText(if (TestFeatures.on) "ON" else "OFF", style = Tokens.Text.valueSmall.style(if (TestFeatures.on) Ink.accent else Ink.muted))
             }
             if (TestFeatures.on) LinkRow(openVisualiser) { BasicText("Visualiser (node look on flowtime)", Modifier.weight(1f), Tokens.Text.body.style()) }
+            if (TestFeatures.on) {
+                // GNSS A/B arms (8 Dec balcony test): each is logged at run start ("GNSS A/B: ..."); set before START RUN.
+                AbRow("GNSS A/B: assistance every start", "Time + orbit download at each run start, not at most every 6 h", GnssAb.assistEveryStart) { GnssAb.set(ctx, "assistEveryStart", it) }
+                AbRow("GNSS A/B: network position aid", "Network fixes until the first GPS fix (Android injects them into the chip)", GnssAb.netAid) { GnssAb.set(ctx, "netAid", it) }
+                AbRow("GNSS A/B: few-satellite time", "GPS time from 2+ satellites and a known position until the chip's own fit", GnssAb.fewSat) { GnssAb.set(ctx, "fewSat", it) }
+            }
         }
+    }
+}
+
+@Composable
+private fun AbRow(title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).toggleable(on, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            BasicText(title, style = Tokens.Text.body.style())
+            BasicText(detail, style = Tokens.Text.small.style(Ink.textSecondary))
+        }
+        BasicText(if (on) "ON" else "OFF", style = Tokens.Text.valueSmall.style(if (on) Ink.accent else Ink.muted))
     }
 }
 
@@ -345,10 +364,10 @@ internal fun shortZone(line: String): String {
 }
 
 @Composable
-fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun Card(modifier: Modifier = Modifier, borderColor: Color = Ink.border, content: @Composable () -> Unit) {
     Column(
         modifier.fillMaxWidth().background(Ink.surface, RoundedCornerShape(Tokens.Radius.card.dp))
-            .border(Tokens.Stroke.card.dp, Ink.border, RoundedCornerShape(Tokens.Radius.card.dp))
+            .border(Tokens.Stroke.card.dp, borderColor, RoundedCornerShape(Tokens.Radius.card.dp))
             .padding(vertical = 10.dp, horizontal = Tokens.Space.cardPaddingHorizontal.dp),
         verticalArrangement = Arrangement.spacedBy(Tokens.Space.rowGap.dp),
     ) { content() }

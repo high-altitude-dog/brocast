@@ -444,12 +444,12 @@ fun TimeSignalsScreen(state: BenchState, actions: BenchActions, openSatellites: 
                 // HOLD once the source in charge goes stale (FlowTime.mode): the badge and the clock's glyph say the same.
                 val mode = FlowTime.mode(boot)
                 BasicText(
-                    if (s != null && chosen != null && fit != null) {
+                    if (chosen != null && fit != null) {
                         // Borrowed time names its peer by derived nym (option A, 2 Dec): "PEER (from <nym>) in charge".
                         val name = if (chosen == Source.PEER) org.beachsync.proto.peerSourceName() else chosen.name
                         "${if (mode == org.beachsync.proto.ClockMode.HOLD) "HOLD ($name last fit)" else name} in charge · ±${fmtDuration(fit.errAt(boot))}"
                     } else "No source",
-                    style = Tokens.Text.valueSmall.style(if (s != null && chosen != null) Ink.accent else Ink.muted),
+                    style = Tokens.Text.valueSmall.style(if (chosen != null) Ink.accent else Ink.muted),
                 )
             }
             SourcesField(s, boot, picked, state) { picked = it }
@@ -746,7 +746,8 @@ private fun SourceSheet(which: Int, s: Session?, boot: Long, openSatellites: () 
 
 // ---- Clock diagnosis (user, 2 Dec; redesigned in hand-off 76, 5 Dec) ----
 
-private class DiagClock(val name: String, val utc: Long?, val errNs: Double?, val status: String, val amber: Boolean, val live: Boolean, val why: String, val src: UtcSource? = null)
+/** [noFix]: GPS with no fix for [NO_FIX_NS] (7 Dec): the dial is grey and the row shows "no fix since HH:mm" instead of a figure. */
+private class DiagClock(val name: String, val utc: Long?, val errNs: Double?, val status: String, val amber: Boolean, val live: Boolean, val why: String, val src: UtcSource? = null, val noFix: String? = null)
 
 private enum class Verdict(val label: String) { AGREES("agrees"), DRIFTING("drifting"), FAR("far off"), PHONE("phone clock"), NONE("no reading") }
 
@@ -782,6 +783,9 @@ private fun ClockDiagnosis() {
     val autoTime = org.beachsync.proto.TelecomTime.autoTime(ctx)
     HoldSnap.tick(boot)
     val holdFit = HoldSnap.fit
+    val gpsLast = FlowTime.lastInputBoot(Source.GPS)
+    val gpsNoFix = if (gpsFit != null && !gpsLive && gpsLast > 0L && boot - gpsLast >= NO_FIX_NS)
+        "no fix since " + java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(java.util.Date(System.currentTimeMillis() - (boot - gpsLast) / 1_000_000L)) else null
     val clocks = listOf(
         DiagClock("NTP", ntpFit?.utcAt(boot), ntpFit?.errAt(boot), when {
             ntpFit == null -> "—"
@@ -793,10 +797,11 @@ private fun ClockDiagnosis() {
         DiagClock("GPS", gpsFit?.utcAt(boot), gpsFit?.errAt(boot), when {
             gpsFit == null -> "—"
             gpsLive -> "live" + age(FlowTime.lastInputBoot(Source.GPS))
+            gpsNoFix != null -> gpsNoFix
             else -> "stale" + ageOnly(FlowTime.lastInputBoot(Source.GPS))
-        }, gpsFit != null && !gpsLive, gpsLive,
+        }, gpsFit != null && !gpsLive && gpsNoFix == null, gpsLive,
             if (gpsFit == null) "satellites off or no fix yet" else "last fix${ageOnly(FlowTime.lastInputBoot(Source.GPS))} ago",
-            gpsFit?.let { f -> UtcSource { f.utcAt(it) } }),
+            gpsFit?.let { f -> UtcSource { f.utcAt(it) } }, gpsNoFix),
         DiagClock("HOLD", holdFit?.utcAt(boot), holdFit?.errAt(boot), if (holdFit == null || chosen == null) "—" else "held " + fmtAge(boot - HoldSnap.at), holdFit != null && chosen != null, holding,
             if (holdFit == null) "no fit to hold yet" else "${chosen?.name} fit, held ${fmtAge(boot - HoldSnap.at)}",
             holdFit?.let { f -> UtcSource { f.utcAt(it) } }),
@@ -868,7 +873,7 @@ private fun ClockDiagnosis() {
                     BasicText(dName(c), style = Tokens.Text.cardLabel.style().copy(fontSize = 10.sp), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     Box(Modifier.size(56.dp), Alignment.Center) {
                         if (c.src != null && c.utc != null) {
-                            SmoothSecondsClock(c.src, flashing(c.name), Modifier.size(50.dp).clickable(onClickLabel = if (flashing(c.name)) "Stop flashing" else "Flash on the second", role = Role.Switch) { toggleFlash(c.name) }, 0.5f)
+                            SmoothSecondsClock(c.src, flashing(c.name), Modifier.size(50.dp).clickable(onClickLabel = if (flashing(c.name)) "Stop flashing" else "Flash on the second", role = Role.Switch) { toggleFlash(c.name) }, 0.5f, dim = c.noFix != null)
                         } else Canvas(Modifier.size(50.dp)) {
                             drawCircle(Ink.muted, size.minDimension / 2f - 1.dp.toPx(), style = Stroke(1.2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
                         }
@@ -888,7 +893,7 @@ private fun ClockDiagnosis() {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BasicText(dName(c), Modifier.widthIn(min = 38.dp, max = 96.dp), Tokens.Text.cardLabel.style().copy(fontSize = 10.sp), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     Column(Modifier.weight(1f)) {
-                        BasicText(if (g == null) "—" else fmtUs(Math.round(g / 1e3)), style = Tokens.Text.valueSmall.style(if (g == null) Ink.muted else Ink.text).copy(fontSize = 13.sp))
+                        BasicText(c.noFix ?: if (g == null) "—" else fmtUs(Math.round(g / 1e3)), style = Tokens.Text.valueSmall.style(if (g == null || c.noFix != null) Ink.muted else Ink.text).copy(fontSize = 13.sp))
                         BasicText(if (c.name == "TEL" && v == Verdict.FAR) "Brocast doesn't use it" else c.why, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 10.sp))
                     }
                     val col = when (v) { Verdict.DRIFTING -> Ink.warn; Verdict.FAR -> Ink.danger; else -> Ink.textSecondary }
@@ -979,6 +984,9 @@ private fun AllPairsGrid(clocks: List<DiagClock>, hi: Int, close: () -> Unit) {
 }
 
 private const val DIAG_TICK_MS = 250L
+
+/** GPS without a fix this long counts as "no fix" in Clock Diagnosis (grey dial, "no fix since HH:mm"). */
+private const val NO_FIX_NS = 600_000_000_000L
 
 /** How often the Hold snapshot is refreshed while its source is live: long enough for holdover drift to show against the live sources. */
 private const val HOLD_SNAP_NS = 60_000_000_000L

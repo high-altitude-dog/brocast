@@ -84,6 +84,9 @@ class MainActivity : ComponentActivity(), BenchActions {
     // Test features from adb, release builds too (for the measure scripts): am start -n org.beachsync.proto/.MainActivity --ez testFeatures true|false
     private fun takeTestFeatures(i: Intent?) {
         if (i?.hasExtra("testFeatures") == true) org.beachsync.proto.ui.TestFeatures.set(this, i.getBooleanExtra("testFeatures", false))
+        // GNSS A/B arms (measure/sat_session.py --extras): --ez abAssist|abNetAid|abFewSat true|false, remembered like the bench switches.
+        for ((extra, key) in listOf("abAssist" to "assistEveryStart", "abNetAid" to "netAid", "abFewSat" to "fewSat"))
+            if (i?.hasExtra(extra) == true) GnssAb.set(this, key, i.getBooleanExtra(extra, false))
     }
 
     /** Asked only from Now playing's card or Calibration's row, once Bluetooth headphones are connected, because their name is the only reason the app wants this. */
@@ -163,6 +166,7 @@ class MainActivity : ComponentActivity(), BenchActions {
         onRunStopped = runStopped
         bassHook = this
         org.beachsync.proto.ui.ScreenPrefs.load(this)
+        GnssAb.load(this)
         NtpSettings.load(this)
         WarmJob.sync(this)   // re-sync the between-sessions warm-up job with the setting and the permission
         NetWatch.start(applicationContext)

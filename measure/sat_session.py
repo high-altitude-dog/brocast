@@ -109,6 +109,10 @@ GROUP_COND = threading.Condition()
 VERBOSE = False
 STOP = threading.Event()
 DRY = False
+AB_EXTRAS = ""      # --extras: ' --ez abNetAid true ...' on every launch
+AB_RESET = ""       # the same keys set false, for the restore launch
+BT_OFF = set()      # --bt-off: serials with Bluetooth off for the run
+PHASES = None       # --phases: balcony phases to run (None: all)
 PREFLIGHT_ONLY = False
 PRINT_LOCK = threading.Lock()
 BYTES_LOCK = threading.Lock()
@@ -131,6 +135,11 @@ def alert(who, text):
     say(who, "ALERT: " + text)
     if not DRY:
         sys.stderr.write("\a")
+
+
+def early(who, text):
+    """One grep-able line when a test can't start or stops before its results: the coordinator alerts the user at once."""
+    say(who, "EARLY-FAIL: " + text)
 
 
 def notify(text):
@@ -470,6 +479,18 @@ class Phone:
                     problems.append("location is 'Only this time' (re-granted before each launch; set 'while using' by hand)")
                 bg = re.search(r"ACCESS_BACKGROUND_LOCATION: granted=(\w+)", pkg)
                 info.append("background location " + ("allowed" if bg and bg.group(1) == "true" else "not allowed"))
+                # BL-099: permission TYPE. Precise vs approximate from the grants, all-the-time vs while-in-use from background.
+                fine = re.search(r"ACCESS_FINE_LOCATION: granted=(\w+)", pkg)
+                coarse = re.search(r"ACCESS_COARSE_LOCATION: granted=(\w+)", pkg)
+                precise = bool(fine and fine.group(1) == "true")
+                approx = bool(coarse and coarse.group(1) == "true") and not precise
+                once = bool(re.search(r"ACCESS_(FINE|COARSE)_LOCATION: granted=true, flags=\[[^]]*ONE_TIME", pkg))
+                allt = bool(bg and bg.group(1) == "true")
+                ops = sh(f"appops get {PKG} FINE_LOCATION").strip().replace("\n", " ")[:60]
+                info.append("location permission: " + ("precise" if precise else "approximate" if approx else "none") + ", " +
+                            ("one-time" if once else "all the time" if allt else "while in use") + (f" (appops {ops})" if ops else ""))
+                if approx:
+                    problems.append("location permission is APPROXIMATE only (needs precise)")
             if fix:
                 if self.setting("stay_on_while_plugged_in") in ("", "null", "0"):
                     sh("svc power stayon usb")
@@ -487,6 +508,11 @@ class Phone:
                 info.append(f"media volume was {vol}: set to 0")
             if mode == "balcony" and ver and not re.match(r"[1-9]", sh("dumpsys jobscheduler | grep -c WarmJobService").strip()):
                 problems.append("Keep satellites warm not scheduled (BL-003 will be skipped; set Allow all the time by hand)")
+        if not fatal and not DRY:
+            ts = self.time_source()
+            info.append(f"Time source: {ts}")
+            if ts != "Auto":
+                problems.append(f"bench Time source is {ts}, expected Auto")
         extra = f" [{'; '.join(info)}]" if info else ""
         if fatal:
             line = "PRE-FLIGHT ABORT: " + "; ".join(fatal) + (f" (also: {'; '.join(problems)})" if problems else "") + ". Fix, then rerun: this phone was not launched" + extra
@@ -505,6 +531,8 @@ class Phone:
 
     def mute(self):
         self.sh("cmd media_session volume --stream 3 --set 0")
+        if not DRY and self.volume() != 0:      # Pixel 10 ignores media_session --set; AudioManager path works
+            self.sh("cmd audio set-volume 3 0")
         if not DRY and self.volume() != 0:
             raise Abort("media volume could not be set to 0: not opening the app")
 
@@ -689,6 +717,7 @@ class Phone:
         extra = " --es tickPattern A" if bench else ""     # tick pattern: opens the test bench; silent without a broadcast
         if features is not None:                            # None: leave Test features as they are
             extra += f" --ez testFeatures {'true' if features else 'false'}"
+        extra += AB_RESET if self.restoring else AB_EXTRAS      # GNSS A/B arms; switched off again by restore
         t0 = self.uptime_ns()
         out = self.sh(f"am start -W -n {ACTIVITY}{extra}", timeout=40)
         if "Error" in out:
@@ -745,6 +774,23 @@ class Phone:
                 if after == on or row is None:
                     break
         return before, after
+
+    def time_source(self):
+        """BL-099: the bench's 'Time source' segmented control (Auto / GPS only / NTP only / Peer only), read only, by uiautomator
+        after a silent bench launch. Returns the selected option, or 'unreadable'."""
+        try:
+            self.close_app()
+            self.launch(features=None)
+            chain = self.find("Time source", scrolls=6)
+            for anc in (chain or [])[1:4]:
+                for n in anc.iter("node"):
+                    if n.get("checkable") == "true" and n.get("checked") == "true":
+                        txt = n.get("text") or next((c.get("text") for c in n.iter("node") if c.get("text")), "")
+                        if txt in ("Auto", "GPS only", "NTP only", "Peer only"):
+                            return txt
+        except Abort:
+            pass
+        return "unreadable"
 
     def inapp(self, fix=True):
         """In-app switches the phases need, read on the test bench (opened by the launch extra, or by holding the station name):
@@ -849,7 +895,7 @@ class Phone:
 
         def app():
             features = s.get("features")             # None: unreadable or never read, so left on
-            if s.get("satellites") is False or features is False:
+            if s.get("satellites") is False or features is False or AB_RESET:
                 self.location(True)                  # on while the app's switches are put back
                 self.close_app()
                 self.launch(features=features)
@@ -858,6 +904,8 @@ class Phone:
             closed[0] = self.close_app()
 
         step("the app", app)                 # first, so a launcher screen never syncs when the network returns
+        if s.get("bt") == "1":
+            step("bluetooth", lambda: self.sh("cmd bluetooth_manager enable"))
         step("network", lambda: self.network(True))
         if s.get("location") is not None:
             step("location", lambda: self.location(s["location"]))
@@ -1134,6 +1182,7 @@ def warm_phase(p):
     p.close_app()
     jobs = p.sh("dumpsys jobscheduler | grep -c WarmJobService")
     if not (DRY or re.search(r"^[1-9]", jobs.strip())):
+        early(p.name, "warm-up BL-003 skipped: no job scheduled")
         p.result("warm-up BL-003", "SKIPPED: no job scheduled; set Settings > Time > Keep satellites warm (Allow all the time) by hand")
         return
     p.sleep(WARM_GAP_S, "gap between sessions")
@@ -1187,7 +1236,7 @@ def holdover_phase(p):
     p.location(False)
     p.sh(f"am force-stop {PKG}")
     p.sleep(30, "closed with no network")
-    p.launch(bench=False)
+    p.launch(bench=True)       # BL-095: the holdover line is on the test bench, not on Now playing
     texts = []
 
     def until(elapsed):
@@ -1210,14 +1259,25 @@ def holdover_phase(p):
     p.location(True)
 
 
+BALCONY_PHASES = ("cold-no-network", "cold-assisted", "slip", "warm", "offset", "holdover", "transition")
+
+
 def balcony(p, args):
-    cold_phase(p, "cold-no-network", COLD_NONET_S, False)       # BL-002: without, then with, assistance
-    cold_phase(p, "cold-assisted", COLD_ASSIST_S, True)
-    slip_phase(p)
-    warm_phase(p)
-    offset_phase(p)
-    holdover_phase(p)
-    if not args.no_transition:
+    def want(name):
+        return PHASES is None or name in PHASES
+    if want("cold-no-network"):
+        cold_phase(p, "cold-no-network", COLD_NONET_S, False)       # BL-002: without, then with, assistance
+    if want("cold-assisted"):
+        cold_phase(p, "cold-assisted", COLD_ASSIST_S, True)
+    if want("slip"):
+        slip_phase(p)
+    if want("warm"):
+        warm_phase(p)
+    if want("offset"):
+        offset_phase(p)
+    if want("holdover"):
+        holdover_phase(p)
+    if want("transition") and not args.no_transition:
         transition(p, args)
 
 
@@ -1404,8 +1464,8 @@ def slips(ph, gps):
 
         ref = ref or end(seg[-10:])
         moves = [(d - ref[0], o - ref[1]) for d, o in (end(seg[:10]), end(seg[-10:]))]
-        delay, off = max(moves, key=lambda m: max(abs(m[0]), abs(m[1])))
-        out.append({"n": len(seg), "moved": abs(delay) > 30 or abs(off) > 100,
+        delay, off = max(moves, key=lambda m: abs(m[1]))      # BL-106: only the UTC-boot move fails; the app ignores stamp-only jitter
+        out.append({"n": len(seg), "moved": abs(off) > 100,
                     "text": f"arrival-stamp moved {delay:+.0f} ms, UTC-boot {off:+.0f} ms"})
     return out
 
@@ -1449,7 +1509,10 @@ def ttf_table(phones):
             t0 = ph["launch_boot_ns"]
             good = trusted_gps(gps, [])[0]
             trust = (num(good[TRUST_N - 1]["boot_ns"]) - t0) / 1e9 if len(good) >= TRUST_N else None
-            on = next(((num(r["boot_ns"]) - t0) / 1e9 for r in status if r.get("source") == "GPS" and num(r.get("boot_ns"))), None)
+            # BL-095: a saved fit restored at start also reads source GPS; only count it once a live fit was published this run
+            live0 = min((num(r["boot_ns"]) for r in gps if r.get("fit_published") == "true" and num(r.get("boot_ns"))), default=None)
+            on = next(((num(r["boot_ns"]) - t0) / 1e9 for r in status if r.get("source") == "GPS" and num(r.get("boot_ns"))
+                       and live0 is not None and num(r["boot_ns"]) >= live0), None)
             kind = START_TYPE.get(ph["label"], "?")
             if ph["label"].startswith("cold") and f["four"] is not None and f["four"] < 8:
                 kind += "?"          # too fast for a real cold start
@@ -1466,13 +1529,22 @@ def worker(p, mode, args):
     try:
         if not p.wait_present():
             p.note("missing: gave up")
+            early(p.name, "phone missing, not tested")
             return
         problems, fatal = p.preflight(mode, fix=not PREFLIGHT_ONLY)
         if fatal:
             p.note("not launched: pre-flight failed (see the PRE-FLIGHT ABORT line)")
+            early(p.name, "pre-flight failed: " + "; ".join(fatal))
             return
+        if problems and not PREFLIGHT_ONLY:
+            say(p.name, "EARLY-WARN: pre-flight: " + "; ".join(problems))
         p.expect_sats = mode == "balcony"
         p.snapshot()
+        if p.serial in BT_OFF and not PREFLIGHT_ONLY:
+            p.state["saved"]["bt"] = p.sh("settings get global bluetooth_on").strip()
+            p.save()
+            p.sh("cmd bluetooth_manager disable")
+            p.note(f"Bluetooth turned off for this run (was {'on' if p.state['saved']['bt'] == '1' else 'off'}); restored on exit")
         p.mute()
         p.sh("svc power stayon usb")
         p.sh(f"settings put system screen_off_timeout {SCREEN_OFF_MS}")
@@ -1486,8 +1558,10 @@ def worker(p, mode, args):
         {"blackout": blackout, "balcony": balcony, "transition": transition}[mode](p, args)
     except (Abort, Gone) as e:
         p.note(f"ended early: {e}")
+        early(p.name, f"ended early: {e}")
     except Exception as e:                      # still restore
         p.note(f"ended early, unexpected: {type(e).__name__}: {e}")
+        early(p.name, f"crashed: {type(e).__name__}: {e}")
     finally:
         with GROUP_COND:                        # a phone that stopped never holds up the others' move
             GROUP["active"].discard(p.serial)
@@ -1511,6 +1585,7 @@ def find_phones(only):
         if not missing or time.time() >= end or STOP.is_set():
             if missing:
                 alert("laptop", f"going on without: {', '.join(missing)}")
+                early("laptop", f"going on without: {', '.join(missing)}")
             return ready
         alert("laptop", f"missing: {', '.join(missing)} {'; '.join(problems)} (retry in {RETRY_S} s)")
         STOP.wait(RETRY_S)
@@ -1582,9 +1657,28 @@ def main():
     ap.add_argument("--reconnect-min", type=int, default=15, help="blackout --unplugged: minutes to wait for the replug")
     ap.add_argument("--cap-min", type=int, help="overall time cap; default 35 (blackout, transition) or 100 (balcony)")
     ap.add_argument("--no-transition", action="store_true", help="balcony: skip the closing fix-then-shielded-room phase")
+    ap.add_argument("--extras", help="GNSS A/B arms on every launch, e.g. abNetAid=true,abAssist=true,abFewSat=true (set false again on restore)")
+    ap.add_argument("--phases", help="balcony: run only these phases, comma-separated (e.g. cold-assisted)")
+    ap.add_argument("--bt-off", help="comma-separated serials: Bluetooth off for the run, back on at exit (Ctrl-C too)")
     ap.add_argument("--preflight-only", action="store_true", help="BL-082: print each phone's pre-flight line (no fixes, no launch) and stop")
     args = ap.parse_args()
     PREFLIGHT_ONLY = args.preflight_only
+    global AB_EXTRAS, AB_RESET, BT_OFF, PHASES
+    if args.extras:
+        keys = {"abassist": "abAssist", "abnetaid": "abNetAid", "abfewsat": "abFewSat"}
+        for kv in args.extras.split(","):
+            k, _, v = kv.strip().partition("=")
+            if k.lower() not in keys or v.lower() not in ("true", "false"):
+                ap.error(f"--extras: expected abAssist|abNetAid|abFewSat=true|false, got {kv!r}")
+            AB_EXTRAS += f" --ez {keys[k.lower()]} {v.lower()}"
+            AB_RESET += f" --ez {keys[k.lower()]} false"
+    if args.bt_off:
+        BT_OFF = set(args.bt_off.split(","))
+    if args.phases:
+        PHASES = set(x.strip() for x in args.phases.split(","))
+        bad = PHASES - set(BALCONY_PHASES)
+        if bad or args.mode != "balcony":
+            ap.error(f"--phases: balcony only, one or more of {','.join(BALCONY_PHASES)}")
     DRY, VERBOSE = args.dry_run, args.verbose
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, on_signal)

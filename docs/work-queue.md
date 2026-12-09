@@ -1,8 +1,8 @@
 # Work queue
 
-Work agreed but not started. Newest first. Move an item out when it is built.
+Work agreed but not started. Newest first. Move an item out when it is built. The master list is the Claude Sheet "Brocast product backlog" (snapshot: product-backlog.csv); where this file and the Sheet differ, the Sheet wins.
 
-## CRITICAL PATH (user, 19 Nov): done by the end of the next session
+## CRITICAL PATH (user, 19 Nov): MET 24 Nov over LAN (relay half out of scope, user 28 Nov); items below are history
 
 **Goal:** a user downloads and installs the APK from GitHub, scans the QR of a station, and receives all of the station's sets/tracks and visualisations over Pears. Everything else waits until this works.
 
@@ -19,12 +19,12 @@ Where it stands (checked 19 Nov): the in-app scan of a `brocast://station/<key>`
 
 Parked behind the critical path: the 15 Nov list below, Android NTP rules and verbose test-mode NTP log (user 18 Nov), Running Order highlight on the upload page (user 19 Nov; the live page belongs to the visualiser session's copy), hand-offs h59/h60/h62 directory.
 
-- **Music survives an uninstall** (user 24 Nov, option 1 chosen). Today sets, visuals and photos live in `getExternalFilesDir/library` (`LibraryStore`), which Android deletes when the app is uninstalled. Plan: keep them in a shared folder (e.g. `Music/Brocast`) through the Storage Access Framework (`ACTION_OPEN_DOCUMENT_TREE` + a persistable URI grant; AOSP only, no Google Play). After a reinstall the user picks the folder once; the app checks every file against the station's signed catalog and offers it on the mesh again through the proofs-only import (`78668b5`); a file that fails the check is fetched again. Hypercore cores stay in app storage. Open: the engine reads sets by file path, so it needs a URI/fd bridge or a copy step. Optional add-on: `android:hasFragileUserData="true"` (a "keep app data" box at uninstall; not shown on every phone; unclear when the reinstall is signed with a different key).
+- **DONE (`0f6d730`, Documents/Brocast default; phone test is Tests waiting item 1). Music survives an uninstall** (user 24 Nov, option 1 chosen). Today sets, visuals and photos live in `getExternalFilesDir/library` (`LibraryStore`), which Android deletes when the app is uninstalled. Plan: keep them in a shared folder (e.g. `Music/Brocast`) through the Storage Access Framework (`ACTION_OPEN_DOCUMENT_TREE` + a persistable URI grant; AOSP only, no Google Play). After a reinstall the user picks the folder once; the app checks every file against the station's signed catalog and offers it on the mesh again through the proofs-only import (`78668b5`); a file that fails the check is fetched again. Hypercore cores stay in app storage. Open: the engine reads sets by file path, so it needs a URI/fd bridge or a copy step. Optional add-on: `android:hasFragileUserData="true"` (a "keep app data" box at uninstall; not shown on every phone; unclear when the reinstall is signed with a different key).
 
 ## Tests waiting (group them: user, 24 Nov)
-- GPS stamp-link fix on the moto g32 (6 Dec, built, installed, simtest replays pass 555): silent, volume 0, about 12 min on the moto (needs the chip's time to correct itself, so a shorter run may miss it): Use satellites on, START RUN (not Play). Pull run-*-gps-guard.csv: expect `synthetic_stamp` logged, link class Silver (±5 ms), clock check vs internet time under ~10 ms, no 'clock check failed'. Pixel/Galaxy unchanged. NTP veto stays as safety net.
+- DONE (BL-015, 5 Dec; BL-006/BL-017 simtest 264 pass). Still waiting: GPS stamp-link fix on the moto g32 (6 Dec, built, installed, simtest replays pass 555): silent, volume 0, about 12 min on the moto (needs the chip's time to correct itself, so a shorter run may miss it): Use satellites on, START RUN (not Play). Pull run-*-gps-guard.csv: expect `synthetic_stamp` logged, link class Silver (±5 ms), clock check vs internet time under ~10 ms, no 'clock check failed'. Pixel/Galaxy unchanged. NTP veto stays as safety net.
 - Settings tips + Home wording (main sub, 6 Dec): Settings > YOU > 'Tips' row resets first-time hints (row turns to 'Tips will show again'; Visualisations and Satellites hints show again). Home clock card sky line reads 'no satellites yet' with no fix.
-- Satellites (main sub, 6 Dec): auto-rotate now anticlockwise from above; big "N in use of M" / "No satellites in view of this device" headline above the globe; dotted map visible from first frame, with and without a GPS fix, and while turning. Check on a phone indoors (no fix) and outdoors.
+- DONE per backlog BL-132 (Satellites headline, globe, Home layout tests on three phones): Satellites (main sub, 6 Dec): auto-rotate now anticlockwise from above; big "N in use of M" / "No satellites in view of this device" headline above the globe; dotted map visible from first frame, with and without a GPS fix, and while turning. Check on a phone indoors (no fix) and outdoors.
 
 0-home. **Home layout + real Keet icon (6 Dec, built, not installed):** new Home, silent. Artist/title card is now above the visualiser card; that card shows no artist or bar number. Clock card says 'satellites' instead of 'searching'. React row: the real Keet logo (round) with a 'chat' bubble above it, still after the divider, row height unchanged, reads 'Chat'; tap opens Keet as before.
 
@@ -79,7 +79,7 @@ Parked behind the critical path: the 15 Nov list below, Android NTP rules and ve
 
 **Work item:** Pre-flight check every phone before any test (location, permissions, mode).
 
-## Next session (user, 15 Nov)
+## Next session (user, 15 Nov; mostly history, see the Sheet)
 - **GPS cold-start slip on moto g32 (3 Dec, timing change: flag before building).** Run 20261203-011304: on a cold start (satellites toggled on) the qcom chip set its boot-clock link from rough time (declared ±15 ms, really ~720 ms out, probably from Android's NITZ-set clock), then stepped GPS time and its elapsedRealtimeNanos stamps together by +720 ms, so UTC−boot stayed 720 ms wrong all session. Run 012314 (warm) was right. Arrival−stamp is steady 600–620 ms when right (−107 ms when wrong). Fixes, from the chip's own data, not NTP (user: NTP can be wrong too):
   1. Detect the step: arrival−stamp moving >~30 ms from its session band ⇒ stale link.
   2. Recover: restart GNSS (warm start), accept stamps again only once arrival−stamp is back in band; keep pre-step holdover meanwhile.

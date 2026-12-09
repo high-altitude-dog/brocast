@@ -4,6 +4,8 @@ Nov 1, 2026 · @Alex
 
 ## Summary and scope
 
+> **Current model notes (Dec 2026):** (1) Stereo needs no pairing: each phone plays its own channel off flowtime, with no partner link. (2) Peers play and find station state without the station being online; the station is one peer among others. (3) Files reach phones over Pears (mesh, relay optional); the HTTP server is a test path. Older text below that says otherwise is superseded.
+
 Each listener's Android phone plays a time-stamped stream exactly D seconds behind the source, so every phone everywhere plays the same sample at the same instant, with no equipment on the beach. Teddington NPL time is the master timekeeper, reached through each phone's own GPS chip. One system runs a 24-hour radio station and silent discos on many beaches. The target is within about 5 ms of plan with wired headphones and satellites on; Bluetooth listeners will be looser, about 30–60 ms, and phones with satellites off about 5–10 ms with a nearby time server (estimate).
 
 - **In scope:** Android 10 or later phones, with satellites on or off; a 24-hour station and silent discos on any number of beaches; pre-recorded audio first and live shows later; any country; millions of listeners with no per-listener traffic cost to the host; wired, USB-C and Bluetooth headphones.
@@ -268,6 +270,8 @@ Turning GPS off doesn't hide a rough location if swarm peers can see the phone's
 
 ### Choosing NTP servers
 
+> **Current rule (Dec 2026), supersedes the stratum-2 wording below where they differ:** the app uses stratum-1 servers only, queries all servers on the list each round with a per-round round-trip cap (not just the nearest), and takes an IQR-filtered mean of the survivors. Dead or stratum-2 hosts are dropped from the list. Neighbours may share their best hosts (host names only) over the mesh. The code and `docs/ntp-server-selection-proposal.md` are the reference.
+
 The app uses stratum-1 servers (wired directly to a GPS or atomic reference) and stratum-2 servers (one hop from one), chosen near the listener and ranked by their likely error.
 
 1. **Directory.** The publisher keeps a signed list of public stratum-1 and stratum-2 servers and any regional servers that follow NPL time, with their stratum and access policy, and probes each one every few minutes. Servers whose policy rules out app traffic, or that fail the probes, are left out. The list can change as servers move.
@@ -278,7 +282,7 @@ The app uses stratum-1 servers (wired directly to a GPS or atomic reference) and
 6. **Re-rank** every 30 minutes and whenever the phone changes network, because round trips change.
 7. **Be a polite client.** Never query one server more often than once every 4 seconds (NIST's published rule), back off on kiss-o'-death, and spread the fleet so millions of phones never land on one server.
 
-**Why stratum 2 is allowed.** Stratum counts hops from a reference clock; it does not measure accuracy at the listener. There the uneven network path, bounded by half the round trip, dominates, so a nearby stratum-2 server often beats a distant stratum-1 server. Allowing stratum 2 also gives far more servers to choose from in every region, and the ranking in step 5 still counts its extra hop.
+**Why stratum 2 was allowed (superseded: stratum 1 only now).** Stratum counts hops from a reference clock; it does not measure accuracy at the listener. There the uneven network path, bounded by half the round trip, dominates, so a nearby stratum-2 server often beats a distant stratum-1 server. Allowing stratum 2 also gives far more servers to choose from in every region, and the ranking in step 5 still counts its extra hop.
 
 **Teddington is the master timekeeper.** Flowtime's target is UTC(NPL), the UK's national time scale, generated at NPL in Teddington from hydrogen masers and caesium clocks and kept within a few nanoseconds of world UTC. This is the one fixed reference. Everything else is non-geographic, and listeners can be anywhere.
 

@@ -187,6 +187,55 @@ def decoded_frames(path: str) -> int:
         raise ValueError("couldn't decode the Opus file")
     return total // 4
 
+
+def opus_packet_frames(packet: bytes) -> int:
+    """How many 48 kHz frames one Opus packet holds, from its TOC byte (RFC 6716 §3.1)."""
+    code = packet[0] & 3
+    count = 1 if code == 0 else 2 if code in (1, 2) else (packet[1] & 63 if len(packet) > 1 else 0)
+    return int(OPUS_FRAME_MS[packet[0] >> 3] * 48 * count)
+
+
+def granule_frames(path: str) -> int:
+    """What decoded_frames gives for an Ogg Opus file, read from its page headers without decoding (RFC 7845 §4):
+    the last granule position, less the stream's starting granule (not always 0) and OpusHead's pre-skip, at 48 kHz.
+    Raises ValueError for anything unusual, so the caller can decode instead."""
+    with open(path, "rb") as f:
+        size = os.fstat(f.fileno()).st_size
+        at, done, start, last, pre_skip = 0, 0, None, None, None
+        while at + 27 <= size:
+            f.seek(at)
+            head = f.read(27)
+            if head[:4] != b"OggS":
+                raise ValueError("not an Ogg file")
+            laces = f.read(head[26])
+            granule = int.from_bytes(head[6:14], "little", signed=True)
+            if pre_skip is None or start is None:
+                body = f.read(sum(laces))
+                if pre_skip is None:
+                    if body[:8] != b"OpusHead":
+                        raise ValueError("isn't a plain Opus stream")
+                    pre_skip = int.from_bytes(body[10:12], "little")
+                # Packets that end on this page; the first two of the stream are OpusHead and OpusTags.
+                ends, pos, size_now, first = [], 0, 0, bool(head[5] & 1)
+                for lace in laces:
+                    size_now += lace
+                    if lace < 255:
+                        ends.append((first, body[pos + lace - size_now:pos + lace]))
+                        first, size_now = False, 0
+                    pos += lace
+                audio = [(cont, pk) for i, (cont, pk) in enumerate(ends, done) if i >= 2]
+                done += len(ends)
+                if audio and granule != -1:
+                    if audio[0][0]:
+                        raise ValueError("first audio packet spans pages")
+                    start = granule - sum(opus_packet_frames(pk) for _, pk in audio if pk)
+            if granule != -1:
+                last = granule
+            at += 27 + len(laces) + sum(laces)
+    if last is None or pre_skip is None or start is None:
+        raise ValueError("no audio found")
+    return max(0, last - start - pre_skip)
+
 VISUAL_EXTS = ("viz", "nodes")
 
 
@@ -391,7 +440,15 @@ class Library:
         if not copied:
             self.ffmpeg(set_id, seconds, ["-i", upload, "-map", "0:a:0", "-ac", "2", "-ar", "48000", "-c:a", "libopus", "-b:a", "160k", "-vbr", "on",
                                           "-frame_duration", "20", "-page_duration", "1000000", *tags_out, "-f", "ogg", opus])
-        frames = decoded_frames(opus)
+        # A copied file's length comes from its Ogg pages (same count, no full decode); a fresh encode is counted by decoding it.
+        frames = None
+        if copied:
+            try:
+                frames = granule_frames(opus)
+            except ValueError as e:
+                print(f"{set_id}: decoding to count its length, as {e}", flush=True)
+        if frames is None:
+            frames = decoded_frames(opus)
         if frames < MIN_SECONDS * 48000:
             raise ValueError("no audio found, or shorter than a second")
         digest = hashlib.sha256()

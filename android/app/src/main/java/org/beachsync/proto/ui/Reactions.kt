@@ -108,7 +108,7 @@ fun ReactionTray(v: MeshView, lib: LibraryStore?, chat: @Composable () -> Unit =
     }
     floats.removeAll { now - it.second > 1200 }
     val shape = RoundedCornerShape(Tokens.Radius.card.dp)
-    Column(Modifier.fillMaxWidth().background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.border, shape).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.border, shape).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.Center) {
                 BasicText("REACT", Modifier.align(Alignment.CenterVertically), Tokens.Text.cardLabel.style())
@@ -127,7 +127,7 @@ fun ReactionTray(v: MeshView, lib: LibraryStore?, chat: @Composable () -> Unit =
             chat()
         }
         Box {
-            if (ReactPrefs.send) Row(Modifier.fillMaxWidth().padding(top = if (chatInline != null && hasChat) 18.dp else 0.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            if (ReactPrefs.send) Row(Modifier.fillMaxWidth().padding(top = if (chatInline != null && hasChat) 6.dp else 0.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 for (i in EMOJI.indices) {
                     if (hideFace && i == FACE) continue
                     val mine = sent?.first == i && cooling

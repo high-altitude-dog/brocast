@@ -113,7 +113,7 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
             }
         }
         BasicText("TIME", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
-        InternetTimeCard(state.session?.ntp, actions)
+        InternetTimeCard(state.session?.ntp ?: org.beachsync.proto.ClockRounds.idleNtp, actions)
         // Flowtime realignment (user, 29 Nov): was the Stream gap card on Now playing. Auto or Manual, and the period a gap closes over.
         Card { NavRow("Flowtime realignment", realignSummary(state), openRealign) }
         // Archive (hand-off 64): only Open Kept for now. In the beta every set is kept, so Keep and Size limit have nothing to set, and there's no Archive screen yet.
@@ -196,7 +196,7 @@ private fun KeepWarmChoice(actions: BenchActions) {
     BasicText("Keep satellites warm (while closed)", style = Tokens.Text.body.style(Ink.textSecondary))
     val shape = RoundedCornerShape(Tokens.Radius.control.dp)
     Row(Modifier.fillMaxWidth().border(Tokens.Stroke.control.dp, Ink.border, shape).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        org.beachsync.proto.NtpSettings.WARM_CHOICES_MIN.forEach { m ->
+        warmChoices(warm).forEach { m ->
             val on = m == warm
             Box(
                 Modifier.weight(1f).heightIn(min = Tokens.Space.touchTarget.dp).background(if (on) Ink.track else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(Tokens.Radius.control.dp - 3.dp))
@@ -204,11 +204,14 @@ private fun KeepWarmChoice(actions: BenchActions) {
                         if (m == 0 || actions.hasBackgroundLocation()) { org.beachsync.proto.NtpSettings.setWarm(ctx, m); warm = m } else asking = m
                     },
                 Alignment.Center,
-            ) { BasicText(if (m == 0) "Off" else "$m min", style = Tokens.Text.small.style(if (on) Ink.text else Ink.muted).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center)) }
+            ) { BasicText(when { m == 0 -> "Off"; m == 60 -> "Hourly"; m == 180 -> "3 h (recommended)"; m % 60 == 0 -> "${m / 60} h"; else -> "$m min" }, style = Tokens.Text.small.style(if (on) Ink.text else Ink.muted).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center)) }
         }
     }
     BasicText(
-        "Wakes the satellite receiver for a few seconds every ${if (warm == 0) "N" else warm.toString()} min while Brocast is closed, so time is ready fast. Small battery cost.",
+        when {
+            warm == 0 -> "Off: the first fix when you open Brocast takes about 2.5 minutes (cold start), and the phone's battery is untouched."
+            else -> "On: while Brocast is closed, the satellite receiver wakes for a few seconds ${if (warm >= 60) (if (warm == 60) "every hour" else "every ${warm / 60} hours") else "every $warm min"}, so the first fix when you open Brocast takes about 30 seconds instead of 2.5 minutes. Small battery cost; skipped when the battery is under 20% and not charging."
+        } + (if (warm == org.beachsync.proto.NtpSettings.WARM_DEFAULT_MIN) " (Recommended: every 3 hours keeps the satellite data fresh, which lasts about 4 hours.)" else "") + " Needs location 'Allow all the time'.",
         style = Tokens.Text.small.style(Ink.textSecondary),
     )
     asking?.let { m ->
@@ -270,3 +273,4 @@ private fun InternetTimeCard(ntp: org.beachsync.proto.NtpClient?, actions: Bench
         }
     }
 }
+private fun warmChoices(current: Int) = (org.beachsync.proto.NtpSettings.WARM_CHOICES_MIN + current).distinct().sorted()

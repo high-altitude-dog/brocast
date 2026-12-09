@@ -119,7 +119,7 @@ What's been verified, which happened before this repo reached this machine:
   - The playout loop settles at 2–3 µs with a ±80 ppm audio clock.
 - The server and the measure script work against synthetic recordings.
 
-Since then, on this machine, on the `prototype-queue` branch:
+Since then, on this machine, in `app/` (the main repo, renamed from beachsync-prototype on 7 Dec), on branch `prototype-work-2026-11-02`. The Claude Sheet "Brocast product backlog" is the master list of work and status; `docs/work-queue.md` holds queued tests. `simtest` passed 264 checks on 5 Dec (555 replays on 6 Dec). The 2 Nov results:
 
 - `./gradlew assembleDebug` builds, and `simtest` passes 215 checks (4 Nov 2026; kotlinc is Kotlin 2.4.20 at `~/kotlinc-2.4.20/kotlinc`). `simtest` needs the files in its header, including `Events.kt`, `Nudge.kt`, `LibraryPlan.kt` and the Beat files, but not `BeatTrack.kt`; `simtest` needs `simtest/Stubs.kt` too; screens need Gradle, because of the Compose plugin.
 - `simtest` now settles at about 2.5 µs with a 3 s tracking period, and about 7 µs rms with ±200 µs of stamp jitter.
@@ -164,3 +164,5 @@ Don't change timing behaviour to make a build pass.
    - Check against `status.csv`: source, error, stamp jitter, position error and nudge.
 
 If a result suggests a design change, say so plainly, so the design doc can be updated to match.
+
+Backlog: start on the Agents tab of the backlog Sheet (https://claude.ai/artifact/77Tvsn6EVrmurxeq31Kocg); without the connector, ~/Documents/brocast/backlog/README.md.

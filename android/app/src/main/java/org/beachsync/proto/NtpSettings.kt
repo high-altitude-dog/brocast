@@ -21,9 +21,16 @@ object NtpSettings {
     @Volatile var verbose = false
 
     /** Minutes between brief satellite warm-ups between sessions, as a periodic job (0 = off; Android allows 15 min at the least). Default off; any other value needs background location. */
-    val WARM_CHOICES_MIN = listOf(0, 15, 20, 40)
-    @Volatile var warmMin = 0
+    val WARM_CHOICES_MIN = listOf(0, 60, 180)
+    /** Earlier builds offered 15/20/40 min; a stored one of those is kept (shown as an extra choice), never replaced. */
+    private val WARM_LEGACY_MIN = listOf(15, 20, 40)
+    /** Default (recommended): every 3 h, inside the ~4 h the satellite orbit data stays good, and gentle on the battery. */
+    const val WARM_DEFAULT_MIN = 180
+    @Volatile var warmMin = WARM_DEFAULT_MIN
         private set
+
+    /** No background location: the job is off for now, in memory only, so a stored choice or the default returns once it is granted. */
+    fun suspendWarm() { warmMin = 0 }
 
     fun setWarm(ctx: Context, min: Int, sync: Boolean = true) {
         warmMin = min
@@ -33,7 +40,7 @@ object NtpSettings {
 
     fun load(ctx: Context) {
         intervalMin = ctx.getSharedPreferences("ntp", Context.MODE_PRIVATE).getInt("intervalMin", 10).takeIf { it in CHOICES_MIN } ?: 10
-        warmMin = ctx.getSharedPreferences("ntp", Context.MODE_PRIVATE).getInt("warmMin", 0).takeIf { it in WARM_CHOICES_MIN } ?: 0
+        warmMin = ctx.getSharedPreferences("ntp", Context.MODE_PRIVATE).getInt("warmMin", WARM_DEFAULT_MIN).takeIf { it in WARM_CHOICES_MIN || it in WARM_LEGACY_MIN } ?: WARM_DEFAULT_MIN
         verbose = ctx.getSharedPreferences("test_features", Context.MODE_PRIVATE).getBoolean("on", false)
         NtpVsGps.dir = ctx.getExternalFilesDir(null) ?: ctx.filesDir
         NtpServers.load(ctx)
@@ -52,7 +59,7 @@ object NtpSettings {
  * start, so the list can be updated without code. Leap-smearing services (Google, Facebook, AWS, Apple, Microsoft) are left out on
  * purpose: a smeared second is wrong by up to half a second around a leap. The phone's region comes from its time zone, then locale.
  * Also holds the listener's choice from Settings > Internet time servers (prefs "ntp_servers", which the test-bench reboot reset
- * doesn't touch): Auto (default, every host, nearest by measured round trip) or Choose (ticked hosts only), plus hosts they added.
+ * doesn't touch): Auto (default, every host asked every round) or Choose (ticked hosts only), plus hosts they added.
  */
 object NtpServers {
     const val ASSET = "ntp-servers.json"
@@ -68,7 +75,6 @@ object NtpServers {
         NtpHost("ntp1.inrim.it", "EU", "INRIM", "Turin", 45.07, 7.69, "2026-12-06"),
         NtpHost("time-a-b.nist.gov", "NA", "NIST", "Boulder", 39.99, -105.26, "2026-12-06"),
         NtpHost("time-a-g.nist.gov", "NA", "NIST", "Gaithersburg", 39.14, -77.22, "2026-12-06"),
-        NtpHost("tick.usno.navy.mil", "NA", "USNO", "Washington DC", 38.92, -77.07, "2026-12-06"),
         NtpHost("ntp.nict.jp", "ASIA", "NICT", "Tokyo", 35.71, 139.49, "2026-12-06"),
         NtpHost("time1.nimt.or.th", "ASIA", "NIMT", "Pathum Thani", 14.07, 100.61, "2026-12-06"),
         NtpHost("time.nplindia.org", "ASIA", "NPLI", "New Delhi", 28.63, 77.17, "2026-12-06"),

@@ -240,9 +240,9 @@ private fun discAt(c: Offset, turn: Float, radius: Float): Offset {
 }
 
 /** The seconds disc of the dial (grey face, filled sweep, ten ticks, accent hand), shared with the Clock diagnosis tile. [scale] shrinks the stroke widths for small clocks. Allocates nothing. */
-internal fun DrawScope.drawSecondsDisc(r: Float, second: Float, hasTime: Boolean, scale: Float = 1f) {
+internal fun DrawScope.drawSecondsDisc(r: Float, second: Float, hasTime: Boolean, scale: Float = 1f, dim: Boolean = false) {
     drawCircle(Ink.grid, r)
-    drawArc(Ink.text, -90f, second * 360f, true, Offset(center.x - r, center.y - r), Size(2 * r, 2 * r))
+    drawArc(if (dim) Ink.muted else Ink.text, -90f, second * 360f, true, Offset(center.x - r, center.y - r), Size(2 * r, 2 * r))
     for (i in 0 until 10) {
         val heavy = i == 0
         drawLine(Ink.bg, discAt(center, i / 10f, r * if (heavy) 0.9f else 0.94f), discAt(center, i / 10f, r), (if (heavy) 3.dp else 1.5.dp).toPx() * scale)
@@ -262,7 +262,7 @@ private const val FLASH_NS = 80_000_000L
  * No flashing / reduced motion, the outline thickens briefly instead. Reads published state only; never the audio thread.
  */
 @Composable
-internal fun SmoothSecondsClock(source: UtcSource, flash: Boolean, modifier: Modifier = Modifier, scale: Float = 1f) {
+internal fun SmoothSecondsClock(source: UtcSource, flash: Boolean, modifier: Modifier = Modifier, scale: Float = 1f, dim: Boolean = false) {
     var frameBoot by remember { mutableLongStateOf(SystemClock.elapsedRealtimeNanos()) }
     LaunchedEffect(Unit) { while (true) withFrameNanos { frameBoot = SystemClock.elapsedRealtimeNanos() } }
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -275,7 +275,7 @@ internal fun SmoothSecondsClock(source: UtcSource, flash: Boolean, modifier: Mod
         val utc = source.utcAt(frameBoot)
         val sinceNs = Math.floorMod(utc, SECOND_NS)
         val r = size.minDimension / 2f
-        drawSecondsDisc(r, sinceNs / 1e9f, true, scale)
+        drawSecondsDisc(r, sinceNs / 1e9f, true, scale, dim)
         if (flash && sinceNs < FLASH_NS) {
             val k = 1f - sinceNs.toFloat() / FLASH_NS
             if (still) drawCircle(Ink.accent.copy(alpha = k), r - ring.width / 2f, style = ring)

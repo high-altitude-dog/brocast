@@ -48,6 +48,9 @@ object Ink {
     val onAccent = Color(Tokens.Colors.onAccent)
     val warn = Color(Tokens.Colors.warn)
     val danger = Color(Tokens.Colors.danger)
+    /** Card/box border and fill tint that follow the station colour. */
+    val cardBorder: Color get() = accent.copy(alpha = 0.35f)
+    val cardTint: Color get() = accent.copy(alpha = 0.10f)
     /** Cyan: the net lane colour, used for "from listeners" (calm, not a warning). */
     val cyan = Color(Tokens.Colors.laneNet)
 }

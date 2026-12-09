@@ -128,7 +128,7 @@ fun NtpServersScreen(back: () -> Unit) {
                     PillButton(if (checking) "Checking…" else "Check and add", false) {
                         if (checking) return@PillButton
                         val h = cleanHostName(typed)
-                        if (h == null) { verdict = "That doesn't look like a server name."; return@PillButton }
+                        if (h == null) { verdict = "That isn't a valid server name. Use a name like time.example.org."; return@PillButton }
                         checking = true; verdict = null
                         scope.launch {
                             val probe = withContext(Dispatchers.IO) { checkHost(h) }

@@ -53,7 +53,7 @@ internal fun ScrollingName(text: String, style: TextStyle, modifier: Modifier = 
                 .drawWithContent {
                     drawContent()
                     val f = fade.toPx() / size.width
-                    drawRect(Brush.horizontalGradient(0f to Color.Transparent, f to Color.Black, 1f - f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+                    drawRect(Brush.horizontalGradient(0f to Color.Black, 1f - f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
                 }
                 .basicMarquee(
                     iterations = if (held) 0 else 3, initialDelayMillis = 1500, repeatDelayMillis = 0,

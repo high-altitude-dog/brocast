@@ -41,7 +41,7 @@ object WarmJob {
     fun sync(ctx: Context) {
         val js = ctx.getSystemService(JobScheduler::class.java) ?: return
         var min = NtpSettings.warmMin
-        if (min != 0 && !(hasFine(ctx) && hasBackground(ctx))) { NtpSettings.setWarm(ctx, 0, sync = false); min = 0 }
+        if (min != 0 && !(hasFine(ctx) && hasBackground(ctx))) { NtpSettings.suspendWarm(); min = 0 }   // in memory only: the stored choice (or the default) comes back once the permission is granted
         if (min == 0) { js.cancel(ID); return }
         val period = min * 60_000L
         if (js.getPendingJob(ID)?.intervalMillis == period) return   // already there: don't restart its clock
@@ -79,7 +79,9 @@ class WarmJobService : JobService() {
         cancelled = false
         val ctx = applicationContext
         val satellitesOn = ctx.getSharedPreferences("proto", Context.MODE_PRIVATE).getBoolean("satellites", true)
-        if (SessionService.alive || !satellitesOn || !WarmJob.hasFine(ctx) || !WarmJob.hasBackground(ctx) || NtpSettings.warmMin == 0) return false
+        val bm = ctx.getSystemService(android.os.BatteryManager::class.java)
+        val lowBattery = bm != null && bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) in 1..19 && bm.isCharging.not()
+        if (lowBattery || SessionService.alive || !satellitesOn || !WarmJob.hasFine(ctx) || !WarmJob.hasBackground(ctx) || NtpSettings.warmMin == 0) return false
         Thread({
             try { warm(ctx) } catch (_: Exception) { }
             jobFinished(params, false)

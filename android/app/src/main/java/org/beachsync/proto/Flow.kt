@@ -36,6 +36,14 @@ object FlowTime {
      *  and dropped when its GPS session ends. Compared by identity with [gps]. */
     @Volatile var gpsSuspect: ClockFit? = null
     @Volatile var ntp: ClockFit? = null
+    /** The GPS fit HoldStore brought back at app start (compared by identity with [gps]): HoldStore never saves it again (7 Dec). */
+    @Volatile var gpsRestored: ClockFit? = null
+    /** BL-169 (A/B few-sat-time): a GPS fit made from few-satellite samples (range by elevation, 2+ satellites), not the chip's own time
+     *  solution. Its error bound is ms-level and HoldStore never saves it. Compared by identity with [gps]; GpsTime clears it when a
+     *  fit from the chip's own time replaces it. */
+    @Volatile var gpsFewSat: ClockFit? = null
+    /** NTP's long-run rate of UTC minus boot (NtpFitter over its whole window), or null. GpsFitter uses it while NTP is live (7 Dec). */
+    @Volatile var ntpRate: Rate? = null
     /** True while the clock check fails (GPS and NTP differ by more than NTP's own bound and 50 ms for 10 s; Session sets it from Events).
      *  Under AUTO the GPS fit is then not used and HoldStore doesn't save it (6 Dec: a moto g32 chip's boot-clock link was 189 ms out
      *  for a whole session, with no step for the stamp guard to see). GPS_ONLY ignores it. */
@@ -88,6 +96,10 @@ object FlowTime {
     }
 
     const val GPS_STALE_NS = 3_000_000_000L
+    /** A GPS fit restored from HoldStore whose last sample is older than this is not used (7 Dec moto: a 19:24 fit restored for hours). */
+    const val MAX_RESTORED_GPS_AGE_NS = 3_600_000_000_000L
+    /** True when a GPS fit restored at [now] is recent enough to hold over from: its anchor is in the past and within [MAX_RESTORED_GPS_AGE_NS]. */
+    fun restoredGpsUsable(f: ClockFit, now: Long) = f.boot0 in 1..now && now - f.boot0 <= MAX_RESTORED_GPS_AGE_NS
     /** PeerTime asks every 16 s once it has a fit, so a minute with no answer means the peers have gone. */
     const val PEER_STALE_NS = 60_000_000_000L
     /** Two failed rounds in a row (the retries are 4 then 8 s apart, so about 12 s after the first failure) mean NTP is gone. */
@@ -107,7 +119,7 @@ object FlowTime {
     fun hasOwnFit(): Boolean = policy != Policy.PEER_ONLY && (gps != null || ntp != null)
 
     fun reset(p: Policy) {
-        gps = null; ntp = null; peer = null; peerNym = null; peerGoodBoot = 0L; policy = p; chosen = null; switches = 0; challengerSince = 0; gpsVetoed = false
+        gps = null; ntp = null; gpsRestored = null; gpsFewSat = null; ntpRate = null; peer = null; peerNym = null; peerGoodBoot = 0L; policy = p; chosen = null; switches = 0; challengerSince = 0; gpsVetoed = false
     }
 
     /** The fit flowtime is using right now, or null before any source is ready. The audio thread calls this. */
@@ -213,12 +225,64 @@ fun robustFit(x: DoubleArray, y: DoubleArray, n: Int, floor: Double, w: DoubleAr
     return if (k == n) first else fitLine(xs, ys, k, ws)
 }
 
+/** A measured rate of UTC minus boot: [slope] and its standard error [se] in ns per s (= ppb), over [span] seconds. */
+class Rate(val slope: Double, val se: Double, val span: Double)
+
 /**
- * GPS time samples -> ClockFit. A robust straight line through the last minute of samples measures the
- * boot clock's rate error (drift) as well as its offset, which is what lets the holdover clock carry on
- * when GPS drops out: the last fit keeps running, with an error bound that grows.
+ * The long-baseline rate of UTC minus boot from GPS samples (7 Dec): samples are averaged into [bucketNs] buckets, and a robust line through
+ * the buckets of the last [keepNs] gives the rate. Arrival-paired samples jitter 3.6-5 ms, so a minute's slope is noise (s.d. ~31 ppm);
+ * 30 s buckets over 15+ minutes bring it well under 2 ppm. Plain Kotlin.
  */
-class GpsFitter(private val window: Int = 60) {
+class RateTracker(private val bucketNs: Long = 30_000_000_000L, private val keepNs: Long = 7_200_000_000_000L) {
+    private val bx = ArrayList<Long>()      // bucket mean boot, ns
+    private val by = ArrayList<Long>()      // bucket mean offset, ns
+    private val bn = ArrayList<Int>()       // samples in the bucket
+    private var start = 0L
+    private var n = 0
+    private var sumDb = 0.0                  // sums relative to the bucket's first sample, so the doubles stay exact
+    private var sumDo = 0.0
+    private var b0 = 0L
+    private var o0 = 0L
+    var rate: Rate? = null
+        private set
+
+    fun reset() { bx.clear(); by.clear(); bn.clear(); n = 0; rate = null }
+
+    fun add(b: Long, o: Long) {
+        if (n > 0 && b - start >= bucketNs) close()
+        if (n == 0) { start = b; b0 = b; o0 = o; sumDb = 0.0; sumDo = 0.0 }
+        sumDb += (b - b0).toDouble(); sumDo += (o - o0).toDouble(); n++
+    }
+
+    private fun close() {
+        if (n >= MIN_PER_BUCKET) {
+            bx.add(b0 + (sumDb / n).toLong()); by.add(o0 + (sumDo / n).toLong()); bn.add(n)
+            val newest = bx.last()
+            while (newest - bx[0] > keepNs) { bx.removeAt(0); by.removeAt(0); bn.removeAt(0) }
+            val k = bx.size
+            if (k >= 3) {
+                val x = DoubleArray(k) { (bx[it] - newest) / 1e9 }
+                val y = DoubleArray(k) { (by[it] - by[k - 1]).toDouble() }
+                val w = DoubleArray(k) { bn[it].toDouble() }
+                val line = robustFit(x, y, k, 200_000.0, w)
+                rate = line?.let { Rate(it.slope, it.slopeSe(), it.span) }
+            }
+        }
+        n = 0
+    }
+
+    companion object { const val MIN_PER_BUCKET = 5 }
+}
+
+/**
+ * GPS time samples -> ClockFit. A robust straight line through the last minute of samples gives the offset. The holdover rate (7 Dec) is
+ * not that minute's slope: it is the best of the long-baseline GPS rate ([RateTracker], 15+ min), NTP's long-run rate (passed in while
+ * NTP is live), or the minute's own slope only when that is Gold-grade (SE under [SHORT_RATE_SE_MAX]). Until one is good to
+ * [RATE_SE_MAX] the slope is 0 and the bound grows at [UNKNOWN_RATE_NS_PER_S].
+ */
+/** [rejectFloorNs]: once a fit exists, a sample further than max(this, 6 rms) from it is an outlier (3 in a row reset the fit).
+ *  1 ms for the chip's own time; BL-169's few-sat samples use more, since a change of satellite set moves them by ~1 ms. */
+class GpsFitter(private val window: Int = 60, private val rejectFloorNs: Double = 1e6) {
     private val boot = LongArray(window)
     private val off = LongArray(window)
     private val unc = DoubleArray(window)
@@ -231,25 +295,30 @@ class GpsFitter(private val window: Int = 60) {
         private set
     var last: Line? = null
         private set
+    private val rates = RateTracker()
+    /** The rate the last fit used, null for none (slope 0). */
+    var rateUsed: Rate? = null
+        private set
 
     /**
      * Adds a sample; returns the new fit, or null while there is not enough data. [uncNs] is the chip's own
      * 1-sigma figure. [linkNs] is what the chip cannot see: the bound on how late a Silver phone stamps a report.
      */
-    fun add(b: Long, o: Long, uncNs: Double, current: ClockFit?, linkNs: Double = 0.0): ClockFit? {
+    fun add(b: Long, o: Long, uncNs: Double, current: ClockFit?, linkNs: Double = 0.0, ext: Rate? = null): ClockFit? {
         if (current != null && n >= MIN) {
             val dev = abs((o - (current.utcAt(b) - b)).toDouble())
-            val limit = maxOf(1e6, 6 * (last?.rms ?: 0.0))
+            val limit = maxOf(rejectFloorNs, 6 * (last?.rms ?: 0.0))
             if (dev > limit) {
                 rejected++
                 if (++strikes < 3) return null   // a one-off outlier: ignore it
-                n = 0; resets++                  // three in a row: the clock really moved, so start again
+                n = 0; resets++; rates.reset()   // three in a row: the clock really moved, so start again
             }
         }
         strikes = 0
         boot[head] = b; off[head] = o; unc[head] = uncNs
         head = (head + 1) % window
         if (n < window) n++
+        rates.add(b, o)
         if (n < MIN) return null
         // x: seconds before the newest sample; y: ns relative to the newest offset (keeps the doubles exact)
         // w: the chip's own confidence in each sample, so a better signal counts straight away
@@ -266,10 +335,20 @@ class GpsFitter(private val window: Int = 60) {
         val line = robustFit(x, y, n, 200.0, w) ?: return null
         if (line.span < 3.0) return null
         last = line
-        val se = line.se(0.0)
+        val long = rates.rate?.takeIf { it.span >= LONG_SPAN_S && it.se < RATE_SE_MAX }
+        val short = Rate(line.slope, line.slopeSe(), line.span).takeIf { it.se < SHORT_RATE_SE_MAX }
+        val r = listOfNotNull(long, ext?.takeIf { it.se < RATE_SE_MAX }, short).minByOrNull { it.se }
+        rateUsed = r
+        // Offset at the newest sample: with a rate, the window's centre carried along that rate; without one, the minute's own line.
+        val y0: Double
+        val se: Double
+        if (r != null) {
+            y0 = line.meanY - r.slope * line.meanX
+            se = sqrt(line.rms * line.rms / line.n + r.se * r.se * line.meanX * line.meanX)
+        } else { y0 = line.at(0.0); se = line.se(0.0) }
         val err0 = 2 * sqrt(se * se + uncNs * uncNs) + 50.0 + linkNs   // 50 ns for what the chip cannot see
-        val growth = (2 * line.slopeSe() + HOLDOVER_DRIFT_NS_PER_S) / 1e9
-        return ClockFit(b, o + line.at(0.0).roundToLong(), line.slope / 1e9, err0, growth)
+        val growth = ((if (r != null) 2 * r.se else UNKNOWN_RATE_NS_PER_S) + HOLDOVER_DRIFT_NS_PER_S) / 1e9
+        return ClockFit(b, o + y0.roundToLong(), (r?.slope ?: 0.0) / 1e9, err0, growth)
     }
 
     companion object {
@@ -279,6 +358,16 @@ class GpsFitter(private val window: Int = 60) {
         /** BL-006: a clock report without the chip's own leap second (the app assumes 18 s) is trusted less: this much more error. */
         const val LEAP_UNKNOWN_NS = 1_000_000.0
         const val HOLDOVER_DRIFT_NS_PER_S = 5000.0    // 5 ppm of rate change: a starting value until phones measure it
+        /** 7 Dec: arrival-paired (synthetic stamp) GPS sat ~20 ms above NTP on the moto g32: this much more error for those fits. */
+        const val SYNTHETIC_BIAS_NS = 20_000_000.0
+        /** A holdover rate must be known to 2 ppm (SE) before it is used; until then the slope is 0. */
+        const val RATE_SE_MAX = 2000.0
+        /** The long-baseline GPS rate needs this much span (s). */
+        const val LONG_SPAN_S = 900.0
+        /** The last minute's own slope is used only when it is this good (Gold stamps; arrival-paired ones are ~31 ppm). */
+        const val SHORT_RATE_SE_MAX = 500.0
+        /** Bound growth with no usable rate: phone boot clocks are within 50 ppm (as NtpFitter.UNKNOWN_DRIFT). */
+        const val UNKNOWN_RATE_NS_PER_S = 50_000.0
     }
 }
 
@@ -328,6 +417,10 @@ class StampLink {
     }
 
     private fun median(a: LongArray, k: Int): Long { val s = a.copyOf(k); s.sort(); return s[k / 2] }
+
+    /** BL-169: the delivery delay to pair a report with its arrival while still PROBING (the chip's time not yet fine, so no [dRef]):
+     *  [dRef] once set, else the median d of the rough reports so far (all on the fresh latch, as [dRef] would be), from [WINDOW] of them. */
+    fun dRefOrProvisional(): Long? = dRef ?: if (nRough >= WINDOW) median(roughD, nRough) else null
 
     /** The boot-clock instant of a report that arrived at [arrival]: the arrival minus the delivery delay (SYNTHETIC only). */
     fun bootOf(arrival: Long): Long = arrival - (dRef ?: 0L)

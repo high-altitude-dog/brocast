@@ -784,3 +784,24 @@ New **Settings > Definitions** row (in the Tips card) opens a plain glossary of 
 - **TalkBack:** each term name is a heading, so users can jump term to term. The search field is labelled "Search definitions".
 - **Please design:** the search field, whether terms should be grouped (Time, Sound, Network, Identity) instead of one alphabetical list, and whether a term should open from where it's used (for example tapping "±" on the clock sheet). Not built.
 - **Copy** lives in `DefinitionsScreen.kt` (`DEFINITIONS`); not in strings.xml, which the project doesn't use.
+
+## Home tiles ignore the station colour (7 Dec) — DESIGN REQUEST
+User report: many Home-screen tile/box outlines don't follow the station colour the creator sets in the station dashboard (they use fixed tokens such as Ink.border, Ink.cyan, Ink.accent; e.g. the MESH tile, `ui/FirstListen.kt:168-170`).
+- **Please design:** which Home elements take the station colour (outlines, labels, status dots, chips, offline/notice states), how it is derived for contrast in light/dark and for colours too pale/dark to read (tint/shade rules, minimum contrast), and which states keep fixed semantic colours (amber warning, offline cyan?).
+- A per-tile list (tile, file:line, current colour) follows in this file once the code audit finishes.
+- **Audit (7 Dec):** `Ink.accent` already IS the station colour at runtime (ui/StationColour.kt, driven from library.json `color`), so no plumbing is needed. Fixed colours remain on: MeshCard offline fill/border (Ink.cyan) and online border (Ink.border) FirstListen.kt:175-176; glance tiles MESH/AHEAD/Reactions border Ink.border HomeV2.kt:553 (MESH value Ink.cyan :169); NowPlayingCompact border :254; TimeSkyCard border :368, divider :398, word tint Ink.cyan :403; SetListChip :313; EnterDock :487; Time-source chip PEER Ink.cyan :331-333; Source chip FROM LISTENERS Ink.cyan :229-230. Already station colour: MeshCard dots, FindHelpCard, Toast, GPS chip, FROM STATION chip.
+- **Decision needed from Desktop:** cyan is the deliberate "from listeners / offline" lane colour — keep it fixed or derive it from the station colour? Proposed code: a `Ink.cardBorder = Ink.accent.copy(alpha≈0.35f)` token for all card borders.
+
+## Home "Playing stops at HH:mm" notice is wrong (7 Dec) — COPY/DESIGN REQUEST
+`ui/FirstListen.kt:186-189` (mesh tile, station offline). Code truth: nothing stops. The published order loops forever on every phone (LibraryPlan.kt floorMod); a later publish takes over in sync at its start time. Kept sets are not a separate fallback; they play only if in the order. orderEndMs = end of one pass of the last edition, so "runs to HH:mm" really means "repeats from HH:mm".
+- **Proposed copy:** title "Repeating from HH:mm"; body "The station hasn't published past HH:mm, so listeners repeat the current order from the start until it's back." Not amber (nothing breaks); neutral info style. Mesh tile line "The published order runs to HH:mm" → "New music until HH:mm, then the order repeats."
+- **Code fixes alongside (main will do):** orderEndMs should use the max end over non-called-off editions and allow for `fromS`.
+- **User decision (7 Dec):** cyan lane follows the station colour too (no fixed cyan on Home). The top bar buttons (Settings etc.) borders also follow the station colour. Main is implementing: card/button borders = station colour at reduced alpha, cyan → station colour on Home.
+
+## Home zone label and sync chip (8 Dec) — USER DECISION, main implementing
+- Zone label showed the tz city (Galaxy "VANCOUVER", others "EDMONTON", same UTC−7). Now "LOCAL TIME · GMT−7" (offset only; "GMT+5:30" style when minutes non-zero).
+- Enter-the-set dock ±ms chip removed (duplicated "heard within" on the time card). Shown only as the existing amber warning when the figure is above 5 ms.
+- REACT tile: most of the black space between the "REACT" heading and the reaction buttons removed (shorter tile).
+
+## Visualisations settings panel (8 Dec) — DESIGN REQUEST
+User asks for a better design of the Visualisations settings panel (the visualiser page's Settings: Display > Full screen, Stems / Visuals 2.0, Effects toggles; host is ui/VisualiserScreen.kt, page in visualiser/). Please propose layout, grouping, copy and station-colour use consistent with Home.

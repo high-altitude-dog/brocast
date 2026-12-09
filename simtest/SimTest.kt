@@ -1,7 +1,7 @@
 // Desktop tests of the app's pure timing code: NTP parsing, the GPS and NTP fits, and the playout loop.
 // Needs the Kotlin compiler (kotlinc) and the Android SDK's android.jar. From the app folder:
 //   P=android/app/src/main/java/org/beachsync/proto; J=$ANDROID_HOME/platforms/android-35/android.jar
-//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/Nym.kt $P/BenchReset.kt
+//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt
 //   java -cp /tmp/simtest:$J:<kotlinc folder>/lib/kotlin-stdlib.jar SimTestKt   (kotlinc 2.4.20 is at ~/kotlinc-2.4.20/kotlinc, 5 Dec 2026)
 import org.beachsync.proto.*
 import kotlin.math.abs
@@ -1470,6 +1470,46 @@ fun testNtpSites() {
     check((1L..20L).none { "far.example" in rankBook(slow, t0, site = site, seed = it) }, "re-roll never brings in a host the RTT rule dropped")
 }
 
+fun testSun() {
+    // BL-154. References: an independent Python NOAA solar calculator (scratch, 8 Dec 2026, tzdata 2026f), cross-checked with published
+    // tables (Toronto 21 Dec 07:48 / 16:43 EST, Sydney 21 Dec 05:40 / 20:05 AEDT). Dates: in DST, not in DST, solstice (La Paz has no DST).
+    println("Sunrise and sunset within 2 min of NOAA")
+    data class Ref(val city: String, val zone: String, val lat: Double, val lon: Double, val date: String, val rise: Long, val set: Long)
+    val refs = listOf(
+        Ref("Vancouver", "America/Vancouver", 49.2827, -123.1207, "2026-07-15", 1784118211110, 1784175173406),
+        Ref("Vancouver", "America/Vancouver", 49.2827, -123.1207, "2026-01-15", 1768492922399, 1768524142754),
+        Ref("Vancouver", "America/Vancouver", 49.2827, -123.1207, "2026-12-21", 1797869113980, 1797898573441),
+        Ref("Toronto", "America/Toronto", 43.6532, -79.3832, "2026-07-15", 1784108996354, 1784163402711),
+        Ref("Toronto", "America/Toronto", 43.6532, -79.3832, "2026-01-15", 1768481273510, 1768514788927),
+        Ref("Toronto", "America/Toronto", 43.6532, -79.3832, "2026-12-21", 1797857272022, 1797889414070),
+        Ref("La Paz", "America/La_Paz", -16.4897, -68.1193, "2026-07-15", 1784113289281, 1784153738236),
+        Ref("La Paz", "America/La_Paz", -16.4897, -68.1193, "2026-01-15", 1768471913683, 1768518712050),
+        Ref("La Paz", "America/La_Paz", -16.4897, -68.1193, "2026-12-21", 1797847031847, 1797894245907),
+        Ref("Sydney", "Australia/Sydney", -33.8688, 151.2093, "2026-07-15", 1784062692032, 1784099056879),
+        Ref("Sydney", "Australia/Sydney", -33.8688, 151.2093, "2026-01-15", 1768417169725, 1768468139975),
+        Ref("Sydney", "Australia/Sydney", -33.8688, 151.2093, "2026-12-21", 1797792038860, 1797843925627),
+    )
+    var worst = 0.0
+    for (r in refs) {
+        val date = java.time.LocalDate.parse(r.date)
+        val z = java.time.ZoneId.of(r.zone)
+        val d = Sun.day(date.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli(), r.lat, r.lon)
+        if (d !is Sun.Day.Times) { check(false, "${r.city} ${r.date}: got $d"); continue }
+        val er = abs(d.riseMs - r.rise) / 60_000.0; val es = abs(d.setMs - r.set) / 60_000.0
+        worst = maxOf(worst, er, es)
+        fun hm(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(z).toLocalTime().toString().take(5)
+        val sameDay = java.time.Instant.ofEpochMilli(d.riseMs).atZone(z).toLocalDate() == date && java.time.Instant.ofEpochMilli(d.setMs).atZone(z).toLocalDate() == date
+        check(er <= 2 && es <= 2 && sameDay, "${r.city} ${r.date}: ${hm(d.riseMs)} / ${hm(d.setMs)} local, off ${"%.2f".format(er)} / ${"%.2f".format(es)} min")
+    }
+    println("  worst error ${"%.2f".format(worst)} min")
+    check(Sun.day(java.time.LocalDate.parse("2026-12-21").atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli(), 78.2, 15.6) == Sun.Day.NeverUp, "Svalbard at midwinter: sun doesn't rise")
+    check(Sun.day(java.time.LocalDate.parse("2026-06-21").atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli(), 78.2, 15.6) == Sun.Day.AlwaysUp, "Svalbard at midsummer: sun up all day")
+    for ((zone, ll) in listOf("America/Vancouver" to (49.28 to -123.12), "America/Toronto" to (43.65 to -79.38), "America/La_Paz" to (-16.49 to -68.12), "Australia/Sydney" to (-33.87 to 151.21))) {
+        val (la, lo) = Sun.zonePlace(java.util.TimeZone.getTimeZone(zone))
+        check(abs(la - ll.first) < 0.5 && abs(lo - ll.second) < 0.5, "no-position fallback for $zone is the city ($la, $lo)")
+    }
+}
+
 fun main() {
     testNtpShare()
     testNtpSites()
@@ -1480,7 +1520,7 @@ fun main() {
     testFetchPlan()
     testTickPattern()
     testSoloGate()
-    testNym(); testBenchReset()
+    testNym(); testBenchReset(); testSun()
     testNtp(); testNtpRound(); testIqrMinWidth(); testGps(); testStampGuard(); testStampLink(); testRttCap(); testNtpRank(); testNtpExplore(); testNtpHostList(); testGpsWeighting(); testGpsEstimate(); testNtpFit(); testPlayout(); testTickTiming(); testChannel(); testChannelSwitch(); testWoofer(); testBassEq(); testLowMid(); testMorePresets(); testSpeakerGuard(); testEvents(); testClockCheck(); testLibraryNow(); testNotOnAir(); testBeats(); testBeatGrid(); testNudge()
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
 }
