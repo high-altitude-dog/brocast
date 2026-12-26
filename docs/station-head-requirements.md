@@ -11,6 +11,8 @@ User, 24 Nov: "Stations always have a head with good UI." Today a station is a h
   - `VISUALS n of m sets`
   - `READY <corestore key> <station key>`
   - `STATION-URL brocast://station/<key>[?relay=<key>]`, plus a terminal QR
+  - `NEXT-KEY <key>` and `TOOK-OVER-FROM <key>`, when set (26 Dec, `docs/station-keys.md`; flags `--next`, `--takes-over`, `--keep-store`)
+  - `RECORD-WARNING …`: something else has signed with this station's key. The head should show it loudly.
   - `QR-PNG <path>`
   - `STICKER-PDF <path>`, twice: the lamppost sticker (h73 §5) at A6 (`sticker-a6.pdf`) and A5 (`sticker-a5.pdf`). Also `node tools/sticker.js --url URL | --dir D [--name NAME]`.
   - `NAT {json}`

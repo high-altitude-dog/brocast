@@ -8,6 +8,8 @@ Today the bench (hold the station name → `ui/TestBench.kt`) gives engineering 
    The checks live in a laptop script, not the phone.
 3. **No verdict or human rating** is stored with a run, so "how it felt" lives only in chat.
 
+**26 Dec:** steps 2 to 5 of the build order are built for `clock_trust` and `first_listen` (Run a test, `TestRun.kt`), never run. Step 1, the silent event layer, exists only inside a test (`ux.csv`).
+
 ## 1. UX questions → datapoints
 All rows go to one app-level log, `ux/ux-<yyyyMMdd>.csv` (`boot_ns,wall_ms,flow_utc_ns,session_id,event,k1,v1,k2,v2,...`),
 written by a background-priority writer (never the audio thread; `Playout`/`Renderer` untouched). A = automatic, R = one-tap rating.

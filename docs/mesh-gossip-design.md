@@ -1,7 +1,30 @@
 # Mesh gossip: design note
 
-Written 28 Nov 2026, for the user's OK before any code, and revised the same day with the user's decisions (§13). Design only: nothing here is
-built yet.
+Written 28 Nov 2026, for the user's OK before any code, and revised the same day with the user's decisions (§13).
+
+**Status, 26 Dec 2026 (BL-041): steps 0 to 5 of §11 are written, and not yet run.** Code: `pears/engine/gossip.js`, `peers.js`, `pointer.js`,
+`host/worklet.js`, `engine/station-record.js`. Tests: `tools/engine-test.js` (pure), `tools/gossip-sim.js` (a crowd of 1,000), `tools/peer-state-test.js`
+(testnet). Where the code differs from the text below, the code is right:
+
+| Design | Built | Why |
+|---|---|---|
+| Three strikes: disconnect the peer, refuse its key for 1 h | Only its gossip channel is closed, for 1 h | Its music is checked block by block, so it can still be useful and can't do harm. Bans are in memory (§13, Q4). |
+| §4: the first beat is accepted within ±1 h, then the index is tied to the boot clock | A beat counts as live at once only if it fits the clock (which the app corrects with flowtime). If it doesn't, the station is live only once later beats keep coming, in step with the clock, for 2 intervals; and never if the first was over 1 h out | With ±1 h accepted at once, a neighbour's stored beat from a station that stopped 50 min ago would have looked live to a phone that had just joined |
+| BLAKE2b-128 | BLAKE2b-256 cut to 16 B | It's what `hypercore-crypto` offers on the phone; just as strong here |
+| `filter` with `since` and `types` | `want`: 8 bytes that name the station, and whether announces are wanted | Two phones may follow different stations (Pass it on joins any two), and their listeners mustn't mix. Phones on mobile data that don't share ask for no announces. |
+| §5: an announce is relayed once per node, "hop limit 2" | It carries a count of its steps: direct peers, then 2 peers, then 2 | One relay per node doesn't limit anything: with 2 onward peers each, every announce would reach about 80% of all listeners. At 1M listeners that is some 900 a second at each phone. |
+| `peer_announce`: ms time, `stationLink`, tiers, `wire`, `rk` | 104 B: key, time in s, shares, % held, country, signature; signed for one station | Beats replace `stationLink`. `rk` no longer helps, since a report counts only from a listener the station has met (BL-197); the hello's list is down to 8 keys instead. |
+| §9: buckets of `new` by the peer that told | By that peer's network | Keys are free. A person with 1,000 keys on one network still fills one bucket. |
+| §9: a tried entry gives way after a failed test dial | It gives way after 12 h without a connection, or a failed dial | The same protection with no extra dials |
+| §7: `joinPeer`, 8 explicit peers at most | One at a time, through the dial-back's queue (`dialback.js`) | Hyperswarm halves its own connection limit for one explicit peer and quarters it for four |
+| §7: fewer topic look-ups when the tables are full | Not built | It saves nothing: hyperswarm's announce is the same DHT query as a look-up, every 10 min. Only shards (Q3) lower the DHT load. |
+| §9: outbound slots | Topic look-ups first; then listeners heard of, up to three quarters of the places, one dial in three from the DHT. Two connections are always of the phone's own choosing. The two best neighbours of the last session are dialled first. | |
+| §9: hyperswarm's `maxPeers`, unchanged | Over 3 × `maxPeers` connections, one made **to** the phone ends: never the station, the most useful, nearest or longest-connected | Nothing limited inbound connections. One person could fill a phone, and hyperswarm, which counts them, would then dial nobody. |
+| §9: stale-beat rotation whenever 2 or more peers are connected | Only when every place is taken, waiting twice as long each time, up to 2 h | With places free, the phone looks for others anyway. A station that is off for the night would otherwise have every phone changing neighbours every 6 min. |
+| Piggybacking rules 1 to 4 | Rules 2 and 4 (announces go with the beat) | A beat costs about 58 B, or 0.66 MB a day at 8 peers. Rule 1 needs `upload` listeners on every core; measure first (test 10). |
+| §7: dial only with no fresh beat for 3 intervals and fewer than 2 gossip peers | Not dialled while beats are live, unless no music is coming ("starved": sets still to fetch, none arriving). Without beats, today's rule. | Neighbours can pass beats on and still have no music to give |
+| Equal seq: the loser yields | A device yields to any newer record signed after it started; the one started last wins | It also settles two devices with one key that take turns raising the seq |
+
 Models: Lightning BOLT 7 (signed announcements and updates, timestamps, `gossip_timestamp_filter`, staggered broadcast, pruning), Bitcoin addr
 relay (`addr`/`addrv2`, `getaddr`, relay to 2 random peers, rate limits, new/tried tables, eclipse resistance), and TESLA/S-Key hash chains for
 the heartbeat.
@@ -208,7 +231,7 @@ Only the **station key** moves to the new device. Each device's chain comes from
 
 **The catalog must move too.** The record names the catalog key, and the catalog Hypercore is signed by its own key (from the station's Corestore
 primary key). So either that key moves with the station key, or the new device starts a new catalog. A new catalog makes today's phones warn
-"restart to follow it" (`CATALOG_KEY` in the worklet). This needs a decision (§13, Q2).
+"restart to follow it" (`CATALOG_KEY` in the worklet). Since 26 Dec they follow it instead (§13, Q2).
 
 **Future option: delegation.** The master station key could sign short-lived per-device delegations, `{deviceKey, from, until}`, and each
 device would then sign its own records and chains. The master key would never leave a safe place. This fits the h59/h60 co-host handover work. It
@@ -419,8 +442,8 @@ per-node bytes and the table spread under a 10% Sybil share, against the figures
 
 1. **Liveness delay:** with 121 s beats, "station not live" shows about 4–6 min after a station dies without warning (the first draft took
    3 min). A planned off air shows at once. Is that delay acceptable?
-2. **Catalog key at handover:** does the catalog's signing key move with the station key, or does a handover start a new catalog? A new catalog
-   needs phones to follow a new catalog key without a restart. That would be new work in the worklet.
+2. **Catalog key at handover:** answered 26 Dec (BL-025, written, untested): each device writes its own catalog, the record says which counts, and
+   phones follow a new one without a restart (`docs/phone-station.md`).
 3. **Topic sharding for 1M:** a decision is needed before a large event (the number of shards and how a phone picks one, using the pointer's
    `shards`).
 4. **Strike bans:** in memory only (proposed), or kept on the phone across restarts?

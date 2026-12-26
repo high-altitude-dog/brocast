@@ -1,0 +1,68 @@
+# A station run from a phone (BL-025)
+
+Written 26 Dec 2026, compiled, **never run**. Design: hand-offs 59, 60 and 72. Engine: `pears/engine/publisher.js`, `schedule.js`, `oggread.js`, `words.js`, `station-record.js`. App: `OwnStation.kt` (state and publishing), `SetMaker.kt` and `Resample.kt` (files to Opus), `SealedSecret.kt`, `OwnStationPlan.kt`, `ui/OwnStationScreen.kt`.
+
+## How it works
+
+- **The phone stays a listener.** Others connect to the phone's own key, and it holds and shares the sets as any listener does. The station's key only signs the record and the listing, so it's never on the network.
+- **Sets.** The app hands over an Ogg Opus file with 20 ms packets. The engine reads it once to check it, puts it on the mesh in 4 s blocks, and writes the file every phone will build into the music folder. A set's id comes from its sound, so the same file added twice is found out.
+- **Running order.** The upload page's rules (hand-off 41): at the next set boundary at least 10 minutes away, or at a set time; a queued order is replaced until 10 minutes before it starts.
+- **On air** while the app is open and tuned to that station. If the phone goes away, phones that have the music play on, and new ones get it from them.
+
+## No forks, by design
+
+Hand-off 60 asked for care because two phones writing to one set list break it for good. Here that can't happen: **each phone writes a set list of its own**, and the signed record says which one counts. The newest record wins everywhere, and if two phones publish at the same moment every phone picks the same one.
+
+What's left is one person's order replacing another's unseen. So:
+
+| Situation | What happens |
+|---|---|
+| Another phone published since this draft was made | `BEHIND`: nothing goes out. `rebase` puts the draft on top of that edition, for review |
+| A co-host publishes while this phone is on air | This phone stands down, and goes on holding the sets |
+| This phone was offline meanwhile | It signs nothing until it has asked the mesh |
+| Nobody can be reached | `OFFLINE`: nothing goes out, the draft stays |
+
+Listening phones now follow a station to another set list without a restart (`followCatalog` in `host/worklet.js`). That answers open question 2 of `mesh-gossip-design.md` §13, and also helps when the station moves to a new computer.
+
+## The 24 words
+
+256 bits and an 8-bit BLAKE2b checksum, from our own list of 2,048 everyday words (`recovery-words.json`): decided 7 Nov. The first four letters are enough, no two words differ by one letter, and none is spelt differently in British and American English. **The list must never change once anyone has written words down.** Look through it before the first release.
+
+## In the app
+
+Find a station › **Start a station**, shown only with Test features on, as is Share › Brocast from other apps.
+
+- **Files.** MP3 and Opus. Opus of up to 160 kbps goes in as it is, if its packets fit; anything else is made into 160 kbps Opus with Android's own encoder, at low priority. It waits below 20% battery (unless charging) and when space runs out. It runs while the app does: there is no background service for it.
+- **Space.** Each set is kept twice, as the mesh's blocks and as the file this phone plays (about 144 MB an hour), and once more while it's made.
+- **The secret** is encrypted with a key in the phone's Keystore, and is in no backup. If the Keystore loses it, only the 24 words bring the station back. The words screens can't be captured in screenshots.
+- **Publishing** needs the 24 words checked, and waits for three things: every set, exact time (a phone with a wrong clock must not say when an order starts) and the mesh. The phone then tunes in to the station.
+
+## For the app: the engine's commands
+
+Command `mine` (15), `{ op, … }`; errors carry a code. Event `mine` (112) is the status, whenever something changes.
+
+| op | Gives or does |
+|---|---|
+| `new` `{ sources }`, `words` `{ secret }`, `secret` `{ words }` | A new secret (`docs/keys.md`), its 24 words, and back. No engine start needed |
+| `open` `{ secret }` | Opens the station; or `mine: { secret }` in `start`, so it's back on air at once |
+| `about` `{ about: { name, line, tags, color, country, listed, news } }` | Goes out with the next edition |
+| `add` `{ file, title, artist, color }`, `edit`, `remove` `{ no }`, `order` `{ ids }` | The draft. The app may delete the file once the set is `ready` or `failed` |
+| `publish` `{ atMs, message }` | `{ edition, onAirMs, seq }`, or `NOT_TUNED`, `NAME`, `NOT_READY`, `OFFLINE`, `BEHIND`, `FETCHING`, `SOON`, `LOCKED` |
+| `rebase`, `off` `{ minutes }`, `on`, `status`, `close` | |
+
+A set that can't be used says why: `NOT_OPUS`, `CUT_SHORT`, `FRAMES` (not 20 ms), `CHANNELS`, `LONG`, `SPACE`, `DUPLICATE`, `READ`. The engine never stores the secret; the app must keep it encrypted.
+
+## Not built
+
+- From hand-off 72: trimming silence, countries, changing or removing artwork, and the news button. Artwork stays on the phone: it's used for the colours only. Beats are found by each phone, as now.
+- An editor for a running order that has a co-host's sets in it: this phone's new sets go last.
+- Artist photos and countries, visuals, beat reports and Blossom for a phone's station.
+- **Handing the key to a co-host by QR and a 4-digit code (hand-off 60).** A 4-digit code can't protect a key inside a QR: whoever photographs it can try all 10,000 in hours or less, and a picture doesn't expire. The QR should only start a connection, and the key should cross once the code is checked, with three tries. Until then a co-host uses the 24 words.
+- Staying on air while the owner listens to another station.
+
+## Tests, not run yet
+
+- `simtest`: names, colours, order, the word check, and the sample-rate converter (files in its header).
+- `node tools/engine-test.js`, section 12: files, running order, words, publishing with two phones and an unreachable DHT. No network.
+- `node tools/own-station-test.js`: four phones on a local testnet, silent, about 1 min, stops itself after 180 s.
+- On phones: `docs/work-queue.md`, 0-ownstation.

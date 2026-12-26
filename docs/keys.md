@@ -8,7 +8,7 @@ One **32-byte seed**. Everything derives from it by hashing (BLAKE2b with a cont
 
 - the Ed25519 keypair (identity, signatures);
 - its X25519 form (sealed boxes, later);
-- the Corestore primary key;
+- the Corestore primary key, on a station's computer only. A phone's store has a random key of its own (since BL-031): the identity can then change without losing the store, and two phones with the same 24 words can't write to the same cores;
 - the nym (`docs/nym.md`).
 
 The seed is stored whole. Checked 7 Nov: libsodium's secret key is `seed ‖ public key`, with the seed byte-for-byte unchanged.
@@ -23,7 +23,7 @@ The seed is stored whole. Checked 7 Nov: libsodium's secret key is `seed ‖ pub
 
 | Platform | Machine sources (at least one besides the engine's) | Optional, from the user |
 |---|---|---|
-| Android | `host-csprng`: Java `SecureRandom` (BoringSSL DRBG). `keystore-hmac`: HMAC-SHA512 of a random nonce under a key generated inside StrongBox or the TEE, so the bytes depend on the hardware's own random generator. | Every phone sensor (next section), plus `touch-jitter`, the wizard's scribble pad |
+| Android | `host-csprng`: Java `SecureRandom` (BoringSSL DRBG). `keystore-hmac`: HMAC-SHA256 (StrongBox has no SHA-512) of two random nonces under a one-off key generated inside StrongBox or the TEE, so the bytes depend on the hardware's own random generator. | Every phone sensor (next section), plus `touch-jitter`, the wizard's scribble pad |
 | Desktop seeder | `host-csprng`: the platform's generator. `cpu-jitter`: timing jitter of a tight loop, the jitterentropy method, counted conservatively. | `mouse-jitter`, `key-jitter`: in the desktop UI or the browser control page |
 
 ### Phone sensors: as many as the phone has (user, 7 Nov)
@@ -79,6 +79,24 @@ The host gathers sensor noise while the wizard's welcome screen is up, so it add
 2. Never clamp, mask or truncate the seed or anything derived from it by hashing.
 3. Derive keys by hashing the seed (`keyPair(hash(seed ‖ context))`), never by tweaking scalars, unless a design needs tweaks (for example blinded keys). Then apply rule 1.
 4. A review check: `grep -rn "scalarmult_ed25519\b\|scalarmult_ed25519_base\b" pears/` must find nothing.
+
+## As built (BL-031, 26 Dec 2026: compiled, never run)
+
+Code: `Entropy.kt` and `Noise.kt` (gathering), `Identity.kt` (keeping), `SealedSecret.kt` (the Keystore file, shared with the own station's secret), `ui/IdentityWizard.kt`; in the engine, command `mine` (15) with `new`, `key`, `words` and `secret`, and `kind: 'listener'` for the last two.
+
+- **Without the wizard:** the first time a station is tuned in, the engine makes a key from the machine sources alone. That's as strong as one from the wizard.
+- **Old phones keep their name:** the seed in the plain file moves into the Keystore file at the first start. **Don't put an older APK over this one:** it would make a new seed, and then can't open the store.
+- **The wizard** runs from Settings, Your name, not at first start (question 25). Nothing changes until "Keep this name". "Another" mixes again; it's a new key, since a name comes from the key.
+- **A new name or the 24 words** on a phone that has a name: the engine starts again with the other seed. The sets, the settings and the listener's own station stay.
+- **If the Keystore doesn't open the file:** a name for that run only, twice. At the third app start in a row the phone gets a new one, and the log says so. If the Keystore can't keep a seed at all, the plain file is used, as before.
+- **The words** have what they're for in their checksum, so a station's words aren't taken for a listener's.
+
+Differences from the list above:
+
+- **Sensors:** one of each documented kind, 3 s together at 200 readings a second (more needs another permission), 16 KB each at most. A maker's own undocumented sensors are left out.
+- **Not used:** satellite raw data (a second reader could disturb the timing: needs the user's word), Wi-Fi and Bluetooth strengths (the app has no permission for them).
+- **Camera and microphone:** only the lowest bits are taken, too few for a picture or speech. The microphone is left out while music plays.
+- **Wiping:** the readings' buffers are wiped. The hex text that goes to the engine can't be (a Java string), but it's useless without the engine's own draw, which never leaves the engine.
 
 ## The first-run wizard (flow; screens by Claude Desktop)
 

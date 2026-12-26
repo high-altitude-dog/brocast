@@ -1186,21 +1186,36 @@ def warm_phase(p):
         p.result("warm-up BL-003", "SKIPPED: no job scheduled; set Settings > Time > Keep satellites warm (Allow all the time) by hand")
         return
     p.sleep(WARM_GAP_S, "gap between sessions")
+    p.sh("logcat -c -b main")                        # so only this forced run's BrocastWarm lines are read below
     out = p.sh(f"cmd jobscheduler run -f {PKG} {WARM_JOB_ID}")
     p.say(out.strip() or "warm-up job forced")
-    seen = []
+    lines = []
 
     def until(elapsed):
-        ops = p.sh(f"cmd appops get {PKG}")
-        active = any("LOCATION" in x and "running" in x for x in ops.splitlines())
-        if active:
-            seen.append(elapsed)
-        elif seen:
-            return True                              # it ran and has finished
+        # The app's own log is the proof (WarmJob.kt, tag BrocastWarm): "start: importance N[, skipped: why]", then
+        # "end: <secs>, TOW, best dB-Hz, fix after N s | no fix, M measurement events | measurements hidden (background)".
+        # appops alone missed it: in the background the GPS request is throttled and appops may never show it running.
+        lines[:] = [x.split("BrocastWarm", 1)[-1].lstrip(": ").strip() for x in p.sh("logcat -d -s BrocastWarm:I").splitlines()
+                    if "BrocastWarm" in x and ("start:" in x or "end:" in x)]
+        if any("end:" in x or "skipped" in x for x in lines):
+            return True
 
-    _, took = p.watch(WARM_JOB_S, "warm-up job", until, "the job has used GNSS and stopped")
-    p.result("warm-up BL-003", "job forced; " + ("app seen using location while it ran" if seen else
-             "no sign it used GNSS (check Satellites > last warm-up by hand)"), took)
+    _, took = p.watch(WARM_JOB_S, "warm-up job", until, "the app logs the job's end (logcat BrocastWarm)")
+    start = next((x for x in lines if x.startswith("start:")), None)
+    end = next((x for x in reversed(lines) if x.startswith("end:")), None)
+    if not start:
+        verdict = "NOT RUN: no BrocastWarm start line (old build, or the job did not start)"
+    elif "skipped" in start:
+        verdict = "SKIPPED by the app: " + start
+    elif not end:
+        verdict = f"started ({start}) but no end line within {WARM_JOB_S} s"
+    elif "fix after" in end or "measurement events" in end:
+        verdict = "USED GNSS: " + end
+    else:
+        verdict = "ran, GNSS gave nothing: " + end
+    if not start or "skipped" in start or not end:
+        early(p.name, "warm-up BL-003: " + verdict)
+    p.result("warm-up BL-003", "job forced; " + verdict, took)
     fix_phase(p, p.start_run("after-warm-up"), WARM_RUN_S)
 
 

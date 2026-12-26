@@ -206,6 +206,6 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 Notes:
 
 - The visualiser page is bundled from a sibling `../visualiser` checkout (next to this repository) if one is present. A debug build skips it when it is missing. A release build requires it.
-- Release builds are signed with the debug key unless `brocastReleaseStore`, `brocastReleaseAlias` and `brocastReleasePassword` are set in `~/.gradle/gradle.properties`.
+- A release build needs a key: set `brocastReleaseStore`, `brocastReleaseAlias` and `brocastReleasePassword` in `~/.gradle/gradle.properties`, or build with `-PunsignedRelease` and sign the APK yourself.
 - The build fetches one NDK C++ runtime file (about 1.8 MB) over the network.
 - The first build also downloads Gradle and the Android plugins, which takes a few minutes.

@@ -28,7 +28,7 @@
 | Command | Request | Reply | Notes |
 |---|---|---|---|
 | `hello` | `{ api: [1], host: { app, native: {...} } }` | `{ api: 1, engine: { version, wire, storage, native } }` | Within 5 s of boot, or the health gate fails. |
-| `makeSeed` | `{ sources: [{ name, bytes }] }` | `{ seed, report }` | First run only, before `start`. Mixes the host's entropy sources with the engine's own OS draw (`docs/keys.md`). The host stores the seed, encrypted with a Keystore key. `report` is `{ used: [{ name, bytes }], dropped: [{ name, why }] }`, for the wizard, never values. Each sensor is its own source (`docs/keys.md`). |
+| `makeSeed` | `{ sources: [{ name, bytes }] }` | `{ seed, report }` | **Built as command `mine` (15), op `new`** (`docs/keys.md`, "As built"). First run only, before `start`. Mixes the host's entropy sources with the engine's own OS draw (`docs/keys.md`). The host stores the seed, encrypted with a Keystore key. `report` is `{ used: [{ name, bytes }], dropped: [{ name, why }] }`, for the wizard, never values. Each sensor is its own source (`docs/keys.md`). |
 | `start` | `{ seed, nymShuffle, stationKey, dirs: { store, music }, profile, phone }` | `{ publicKey }` | `seed` is 32 bytes in hex. The host owns it and the engine never writes it to disk. `dirs.store` is per storage version (`store-v1/`). |
 | `setPhone` | `{ metered, charging, batteryPct, thermal, dataSaver, playing, privacy, screen }` | `{}` | Sent on every change. `privacy: true` is acknowledged only after uploads, announces and listener connections have stopped. |
 | `setProfile` | `{ name: light\|balanced\|generous\|auto, overrides }` | `{ effective }` | `overrides` uses the policy fields from design §6. |
@@ -45,6 +45,20 @@
 
 Reserved for later: `publishHeadsetResult` (design §7).
 
+**Storage (BL-195, 26 Dec, `pears/engine/space.js`).** `start` and `prefs` take `storageLimitBytes`: how much of this station's library the phone may hold (default 8 GB). Below 500 MB free nothing more is kept, whatever the limit; the block being played is still fetched and then dropped. Nothing already on the phone is deleted.
+
+**Sources (BL-045, 26 Dec, `pears/engine/cost.js`, `docs/source-cost.md`).** `start` takes `metered`: whether this phone is on mobile data (or anything Android calls metered). The hello tells neighbours, so they ask it last. In Privacy mode it isn't told.
+
+**Blossom (h73 §9, built 11 Dec, `pears/engine/blossom-fetch.js`).** `start` takes `blossom` (Use Blossom servers, default true) and `blossomLeftBytes` (metered allowance left, null = no cap); `prefs` takes the same two live, plus `due: [{ id, inS }]` (the set at the ear and the next two: seconds until each set's first second is heard, negative while it plays; PearsEngine sends it every 5 s). Privacy mode (`count: false`) turns Blossom off in the engine; the host refuses the requests too.
+
+**Engine to host requests (bare-rpc requests with an id, answered by the host):**
+
+| Command | Request | Reply | Notes |
+|---|---|---|---|
+| `http` (200) | `{ url, method: GET\|HEAD, timeoutMs, maxBytes }` | u32 LE header length, header JSON `{ status, headers: { content-length?, x-reason? } }`, then the body | Blossom's HTTPS, through the app's own client (the worklet has none). https only, no auth, no cookies, User-Agent `Brocast`. Error codes: `OFF` (Privacy mode or Use Blossom servers off), `NOT_HTTPS`, `BAD_METHOD`, `TOO_BIG`, `HTTP_FAILED`. The engine checks every byte: SHA-256 against the signed catalog, then Hypercore against the station's signature. |
+
+`catalog` event: adds `blossom: { free, licence, attribution, servers: [domain], offered }` for the station page. Status snapshot: adds `blossom: { enabled, why, station, bytes, blocks, fetches, active: { host, id, k, since, forMs } | null, last: { host, id, k, bytes, ms, at } | null, lastError }`; Blossom bytes are added to `ledger.today.downBytes`. In `<id>.src` (engine/sources.js) a Blossom source has key `blossom:<domain>`, `route: "blossom"` and `blossom: "<domain>"`, no nym or country.
+
 ## 5. Events (engine to host)
 
 | Event | Payload | When |
@@ -52,7 +66,12 @@ Reserved for later: `publishHeadsetResult` (design §7).
 | `status` | the snapshot in §6 | At the subscribed rate, and at once on any state change |
 | `arrivals` | `[{ g, bytes, peer, from: station\|listener, via, ms }]` | Batched at most 4 times a second, only while subscribed. Feeds the Buffer tiles in flight. |
 | `built` | `{ setId, path, blake2b }` | A set has been verified and moved into `music/` |
-| `warning` | `{ code, text }` | Recoverable, for example `MISMATCH` (a built file failed its hash and is being rebuilt) |
+| `warning` | `{ code, text }` | Recoverable, for example `MISMATCH` (a set isn't what the station's list says: left out, and after two failures not fetched again until the list gives it another hash; its state is `failed`), `EDITION` (the newest set list can't be used; the newest good one of the last 10 is), `BUILD` (writing a set's file failed) |
+| `successor` (110) | `{ from, to, nym, foretold }` | The station's next key has taken over, checked (`docs/station-keys.md`). `foretold`: this phone had known it for over 10 min when it did; if not, don't say that it's the real one. Status `station.next`: the station has named one. Repeated about every 10 min until the host starts the engine with `to`. |
+| `stations` (111) | `{ looking, total, stations: [{ key, nym, name, line, tags, color, cc, onAir, backAt, told }] }` | The list of stations (BL-026, `docs/station-directory.md`): sent whenever it changes, only after `find` (command 14) `{ on: true }`, for 10 min at most. `stations` holds the first 100. `find` also works before `start`, with `dirs.store` (and `clockOffsetMs`): then the engine does nothing else. `{ on: false }` when the screen closes. |
+| `mine` (112) | the station's status | The listener's own station (BL-025, `docs/phone-station.md`): whenever something changes, once command `mine` (15) or `start`'s `mine: { secret }` has opened it. |
+| status `station`, `listeners`, `countries` (BL-029) | `station.beatFrom`, `station.off`; `listeners.heardOf`; `countries.heard` | Who passed the newest heartbeat on (`station` or `listener`); whether the station said it was stopping; listeners heard of in the last 40 min and not connected; their countries, only while Show my country is on. |
+| `release` (113) | `code, n, expired, newest, withdrawn, off` | What the signed release list says to version `code`, `start`'s `appCode` (BL-201, `docs/release-list.md`): at the start if there's a list, and when a newer one comes. |
 | `fatal` | `{ code, text }` | The engine can't go on. The host counts it against the health gate and may roll back. |
 
 ## 6. Status snapshot
@@ -65,19 +84,24 @@ Reserved for later: `publishHeadsetResult` (design §7).
   profile: { chosen, effective, reason },              // reason e.g. "battery 18%", shown as MESH · LIGHT · battery 18%
   network: { kind: wifi|metered|none, lan: bool },
   sharing: { state: sharing|waiting|paused|off|privacy, why },   // why: not on Wi-Fi | not charging | playing | battery low | mobile cap reached
-  station: { record: cache|dht|'peer <key8>', seq, connected, resolves },   // where the signed pointer record came from (engine/pointer.js); playback never waits on connected
+  station: { record: cache|dht|'peer <key8>', seq, connected, resolves,   // where the signed pointer record came from (engine/pointer.js); playback never waits on connected
+             live, beatAgoS, backAt },   // live: by the station's own heartbeat, whoever passed it on (null: its record has none). beatAgoS: since the newest beat was due. backAt (Unix s): a planned stop
   swarm: {
     connected, relayed, foundNotConnected, shard, shards,
+    from: { local, hairpin, listener, station, crowded, slow, relayed, billed, metered },   // built (BL-045): bytes of music and visuals since the start by kind of source, cheapest first (docs/source-cost.md)
+    exchange: { known, tried, dials, linked, dropped },   // built (BL-041): listeners heard of from others, those connected to before, dials to them and how many opened, connections ended for want of room
     stations: [{ key, via, rttMs, toYouBps }],
-    peers: [{ key, nym, role: listener|seeder|station-seed, cost: 0|1|2|3, via: lan|direct|holepunched|relayed, rttMs, toYouBps, fromYouBps, engine, wire, sinceSec }]  // busiest 16
+    peers: [{ key, nym, role: listener|seeder|station-seed, link: one of the kinds in `from`, via: lan|direct|holepunched|relayed, rttMs, toYouBps, fromYouBps, engine, wire, sinceSec }]  // busiest 16
   },
-  buffer: {
+  buffer: { aheadSec, setId },     // built (BL-044): music here from the playhead on without a gap, and the set the first missing block is in (null: all here). null before the running order is known
+  space: { state: ok|full|limit, freeBytes, floorBytes, needBytes, limitBytes, heldBack },   // full: under the 500 MB floor; limit: heldBack sets don't fit the station's limit
+  buffer (the rest, not built): {
     playheadG, aheadSec, holes: [[g, n]], fillX,       // fillX: arrival rate as a multiple of real time, null when steady
     state: filling|full|thin|missing|offline,
     watermarks: { lowSec, highSec }, burst: { active, sinceSec },
     radio: { awakeSec, asleepSec, windowSec }         // over the last 15 min
   },
-  library: { edition, sets: [{ id, state: building|built|missing, pct, kept }] },
+  library: { edition, sets: [{ id, state: building|built|held-back|failed|missing, pct, kept }] },   // held-back: doesn't fit storageLimitBytes
   ledger: {                                           // per network, since local midnight and this calendar month
     today: { wifi: { downBytes, upBytes }, metered: { downBytes, upBytes } },
     month: { wifi: {...}, metered: {...} },
@@ -112,3 +136,42 @@ Failing any step rolls back to the last good engine, and that version is blocked
 ## 9. Privacy and secrets
 
 The seed crosses the IPC once, in `start`, and is never logged or echoed. `status` never contains network addresses: peers are listed by key, and `via` says only how they're connected. Under `privacy`, the engine reports `sharing.state: privacy` and no listener peers.
+
+## 10. Visualiser display bridge (BL-179, hand-off 89 §2)
+
+App to page, not engine IPC. The app calls `typeof window.setDisplay==='function'&&window.setDisplay({...})` (harmless if the page lacks it) with:
+
+`{dpr, wPx, hPx, xdpi, ydpi, rotation, refresh, refreshMax, refreshModes[], wideColor, hdr, hdrTypes[], lowRam, batterySaver, thermal, thermalHeadroom?}`
+
+- `wPx`/`hPx`: physical display size (current mode). `refresh`: current Hz. `refreshMax`: highest Hz at the current resolution. `refreshModes`: all distinct supported Hz, ascending.
+- `wideColor`: `Display.isWideColorGamut`. `hdr`/`hdrTypes`: `Display.HdrCapabilities` (reported only). `lowRam`: `ActivityManager.isLowRamDevice`. `batterySaver`: `PowerManager.isPowerSaveMode`.
+- `thermal`: `PowerManager.currentThermalStatus` (0 none, 1 light, 2 moderate, 3 severe, 4 critical, 5 emergency, 6 shutdown). `thermalHeadroom` (10 s forecast, 1.0 = throttling) only when the device reports it.
+- Sent when the page has loaded (each page load), then on a thermal status change, battery saver change, or display change (rotation, mode, refresh), coalesced over 150 ms.
+- Refresh: while the visualiser screen is started, the window's `preferredDisplayModeId` is the highest-refresh mode at the current resolution; restored on leaving and on backgrounding (re-set on return). Code: `ui/VisualiserDisplay.kt`.
+
+### Visualiser shell bridge (BL-165, hand-off 88)
+
+The app side of the immersive visualiser: `ui/VisualiserShell.kt` and `ui/VisualiserScreen.kt`. The WebView fills the whole window in both orientations, with no padding, under the cutout and the bars. The system bars are hidden on entry (a swipe from an edge shows them for a moment) and always shown again on leaving.
+
+**App to page** (each call is guarded, so a page that lacks the function is unaffected):
+
+| Call | Fields | When |
+|---|---|---|
+| `setSafeArea(t, r, b, l)` | Four numbers in CSS px (may be fractional): top, right, bottom, left. The display cutout on each side and the bottom system-gesture zone; with the phone's bars on, also the status and navigation bars. Bars swiped in for a moment don't count. | Each page load (after `Brocast.ready()`), then on every change (rotation, fold, window resize, `showBars`). Always set all four; values can be 0. |
+| `setAutoHide(on)` | Boolean. `false` while TalkBack (touch exploration) or Switch Access is on: keep the controls shown. | Each page load, then on every change. |
+
+**Page to app** (`window.Brocast`, absent in a browser):
+
+| Call | Fields | Effect |
+|---|---|---|
+| `chrome(visible)` | Boolean | Shows or hides the native back button, and the Live Seam pull-down handle, in step with the page's controls (400 ms fade; instant when the phone's animations are off). Call it on every show and hide. They start shown on each page load, and stay shown with no picture or with TalkBack or Switch Access on, whatever the page says. |
+| `showBars(on)` | Boolean | Settings > Display > "Show the phone's bars", off by default. `true` shows the status and navigation bars and adds them to the safe area. Call it on load and on change; the app remembers the last value. |
+| `fullscreen(on)` | Boolean | Superseded by `showBars`; ignored. |
+
+**Goosebumps** (hand-off 94; `ui/Goosebumps.kt`, `ui/Moments.kt`; Test features only). The circle is the app's own, drawn over the page, so the page needs nothing. Once a page has loaded, the app puts a small script in it (`GOOSE_PROBE`) that reads the saved settings (`brocast.vis.settings`), the scene's name (`#look`), hand moves on `#c` and whether `#setPanel` is up, and adds the switch and "Your moments" to the panel's Display group. If any of those is renamed, change the script too. Three more page-to-app calls exist: `sheet(open)` hides the circle while a sheet is up, `goosebumps(on)` is the switch, and `moments()` opens Your moments. With Auto (BL-204), the page should have `window.momentState()` returning `{ scene, auto, cfg }`; whatever it returns wins over what the script reads. Your moments draws with the page's own `renderAt(t, { cfg, fx, noflash, reduced })`, `setFlowtime(s)` and `window.ready`, with `&pause=1&hud=0`, on the origin `moments.appassets.androidplatform.net`, so its saved settings are separate.
+
+- **The native back button** is 44 CSS px, 8 px in from the safe area's top left, so it covers `left+8 … left+52` by `top+8 … top+52`. The page draws no back button of its own and keeps its header clear of that square. The seam handle is a 56 px strip along the top of the safe area.
+- **The page's part:** the 3 s auto-hide, tap, key and swipe handling, camera fit, warning pills, Reduce motion for its own controls. Key and D-pad presses reach the page (the WebView takes focus).
+- **Screen on:** the app keeps the screen on while a set is on air at the ear, and clears it 2 minutes after that stops (between sets, waiting for flowtime). The page does nothing.
+- **Not provided:** the app sends no warning data yet (ms out, clock lost, set ending, downloads stalled).
+

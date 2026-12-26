@@ -1,5 +1,7 @@
 # station.js hooks for Blossom (for main)
 
+**Done 11 Dec (BL-042):** §1 is in `tools/station.js` as written. §2: commands are JSON lines on stdin with `--blossom-stdin` (opt-in, because reading stdin stops a background job of a terminal), answered `BLOSSOM-STATUS {json}`, and a page on 127.0.0.1 with `--blossom-admin PORT` (`tools/station-blossom-admin.js`, same guards as the upload page: Host localhost, `X-Brocast: 1` on changes; reach it by SSH tunnel). The page edits the `--blossom` file and reloads it. New config field `publish`: the per-set box (set ids), default none; unticked sets are never pushed nor offered. **Artist photos never go to Blossom** (user, 11 Dec): `photos` is fixed off and a config file's value is ignored; the photo code stays only to Check/Remove photos a state file from before lists. The upload page (`server/brocast_admin.py`) links to this page: nav Blossom ↗ → `http://127.0.0.1:<port>/`, port from `--blossom-admin-port` (default 8771); the operator tunnels that port to the station's host as well.
+
 29 Nov 2026, blossom-spike. Module: `port/pears/tools/station-blossom.js` → `pears/tools/`; config shape: `station-blossom.example.json` (its `_notes`). Engine files it imports: `../engine/{nostr,blobs,blossom}.js`. Only `node --check` was run.
 
 ## 1. Lines to add to `tools/station.js`

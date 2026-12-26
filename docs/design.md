@@ -224,7 +224,16 @@ Its error grows with how much the crystal's rate changes after GPS is lost, main
 
 The holdover clock's error bound grows at 5 ppm, or 5,000 ns a second, as a starting value until phones measure real drift. The first version assumed 20 ns a second, which would have delayed NTP's takeover by days to months and badly understated the error.
 
-### Choosing a time source
+**Measured since** (`docs/clock-drift.md`, 26 Dec): the Pixel's rate moves between −3.5 and −8.9 ppm, and no replayed hold broke 5 ppm. The internet-time line's bound grew far too slowly, so it now grows at 5 ppm too (BL-210).
+
+### Hold audit (26 Dec, measurement only)
+
+Pressing Play waits when there is no recent GPS or NTP time, so the holdover clock needs to stay accurate for longer, including across phone restarts. The hold audit (`HoldAudit.kt`, test bench > Hold audit) measures why it drifts. It changes nothing in flowtime or playback.
+
+- **Event log.** An append-only CSV in the app's external files (`holdaudit/holdaudit.csv`, rotated at 1 MB to `holdaudit.1.csv`, adb-pullable), started with the process, so it survives app restarts and reboots. Each row has wall ms, boot ns and BOOT_COUNT. It logs process start, foreground and background, reboots (BOOT_COUNT change, with the off gap by wall clock), shutdown, wall-clock steps (TIME_SET and a 5 s check of wall minus boot), the time zone, screen, power, battery temperature (on 1 °C changes), doze, deep-sleep spans, airplane mode and the network, source and mode switches, fit save, restore and drop, suspect, veto and few-sat fits, and GPS start, stop and stamp steps.
+- **Reference check.** When GPS publishes a best fit (Gold, leap second from the chip, no stamp step this session, no veto, at least 10 samples, error bound at most 2 ms), once per GPS session and then at most every 10 minutes, the app compares each predictor with it before it replaces the old fit: the fit in use, HoldStore's saved fit, NTP, the wall clock plus the correction saved at the last check (and its rate, from two checks), and the raw wall clock. Each shows its error, its own claimed bound and its age.
+- **What it is for.** Seeing which events come before a hold that left its bound, and whether a wall-clock correction kept across a reboot predicts UTC well enough to be a restart holdover source.
+
 
 **Flowtime** is the app's very best attempt to match the UK's national time, UTC(NPL), kept by NPL's atomic clocks: the time from whichever source currently has the smallest error estimate, carried on the phone's boot clock. It is the only time the audio engine ever reads. Every source carries an estimate of its own error, and flowtime always follows the one with the smallest. NTP is never averaged with GPS: over mobile data it is off by milliseconds to tens of milliseconds, against under 1 ms for a Gold phone.
 
