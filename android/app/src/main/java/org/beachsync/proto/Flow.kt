@@ -52,12 +52,18 @@ object FlowTime {
     @Volatile var peer: ClockFit? = null
     /** The derived nym of the peer whose answer is best in [peer], for the screens. */
     @Volatile var peerNym: String? = null
+    /** How many neighbours were heard when that one was chosen (PeerVote); 1 means nothing checked it. */
+    @Volatile var peerOf = 0
     @Volatile var policy = Policy.AUTO
     @Volatile var chosen: Source? = null
         private set
     @Volatile var switches = 0
         private set
-    private var challengerSince = 0L
+    /** Boot ns since when the source not in charge has been 20% better ([reselect]), 0 when it isn't. It takes over after 10 s of that. */
+    @Volatile var challengerSince = 0L
+        private set
+    /** The GPS or NTP source about to take over, or null. For the screens: nothing here decides anything. */
+    val challenger: Source? get() = if (challengerSince == 0L) null else when (chosen) { Source.GPS -> Source.NTP; Source.NTP -> Source.GPS; else -> null }
 
     // ---- Liveness (display and diagnosis only: the fit flowtime uses is the same either way, so timing doesn't change) ----
     /** Boot ns of GPS's last usable report this process, 0 if none. Written by GpsTime. */
@@ -119,7 +125,7 @@ object FlowTime {
     fun hasOwnFit(): Boolean = policy != Policy.PEER_ONLY && (gps != null || ntp != null)
 
     fun reset(p: Policy) {
-        gps = null; ntp = null; gpsRestored = null; gpsFewSat = null; ntpRate = null; peer = null; peerNym = null; peerGoodBoot = 0L; policy = p; chosen = null; switches = 0; challengerSince = 0; gpsVetoed = false
+        gps = null; ntp = null; gpsRestored = null; gpsFewSat = null; ntpRate = null; peer = null; peerNym = null; peerOf = 0; peerGoodBoot = 0L; policy = p; chosen = null; switches = 0; challengerSince = 0; gpsVetoed = false
     }
 
     /** The fit flowtime is using right now, or null before any source is ready. The audio thread calls this. */
@@ -540,7 +546,7 @@ class NtpFitter(private val keepNs: Long = 900_000_000_000L) {
                 lastLine = line
                 return ClockFit(
                     ref.boot, ref.off + line.at(0.0).roundToLong(), line.slope / 1e9,
-                    best + 2 * line.se(0.0), (2 * line.slopeSe() + 20.0) / 1e9,
+                    best + 2 * line.se(0.0), (2 * line.slopeSe() + HOLD_NS_PER_S) / 1e9,
                 )
             }
         }
@@ -548,7 +554,11 @@ class NtpFitter(private val keepNs: Long = 900_000_000_000L) {
         return ClockFit(b.boot, b.off, 0.0, b.bound, UNKNOWN_DRIFT)
     }
 
-    companion object { const val UNKNOWN_DRIFT = 50e-6 }
+    companion object {
+        const val UNKNOWN_DRIFT = 50e-6
+        /** How far the clock's rate may move after the last round: 5 ppm, as for GPS ([GpsFitter]). It was 0.02 ppm, and 23% of holds of 2 to 12 h broke it (docs/clock-drift.md; user, 26 Dec). */
+        const val HOLD_NS_PER_S = 5_000.0
+    }
 }
 
 /**

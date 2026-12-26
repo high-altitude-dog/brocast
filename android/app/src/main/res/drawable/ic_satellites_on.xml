@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Use satellites, on (hand-off 03): the drawing on design/screens/notification-shade. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M12,7.76 L16.24,12 L12,16.24 L7.76,12 Z M4,4 L8,8 M16,16 L20,20 M3,9 L6,6 M15,21 L18,18 M17,3 A4,4 0 0 1 21,7 M17,6 A1.5,1.5 0 0 1 18,7" android:strokeWidth="1.7" android:strokeColor="#FFFFFFFF"/>
+</vector>

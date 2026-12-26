@@ -31,6 +31,11 @@ class NtpClient(private val log: CsvLog?) : Thread("ntp") {
     @Volatile var lastRoundBootMs = 0L
     @Volatile var lastUsed = 0
     @Volatile private var roundNowFlag = false
+    /** The round being asked, or null between rounds; and when the next one is due (boot ms, far off in only-when-needed). For the screens. */
+    @Volatile var live: RoundLive? = null
+        private set
+    @Volatile var nextRoundMs = 0L
+        private set
     /** The last few rounds, newest last: (wall ms, servers used, of how many asked, ± ms). */
     val rounds: List<List<Double>> get() = synchronized(roundList) { roundList.toList() }
     private val roundList = ArrayList<List<Double>>()
@@ -52,7 +57,8 @@ class NtpClient(private val log: CsvLog?) : Thread("ntp") {
     private val fitter = NtpFitter(FIT_KEEP_NS)
     private val rnd = SecureRandom()
     private val history = HashMap<String, ArrayDeque<Answer>>()
-    private val lastAsked = HashMap<String, Long>()
+    // Shared by every NtpClient (IdleClock and Session run one each), so per-host limits (BL-116: NIST/NICT 256 s, 4 s gap) hold app-wide.
+    private val lastAsked get() = sharedLastAsked
 
     class Answer(val host: String, val mid: Long, val off: Long, val rtt: Long, val bound: Double, val stratum: Int, val refId: String)
 
@@ -60,7 +66,7 @@ class NtpClient(private val log: CsvLog?) : Thread("ntp") {
         var round = 0
         var fails = 0
         while (running) {
-            val ok = try { doRound() } catch (e: Exception) { lastError = e.message ?: e.javaClass.simpleName; false }
+            val ok = try { doRound() } catch (e: Exception) { lastError = e.message ?: e.javaClass.simpleName; false } finally { live = null }
             if (ok) { lastError = null; fails = 0; round++ } else fails++
             FlowTime.ntpFails = fails
             FlowTime.ntpStaleAfterNs = FlowTime.ntpStaleAfter(NtpSettings.intervalMin)
@@ -71,6 +77,7 @@ class NtpClient(private val log: CsvLog?) : Thread("ntp") {
                 else -> NtpSettings.intervalMin * 60_000L
             }
             val until = SystemClock.elapsedRealtime() + gap
+            nextRoundMs = until
             var skew = System.currentTimeMillis() - SystemClock.elapsedRealtime()
             roundNowFlag = false
             var netWas = FlowTime.netUp
@@ -99,17 +106,20 @@ class NtpClient(private val log: CsvLog?) : Thread("ntp") {
     }
 
     private fun doRound(): Boolean {
-        val servers = pick()
         val startMs = SystemClock.elapsedRealtime()
+        // BL-116: NIST and NICT hosts asked less than 256 s ago sit this round out (burst rounds are 45 s apart); others fill the slot.
+        val servers = pick().filter { h -> mayAsk(h, synchronized(lastAsked) { lastAsked[h] }, startMs) }
         val found = java.util.Collections.synchronizedList(ArrayList<Answer>())
         val probes = java.util.concurrent.ConcurrentHashMap<String, HostProbe>()
+        val answered = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        live = RoundLive(servers, answered)   // for the screens' count only
         val threads = servers.mapIndexed { i, h ->
             Thread({
                 try { sleep(i * SPACING_MS) } catch (_: InterruptedException) { return@Thread }
                 val since = SystemClock.elapsedRealtime() - (synchronized(lastAsked) { lastAsked[h] } ?: -MIN_GAP_MS)
                 if (since < MIN_GAP_MS) { try { sleep(MIN_GAP_MS - since) } catch (_: InterruptedException) { return@Thread } }
                 synchronized(lastAsked) { lastAsked[h] = SystemClock.elapsedRealtime() }
-                try { found.add(query(h).also { probes[h] = HostProbe(h, true, it.stratum, it.rtt) }) } catch (e: Exception) {
+                try { found.add(query(h).also { probes[h] = HostProbe(h, true, it.stratum, it.rtt); answered.add(h) }) } catch (e: Exception) {
                     probes[h] = if (e is NotStratum1) HostProbe(h, true, e.stratum, e.rtt) else HostProbe(h, false, 0, -1)
                     if (NtpSettings.verbose) Log.i(TAG, "$h no answer: ${e.message ?: e.javaClass.simpleName}")
                     if (found.isEmpty() && i == servers.size - 1) lastError = "$h: ${e.message ?: e.javaClass.simpleName}"
@@ -125,7 +135,7 @@ class NtpClient(private val log: CsvLog?) : Thread("ntp") {
         if (NtpSettings.verbose) Log.i(TAG, "round ${roundMs} ms, asked ${servers.size} (all), answered ${fresh.size}: ${probesLog(probeList, NtpSettings.MAX_RTT_MS)}")
         // No server answered this round (offline): it failed. Before 2 Dec the clock filter below re-used answers up to 20 min old, so an
         // offline round still "succeeded" and NTP stayed in charge, live, with nothing new.
-        if (fresh.isEmpty()) { if (lastError == null) lastError = "no answers this round"; return false }
+        if (fresh.isEmpty()) { if (lastError == null) lastError = "no answers this round"; publish("none", 0, 0, askedOutcomes(servers, emptyMap(), emptyMap(), emptyMap(), emptyMap(), emptySet())); return false }
         for (a in fresh) {
             val d = history.getOrPut(a.host) { ArrayDeque() }
             d.addLast(a); while (d.size > FILTER) d.removeFirst()
@@ -142,7 +152,10 @@ class NtpClient(private val log: CsvLog?) : Thread("ntp") {
         if (filtered.isEmpty()) { if (lastError == null) lastError = "no stratum 1 answers"; return false }
         // RTT cap (5 Dec), before the intersection and IQR: long round trips carried the large errors.
         val cap = capByRtt(filtered, NtpSettings.MAX_RTT_MS * 1_000_000L) { it.rtt }
-        val best = cap.kept
+        // BL-133: one answer per site (operator + city) into the intersection and IQR; same-site extras only stand in for a silent first.
+        val sites = onePerSite(cap.kept, siteKeys(NtpServers.hosts), { it.host }) { it.rtt }
+        val best = sites.kept
+        if (sites.dropped.isNotEmpty() && NtpSettings.verbose) Log.i(TAG, "same site, not counted: " + sites.dropped.joinToString(", ") { "${it.host} ${fmt(it.rtt / 1e6)} ms" })
         if (cap.ignored.isNotEmpty()) Log.i(TAG, "rtt cap ${NtpSettings.MAX_RTT_MS} ms dropped ${cap.ignored.size} of ${filtered.size}: " +
             cap.ignored.sortedBy { it.rtt }.joinToString(", ") { "${it.host} ${fmt(it.rtt / 1e6)} ms (RTT ${Math.round(it.rtt / 1e6)} ms > ${NtpSettings.MAX_RTT_MS} cap)" })
         if (cap.fellBack) Log.w(TAG, "every answer over the ${NtpSettings.MAX_RTT_MS} ms rtt cap: using the lowest, ${best[0].host} at ${fmt(best[0].rtt / 1e6)} ms")
@@ -176,13 +189,17 @@ class NtpClient(private val log: CsvLog?) : Thread("ntp") {
         lastSnapshot = NtpRoundSnapshot(samples, System.currentTimeMillis(), mid, res.method, servers.size, fresh.size, rows,
             o != null, o?.let { rel(it.lo) } ?: Double.NaN, o?.let { rel(it.hi) } ?: Double.NaN, res.agreeing,
             res.fences?.let { rel(it.first) } ?: Double.NaN, res.fences?.let { rel(it.second) } ?: Double.NaN,
-            res.used, res.of, off, bound)
+            res.used, res.of, off, bound,
+            // For the screens only, after the round is decided: nothing here feeds the clock.
+            askedOutcomes(servers, best.indices.associate { best[it].host to (res.fate[it] to best[it].rtt) }, sites.dropped.associate { it.host to it.rtt }, cap.ignored.associate { it.host to it.rtt },
+                probeList.filter { it.answered && it.stratum != 1 }.associate { it.host to it.rttNs }, fresh.mapTo(HashSet()) { it.host }))
+        publish(res.method, res.used, res.of, lastSnapshot!!.hosts)
         lastRoundWallMs = System.currentTimeMillis(); lastRoundBootMs = SystemClock.elapsedRealtime(); lastUsed = res.used
         FlowTime.ntpGoodBoot = SystemClock.elapsedRealtimeNanos(); FlowTime.ntpFails = 0
         synchronized(roundList) { roundList.add(listOf(lastRoundWallMs.toDouble(), res.used.toDouble(), res.of.toDouble(), bound / 1e6)); while (roundList.size > 6) roundList.removeAt(0) }
         log?.row(mid, off, nearest.rtt, bound.roundToLong(), nearest.stratum, nearest.refId, "${nearest.host} (${res.used} of ${res.of}, ${res.method})", minusGpsUs,
             roundMs, 0, servers.size, fresh.size, res.of, probesCsv(probeList))
-        if (NtpSettings.verbose) NtpVsGps.round(samples, fresh) { a -> best.indexOfFirst { it === a }.let { i -> if (i >= 0) res.fate[i].toString() else if (cap.ignored.any { it === a }) "rtt_over_cap" else "filtered" } }
+        if (NtpSettings.verbose) NtpVsGps.round(samples, fresh) { a -> best.indexOfFirst { it === a }.let { i -> if (i >= 0) res.fate[i].toString() else if (cap.ignored.any { it === a }) "rtt_over_cap" else if (sites.dropped.any { it === a }) "same_site" else "filtered" } }
         if (NtpSettings.verbose) {
             best.forEachIndexed { i, a ->
                 Log.i(TAG, "${a.host} S${a.stratum} ${a.refId} rtt=${fmt(a.rtt / 1e6)}ms off=${fmt(a.off / 1e6 - base / 1e6)}ms(rel) bound=${fmt(a.bound / 1e6)}ms ${res.fate[i]}")
@@ -190,6 +207,14 @@ class NtpClient(private val log: CsvLog?) : Thread("ntp") {
             Log.i(TAG, "round ${res.method} overlap ${res.agreeing} of ${res.of}, ${res.used} kept after IQR, bound=${fmt(bound / 1e6)}ms nearest=${nearest.host} fresh=${fresh.size} asked=${servers.size}")
         }
         return true
+    }
+
+    /** The round for the Internet time tile (hand-off 93). Servers that sat it out keep what they had. */
+    private fun publish(method: String, used: Int, of: Int, hosts: List<NtpAsked>) = synchronized(boardLock) {
+        val now = SystemClock.elapsedRealtime(); val b = board
+        val resting = NtpServers.pool().filterTo(HashSet()) { minAskIntervalMs(it) > MIN_GAP_MS }
+        val all = carryOver(b?.hosts ?: emptyList(), hosts, resting).map { if (method == "none") NtpAsked(it.host, NtpOutcome.SILENT, -1, false) else it }
+        board = RoundBoard((b?.seq ?: 0) + 1, now, method, used, of, all, all.drop(hosts.size).mapTo(HashSet()) { it.host })
     }
 
     private fun fmt(v: Double) = String.format(java.util.Locale.US, "%.1f", v)
@@ -218,6 +243,10 @@ class NtpClient(private val log: CsvLog?) : Thread("ntp") {
 
     companion object {
         const val TAG = "BrocastNTP"
+        /** The last round, good or not, from whichever client made it. For the screens. */
+        @Volatile var board: RoundBoard? = null
+            private set
+        private val boardLock = Any()
         private const val SPACING_MS = 150L
         private const val MIN_GAP_MS = 4_000L
         private const val FILTER = 4
@@ -246,8 +275,9 @@ fun checkHost(host: String, timeoutMs: Int = 3000): HostProbe {
                 val b1 = SystemClock.elapsedRealtimeNanos()
                 s.send(DatagramPacket(req, 48, addr, 123))
                 s.receive(DatagramPacket(resp, 48))
-                val r = parseNtp(resp, nonce, b1, SystemClock.elapsedRealtimeNanos())
-                return HostProbe(host, true, r.stratum, r.rtt)
+                val b4 = SystemClock.elapsedRealtimeNanos()
+                val r = parseNtp(resp, nonce, b1, b4)
+                return HostProbe(host, true, r.stratum, r.rtt, offNs = r.off, boundNs = r.bound, midNs = b1 + (b4 - b1) / 2)
             }
         } catch (_: Exception) { }
     }
@@ -299,6 +329,9 @@ object NtpSurvey {
      */
     @Synchronized fun ranking(pool: Set<String>): List<String> = rankBook(book.filterKeys { it in pool }, System.currentTimeMillis(),
         site = siteKeys(NtpServers.hosts), seed = if (NtpServers.mode == NtpMode.AUTO) seed else 0L)
+
+    /** Every host's latest good round trip in ns, a day old at most, for Pick 12 for me (hand-off 93 §4). */
+    @Synchronized fun times(): Map<String, Long> { val now = System.currentTimeMillis(); return book.filterValues { it.rttNs >= 0 && now - it.atMs in 0 until RESULT_TTL_MS }.mapValues { it.value.rttNs } }
 
     /** Re-roll seed (0 = nearest sites by RTT). Kept in prefs so the drawn set survives a restart. */
     private var seed = 0L
@@ -438,3 +471,6 @@ private fun u32(p: ByteArray, i: Int): Long =
 /** NTP timestamp (seconds since 1900 plus a 32-bit fraction) to Unix-epoch ns. Good until 2036. */
 private fun ntpNs(p: ByteArray, i: Int): Long =
     (u32(p, i) - 2_208_988_800L) * 1_000_000_000L + ((u32(p, i + 4) * 1_000_000_000L) ushr 32)
+
+/** App-wide last-ask times per host (boot-clock ms), shared by all NtpClient instances. */
+private val sharedLastAsked = HashMap<String, Long>()

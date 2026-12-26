@@ -23,6 +23,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.key
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,10 +52,17 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -78,7 +89,6 @@ import org.beachsync.proto.LibraryStore
 import org.beachsync.proto.MeshView
 import org.beachsync.proto.Sat
 import org.beachsync.proto.Session
-import org.beachsync.proto.aheadSeconds
 import org.beachsync.proto.editionAt
 import org.beachsync.proto.fmtDuration
 import org.beachsync.proto.playingAt
@@ -116,7 +126,7 @@ fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNu
     val silentS = lib?.let { silentForSeconds(it.editions, it.dMs, utcNow) } ?: 0L
     val playing = lib?.let { shownAt(it.editions, it.dMs, utcNow) }
     val dueMissing = playing != null && !lib.file(playing.first.id).exists()
-    val ahead = lib?.let { l -> editionAt(l.editions, utcNow - l.dMs * 1_000_000L)?.let { ed -> playing?.let { aheadSeconds(ed, it.first, it.second) { item -> l.file(item.id).exists() } } } }
+    val ahead = lib?.let { l -> editionAt(l.editions, utcNow - l.dMs * 1_000_000L)?.let { ed -> playing?.let { musicAhead(l, ed, it.first, it.second) } } }
     val everythingHere = lib != null && playing != null && !dueMissing && ahead == null
     val chUi = rememberChannelUi()
     val seam = rememberSeam(lib, s != null)
@@ -131,70 +141,163 @@ fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNu
     // The sync error as the old Sync card's headline gave it: this run's, or what playing now would give.
     val fit = FlowTime.fit()
     val hearNs = s?.syncErrorNs(boot, lagUncNs) ?: fit?.errAt(boot)?.let { sqrt(it * it + lagUncNs * lagUncNs) } ?: Double.NaN
-    Box(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.fillMaxSize().background(Ink.bg).safeDrawingPadding().verticalScroll(scroll)
-                .padding(top = 8.dp, start = 14.dp, end = 14.dp, bottom = Tokens.Space.screenPaddingBottom.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            // 1. Top bar, unchanged.
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // No Archive box here: it opened nothing; Kept is reached from the Kept chip and Settings › Archive.
-                    for (icon in listOf(HeaderIcon.SETTINGS, HeaderIcon.TIME, HeaderIcon.CALIBRATION))
-                        IconBox(icon, when (icon) { HeaderIcon.SETTINGS -> openSettings; HeaderIcon.TIME -> openSignals; HeaderIcon.CALIBRATION -> openCalibration; else -> null }, station = icon == HeaderIcon.TIME || icon == HeaderIcon.CALIBRATION)
-                    ShareIconButton { shareOpen = true }
-                }
-                Spacer(Modifier.weight(1f))
-                FindButton(openFind)
-            }
-            // 2. Station line.
-            StationLineV2(mesh, openSwarm, openBench)
-            // Notices that come and go, as on the previous Home.
-            mesh?.moments?.takeIf { !it.firstMusicDone }?.let { FirstListenCard(it, openSwarm) }
-            Regex("Taking back your music: (\\d+) of (\\d+) files").find(lib?.status.orEmpty())?.let { TakingBackCard(it.groupValues[1].toInt(), it.groupValues[2].toInt()) }
-            if (state.musicNotice) MusicNoticeCard({ actions.dismissMusicNotice(); state.musicChoiceOpen = true }, actions::dismissMusicNotice)
-            if (state.headphonesNameOffer && out.icon.bluetooth && !out.named) HeadphonesNameCard(actions::askHeadphonesName, actions::notNowHeadphonesName)
-            // First run: nothing to play yet, so point at Find (user, 6 Dec). Hidden once there's a station or a library, or once dismissed.
-            if (!ScreenPrefs.findHelpDismissed && state.stationKey.isEmpty() && (lib == null || lib.totalSets == 0)) FindHelpCard(openFind)
-            // Artist and title first, then the dock and the beat counter (user, 6 Dec).
-            NowPlayingCompact(state, lib, playing?.first, silentS, chUi, out.kind == org.beachsync.proto.OutputKind.HEADPHONES, openArtist, openKept, openSetList, s)
-            EnterDock(seam, lib, playing, s != null, lockedByDownload, dueMissing, hearNs, listen, openVisual)
-            BeatCounter(state, openBuffer)
-            // 4. Time and sky.
-            TimeSkyCard(s?.gps ?: state.idleGps, state.satellites, boot, hearNs, openSignals, openSatellites)
-            // 6. Glance row.
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val m = meshGlance(mesh)
-                GlanceTile("MESH", m.first, m.second, Modifier.weight(1f), mono = true, valueTint = Ink.accent) {
-                    if (meshY >= 0f) scope.launch { scroll.animateScrollTo(meshY.toInt()) } else openSwarm()
-                }
+    val wc = rememberWindowClass()
+    val hasVisuals = playing != null && lib != null && lib.visFile(playing.first.id, "nodes").exists() && lib.visFile(playing.first.id, "viz").exists()
+    val scrollL = scroll
+    val scrollR = rememberScrollState()
+    val ctx = LocalContext.current
+    remember { HomeLayoutPrefs.load(ctx) }
+    var editing by remember { mutableStateOf(false) }
+    LaunchedEffect(HomeEditRequest.pending) { if (HomeEditRequest.pending) { HomeEditRequest.pending = false; editing = true } }
+    val haptic = LocalHapticFeedback.current
+    val edited = HomeLayoutPrefs.edited
+    // One glance tile (Mesh, Ahead or React), as one of up to three in a row, or alone at Full for Ahead.
+    val glance: @Composable (HomeTile, Modifier, Boolean) -> Unit = { t, mod, oneColumn ->
+        when (t) {
+            HomeTile.MESH -> { val m = meshGlance(mesh); GlanceTile("MESH", m.first, m.second, mod, mono = true, valueTint = Ink.accent) { if (oneColumn && meshY >= 0f) scope.launch { scroll.animateScrollTo(meshY.toInt()) } else openSwarm() } }
+            HomeTile.AHEAD -> {
                 val keptS = lib?.editions?.flatMap { it.items }?.distinctBy { it.id }?.filter { lib.file(it.id).exists() }?.sumOf { it.seconds } ?: 0L
-                GlanceTile("AHEAD", aheadGlance(lib != null && playing != null, everythingHere, ahead), if (everythingHere) "${keptS / 3600} h kept" else if (dueMissing) "arriving" else "downloading", Modifier.weight(1f), mono = true, onClick = openBuffer)
+                GlanceTile("AHEAD", aheadGlance(lib != null && playing != null, everythingHere, ahead), if (everythingHere) "${keptS / 3600} h kept" else if (dueMissing) "arriving" else "downloading", mod, mono = true, onClick = openBuffer)
+            }
+            HomeTile.REACT -> {
                 val reacts = mesh?.reactCounts
                 val top = reacts?.indices?.filter { EMOJI[it].isNotEmpty() && it != FACE }?.maxByOrNull { reacts[it] } ?: 0
-                GlanceTile("REACT", if (reacts == null) "—" else "${EMOJI[top]} ${reacts.sum()}", if (reacts == null) "no mesh" else "last min", Modifier.weight(1f)) {
-                    if (reactY >= 0f) scope.launch { scroll.animateScrollTo(reactY.toInt()) }
+                GlanceTile("REACT", if (reacts == null) "—" else "${EMOJI[top]} ${reacts.sum()}", if (reacts == null) "no mesh" else "last min", mod) { if (oneColumn && reactY >= 0f) scope.launch { scroll.animateScrollTo(reactY.toInt()) } }
+            }
+            else -> {}
+        }
+    }
+    // One tile at its own size. useSize: the stored sizes count (an edited layout, or edit mode); the default keeps h86's picture rule.
+    val renderOne: @Composable (HomeItem, Boolean, Boolean) -> Unit = { item, oneColumn, useSize ->
+        when (item.tile) {
+            HomeTile.STATION -> {
+                StationLineV2(mesh, openSwarm, openBench)
+                if (TestFeatures.on) HomeCards.recent(state.stationKey.trim().lowercase())?.let { WasLine(it) }
+                // Notices that come and go, as on the previous Home.
+                if (!TestFeatures.on) mesh?.moments?.takeIf { !it.firstMusicDone }?.let { FirstListenCard(it, openSwarm) }
+                Regex("Taking back your music: (\\d+) of (\\d+) files").find(lib?.status.orEmpty())?.let { TakingBackCard(it.groupValues[1].toInt(), it.groupValues[2].toInt()) }
+                // One card at a time: a notice first (hand-off 97), then the slot's own (hand-off 91 §5), which replaces the ones below.
+                val notice = Notices.card
+                val quiet = state.session?.takeIf { it.quiet }
+                if (quiet != null) QuietCard(quiet) else if (notice != null) NoticeCard(notice, state.stationKey.trim().lowercase(), openKept)
+                else if (TestFeatures.on) CardSlot(state, actions, openFind)
+                else {
+                if (state.musicNotice) MusicNoticeCard({ actions.dismissMusicNotice(); state.musicChoiceOpen = true }, actions::dismissMusicNotice)
+                if (state.headphonesNameOffer && out.icon.bluetooth && !out.named) HeadphonesNameCard(actions::askHeadphonesName, actions::notNowHeadphonesName)
+                // First run: nothing to play yet, so point at Find (user, 6 Dec). Hidden once there's a station or a library, or once dismissed.
+                if (!ScreenPrefs.findHelpDismissed && state.stationKey.isEmpty() && (lib == null || lib.totalSets == 0)) FindHelpCard(openFind)
                 }
             }
-            // 7. Last event (or the running-order news that replaces it).
-            val news = OrderNews.upcoming
-            val off = OrderNews.calledOff
-            when {
-                news != null && lib != null -> OrderChangeCard(lib, news, utcNow, openLog)
-                off != null && lib != null -> CalledOffCard(off.first, lib.dMs)
-                else -> EventRow(state.eventLog, 1000L, openLog)
+            // Now playing and Enter the set are one tile (h87), the one that is always on Home.
+            HomeTile.PLAY -> Column(verticalArrangement = Arrangement.spacedBy(wc.gap)) {
+                NowPlayingCompact(state, lib, playing?.first, silentS, chUi, out.kind == org.beachsync.proto.OutputKind.HEADPHONES, openArtist, openKept, openSetList, s)
+                if (TestFeatures.on) EnterTheSet(seam, lib, playing, s, lockedByDownload, dueMissing, hearNs, cal, out.kind.label.lowercase(), mesh, listen, openVisual, openCalibration)
+                else EnterDock(seam, lib, playing, s != null, lockedByDownload, dueMissing, hearNs, listen, openVisual)
             }
-            // Below the fold: React with Chat (h77), Mesh card, Sync detail, Ahead.
-            mesh?.let {
-                Box(Modifier.onGloballyPositioned { c -> reactY = c.positionInParent().y }) { ReactionTray(it, lib, hideZeroCounts = true, hideFace = true, chatInline = { KeetChatSaysChat(keet, privacy = !state.counted) }) }
-                Box(Modifier.onGloballyPositioned { c -> meshY = c.positionInParent().y }) { MeshCard(it, openSwarm, orderEndMs(lib)) }
+            HomeTile.LIVE -> LivePictureTile(square = if (useSize) item.size == TileSize.TALL else wc == WindowClass.MEDIUM, openVisual)
+            HomeTile.BEAT -> BeatCounter(state, openBuffer)
+            HomeTile.LOCAL -> LocalTimeTile(boot, hearNs, line = useSize && item.size == TileSize.LINE, s?.gaps) { openSignals() }
+            HomeTile.SOURCES -> TimeSourcesTile(state, boot, openSignals, openSatellites)
+            HomeTile.TIME -> TimeSkyCard(s?.gps ?: state.idleGps, state.satellitesOn(ctx), boot, hearNs, openSignals, openSatellites)
+            HomeTile.AHEAD -> Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) { glance(HomeTile.AHEAD, Modifier.weight(1f), oneColumn) }
+            // Last event (or the running-order news that replaces it).
+            HomeTile.EVENT -> {
+                val news = OrderNews.upcoming
+                val off = OrderNews.calledOff
+                when {
+                    news != null && lib != null -> OrderChangeCard(lib, news, utcNow, openLog)
+                    off != null && lib != null -> CalledOffCard(off.first, lib.dMs)
+                    else -> EventRow(state.eventLog, 1000L, openLog)
+                }
             }
-            SyncCard(s, boot, lagUncNs, out.kind.label.lowercase(), out.external, openSignals)
-            ReceivingBox(lib, openSwarm, openWhere)
-            if (ScreenPrefs.showOnAirToday) OnAirToday(lib, playing?.first, openSetList)
-            NewsCard()
-            PlayNewsBox()
+            HomeTile.REACT -> mesh?.let { Box(Modifier.onGloballyPositioned { c -> reactY = c.positionInParent().y }) { ReactionTray(it, lib, hideZeroCounts = true, hideFace = true, chatInline = { KeetChatSaysChat(keet, privacy = !state.counted) }) } }
+            HomeTile.MESH -> mesh?.let { Box(Modifier.onGloballyPositioned { c -> meshY = c.positionInParent().y }) {
+                if (TestFeatures.on) MeshCardCompact(it, lib, playing.takeIf { silentS == 0L }, s, boot, orderEndMs(lib), openSwarm, openNudge) else MeshCard(it, openSwarm, orderEndMs(lib))
+            } }
+            HomeTile.SYNC -> if (useSize && item.size == TileSize.LINE) SyncOneLine(hearNs, openSignals) else SyncCard(s, boot, lagUncNs, out.kind.label.lowercase(), out.external, openSignals)
+            HomeTile.RECEIVING -> ReceivingBox(lib, openSwarm, openWhere)
+            HomeTile.ONAIR -> if (ScreenPrefs.showOnAirToday) OnAirToday(lib, playing?.first, openSetList)
+            HomeTile.NEWS -> { NewsCard(); PlayNewsBox() }
+        }
+    }
+    // A glance run in a row, or one tile; null content is skipped before the wrapper so it adds no gap.
+    val renderGroup: @Composable (List<HomeItem>, Boolean) -> Unit = { g, oneColumn ->
+        val first = g.first()
+        val empty = (first.tile == HomeTile.ONAIR && !ScreenPrefs.showOnAirToday) || (!first.small && (first.tile == HomeTile.REACT || first.tile == HomeTile.MESH) && mesh == null)
+        if (!empty) {
+            val hold = if (first.tile == HomeTile.STATION || first.tile == HomeTile.PLAY) Modifier else Modifier.holdLabelToEdit { haptic.performHapticFeedback(HapticFeedbackType.LongPress); editing = true }
+            Box(hold) {
+                if (first.small) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (i in g) glance(i.tile, Modifier.weight(1f), oneColumn) }
+                else renderOne(first, oneColumn, edited)
+            }
+        }
+    }
+    val withLiveGrid = hasVisuals
+    Box(Modifier.fillMaxSize().background(Ink.bg)) {
+        val ins = rememberSafeInsets()
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            // User 11 Dec: in landscape the five buttons (rail / top bar) are hidden to use the whole screen; rotate to portrait to reach them.
+            val landscape = maxWidth > maxHeight
+            val rail = if (landscape) null else wc.rail
+            val railTotal = if (rail != null) rail + ins.left else 0.dp
+            val startPad = if (rail != null) wc.gutter else maxOf(wc.gutter, ins.left)
+            val endPad = maxOf(wc.gutter, ins.right)
+            val shape = homeShape(wc, maxWidth - railTotal - startPad - endPad, wc.gap)
+            val oneColumn = shape == HomeShape.ONE
+            val pad = pagePadding(wc, startIsRail = rail != null)
+            val openers = HomeNav(openSettings, openSignals, openCalibration, { shareOpen = true }, openFind)
+            if (editing) {
+                val withLive = hasVisuals && (shape == HomeShape.TWO || shape == HomeShape.THREE)
+                val initial = if (edited) HomeLayoutPrefs.items() else HomeArrangement.editable(withLive)
+                ArrangeHome(
+                    initial = initial, defaultList = HomeArrangement.editable(withLive), wc = wc, pad = pad,
+                    preview = { item -> if (item.small) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) { glance(item.tile, Modifier.weight(1f), false) } else renderOne(item, false, true) },
+                    onDone = { list, changed ->
+                        if (changed) HomeLayoutPrefs.save(ctx, if (list.map { it.tile to it.size } == HomeArrangement.editable(withLive).map { it.tile to it.size }) null else list)
+                        editing = false
+                    },
+                    onCancel = { editing = false },
+                )
+            } else {
+            val cols = HomeArrangement.columns(HomeLayoutPrefs.items(), shape, edited, withLiveGrid)
+            val arrangeLink: @Composable () -> Unit = { ArrangeLink { haptic.performHapticFeedback(HapticFeedbackType.LongPress); editing = true } }
+            Row(Modifier.fillMaxSize()) {
+                if (rail != null) HomeRail(rail, ins.left, ins.top + wc.top, ins.bottom + wc.bottom, openers)
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    when (shape) {
+                        // Compact height: the play column (372 dp) and the rest, each scrolling on its own, a 1 dp divider between.
+                        HomeShape.SPLIT -> Row(Modifier.fillMaxSize()) {
+                            Box(Modifier.width(372.dp + pad.calculateLeftPadding(LayoutDirection.Ltr) + 6.dp).fillMaxHeight()) {
+                                TileColumn(cols[0], wc.gap, Modifier.fillMaxSize().verticalScroll(scrollL).padding(start = pad.calculateLeftPadding(LayoutDirection.Ltr), end = 6.dp, top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding())) { renderGroup(it, false) }
+                                TopScrim(Modifier.align(Alignment.TopCenter))
+                            }
+                            Box(Modifier.width(1.dp).fillMaxHeight().background(Ink.cardBorder))
+                            Box(Modifier.weight(1f).fillMaxHeight()) {
+                                Column(Modifier.fillMaxSize().verticalScroll(scrollR).padding(start = 12.dp, end = pad.calculateRightPadding(LayoutDirection.Ltr), top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding()), verticalArrangement = Arrangement.spacedBy(wc.gap)) {
+                                    for (g in groupSmalls(cols[1])) key(g.first().uid) { renderGroup(g, false) }
+                                    arrangeLink()
+                                }
+                                TopScrim(Modifier.align(Alignment.TopCenter))
+                            }
+                        }
+                        else -> Box(Modifier.fillMaxSize()) {
+                            Column(Modifier.fillMaxSize().verticalScroll(scrollL).padding(pad), verticalArrangement = Arrangement.spacedBy(wc.gap)) {
+                                if (rail == null && !landscape) HomeTopBar(openers)
+                                // Medium: the station line runs across both columns.
+                                if (shape == HomeShape.TWO) key(HomeTile.STATION) { renderGroup(listOf(HomeItem(HomeTile.STATION)), false) }
+                                if (shape == HomeShape.ONE) for (g in groupSmalls(cols[0])) key(g.first().uid) { renderGroup(g, true) }
+                                else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(wc.gap, Alignment.CenterHorizontally)) {
+                                    val colMax = if (shape == HomeShape.TWO) 560.dp else 440.dp
+                                    for (c in 0 until shape.columns) TileColumn(cols[c], wc.gap, Modifier.weight(1f).widthIn(max = colMax).align(Alignment.Top)) { renderGroup(it, false) }
+                                }
+                                arrangeLink()
+                            }
+                            TopScrim(Modifier.align(Alignment.TopCenter))
+                        }
+                    }
+                }
+            }
+            }
         }
         ChannelOverlays(chUi, state, actions)
         OrderNews.toast?.let { Toast(it.first, null, {}, Modifier.align(Alignment.BottomCenter)) }
@@ -210,7 +313,7 @@ fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNu
                 }
             }
         }
-        if (state.countryOffer && mesh?.moments?.firstMusicDone == true) CountryAskSheet(actions::answerCountry)
+        if (!TestFeatures.on && state.countryOffer && mesh?.moments?.firstMusicDone == true) CountryAskSheet(actions::answerCountry)
         SeamPortalLayer(seam)
         if (shareOpen) StationShareSheet(state.stationKey, lib, playing?.first, silentS, { shareOpen = false }) { link -> shareOpen = false; qrLink = link }
         qrLink?.let { WebQrSheet(it) { qrLink = null } }
@@ -221,8 +324,9 @@ fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNu
 /** The station line: nym and listeners left, ellipsised; the source chip right. Tap for the swarm, hold for the test bench (as before). */
 @Composable
 private fun StationLineV2(mesh: MeshView?, openSwarm: () -> Unit, openBench: () -> Unit) {
-    val nym = mesh?.nym?.ifEmpty { null } ?: DemoMesh.NYM
-    val listening = mesh?.let { listenerWords(it) } ?: "${DemoMesh.LISTENING} listening · demo"
+    val nym = org.beachsync.proto.Identity.shown
+    val listening = mesh?.let { listenerWords(it) } ?: "not connected yet"
+    val quiet = TestFeatures.on && StationQuiet.quiet   // a count from a day ago says nothing (hand-off 95 §5)
     // FROM STATION while a station seed is connected, FROM LISTENERS on listeners alone, LOOKING with neither (h81's chip).
     val (chip, tint) = when {
         mesh == null -> "LOOKING" to Ink.muted
@@ -238,12 +342,20 @@ private fun StationLineV2(mesh: MeshView?, openSwarm: () -> Unit, openBench: () 
         ) {
             // The nym is measured first and keeps its width; the listener count is the part cut short.
             BasicText(nym.uppercase(), style = Tokens.Text.eyebrow.style(Ink.textSecondary).copy(fontSize = 12.sp, letterSpacing = 0.08.em), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BasicText(" · $listening", Modifier.weight(1f, fill = false), Tokens.Text.small.style(Ink.muted).copy(fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!quiet) BasicText(" · $listening", Modifier.weight(1f, fill = false), Tokens.Text.small.style(Ink.muted).copy(fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
         val pill = RoundedCornerShape(Tokens.Radius.pill.dp)
         BasicText("● $chip", Modifier.background(tint.copy(alpha = 0.08f), pill).border(Tokens.Stroke.control.dp, tint, pill).padding(horizontal = 8.dp, vertical = 3.dp), Tokens.Text.valueSmall.style(tint).copy(fontSize = 10.sp, letterSpacing = 0.04.em), maxLines = 1)
     }
+}
+
+/** For seven days after a station's change of name: the new one, and what it was (hand-off 95 §3). */
+@Composable
+private fun WasLine(c: NameChange) {
+    val ctx = LocalContext.current
+    val (old, new) = remember(c.to) { org.beachsync.proto.StationHistory.nym(ctx, c.from)?.let(::nymCase) to org.beachsync.proto.StationHistory.nym(ctx, c.to)?.let(::nymCase) }
+    if (old != null && new != null) BasicText("$new · was $old", style = Tokens.Text.small.style(Ink.muted).copy(fontSize = 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 /** Now playing, compact (h84 §3): 84 dp photo with no flag, title 17 bold, one 22 dp flag beside the artist, caps country and length, one chip row. */
@@ -421,7 +533,7 @@ private fun TimeSkyCard(gps: GpsTime?, satellitesOn: Boolean, boot: Long, hearNs
 }
 
 /** h84 constellation colours: GPS cyan, Galileo violet, GLONASS coral, BeiDou yellow; others grey. */
-private fun satColour(s: Sat): Color = when (s.system) {
+internal fun satColour(s: Sat): Color = when (s.system) {
     1 -> Color(Tokens.Colors.laneNet)
     6 -> Color(Tokens.Colors.laneOutput)
     3 -> Color(Tokens.Colors.laneScreen)
@@ -484,7 +596,7 @@ private object TextStyleCache {
 
 /**
  * Enter the set dock (h80, in part): the visualiser-style panel with a header line and sync chip, the existing roll strip (LiveSeam), and a caption
- * row with Play/Stop, what happens next and the time in the set. The 4-lane 32-bar roll and the entry mark are not built yet (design/feedback.md).
+ * row with Play/Stop, what happens next and the time in the set. With Test features on, EnterTheSet.kt is there instead: the whole of h80.
  */
 @Composable
 private fun EnterDock(seam: SeamState, lib: LibraryStore?, playing: Pair<LibraryItem, Long>?, running: Boolean, lockedByDownload: Boolean, dueMissing: Boolean, hearNs: Double, listen: () -> Unit, openVisual: () -> Unit) {
@@ -515,7 +627,8 @@ private fun EnterDock(seam: SeamState, lib: LibraryStore?, playing: Pair<Library
             PlayStopButton(running, lockedByDownload, listen)
             Spacer(Modifier.width(12.dp))
             val (title, detail) = when {
-                running -> "Playing" to "in step with everyone"
+                TestFeatures.on && HomeCards.changing -> "Changing over" to "back in a moment"
+                running -> "Playing" to if (TestFeatures.on && StationQuiet.quiet) "from what you have" else "in step with everyone"
                 fit == null -> "Waiting for the clock" to "getting time"
                 lockedByDownload -> "Getting the next minute" to "set due now downloading"
                 seam.bpm > 0.0 -> "Enter the set" to "comes in on the next bar · in ${"%.1f".format(Locale.ROOT, seam.toBar)} s"
@@ -527,19 +640,19 @@ private fun EnterDock(seam: SeamState, lib: LibraryStore?, playing: Pair<Library
             }
             playing?.let { (item, offS) ->
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    BasicText(hms(offS), style = Tokens.Text.value.style().copy(fontSize = 15.sp), maxLines = 1)
-                    if (item.seconds > 0) BasicText("of ${hms(item.seconds)}", style = Tokens.Text.valueSmall.style(Ink.muted).copy(fontSize = 10.5.sp), maxLines = 1)
+                    BasicText(setTime(offS), style = Tokens.Text.value.style().copy(fontSize = 15.sp), maxLines = 1)
+                    if (item.seconds > 0) BasicText("of ${setTime(item.seconds)}", style = Tokens.Text.valueSmall.style(Ink.muted).copy(fontSize = 10.5.sp), maxLines = 1)
                 }
             }
         }
     }
 }
 
-private fun hms(s: Long) = if (s >= 3600) "%d:%02d:%02d".format(Locale.ROOT, s / 3600, s % 3600 / 60, s % 60) else "%d:%02d".format(Locale.ROOT, s / 60, s % 60)
+internal fun setTime(s: Long) = if (s >= 3600) "%d:%02d:%02d".format(Locale.ROOT, s / 3600, s % 3600 / 60, s % 60) else "%d:%02d".format(Locale.ROOT, s / 60, s % 60)
 
 /** MESH tile: peers, and the receive rate with where the music comes from. Demo figures, marked, while the engine isn't running. */
 private fun meshGlance(v: MeshView?): Pair<String, String> {
-    if (v == null) return "${DemoMesh.peers.size} peers" to "demo · ↓ ${"%.1f".format(Locale.ROOT, DemoMesh.peers.sumOf { it.toYouKbps } / 8000.0)} MB/s"
+    if (v == null) return "—" to "not connected"
     val inKbps = v.peers.sumOf { it.toYouKbps }
     return "${v.peers.size} ${if (v.peers.size == 1) "peer" else "peers"}" to "↓ ${"%.1f".format(Locale.ROOT, inKbps / 8000.0)} MB/s"
 }
@@ -566,5 +679,45 @@ private fun GlanceTile(label: String, value: String, detail: String, modifier: M
         }
         BasicText(value, style = (if (mono) Tokens.Text.value.style(valueTint) else Tokens.Text.bodyStrong.style(valueTint)).copy(fontSize = 16.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         BasicText(detail, style = Tokens.Text.small.style(Ink.muted).copy(fontSize = 10.5.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** BL-162's one line for Sync (h87 §4): the headline only. */
+@Composable
+internal fun SyncOneLine(hearNs: Double, open: () -> Unit) {
+    val shape = RoundedCornerShape(Tokens.Radius.tile.dp)
+    Row(Modifier.fillMaxWidth().background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.cardBorder, shape).clickable(role = Role.Button, onClick = open).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        BasicText("SYNC", style = Tokens.Text.cardLabel.style())
+        Spacer(Modifier.width(10.dp))
+        BasicText(if (hearNs.isNaN()) "Getting time…" else "You hear it within ±" + fmtDuration(hearNs), Modifier.weight(1f), Tokens.Text.bodyStrong.style(Ink.accent), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BasicText("›", style = Tokens.Text.small.style(Ink.muted))
+    }
+}
+
+/** h87 §1: the text button at the very bottom of Home. */
+@Composable
+internal fun ArrangeLink(onClick: () -> Unit) {
+    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick), Alignment.Center) {
+        BasicText("Arrange this screen", style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 13.sp))
+    }
+}
+
+/**
+ * h87 §1: holding a tile's label for 0.5 s starts edit mode. Watches the first 34 dp of the tile without consuming anything, so taps and the
+ * other holds (beat strip, Stereo chip) keep working; when it fires the tile is replaced by edit mode, so the release does not click.
+ */
+internal fun Modifier.holdLabelToEdit(onHold: () -> Unit): Modifier = pointerInput(Unit) {
+    val limit = 34.dp.toPx()
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (down.position.y > limit) return@awaitEachGesture
+        val held = withTimeoutOrNull(500L) {
+            var ok = true
+            while (ok) {
+                val e = awaitPointerEvent(PointerEventPass.Initial)
+                if (e.changes.none { it.pressed } || e.changes.any { (it.position - down.position).getDistance() > viewConfiguration.touchSlop }) ok = false
+            }
+        }
+        if (held == null) onHold()
     }
 }

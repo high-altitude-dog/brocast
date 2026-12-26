@@ -21,9 +21,10 @@ import kotlin.math.sqrt
  * "Gold" phones also say which boot-clock instant that reading belongs to (elapsedRealtimeNanos).
  * "Silver" phones don't, so the sample is stamped when it arrives, which adds the delivery delay.
  */
-class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLog? = null, private val guardLog: CsvLog? = null) {
+class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLog? = null, private val guardLog: CsvLog? = null, orbitLog: CsvLog? = null) {
     private val appCtx = ctx.applicationContext
     private val lm = ctx.getSystemService(LocationManager::class.java)
+    private val orbitTime = orbitLog?.let { OrbitTime(lm, it) }   // BL-170: logs only
     private val thread = HandlerThread("gnss").apply { start() }
     private val handler = Handler(thread.looper)
     private val exec = Executor { handler.post(it) }
@@ -41,6 +42,9 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
     private var leapMissingLogged: Boolean? = null
     private var lastSaveBoot = 0L   // gnss thread only
     private var published: ClockFit? = null   // the last fit this session put in FlowTime.gps
+    // Hold audit (measurement only), gnss thread: a CHECK done this GPS session; a stamp step or synthetic stamp seen this session.
+    private var auditChecked = false
+    private var auditTainted = false
     @Volatile private var gen = 0             // start/stop generation, so a delayed re-registration can't outlive a stop
     /** Times the chip's boot-clock link was found to step this session (BL-001), for the screens and status. */
     @Volatile var stampSteps = 0
@@ -108,6 +112,7 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
             val verdict = onClock(event.clock, arrival, tow)
             diagnose(event, arrival, verdict)
             if (GnssAb.fewSat) fewSatTime(event, arrival)
+            if (orbitTime != null && active && org.beachsync.proto.ui.TestFeatures.on) OrbitStore.now?.let { orbitTime.look(it, event, arrival, stampBoot(event.clock, arrival), fitStarted, onNote) }
         }
     }
 
@@ -162,6 +167,8 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
     /** A step or impossible stamp: hold samples, keep the fit as this run's holdover but mark it suspect, restart the receiver. */
     private fun stampTrigger(arrival: Long, d: Long, why: String) {
         stampSteps++
+        auditTainted = true
+        HoldAudit.log("STAMP_STEP", "d_ms" to d / 1e6, "why" to why)
         val f = FlowTime.gps
         val suspect = f != null && f === published
         if (suspect) FlowTime.gpsSuspect = f
@@ -183,6 +190,8 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
      * published from the synthetic stamps carries the latch error: it is kept for this run only as suspect holdover and never saved.
      */
     private fun onSyntheticStamp(arrival: Long) {
+        auditTainted = true
+        HoldAudit.log("SYNTH_STAMP")
         val f = FlowTime.gps
         val suspect = f != null && f === published
         if (suspect) { FlowTime.gpsSuspect = f; HoldStore.dropGps(appCtx) }
@@ -195,6 +204,13 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
     }
 
     private fun fmtMs(ns: Long) = String.format(java.util.Locale.US, "%.1f", ns / 1e6)
+    /** BL-170: the boot-clock instant of the chip's clock reading, as [fewSample] pairs it; null until the delivery delay is known. */
+    private fun stampBoot(c: GnssClock, arrival: Long): Long? = when {
+        !c.hasElapsedRealtimeNanos() -> arrival
+        link.kind == StampLink.Kind.REAL -> c.elapsedRealtimeNanos
+        else -> link.dRefOrProvisional()?.let { arrival - it }
+    }
+
     private fun fmtUs(ns: Long) = String.format(java.util.Locale.US, "%.0f", ns / 1e3)
 
     private val satellites = object : GnssStatus.Callback() {
@@ -281,7 +297,9 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
         handler.post {
             fitter = GpsFitter(); guard = StampGuard(); link = StampLink(); fitStarted = false; gateLogged = false
             engineRestarts = 0; lastRestartBoot = 0L; leapMissingLogged = null; published = null
+            auditChecked = false; auditTainted = false
             fewFitter = GpsFitter(rejectFloorNs = FEW_REJECT_NS); fewPublished = null; fewNoteFit = false; lastPosQuery = 0L
+            orbitTime?.let { it.restart(); OrbitStore.load(appCtx) }
         }
         lastBoot = 0L
         gen++
@@ -292,6 +310,7 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
         lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, fixes, thread.looper)
         lastFewNote = 0L; lastChipBias = Double.NaN
         startNetAid()
+        HoldAudit.log("GPS_START", "chip" to chip)
         status = when {
             !reportsRaw -> "this phone does not report raw GNSS clocks"
             !lm.isLocationEnabled -> "Location is off in the phone's settings"
@@ -308,6 +327,7 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
         lm.unregisterGnssStatusCallback(satellites)
         lm.removeUpdates(fixes)
         stopNetAid()
+        HoldAudit.log("GPS_STOP", "used" to used, "steps" to stampSteps)
         used = 0; seen = 0
         status = "off"
         // BL-001 fix 4: a fit made before a stamp step never carries past its GPS session (it caused the 715 ms alarm and 727 ms jump in the next run).
@@ -319,6 +339,7 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
             guardLog?.row(SystemClock.elapsedRealtimeNanos(), "suspect_dropped", null, null, 0, towSats, leapFromChip, engineRestarts, quoteCsv(detail))
             android.util.Log.w(TAG, "suspect_dropped: $detail")
             onNote?.invoke("Suspect GPS holdover dropped", detail)
+            HoldAudit.log("SUSPECT_DROP")
         }
     }
 
@@ -420,6 +441,20 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
             if (FlowTime.gpsFewSat != null) {   // BL-169: the chip's own time solution replaces the few-sat fit
                 FlowTime.gpsFewSat = null
                 onNote?.invoke("few-sat fit: replaced by the chip's own GPS time", "$used in use, $tow with time decoded")
+            }
+            // Hold audit (measurement only): a best fit is the reference for every predictor, compared just before it replaces the old fit.
+            if (isGold && hasLeap && !auditTainted && !FlowTime.gpsVetoed && (fitter.last?.n ?: 0) >= HoldAudit.REF_MIN_SAMPLES &&
+                fit.errAt(boot) <= HoldAudit.REF_MAX_ERR_NS && HoldAudit.checkDue(auditChecked, boot)) {
+                auditChecked = true
+                val kind = when {
+                    before == null -> "none"
+                    before === FlowTime.gpsRestored -> "restored"
+                    before === FlowTime.gpsSuspect -> "suspect"
+                    before === FlowTime.gpsFewSat -> "fewsat"
+                    before === published -> "this_session"
+                    else -> "earlier_session"
+                }
+                HoldAudit.check(fit, before, kind, HoldStore.savedGps(appCtx), FlowTime.ntp, FlowTime.fit(), FlowTime.chosen, fitter.last?.n ?: 0)
             }
             FlowTime.gps = fit; published = fit
             TelTrack.sample("GPS", boot, boot + off)   // logging only (7 Dec): TEL minus GPS, this report's own UTC

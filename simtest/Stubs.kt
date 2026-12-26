@@ -2,3 +2,4 @@
 package org.beachsync.proto
 
 object WarmJob { fun sync(@Suppress("UNUSED_PARAMETER") ctx: android.content.Context) {} }
+object TelTrack { fun sample(@Suppress("UNUSED_PARAMETER") src: String, @Suppress("UNUSED_PARAMETER") boot: Long, @Suppress("UNUSED_PARAMETER") srcUtc: Long) {} }

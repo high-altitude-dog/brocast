@@ -167,6 +167,32 @@ class NtpServerRow(
 )
 
 /**
+ * What became of one server asked in a round (hand-off 93 §7, BL-208). COUNTED: averaged into the round. OUTVOTED: it reached the round and was left out,
+ * [NtpFate] says why. SPARE: a quicker server at the same place counted. TOO_SLOW: over the round-trip cap. NOT_STRATUM_1: it answered, but isn't a primary
+ * clock. SILENT: no answer, now or lately.
+ */
+enum class NtpOutcome { COUNTED, OUTVOTED, SPARE, TOO_SLOW, NOT_STRATUM_1, SILENT }
+
+/** One server asked. [rttNs]: of the answer the outcome is about, -1 if none. [fresh]: that answer came in this round, not an earlier one of the last 20 min. [fate]: of one that reached the round. */
+class NtpAsked(val host: String, val outcome: NtpOutcome, val rttNs: Long, val fresh: Boolean, val fate: NtpFate? = null)
+
+/**
+ * One outcome for every server [asked], in that order. [reached]: the fate and round trip of those in the round; [spare] and [slow]: round trips of those
+ * dropped before it; [other]: round trips of those that answered without being stratum 1; [fresh]: those with a good answer in this round.
+ */
+fun askedOutcomes(asked: List<String>, reached: Map<String, Pair<NtpFate, Long>>, spare: Map<String, Long>, slow: Map<String, Long>, other: Map<String, Long>, fresh: Set<String>): List<NtpAsked> =
+    asked.distinct().map { h ->
+        val r = reached[h]
+        when {
+            r != null -> NtpAsked(h, if (r.first == NtpFate.KEPT) NtpOutcome.COUNTED else NtpOutcome.OUTVOTED, r.second, h in fresh, r.first)
+            h in spare -> NtpAsked(h, NtpOutcome.SPARE, spare.getValue(h), h in fresh)
+            h in slow -> NtpAsked(h, NtpOutcome.TOO_SLOW, slow.getValue(h), h in fresh)
+            h in other -> NtpAsked(h, NtpOutcome.NOT_STRATUM_1, other.getValue(h), true)
+            else -> NtpAsked(h, NtpOutcome.SILENT, -1, false)
+        }
+    }
+
+/**
  * The last good NTP round, whole, for the clock explainer sheet. Immutable: NtpClient makes a new one per round and swaps the
  * reference (NtpClient.lastSnapshot), so a reader never sees half of one. Relative fields are ns from [offsetNs]; NaN when absent.
  */
@@ -188,4 +214,5 @@ class NtpRoundSnapshot(
     val of: Int,
     val offsetNs: Long,        // the round's UTC − boot clock
     val boundNs: Double,
+    val hosts: List<NtpAsked> = emptyList(),   // every server asked, each with one outcome
 )

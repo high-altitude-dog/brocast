@@ -14,8 +14,8 @@ import kotlin.math.sqrt
  *     paths break geography).
  */
 
-/** One host's answer to a survey: answered (any reply at all), its stratum (0 if none) and RTT in ns (-1 if none). */
-class HostProbe(val host: String, val answered: Boolean, val stratum: Int, val rttNs: Long, val dnsFailed: Boolean = false)
+/** One host's answer to a survey: answered (any reply at all), its stratum (0 if none) and RTT in ns (-1 if none). A typed host's check also gives its clock offset. */
+class HostProbe(val host: String, val answered: Boolean, val stratum: Int, val rttNs: Long, val dnsFailed: Boolean = false, val offNs: Long? = null, val boundNs: Double = 0.0, val midNs: Long = 0L)
 
 /** Hosts kept for the following rounds = TARGET + 2 in NtpClient. */
 const val SURVEY_KEEP = 12
@@ -152,6 +152,23 @@ fun spreadSites(ranked: List<String>, site: Map<String, String>, seed: Long, per
     val chosen = first.toHashSet()
     return if (seed == 0L) first + ranked.filter { it !in chosen }
            else first.take(SURVEY_KEEP).sortedBy { ranked.indexOf(it) } + (first.drop(SURVEY_KEEP) + ranked.filter { it !in chosen })
+}
+
+/*
+ * BL-133 (7 Dec balcony: NIST Fort Collins and USNO Colorado Springs hosts both KEPT after IQR in 4 of 5 rounds). Since 7 Dec every
+ * pool host is asked every round, so [spreadSites] no longer shapes the round and same-site answers all reached the IQR mean. The
+ * round now keeps one answer per site (operator + city): the lowest RTT one; another host of that site counts only when the first
+ * gave no usable answer (it is then the lowest of what is left). Applied after the RTT cap, before the intersection and IQR.
+ */
+class SiteSplit<T>(val kept: List<T>, val dropped: List<T>)
+
+/** [answers] split into one per site (lowest [rtt], ties in input order; input order kept) and the same-site rest. */
+fun <T> onePerSite(answers: List<T>, site: Map<String, String>, host: (T) -> String, rtt: (T) -> Long): SiteSplit<T> {
+    val best = HashMap<String, T>()
+    for (a in answers) { val k = site[host(a)] ?: host(a); val b = best[k]; if (b == null || rtt(a) < rtt(b)) best[k] = a }
+    val chosen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<T, Boolean>()).apply { addAll(best.values) }
+    val (kept, dropped) = answers.partition { it in chosen }
+    return SiteSplit(kept, dropped)
 }
 
 /** The label for a listed host: "operator · city" from the list, or null if it isn't listed. */
@@ -319,3 +336,13 @@ fun sharedCandidates(shared: List<String>, pool: Set<String>, mode: NtpMode): Li
 
 /** The prior order with the neighbours' hosts first (a fresh phone's survey and explore slot try them before the rest). */
 fun withShared(prior: List<String>, shared: List<String>): List<String> = (shared + prior).distinct()
+
+/** BL-116: NIST and NICT ask clients to poll no more than once per 256 s (minpoll 8); other hosts keep only the 4 s guard. */
+fun minAskIntervalMs(host: String): Long {
+    val h = host.lowercase()
+    return if (h.endsWith(".nist.gov") || h.endsWith(".nict.jp") || h.endsWith(".nict.go.jp")) 256_000L else 4_000L
+}
+
+/** True when [host] may be asked now: never asked, or last asked at least its minimum interval ago (elapsed-realtime ms). */
+fun mayAsk(host: String, lastAskedMs: Long?, nowMs: Long): Boolean =
+    lastAskedMs == null || nowMs - lastAskedMs >= minAskIntervalMs(host)

@@ -59,6 +59,9 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.delay
 import org.beachsync.proto.FlowTime
+import org.beachsync.proto.Edition
+import org.beachsync.proto.LibraryItem
+import org.beachsync.proto.LibraryStore
 import org.beachsync.proto.aheadSeconds
 import org.beachsync.proto.editionAt
 import org.beachsync.proto.playingAt
@@ -116,7 +119,7 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
     val silentS = lib?.let { silentForSeconds(it.editions, it.dMs, utcNow) } ?: 0L   // nothing is on air yet: the next set's sound is still on its way
     val playing = lib?.let { shownAt(it.editions, it.dMs, utcNow) }
     val dueMissing = playing != null && !lib.file(playing.first.id).exists()
-    val ahead = lib?.let { l -> editionAt(l.editions, utcNow - l.dMs * 1_000_000L)?.let { ed -> playing?.let { aheadSeconds(ed, it.first, it.second) { item -> l.file(item.id).exists() } } } }
+    val ahead = lib?.let { l -> editionAt(l.editions, utcNow - l.dMs * 1_000_000L)?.let { ed -> playing?.let { musicAhead(l, ed, it.first, it.second) } } }
     val everythingHere = lib != null && playing != null && !dueMissing && ahead == null
     val chUi = rememberChannelUi()
     val seam = rememberSeam(lib, s != null)   // the Enter the set bar for everyone (user, 2 Dec), not only with Test features
@@ -142,6 +145,8 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
         }
         // Taking back an earlier install's music (hand-off 69). The engine only reports files done of all, not matched / visuals / photos.
         Regex("Taking back your music: (\\d+) of (\\d+) files").find(lib?.status.orEmpty())?.let { TakingBackCard(it.groupValues[1].toInt(), it.groupValues[2].toInt()) }
+        state.session?.takeIf { it.quiet }?.let { QuietCard(it) }
+        Notices.card?.let { NoticeCard(it, state.stationKey.trim().lowercase(), openKept) }
         if (state.musicNotice) MusicNoticeCard({ actions.dismissMusicNotice(); state.musicChoiceOpen = true }, actions::dismissMusicNotice)
         if (state.headphonesNameOffer && out.icon.bluetooth && !out.named) HeadphonesNameCard(actions::askHeadphonesName, actions::notNowHeadphonesName)
         // The Now Playing box (hand-off 54): photo, title, artist with flag (hand-off 56) and set, the Stereo and Kept pills, and the SET LIST button.
@@ -209,7 +214,7 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
             OutputTile(out, cal, s?.lagInUseMs, Modifier.weight(1f), openCalibration)
             Tile("AHEAD", aheadText(lib != null && playing != null, everythingHere, ahead), if (everythingHere) "all downloaded" else "downloaded", Modifier.weight(1f).clickable(role = Role.Button, onClick = openBuffer))
         }
-        Card { SatellitesRow(state.satellites, actions::setSatellites, "Position stays on this phone · off = Privacy mode") }
+        Card { SatellitesRow(state.satellitesOn(androidx.compose.ui.platform.LocalContext.current), actions::setSatellites, "Position stays on this phone · off = Privacy mode") }
         PlayNewsBox()
     }
     ChannelOverlays(chUi, state, actions)
@@ -275,10 +280,10 @@ internal fun PlayStopButton(playing: Boolean, disabled: Boolean, onClick: () -> 
 /** Holding the station name opens the test bench: the developer way in, with nothing on screen for listeners to trip over. */
 @Composable
 private fun Masthead(s: Session?, openBench: () -> Unit, openSwarm: () -> Unit, openSettings: () -> Unit, openSignals: () -> Unit, openCalibration: () -> Unit, openFind: () -> Unit = {}, openShare: () -> Unit = {}) {
-    // Live from the Pears engine when a station key is set; demo values otherwise.
+    // Live from the Pears engine when a station key is set.
     val live = org.beachsync.proto.PearsEngine.view
-    val nym = live?.nym?.ifEmpty { null } ?: DemoMesh.NYM
-    val listening = live?.let { listenerWords(it) } ?: "${DemoMesh.LISTENING} listening"
+    val nym = org.beachsync.proto.Identity.shown
+    val listening = live?.let { listenerWords(it) } ?: "not connected yet"
     // Hand-off 62, for everyone (a fresh install has Test features off and still needs Find): row 1 Settings top left, Time signals, Headphone lag, Archive, spacer, Find top right; row 2 the names.
     run {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -297,7 +302,7 @@ private fun Masthead(s: Session?, openBench: () -> Unit, openSwarm: () -> Unit, 
                 Modifier.weight(1f).pointerInput(Unit) { detectTapGestures(onLongPress = { openBench() }, onTap = { openSwarm() }) }.semantics { contentDescription = "$nym, $listening. Tap for the swarm; hold to open the test bench." },
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                NymLine(nym, "● $listening" + if (live == null) " · demo" else "")
+                NymLine(nym, "● $listening")
             }
             }
         }
@@ -633,6 +638,10 @@ private fun StereoChip(channel: Int, headphones: Boolean, open: () -> Unit) {
     val shape = RoundedCornerShape(Tokens.Radius.pill.dp)
     BasicText(word, Modifier.padding(end = 8.dp).height(Tokens.Space.touchTarget.dp).border(Tokens.Stroke.card.dp, Ink.accent, shape).clickable(role = Role.Button, onClick = open).padding(horizontal = 12.dp).wrapContentHeight(Alignment.CenterVertically), Tokens.Text.bodyStrong.style(Ink.accent))
 }
+
+/** Seconds of music on this phone from the playhead on: whole files, or as much of the set being fetched as is here (BL-044). Null: all of it. */
+internal fun musicAhead(lib: LibraryStore, ed: Edition, item: LibraryItem, offsetS: Long): Long? =
+    aheadSeconds(ed, item, offsetS) { lib.file(it.id).exists() }?.let { maxOf(it, org.beachsync.proto.PearsEngine.view?.buffer?.aheadS ?: 0L) }
 
 /** The mesh's listener estimate, always with ≈ (hand-off 21): ≈ 12, ≈ 3.4 k, ≈ 1.2 M. */
 /** The count in words (hand-off 36): exact below 10, where the sketch counts everyone it has seen; "≈" only once it's an estimate. */

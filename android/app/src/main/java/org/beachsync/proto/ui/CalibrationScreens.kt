@@ -55,11 +55,11 @@ private const val TICK_MS = 250L
 private fun msText(v: Double) = org.beachsync.proto.fmtMillis(v)
 
 private fun sourceWord(s: CalSource) = when (s) {
-    CalSource.TABLE -> "TABLE"; CalSource.EARCUP -> "EARCUP"; CalSource.HANDSHAKE -> "HANDSHAKE"; CalSource.TYPED -> "TYPED"; CalSource.BY_EAR -> "ADJUSTED BY EAR"; CalSource.NONE -> "NOT MEASURED"
+    CalSource.TABLE -> "TABLE"; CalSource.EARCUP -> "EARCUP"; CalSource.HANDSHAKE -> "SPEAKER TEST"; CalSource.TYPED -> "TYPED"; CalSource.BY_EAR -> "ADJUSTED BY EAR"; CalSource.NONE -> "NOT MEASURED"
 }
 
 @Composable
-private fun Page(content: @Composable () -> Unit) {
+internal fun CalPage(content: @Composable () -> Unit) {
     Column(
         Modifier.fillMaxSize().background(Ink.bg).safeDrawingPadding().verticalScroll(rememberScrollState())
             .padding(top = Tokens.Space.screenPaddingTop.dp, start = Tokens.Space.screenPaddingSide.dp, end = Tokens.Space.screenPaddingSide.dp, bottom = Tokens.Space.screenPaddingBottom.dp),
@@ -68,7 +68,7 @@ private fun Page(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Pill(label: String, primary: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier.fillMaxWidth(), onClick: () -> Unit) {
+internal fun CalPill(label: String, primary: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier.fillMaxWidth(), onClick: () -> Unit) {
     val shape = RoundedCornerShape(Tokens.Radius.pill.dp)
     Box(
         modifier.heightIn(min = 52.dp).alpha(if (enabled) 1f else 0.4f).then(if (primary) Modifier.background(Ink.accent, shape) else Modifier.border(Tokens.Stroke.emphasis.dp, Ink.grid, shape))
@@ -77,16 +77,16 @@ private fun Pill(label: String, primary: Boolean, enabled: Boolean = true, modif
     ) { BasicText(label, style = Tokens.Text.bodyStrong.style(if (primary) Ink.onAccent else Ink.text)) }
 }
 
-/** One home for calibration. The two-phone test and typed values come later, so their rows and buttons show that. */
+/** One home for calibration. Typed values come later, so their row shows that. */
 @Composable
-fun CalibrationPage(state: BenchState, actions: BenchActions, back: () -> Unit, openEarcup: () -> Unit) {
+fun CalibrationPage(state: BenchState, actions: BenchActions, back: () -> Unit, openEarcup: () -> Unit, openSpeakers: () -> Unit) {
     rememberTick(1000L).value
     val output: AudioOutput = actions.output()
     val saved: Calibration? = actions.savedCalibration(output)
     val table: Calibration = actions.tableCalibration(output)
     val inUse = saved ?: table
     val running = state.session != null
-    Page {
+    CalPage {
         ScreenHeader("Calibration", back)
         Card {
             BasicText(output.name, style = Tokens.Text.bodyStrong.style(), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -105,13 +105,17 @@ fun CalibrationPage(state: BenchState, actions: BenchActions, back: () -> Unit, 
         BasicText("SOURCES · ONE IS IN USE", Modifier.padding(top = 4.dp), Tokens.Text.cardLabel.style())
         Card {
             SourceRow("Shared table", "This phone with this output", table.takeIf { it.source == CalSource.TABLE }, inUse.source == CalSource.TABLE)
-            SourceRow(if (saved?.source == CalSource.BY_EAR) "Adjusted by ear" else "Earcup test", "This phone", saved, saved != null)
-            SourceRow("Two-phone test", "Not available yet", null, false)
+            val bySpeakers = saved?.source == CalSource.HANDSHAKE
+            SourceRow(if (saved?.source == CalSource.BY_EAR) "Adjusted by ear" else "Earcup test", "This phone", saved.takeIf { !bySpeakers }, saved != null && !bySpeakers)
+            SourceRow("Speaker test", if (TestFeatures.on) "With 2 to 8 phones" else "Not available yet", saved.takeIf { bySpeakers }, bySpeakers)
             SourceRow("Typed", "Not available yet", null, false)
         }
-        Pill("Earcup test · about 15 s", true, output.external && !running, onClick = openEarcup)
+        // The speaker test measures the phone's own speaker; the earcup test, whatever is connected. The one that fits the output leads.
+        val speakers = TestFeatures.on && !output.external
+        if (speakers) CalPill("Speaker test · 2 to 8 phones", true, !running, onClick = openSpeakers)
+        CalPill("Earcup test · about 15 s", !speakers, output.external && !running, onClick = openEarcup)
         if (running) BasicText("Stop playback first: the test needs the speaker and headphones to itself.", style = Tokens.Text.small.style(Ink.warn))
-        else if (!output.external) BasicText("Connect your headphones first.", style = Tokens.Text.small.style(Ink.warn))
+        else if (!output.external) BasicText(if (speakers) "The earcup test is for headphones: connect them first." else "This test is for headphones: connect them first.", style = Tokens.Text.small.style(Ink.warn))
         BasicText("The mic is on only during a test. No audio leaves the phone.", style = Tokens.Text.small.style(Ink.textSecondary))
     }
 }
@@ -134,7 +138,7 @@ fun EarcupPage(state: BenchState, actions: BenchActions, back: () -> Unit) {
     rememberTick(TICK_MS).value
     val run: EarcupRun? = state.earcup
     val output = actions.output()
-    Page {
+    CalPage {
         ScreenHeader("Earcup test", { actions.cancelEarcup(); back() })
         val outcome = run?.outcome
         when {
@@ -143,7 +147,7 @@ fun EarcupPage(state: BenchState, actions: BenchActions, back: () -> Unit) {
                 BasicText("Testing ${output.name}", style = Tokens.Text.bodyStrong.style())
                 BasicText("Hold one ear cup, or a bud, against the bottom of the phone, over the mic. The phone clicks through its speaker, then your headphones. Turn the volume up first.", style = Tokens.Text.body.style())
                 BasicText("Three runs, about 50 s. Needs the mic; nothing is recorded or sent.", style = Tokens.Text.small.style(Ink.textSecondary))
-                Pill("Start", true, output.external) { actions.startEarcup(output) }
+                CalPill("Start", true, output.external) { actions.startEarcup(output) }
                 if (output.external) BasicText("Quick test: one run (Unsteady at best)", Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button) { actions.startEarcup(output, 1) }.padding(vertical = 8.dp), Tokens.Text.small.style(Ink.accent))
             }
             outcome == null -> Card {
@@ -168,7 +172,7 @@ fun EarcupPage(state: BenchState, actions: BenchActions, back: () -> Unit) {
                     Box(Modifier.fillMaxWidth((elapsed / total).coerceIn(0.0, 1.0).toFloat()).height(6.dp).background(Ink.accent, RoundedCornerShape(3.dp)))
                 }
                 BasicText(if (phase == EarcupRun.Phase.ANALYSING) "Working it out…" else "Keep still · %.0f s left".format(Locale.ROOT, (total - elapsed).coerceAtLeast(0.0)), style = Tokens.Text.small.style())
-                Pill("Cancel", false) { actions.cancelEarcup() }
+                CalPill("Cancel", false) { actions.cancelEarcup() }
             }
             outcome is EarcupOutcome.Pass -> EarcupResult(outcome, output, actions)
             outcome is EarcupOutcome.Fail -> Failure(
@@ -191,8 +195,8 @@ private fun Failure(title: String, fix: String, actions: BenchActions, back: () 
         BasicText("▲ $title", style = Tokens.Text.bodyStrong.style(Ink.warn))
         BasicText(fix, style = Tokens.Text.body.style())
         BasicText("Nothing was saved.", style = Tokens.Text.small.style())
-        Pill("Try again", true) { actions.resetEarcup() }
-        Pill("Cancel", false) { actions.resetEarcup(); back() }
+        CalPill("Try again", true) { actions.resetEarcup() }
+        CalPill("Cancel", false) { actions.resetEarcup(); back() }
     }
 }
 
@@ -299,10 +303,10 @@ private fun EarcupResult(outcome: EarcupOutcome.Pass, output: AudioOutput, actio
     BasicText("Applies when playback next starts.", style = Tokens.Text.small.style(Ink.textSecondary))
     if (tryAgainOnly) {
         BasicText("Nothing was saved.", style = Tokens.Text.small.style())
-        Pill("Try again", true) { actions.resetEarcup() }
+        CalPill("Try again", true) { actions.resetEarcup() }
     } else {
-        Pill("Try again", unusual) { actions.resetEarcup() }
-        Pill(if (done) "Saved" else "Save", !unusual, !done) { actions.saveCalibration(output, value); done = true }
+        CalPill("Try again", unusual) { actions.resetEarcup() }
+        CalPill(if (done) "Saved" else "Save", !unusual, !done) { actions.saveCalibration(output, value); done = true }
     }
 }
 

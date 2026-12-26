@@ -64,26 +64,6 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 
-/**
- * Made-up swarm and buffer data, so the Swarm and Buffer screens can be designed and redesigned before the mesh exists (user, 4 Nov).
- * Everything here is replaced when the Pears spike links it for real. Every screen that shows it says so on screen.
- */
-object DemoMesh {
-    const val NYM = "AMBER FIG HERON"
-    const val LISTENERS = 12
-    const val LISTENING = "≈ 1.2 M"   // the mesh's estimate of everyone listening, always with ≈ (hand-off 21)
-    const val AHEAD_TEXT = "6 h 12 m"
-    class Peer(val key: String, val relayed: Boolean, val toYouKbps: Int, val fromYouKbps: Int)
-    val peers = listOf(
-        Peer("3f9a1c07", false, 410, 0), Peer("b21e55d0", false, 220, 180), Peer("07c4aa91", true, 0, 90), Peer("e8d3120b", false, 530, 0),
-        Peer("5a60f7e2", false, 0, 260), Peer("91bb04c3", true, 140, 0), Peer("2d7e8ff5", false, 310, 120), Peer("c40913ab", false, 0, 0),
-        Peer("6ef2b718", false, 180, 0), Peer("a8051d6c", true, 0, 0), Peer("14c9e3d4", false, 260, 210), Peer("7b3a9052", false, 90, 0),
-    )
-    const val STATIONS = 2
-    const val FOUND_NOT_CONNECTED = 5
-    const val SENT_TODAY_MB = 612
-}
-
 @Composable
 internal fun DemoBanner(text: String = "Made up until the Pears spike links the real swarm.") {
     Row(Modifier.fillMaxWidth().background(Ink.surface, RoundedCornerShape(Tokens.Radius.tile.dp)).border(Tokens.Stroke.card.dp, Ink.warn, RoundedCornerShape(Tokens.Radius.tile.dp)).padding(10.dp)) {
@@ -165,13 +145,48 @@ private fun kBs(kbps: Int) = if (kbps < 8 && kbps > 0) "%.1f kB/s".format(kbps /
 
 private val SINCE_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
+/** How many listen and whether the station is on air, as far as this phone can tell (hand-off 73 §6). The count opens what it's made of. */
+@Composable
+private fun SeenFromHere(v: org.beachsync.proto.MeshView) {
+    var open by remember { mutableStateOf(false) }
+    val n = v.others + 1
+    BasicText(org.beachsync.proto.countWords(n, ::approxCount), Modifier.clickable(role = Role.Button) { open = true }.padding(vertical = 4.dp), Tokens.Text.body.style())
+    v.air?.let { a ->
+        org.beachsync.proto.airWords(a) { SINCE_CLOCK.format(Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault())) }?.let { w ->
+            BasicText("Station $w", style = Tokens.Text.small.style(if (a.state == org.beachsync.proto.OnAir.QUIET) Ink.warn else if (a.there) Ink.accent else Ink.textSecondary))
+        }
+    }
+    if (open) Sheet({ open = false }) {
+        BasicText("Listening, seen from here", style = Tokens.Text.screenTitle.style())
+        val linked = v.listenerPeers.size
+        val range = org.beachsync.proto.countRange(n, linked + 1)
+        for ((what, value) in listOf("Connected to this phone" to "$linked", "Heard about in the last 40 min" to "${v.heardOf}", "Likely range, with you" to (range?.let { "${it.first} to ${it.last}" } ?: "$n"))) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { BasicText(what, Modifier.weight(1f), Tokens.Text.body.style(Ink.textSecondary)); BasicText(value, style = Tokens.Text.valueSmall.style()) }
+        }
+        BasicText("Another phone may show a different number. The station doesn't publish a count, so no figure here is official.", style = Tokens.Text.small.style(Ink.textSecondary))
+        PillButton("Done", true) { open = false }
+    }
+}
+
 /**
  * Swarm: you in the middle, station seeds on top, listeners round the edge, blocks riding each lane. Live from the Pears engine when it's running
- * (a station key is set), else demo data under a banner. With only the station, or one or two listeners, it's drawn as the sparse states of
+ * (a station key is set). With only the station, or one or two listeners, it's drawn as the sparse states of
  * hand-off 36: larger nodes close together, a line in words, and no empty orbit.
  */
 @Composable
 fun SwarmScreen(back: () -> Unit) {
+    if (org.beachsync.proto.PearsEngine.view != null) { LiveSwarm(back); return }
+    Column(Modifier.fillMaxSize().background(Ink.bg).safeDrawingPadding().padding(horizontal = Tokens.Space.screenPaddingSide.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ScreenHeader("Swarm", back)
+        Card {
+            BasicText("Not connected yet", style = Tokens.Text.bodyStrong.style())
+            BasicText("The phones your music comes from show here once you're on a station.", style = Tokens.Text.small.style(Ink.textSecondary))
+        }
+    }
+}
+
+@Composable
+private fun LiveSwarm(back: () -> Unit) {
     val phase by rememberInfiniteTransition(label = "swarm").animateFloat(0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart), label = "t")
     val live = org.beachsync.proto.PearsEngine.view
     androidx.compose.runtime.LaunchedEffect(Unit) { org.beachsync.proto.PearsEngine.lookNow() }
@@ -180,11 +195,12 @@ fun SwarmScreen(back: () -> Unit) {
     val receiveOnly = live != null && !live.sharing
     // Same-Wi-Fi listeners first, so they sit nearest you.
     val peers = (live?.listenerPeers?.map { SwarmPeer(it.key.take(8), it.path, it.toYouKbps, if (receiveOnly) 0 else it.fromYouKbps, it.country, it) }
-        ?: DemoMesh.peers.map { SwarmPeer(it.key, if (it.relayed) "relayed" else "direct", it.toYouKbps, it.fromYouKbps) }).sortedByDescending { it.lan }
+        ?: emptyList()).sortedByDescending { it.lan }
     val stationOffline = moments?.stationOfflineSinceMs
-    val stationCount = live?.stations?.size?.let { if (it == 0 && stationOffline != null) 1 else it } ?: DemoMesh.STATIONS
+    val airOnly = live != null && live.stations.isEmpty() && stationOffline == null && live.air?.there == true   // on air, by its heartbeat, and not connected
+    val stationCount = live?.stations?.size?.let { if (it == 0 && (stationOffline != null || airOnly)) 1 else it } ?: 0
     val stationKbps = live?.stations?.sumOf { it.toYouKbps } ?: 0
-    val foundCount = if (peers.isEmpty()) 0 else live?.foundNotConnected ?: DemoMesh.FOUND_NOT_CONNECTED
+    val foundCount = if (peers.isEmpty()) 0 else live?.foundNotConnected ?: 0
     val sparse = live != null && peers.size <= 2
     val connected = peers.size
     val relayed = peers.count { it.relayed } + (live?.stations?.count { it.path == "relayed" } ?: 0)
@@ -229,7 +245,6 @@ fun SwarmScreen(back: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ScreenHeader("Swarm", back)
-        if (live == null) DemoBanner()
         // Receive-only is grey, not amber: it's the listener's own rule working, not a fault.
         val (chip, chipColor) = when {
             live == null -> "● Sharing · ${peers.count { it.fromYouKbps > 0 }} listeners" to Ink.accent
@@ -239,6 +254,7 @@ fun SwarmScreen(back: () -> Unit) {
             else -> "● SHARING" to Ink.accent
         }
         BasicText(chip, style = Tokens.Text.bodyStrong.style(chipColor))
+        if (live != null && TestFeatures.on) { SeenFromHere(live); CameFromCard(live) }
         Canvas(Modifier.fillMaxWidth().height(if (sparse) 250.dp else 330.dp).pointerInput(live != null) {
             if (live != null) detectTapGestures { tap ->
                 val hit = nodeHits.minByOrNull { (it.second - tap).getDistance() }
@@ -281,6 +297,12 @@ fun SwarmScreen(back: () -> Unit) {
                     label("offline · $min min", s.x + sq / 2 + 6.dp.toPx(), s.y + 3.dp.toPx(), 9f, Ink.textSecondary, Paint.Align.LEFT)
                     continue
                 }
+                if (airOnly) {
+                    drawRect(Ink.text, Offset(s.x - sq / 2, s.y - sq / 2), Size(sq, sq), style = Stroke(1.5.dp.toPx()))
+                    label("STATION", s.x, s.y - sq / 2 - 5.dp.toPx(), 9f, Ink.textSecondary)
+                    label("on air", s.x + sq / 2 + 6.dp.toPx(), s.y + 3.dp.toPx(), 9f, Ink.textSecondary, Paint.Align.LEFT)
+                    continue
+                }
                 lane(s, me, 0f, st == null || st.toYouKbps > 0, st?.path == "relayed", true, i, sq / 2 + 4.dp.toPx())
                 st?.let { nodeHits.add(it.key to s); if (it.key == openKey) drawCircle(Ink.text, sq * 0.9f, s, style = Stroke(2.dp.toPx())) }
                 drawRect(Ink.text, Offset(s.x - sq / 2, s.y - sq / 2), Size(sq, sq))
@@ -288,7 +310,18 @@ fun SwarmScreen(back: () -> Unit) {
                 label(st?.nym?.let { "STATION · ${nymCase(it)}" } ?: "STATION", s.x, s.y - sq / 2 - 5.dp.toPx(), 9f, Ink.textSecondary)
             }
             // Found but not connected: grey dots on an outer ring, only once someone is connected.
-            for (i in 0 until minOf(foundCount, 12)) {
+            // Countries heard of and not connected to (h73 §6): a small flag in a dashed ring, no line, with how many.
+            val far = if (live != null && TestFeatures.on) live.heardCountries.take(5) else emptyList()
+            far.forEachIndexed { i, (c, n) ->
+                val a = Math.toRadians(200.0 + i * 28.0)
+                val r = 8.dp.toPx()
+                val p = Offset((me.x + (rx + 26.dp.toPx()) * cos(a).toFloat()).coerceIn(r * 1.5f, size.width - r * 1.5f), me.y + (ry + 26.dp.toPx()) * sin(a).toFloat() * 0.95f)
+                if (drawFlagRound(c, p, r)) {
+                    drawCircle(Ink.muted, r + 3.dp.toPx(), p, style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx()))))
+                    if (n > 1) label("+$n", p.x, p.y + r + 13.dp.toPx(), 9f, Ink.muted)
+                }
+            }
+            for (i in far.size until minOf(foundCount, 12)) {
                 val a = Math.toRadians(200.0 + i * 28.0)
                 drawCircle(Ink.faint, 3.dp.toPx(), Offset(me.x + (rx + 26.dp.toPx()) * cos(a).toFloat(), me.y + (ry + 26.dp.toPx()) * sin(a).toFloat() * 0.95f))
             }
@@ -401,12 +434,12 @@ fun SwarmScreen(back: () -> Unit) {
                 else -> StatTile("FROM YOU", "$fromYou kb/s", "to ${peers.count { it.fromYouKbps > 0 }} listeners", Modifier.weight(1f))
             }
         }
-        live?.let { CountriesCard(it.listenerPeers, it.countrySource) }
+        live?.let { CountriesCard(it.listenerPeers, it.countrySource, if (TestFeatures.on) it.heardCountries else emptyList()) }
         Card {
             // Until the engine keeps a daily ledger, the figure runs from the engine's start, so the label says when that was.
             val since = moments?.let { SINCE_CLOCK.format(Instant.ofEpochMilli(it.startedMs).atZone(java.time.ZoneId.systemDefault())) }
             BasicText(if (since != null) "PASSED ON SINCE $since" else "PASSED ON TODAY", style = Tokens.Text.cardLabel.style())
-            val mb = live?.let { (it.upBytes / 1_000_000L).toInt() } ?: DemoMesh.SENT_TODAY_MB
+            val mb = live?.let { (it.upBytes / 1_000_000L).toInt() } ?: 0
             val hours = mb / 72.0   // 160 kb/s Opus is about 72 MB an hour
             if (since != null) {
                 BasicText("$mb MB", style = Tokens.Text.value.style())
@@ -440,6 +473,23 @@ fun SwarmScreen(back: () -> Unit) {
             }
         } ?: run { openKey = null }
     }
+    }
+}
+
+/** Where the music came from since Brocast started (hand-off 97, BL-045): one sentence, then the figures behind it. */
+@Composable
+private fun CameFromCard(live: org.beachsync.proto.MeshView) {
+    val list = org.beachsync.proto.cameFrom(live.from, org.beachsync.proto.PearsEngine.blossom?.bytes ?: 0L)
+    val words = org.beachsync.proto.cameWords(list) ?: return
+    val most = list.maxOf { it.second }.coerceAtLeast(1L)
+    Card {
+        BasicText(words, style = Tokens.Text.bodyStrong.style())
+        for ((c, n) in list) Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            BasicText(c.word, Modifier.width(112.dp), Tokens.Text.small.style(if (n > 0) Ink.text else Ink.muted))
+            Box(Modifier.weight(1f).height(4.dp)) { if (n > 0) Box(Modifier.fillMaxWidth((n.toFloat() / most).coerceAtLeast(0.01f)).fillMaxHeight().background(Ink.text, RoundedCornerShape(2.dp))) }
+            BasicText(if (n == 0L) "none" else gb(n), style = Tokens.Text.small.style(Ink.textSecondary))
+        }
+        live.moments?.let { m -> BasicText("Since ${SINCE_CLOCK.format(Instant.ofEpochMilli(m.startedMs).atZone(java.time.ZoneId.systemDefault()))}, music and visuals.", style = Tokens.Text.small.style(Ink.muted)) }
     }
 }
 
@@ -559,7 +609,7 @@ fun BufferScreen(state: BenchState, back: () -> Unit, openSwarm: () -> Unit) {
     val played = lib?.let { org.beachsync.proto.shownAt(it.editions, it.dMs, utc) }
     val edNow = lib?.let { org.beachsync.proto.editionAt(it.editions, utc - it.dMs * 1_000_000L) }
     val allHere = lib != null && edNow != null && edNow.items.all { lib.file(it.id).exists() }
-    val aheadS = if (lib != null && edNow != null && played != null) org.beachsync.proto.aheadSeconds(edNow, played.first, played.second) { lib.file(it.id).exists() } else null
+    val aheadS = if (lib != null && edNow != null && played != null) musicAhead(lib, edNow, played.first, played.second) else null
     val ahead = aheadText(lib != null && played != null, allHere, aheadS)
     var meter by remember { mutableStateOf(Triple(-1L, 0L, 0.0)) }   // last bytes down, its boot time, smoothed bytes/s
     androidx.compose.runtime.LaunchedEffect(mv) {
@@ -600,6 +650,7 @@ fun BufferScreen(state: BenchState, back: () -> Unit, openSwarm: () -> Unit) {
         BasicText(item?.title ?: "Brocast Radio", style = Tokens.Text.bodyStrong.style(), maxLines = 2, overflow = TextOverflow.Ellipsis)
         item?.artist?.ifEmpty { null }?.let { BasicText(it, style = Tokens.Text.small.style(Ink.textSecondary)) }
         BasicText(if (allHere) "● All here · nothing left to fetch" else "● Filling · $ahead ahead", style = Tokens.Text.bodyStrong.style(Ink.accent))
+        if (!TestFeatures.on) {   // no made-up drawing (hand-off 91 §3): the real figures below stay
         DemoBanner("The timeline drawing is made up. AHEAD, FILLING and FROM STATION below are real.")
         BasicText("Tap any block near the playhead to see where it came from and why it can be trusted.", style = Tokens.Text.small.style(Ink.textSecondary))
         Canvas(Modifier.fillMaxWidth().height(150.dp).pointerInput(Unit) {
@@ -658,6 +709,7 @@ fun BufferScreen(state: BenchState, back: () -> Unit, openSwarm: () -> Unit) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             BasicText("▮ played", style = Tokens.Text.small.style(Ink.muted)); BasicText("▮ downloaded", style = Tokens.Text.small.style(Ink.accent))
             BasicText("▯ not yet", style = Tokens.Text.small.style(Ink.faint)); BasicText("■ station  □ listeners", style = Tokens.Text.small.style(Ink.textSecondary))
+        }
         }
         Row(Modifier.fillMaxWidth().height(88.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatTile("AHEAD", ahead, if (allHere) "all downloaded" else "downloaded", Modifier.weight(1f))

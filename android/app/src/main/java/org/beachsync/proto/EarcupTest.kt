@@ -189,26 +189,11 @@ class EarcupRun(private val ctx: Context, private val output: AudioOutput, val c
     private val driftSpeaker = DoubleArray(2) { Double.NaN }
     private val driftHeadphones = DoubleArray(2) { Double.NaN }
 
-    private fun makeRecorder(am: AudioManager, mic: AudioDeviceInfo): AudioRecord {
-        val unprocessed = am.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED) == "true"
-        micSource = if (unprocessed) "UNPROCESSED" else "MIC"
-        val min = AudioRecord.getMinBufferSize(Earcup.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val r = AudioRecord.Builder()
-            .setAudioSource(if (unprocessed) MediaRecorder.AudioSource.UNPROCESSED else MediaRecorder.AudioSource.MIC)
-            .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(Earcup.RATE).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build())
-            .setBufferSizeInBytes(maxOf(min * 4, Earcup.RATE))
-            .build()
-        r.preferredDevice = mic
-        return r
-    }
+    private fun makeRecorder(am: AudioManager, mic: AudioDeviceInfo): AudioRecord = micRecorder(am, mic).let { (r, source) -> micSource = source; r }
 
     /** Built like Playout's track, so its output time stamp means the same thing. Returns where each click would be in the recording. */
     private fun playLeg(device: AudioDeviceInfo, rec: AudioRecord, drift: DoubleArray): LongArray? {
-        val fmt = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setSampleRate(Earcup.RATE).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build()
-        val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
-        val min = AudioTrack.getMinBufferSize(Earcup.RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_FLOAT)
-        val t = AudioTrack.Builder().setAudioAttributes(attrs).setAudioFormat(fmt).setBufferSizeInBytes(maxOf(min * 2, 3840))
-            .setTransferMode(AudioTrack.MODE_STREAM).setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY).build()
+        val t = clickTrack()
         val ts = AudioTimestamp()
         val rs = AudioTimestamp()
         val tsx = AudioTimestamp()
@@ -288,4 +273,27 @@ class EarcupRun(private val ctx: Context, private val output: AudioOutput, val c
     companion object {
         fun legSeconds() = Earcup.PREROLL_S + Earcup.CLICKS * Earcup.SPACING_S + Earcup.TAIL_S
     }
+}
+
+/** The phone's own mic, as raw as it gives it, and which kind that is. The caller has the permission. */
+@SuppressLint("MissingPermission")
+internal fun micRecorder(am: AudioManager, mic: AudioDeviceInfo): Pair<AudioRecord, String> {
+    val unprocessed = am.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED) == "true"
+    val min = AudioRecord.getMinBufferSize(Earcup.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+    val r = AudioRecord.Builder()
+        .setAudioSource(if (unprocessed) MediaRecorder.AudioSource.UNPROCESSED else MediaRecorder.AudioSource.MIC)
+        .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(Earcup.RATE).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build())
+        .setBufferSizeInBytes(maxOf(min * 4, Earcup.RATE))
+        .build()
+    r.preferredDevice = mic
+    return r to if (unprocessed) "UNPROCESSED" else "MIC"
+}
+
+/** Built like Playout's track, so its output time stamp means the same thing. */
+internal fun clickTrack(): AudioTrack {
+    val fmt = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setSampleRate(Earcup.RATE).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build()
+    val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
+    val min = AudioTrack.getMinBufferSize(Earcup.RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_FLOAT)
+    return AudioTrack.Builder().setAudioAttributes(attrs).setAudioFormat(fmt).setBufferSizeInBytes(maxOf(min * 2, 3840))
+        .setTransferMode(AudioTrack.MODE_STREAM).setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY).build()
 }

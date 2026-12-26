@@ -2,6 +2,8 @@ package org.beachsync.proto
 
 import android.Manifest
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import android.content.pm.PackageManager
 import android.media.AudioDeviceInfo
 import android.os.Build
@@ -22,6 +24,8 @@ class Settings(
     val lagSource: String = "typed", val lagPlusMinusMs: Double = Double.NaN,
     /** The Woofer channel's crossover, level and polarity (hand-off 78). */
     val woofer: WooferParams = WooferParams.DEFAULT,
+    /** Run a test (hand-off 79): the test's own folder for the CSVs, and for a test of the clock alone no audio thread, so there can't be a sound. */
+    val folder: File? = null, val silent: Boolean = false,
 )
 
 /** A run of text in the status grid. Live numbers are [mono], so their digits don't jitter as they update. */
@@ -33,7 +37,7 @@ class StatusRow(val label: String, val parts: List<StatusPart>, val error: Strin
 /** One test run: the time sources, the stream, the audio thread, the event log and four CSV logs. */
 class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) {
     private val appCtx = ctx.applicationContext
-    private val dir: File = ctx.getExternalFilesDir(null) ?: ctx.filesDir
+    private val dir: File = s.folder ?: ctx.getExternalFilesDir(null) ?: ctx.filesDir
     val name = "run-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.UK).format(Date())
     val startBoot = nowBoot()
     private val lagNs = (s.lagMs * 1e6).roundToLong()
@@ -47,7 +51,8 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
         "has_bias_unc,arrival_minus_stamp_ns,stamp_band_ns,accepted_total,fit_n,gps_err_ns,gps_live,flow_mode,stamp_steps,rejected_no_fix_total,implied_vs_fit_ns")
     // BL-001/BL-006 guard: one row per trigger (stamp step, restart, recovery, start gate, fit start, leap missing), also in the event log.
     private val gpsGuardLog = CsvLog(File(dir, "$name-gps-guard.csv"), "arrival_boot_ns,kind,arrival_minus_stamp_ns,band_ns,sats_used,tow_decoded,leap_from_chip,restarts,detail")
-    val gps = GpsTime(ctx, gpsLog, gnssDiagLog, gpsGuardLog).also { g -> g.onNote = { text, detail -> note(Lane.CLOCK, text, Kind.SATELLITE, detail) } }
+    private val orbitLog = if (OrbitStore.ON) CsvLog(File(dir, "$name-gps-orbits.csv"), OrbitTime.HEADER) else null   // BL-170: time from a few satellites and their orbits; logged only
+    val gps = GpsTime(ctx, gpsLog, gnssDiagLog, gpsGuardLog, orbitLog).also { g -> g.onNote = { text, detail -> note(Lane.CLOCK, text, Kind.SATELLITE, detail) } }
     val ntp = NtpClient(ntpLog)
     // Logging only (7 Dec): TEL (phone wall clock) minus NTP and GPS, and its steps.
     private val telLog = CsvLog(File(dir, "$name-tel.csv"), TelTrack.HEADER).also { l -> TelTrack.log = l; TelTrack.onStep = { t, d -> note(Lane.CLOCK, t, Kind.SYNC, d) } }
@@ -114,13 +119,31 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
         ntp.start()
         stream?.start()
         control.start()
-        play.start()
+        if (s.silent) play.state = "off: a test of the clock alone" else play.start()
         watcher.start()
         warmer.start()
     }
 
     /** A call or other short interruption. Called from the main thread, never the audio thread. */
-    fun mute(on: Boolean) { play.muted = on }
+    fun mute(on: Boolean) { interrupted = on; play.muted = on || quiet }
+    private var interrupted = false
+
+    /** Made quiet by the listener: no sound from this phone, but the timeline runs on, so it comes back in step at once. The end of a call leaves it quiet. */
+    var quiet by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    fun makeQuiet(on: Boolean) {
+        if (quiet == on) return
+        quiet = on; play.muted = on || interrupted
+        note(Lane.AUDIO, if (on) "Made quiet by you" else "Sound back on", Kind.YOU, "Volume only: the timeline and the rate nudge run on")
+    }
+
+    /** Gaps in this phone's sound, looked at once a second on the watcher's thread. */
+    val gaps = SoundGaps()
+
+    /** What a visit to the lock page did to the sound, so that a test can tell. */
+    fun logLockPage(seconds: Long, gapsDuring: Int, jitterUs: Double, openedMs: Long) =
+        note(Lane.AUDIO, "Lock screen page: $seconds s, " + if (gapsDuring == 0) "no gaps in the sound" else "$gapsDuring gaps in the sound", Kind.AUDIO,
+            "underruns ${play.underruns}, gaps in the run ${gaps.count}, highest output stamp jitter ${if (jitterUs.isNaN()) "—" else "%.0f µs".format(java.util.Locale.ROOT, jitterUs)}, first picture after $openedMs ms, kept still: ${gaps.still}")
 
     /** The music's level under the news (hand-off 47): volume only, the timeline never pauses. Never the audio thread. */
     fun setGain(g: Float) { play.gain = g }
@@ -136,7 +159,7 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
         watcher.interrupt(); watcher.join(500)
         warmer.interrupt(); warmer.join(500)
         note(Lane.CLOCK, "Run stopped", Kind.YOU, "underruns ${play.underruns}, jumps ${renderer.jumps}, missing frames ${renderer.missingFrames}, source switches ${FlowTime.switches}, NTP rounds ${ntp.samples}")
-        statusLog.close(); gpsLog.close(); gnssDiagLog.close(); gpsGuardLog.close(); ntpLog.close(); eventCsv.close()
+        statusLog.close(); gpsLog.close(); gnssDiagLog.close(); gpsGuardLog.close(); orbitLog?.close(); ntpLog.close(); eventCsv.close()
         if (TelTrack.log === telLog) { TelTrack.log = null; TelTrack.onStep = null }
         telLog.close()
     }
@@ -229,6 +252,7 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
 
     /** Runs on the watcher thread only. It reads the counters the status grid already shows. */
     private fun checkEvents() {
+        gaps.look(play.underruns, SystemClock.elapsedRealtime())
         val boot = nowBoot()
         val fit = FlowTime.fit()
         val found = detector.update(Reading(

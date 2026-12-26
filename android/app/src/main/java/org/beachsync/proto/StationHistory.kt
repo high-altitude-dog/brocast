@@ -9,11 +9,13 @@ import java.util.Locale
 /**
  * Every station the person has listened to, in stations.txt in the music folder (so it survives an uninstall and can be edited by hand).
  * One line each, newest first:
- *   brocast://station/<key>[?relay=<key>]  OPAL JACKFRUIT FINCH  last 2026-11-25 01:12  first 2026-11-23 19:50
+ *   brocast://station/<key>[?relay=<key>]  OPAL JACKFRUIT FINCH  last 2026-11-25 01:12  first 2026-11-23 19:50[  was <old key> 2026-12-26 04:30]
  * Reading takes the first brocast://station/ token on a line and ignores anything it can't understand. The nym is only for the reader;
  * it's worked out again from the key.
  */
-class StationEntry(val key: String, val relay: String?, val nym: String?, val last: String, val first: String) {
+class StationEntry(val key: String, val relay: String?, val nym: String?, val last: String, val first: String,
+    /** Keys the station had before, newest first, each with when it changed (hand-off 95 §3). */
+    val was: List<Pair<String, String>> = emptyList()) {
     val link get() = "brocast://station/$key" + (relay?.let { "?relay=$it" } ?: "")
 }
 
@@ -22,6 +24,7 @@ object StationHistory {
     private val LINK = Regex("brocast://station/([0-9a-fA-F]{64})/?(?:\\?relay=([0-9a-fA-F]{64}))?")
     private val LAST = Regex("last (\\d{4}-\\d{2}-\\d{2}(?: \\d{2}:\\d{2})?)")
     private val FIRST = Regex("first (\\d{4}-\\d{2}-\\d{2}(?: \\d{2}:\\d{2})?)")
+    private val WAS = Regex(" was ([0-9a-f]{64}) (\\d{4}-\\d{2}-\\d{2}(?: \\d{2}:\\d{2})?)")
     private val lock = Any()
 
     @Volatile private var words: NymWords? = null
@@ -38,7 +41,8 @@ object StationHistory {
         val key = m.groupValues[1].lowercase()
         val now = stamp(System.currentTimeMillis())
         val last = LAST.find(line)?.groupValues?.get(1) ?: FIRST.find(line)?.groupValues?.get(1) ?: now
-        StationEntry(key, m.groupValues[2].lowercase().ifEmpty { null }, nymOf(key), last, FIRST.find(line)?.groupValues?.get(1) ?: last)
+        StationEntry(key, m.groupValues[2].lowercase().ifEmpty { null }, nymOf(key), last, FIRST.find(line)?.groupValues?.get(1) ?: last,
+            WAS.findAll(line).map { it.groupValues[1] to it.groupValues[2] }.toList())
     }
 
     private fun stamp(ms: Long) = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(ms))
@@ -50,6 +54,38 @@ object StationHistory {
         runCatching { if (f.isFile) parse(f.readText(), nymOf) else emptyList() }.getOrDefault(emptyList())
     }
 
+    private fun write(dir: File, all: List<StationEntry>) {
+        val f = File(dir, FILE)
+        val tmp = File(dir, "$FILE.tmp")
+        tmp.writeText(all.joinToString("\n", postfix = if (all.isEmpty()) "" else "\n") { e ->
+            "${e.link}  ${e.nym ?: "-"}  last ${e.last}  first ${e.first}" + e.was.joinToString("") { "  was ${it.first} ${it.second}" } })
+        if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+    }
+
+    /** The station [from] is [to] now (its key changed): the new entry takes the old one's place and its dates, and remembers it. Runs in the background. */
+    fun renamed(ctx: Context, from: String, to: String, relay: String?) {
+        val app = ctx.applicationContext
+        Thread {
+            runCatching {
+                synchronized(lock) {
+                    val dir = SharedLibrary.dir(app)
+                    val nymOf = { x: String -> nym(app, x) }
+                    val list = File(dir, FILE).let { if (it.isFile) parse(it.readText(), nymOf) else emptyList() }
+                    val old = list.firstOrNull { it.key == from }
+                    val now = stamp(System.currentTimeMillis())
+                    val had = list.firstOrNull { it.key == to }
+                    val e = StationEntry(to, had?.relay ?: relay?.ifEmpty { null } ?: old?.relay, nymOf(to), old?.last ?: now, old?.first ?: had?.first ?: now,
+                        (listOf(from to now) + old?.was.orEmpty() + had?.was.orEmpty()).distinctBy { it.first }.filter { it.first != to })
+                    val at = list.indexOfFirst { it.key == from }.let { if (it < 0) 0 else it }
+                    write(dir, list.toMutableList().apply { add(at, e) }.filter { it === e || (it.key != from && it.key != to) })
+                }
+            }
+        }.start()
+    }
+
+    /** The station that [key] has become, if this phone followed the change; else null. */
+    fun nowOf(ctx: Context, key: String): StationEntry? = load(ctx).firstOrNull { e -> e.key != key && e.was.any { it.first == key } }
+
     /** Takes a station out of the list (swipe left): rewrites stations.txt without it. */
     fun remove(ctx: Context, key: String) {
         val app = ctx.applicationContext
@@ -58,10 +94,7 @@ object StationHistory {
                 val dir = SharedLibrary.dir(app)
                 val f = File(dir, FILE)
                 if (!f.isFile) return
-                val keep = parse(f.readText()) { x: String -> nym(app, x) }.filter { it.key != key.lowercase() }
-                val tmp = File(dir, "$FILE.tmp")
-                tmp.writeText(keep.joinToString("\n", postfix = if (keep.isEmpty()) "" else "\n") { "${it.link}  ${it.nym ?: "-"}  last ${it.last}  first ${it.first}" })
-                if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+                write(dir, parse(f.readText()) { x: String -> nym(app, x) }.filter { it.key != key.lowercase() })
             }
         }
     }
@@ -93,11 +126,9 @@ object StationHistory {
                     val old = if (f.isFile) parse(f.readText(), nymOf) else emptyList()
                     val prev = old.firstOrNull { it.key == k }
                     val now = stamp(System.currentTimeMillis())
-                    val fresh = StationEntry(k, relay?.lowercase()?.takeIf { Regex("[0-9a-f]{64}").matches(it) } ?: prev?.relay, nymOf(k), now, prev?.first ?: now)
+                    val fresh = StationEntry(k, relay?.lowercase()?.takeIf { Regex("[0-9a-f]{64}").matches(it) } ?: prev?.relay, nymOf(k), now, prev?.first ?: now, prev?.was.orEmpty())
                     val all = listOf(fresh) + old.filter { it.key != k }
-                    val tmp = File(dir, "$FILE.tmp")
-                    tmp.writeText(all.joinToString("\n", postfix = "\n") { "${it.link}  ${it.nym ?: "-"}  last ${it.last}  first ${it.first}" })
-                    if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+                    write(dir, all)
                 }
             }
         }.start()

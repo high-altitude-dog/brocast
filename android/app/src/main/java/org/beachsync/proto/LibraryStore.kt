@@ -95,7 +95,10 @@ class LibraryStore private constructor(ctx: Context) : Thread("library") {
     /** The engine's status: how much of the set being built has arrived, for the DOWNLOADING badge. */
     fun meshProgress(status: JSONObject) {
         val sets = status.optJSONObject("library")?.optJSONArray("sets") ?: return
-        val building = (0 until sets.length()).map { sets.getJSONObject(it) }.firstOrNull { it.optString("state") == "building" }
+        // The engine fetches from the playhead, so the set it's on is the one with the first block missing; past the sets due, the first one begun.
+        val open = (0 until sets.length()).map { sets.getJSONObject(it) }.filter { it.optString("state") == "building" }
+        val nextId = status.optJSONObject("buffer")?.takeIf { !it.isNull("setId") }?.optString("setId")
+        val building = open.firstOrNull { it.optString("id") == nextId } ?: open.firstOrNull { it.optInt("pct") > 0 } ?: open.firstOrNull()
         partPct = building?.optInt("pct", 0) ?: -1
         if (building != null) {
             partMesh = true
@@ -106,7 +109,8 @@ class LibraryStore private constructor(ctx: Context) : Thread("library") {
         else {
             val ed = editionAt(editions, System.currentTimeMillis() * 1_000_000L)
             val have = ed?.items?.count { file(it.id).exists() } ?: 0
-            status.optString("phase").let { phase -> this.status = if (phase == "fetching") "Downloading ${have + 1} of ${ed?.items?.size ?: "?"} over the mesh · $partPct%" else "Mesh: $phase" }
+            if (status.optJSONObject("space")?.optString("state") == "full") this.status = "Not enough free space on this phone"
+            else status.optString("phase").let { phase -> this.status = if (phase == "fetching") "Downloading ${have + 1} of ${ed?.items?.size ?: "?"} over the mesh · $partPct%" else "Mesh: $phase" }
         }
     }
 
@@ -146,6 +150,8 @@ class LibraryStore private constructor(ctx: Context) : Thread("library") {
     fun beatsFile(id: String) = File(dir, "$id.beats")
     /** The set's sound features at [BeatFeatures.PER_S] frames a second; `.feat` held the older 8-a-second ones. */
     fun featuresFile(id: String) = File(dir, "$id.f32")
+    /** The set's bars that aren't 4 beats long ([SetBars]). */
+    fun barsFile(id: String) = File(dir, "$id.bars")
     fun oldFeaturesFile(id: String) = File(dir, "$id.feat")
     /** The set's bass pitch classes at [BassChroma.PER_S] frames a second (19 Nov). */
     fun bassFile(id: String) = File(dir, "$id.bass")
@@ -167,16 +173,29 @@ class LibraryStore private constructor(ctx: Context) : Thread("library") {
         if (!fresh && now - (beatLooked[id] ?: Long.MIN_VALUE / 2) < 5000) return null
         beatLooked[id] = now
         val f = beatsFile(id)
-        return if (f.exists()) SetBeats.decode(f.readText())?.also { it.fixes = readFixes(id); beatCache[id] = it } else null
+        return if (f.exists()) SetBeats.decode(f.readText())?.also { g -> g.fixes = readFixes(id); g.bars = runCatching { barsFile(id).takeIf { it.exists() }?.readText()?.let { SetBars.decode(it, g) } }.getOrNull(); beatCache[id] = g } else null
     }
 
-    /** A listener's 8-tap bar-1 correction (user, 15 Nov), for the stretch around window [w]; [shift] 0 removes it. */
-    fun addBarFix(id: String, w: Int, shift: Int) {
+    private fun fixText(l: List<SetBeats.Fix>) = l.joinToString("\n") { "${it.fromW} ${it.toW} ${it.shift}" + if (it.beats == 4) "" else " ${it.beats}" }
+
+    /**
+     * A listener's 8-tap bar-1 correction (user, 15 Nov), for the stretch around window [w]; [shift] 0 removes it. [beats]: how many the bars have there; in
+     * bars of other than 4 it's kept on this phone, as the station's list has no place for them yet.
+     */
+    fun addBarFix(id: String, w: Int, shift: Int, beats: Int = 4) {
+        if (beats != 4) {
+            val g = beats(id, fresh = true) ?: return
+            val sp = g.bars?.spans?.firstOrNull { it.metre == beats && w in g.windowOf(it.from.toDouble())..g.windowOf(it.to.toDouble()) } ?: return
+            val a = g.windowOf(sp.from.toDouble()); val b = g.windowOf(sp.to.toDouble())
+            g.fixes = g.fixes.filter { it.beats != beats || it.toW < a || it.fromW > b } + (if (shift != 0) listOf(SetBeats.Fix(a, b, shift, beats)) else emptyList())
+            File(dir, "$id.barfix").writeText(fixText(g.fixes))
+            return
+        }
         val g = beats(id, fresh = true) ?: return
         val seg = g.segmentOf(w)
-        val list = g.fixes.filter { it.toW < seg.first || it.fromW > seg.last } + (if (shift != 0) listOf(SetBeats.Fix(seg.first, seg.last, shift)) else emptyList())
+        val list = g.fixes.filter { it.beats != 4 || it.toW < seg.first || it.fromW > seg.last } + (if (shift != 0) listOf(SetBeats.Fix(seg.first, seg.last, shift)) else emptyList())
         g.fixes = list
-        File(dir, "$id.barfix").writeText(list.joinToString("\n") { "${it.fromW} ${it.toW} ${it.shift}" })
+        File(dir, "$id.barfix").writeText(fixText(list))
         android.util.Log.i("SetBeats", "bar fix $id: windows ${seg.first}..${seg.last}, bar 1 on grid beat ${shift + 1}")
         // Shared through the station (user, 15 Nov): every phone gets it, and it's kept to tune the bar finder.
         if (url.isNotEmpty() && meshKey.isEmpty()) Thread({
@@ -196,11 +215,12 @@ class LibraryStore private constructor(ctx: Context) : Thread("library") {
             val j = JSONObject(c.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8))
             for (id in j.keys()) {
                 val arr = j.getJSONArray(id)
-                val list = (0 until arr.length()).map { arr.getJSONObject(it) }.filter { it.optString("grid") == SetBeats.HEADER }
+                val theirs = (0 until arr.length()).map { arr.getJSONObject(it) }.filter { it.optString("grid") == SetBeats.HEADER }
                     .map { SetBeats.Fix(it.getInt("from"), it.getInt("to"), it.getInt("shift")) }
                 // None yet for this grid version: keep this phone's own (carried over from the last version) rather than clear them.
-                if (list.isEmpty()) continue
-                val text = list.joinToString("\n") { "${it.fromW} ${it.toW} ${it.shift}" }
+                if (theirs.isEmpty()) continue
+                val list = theirs + readFixes(id).filter { it.beats != 4 }
+                val text = fixText(list)
                 val f = File(dir, "$id.barfix")
                 if ((if (f.exists()) f.readText() else "") == text) continue
                 f.writeText(text)
@@ -214,20 +234,19 @@ class LibraryStore private constructor(ctx: Context) : Thread("library") {
         val before = readFixes(id)
         if (before.isEmpty()) return
         val after = SetBeats.carryFixes(before, old, new)
-        File(dir, "$id.barfix").writeText(after.joinToString("\n") { "${it.fromW} ${it.toW} ${it.shift}" })
+        File(dir, "$id.barfix").writeText(fixText(after))
         beatCache.remove(id)
         android.util.Log.i("SetBeats", "bar fixes $id carried to ${SetBeats.HEADER}: ${before.size} -> ${after.size} (the rest now agree)")
     }
 
     private fun readFixes(id: String): List<SetBeats.Fix> = try {
-        File(dir, "$id.barfix").takeIf { it.exists() }?.readLines()?.mapNotNull { l -> l.split(' ').takeIf { it.size == 3 }?.let { SetBeats.Fix(it[0].toInt(), it[1].toInt(), it[2].toInt()) } }.orEmpty()
+        File(dir, "$id.barfix").takeIf { it.exists() }?.readLines()?.mapNotNull { l -> l.split(' ').takeIf { it.size in 3..4 }?.let { SetBeats.Fix(it[0].toInt(), it[1].toInt(), it[2].toInt(), it.getOrNull(3)?.toInt() ?: 4) } }.orEmpty()
     } catch (_: Exception) { emptyList() }
 
     private fun read(text: String) {
         val j = JSONObject(text)
-        dMs = j.optLong("D_ms", 60000L)
         val list = j.getJSONArray("editions")
-        editions = (0 until list.length()).map { e ->
+        val eds = (0 until list.length()).map { e ->
             val ed = list.getJSONObject(e)
             val items = ed.getJSONArray("items")
             Edition(ed.getLong("start_ns"), (0 until items.length()).map { i ->
@@ -235,6 +254,11 @@ class LibraryStore private constructor(ctx: Context) : Thread("library") {
                 LibraryItem(it.getString("id"), it.optString("title"), it.optString("artist"), it.getLong("seconds"), it.getLong("bytes"), it.getString("sha256"), it.optString("color"))
             }, ed.optInt("n"), ed.optString("message"), ed.optLong("published_ns"), ed.optLong("from_s"))
         }
+        // These ids become file names: one that isn't a plain name refuses the whole list, before anything is taken from it, and the last good list stays.
+        val ids = eds.flatMap { e -> e.items.map { it.id } } + j.optJSONObject("artists")?.keys()?.asSequence()?.toList().orEmpty() + j.optJSONObject("set_artists")?.keys()?.asSequence()?.toList().orEmpty()
+        require(ids.all(::safeName)) { "the list has an id that isn't a plain file name" }
+        dMs = j.optLong("D_ms", 60000L)
+        editions = eds
         colour = j.optJSONObject("color")?.let { StationColourSpec(it.optString("hex"), it.optString("prev"), it.optLong("at_ns"), it.optBoolean("tell")) }
         news = j.optJSONObject("news")?.let { StationNews(it.optString("choice"), it.optString("name"), it.optString("url")) }
         calledOff = j.optJSONArray("called_off")?.let { c -> (0 until c.length()).map { c.getJSONObject(it).optLong("start_ns") }.toSet() }.orEmpty()

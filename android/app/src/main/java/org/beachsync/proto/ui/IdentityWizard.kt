@@ -1,10 +1,15 @@
 package org.beachsync.proto.ui
 
+import android.Manifest
 import android.app.Activity
-import android.hardware.Sensor
-import android.hardware.SensorManager
+import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,7 +20,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,108 +27,119 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import java.util.concurrent.Executors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.beachsync.proto.Gatherer
+import org.beachsync.proto.Gatherer.Group
+import org.beachsync.proto.Gatherer.Is
+import org.beachsync.proto.Identity
+import org.beachsync.proto.PearsEngine
+import org.beachsync.proto.Rpc
+import org.beachsync.proto.lowBits
 
-/*
- * Hand-off 24: the first-run identity wizard, on DEMO DATA (user, 7 Nov). No key is made and nothing is stored: the engine's makeSeed isn't in the app yet.
- * Real here: which sensors this phone has (the list), Privacy mode, the scribble pad and FLAG_SECURE on the words. Made up: byte counts, the nym, the key,
- * the words and the dropped-sensor reasons. Opened from Settings › Your identity, so it can be seen again; it doesn't run on first start yet.
+/**
+ * The listener's identity (hand-off 24; docs/keys.md; Identity.kt). MAKE is the wizard: gathering starts while its first page is read, and nothing on the
+ * phone changes until the listener keeps the name. NAME, BACKUP and RESTORE are the single pages Settings opens. COMPUTER is still a demo: the seeder on a
+ * computer keeps its own key.
  */
-
-private class Src(val name: String, val id: String, val bytes: Int, val dropped: String? = null, val off: String? = null)
-
-private val SENSORS = listOf(
-    Triple(Sensor.TYPE_ACCELEROMETER, "Accelerometer", 31700), Triple(Sensor.TYPE_ACCELEROMETER_UNCALIBRATED, "Accelerometer, raw", 47500),
-    Triple(Sensor.TYPE_GYROSCOPE, "Gyroscope", 31700), Triple(Sensor.TYPE_GYROSCOPE_UNCALIBRATED, "Gyroscope, raw", 47500),
-    Triple(Sensor.TYPE_MAGNETIC_FIELD, "Magnetometer", 7900), Triple(Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED, "Magnetometer, raw", 11900),
-    Triple(Sensor.TYPE_PRESSURE, "Air pressure", 1200), Triple(Sensor.TYPE_LIGHT, "Light", 600), Triple(Sensor.TYPE_GRAVITY, "Gravity", 15800),
-    Triple(Sensor.TYPE_LINEAR_ACCELERATION, "Linear acceleration", 15800), Triple(Sensor.TYPE_ROTATION_VECTOR, "Rotation", 21100),
-    Triple(Sensor.TYPE_PROXIMITY, "Proximity", 0), Triple(Sensor.TYPE_STEP_DETECTOR, "Step detector", 0),
-)
-
-private fun sensorId(name: String) = "sensor-" + name.lowercase().replace(", raw", "-uncalibrated").replace(' ', '-')
-
-private val MACHINE = listOf(
-    Src("Engine's own generator", "engine-os", 32), Src("Android's secure generator", "host-csprng", 64),
-    Src("Hardware security chip", "keystore-hmac · StrongBox", 64), Src("Processor timing jitter", "cpu-jitter", 4100),
-)
-
-private val NYMS = listOf(
-    "Amber Fig Heron" to 0xFFE8A640, "Teal Plum Otter" to 0xFF3FB6A8, "Rose Lime Wren" to 0xFFE07A9A,
-    "Jade Kiwi Lynx" to 0xFF5FBF6A, "Coral Date Finch" to 0xFFF07F5F,
-)
-
-private val WORDS = listOf(
-    "harbor", "violet", "tundra", "mosaic", "lantern", "orbit", "cedar", "ripple", "falcon", "quartz", "meadow", "ember",
-    "canyon", "pixel", "saffron", "drift", "willow", "comet", "basalt", "tango", "glacier", "nectar", "rumba", "atlas",
-)
+enum class IdentityAt { MAKE, NAME, BACKUP, RESTORE, COMPUTER }
 
 private val STEP_NAMES = listOf("WELCOME", "GATHER", "ADD YOURS", "MIX", "YOUR NAME", "BACK UP")
 
-private fun bytesText(b: Int) = if (b < 1000) "$b B" else "%.1f KB".format(b / 1000.0)
+private fun bytesText(b: Int) = if (b < 1000) "$b B" else "%.1f KB".format(java.util.Locale.UK, b / 1000.0)
+private fun shownNym(nym: String) = nym.lowercase().split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
 
+/** [playing]: music is on, so the microphone isn't opened. */
 @Composable
-fun IdentityWizard(privacy: Boolean, startAt: Int = 0, role: Int = 0, close: () -> Unit) {
-    // Settings › You (hand-off 64) opens straight at Your name (4) or Back up (5); Back from there closes rather than stepping into the mix.
-    var step by remember { mutableIntStateOf(startAt) }
-    val context = LocalContext.current
-    val sensors = remember {
-        val sm = context.getSystemService(SensorManager::class.java)
-        SENSORS.filter { sm.getDefaultSensor(it.first) != null }.map { (type, name, bytes) ->
-            when (type) {
-                Sensor.TYPE_PROXIMITY -> Src(name, sensorId(name), 0, dropped = "stuck at 5.0 cm")
-                Sensor.TYPE_STEP_DETECTOR -> Src(name, sensorId(name), 0, dropped = "no events")
-                else -> Src(name, sensorId(name), bytes)
-            }
-        }
-    }
-    val other = remember(privacy) {
-        listOf(
-            Src("Battery current and voltage", "battery-noise", 2300),
-            if (privacy) Src("Satellite raw signals", "gnss-raw", 0, off = "not used: Privacy mode") else Src("Satellite raw signals", "gnss-raw · Use satellites is on", 18400),
-            if (privacy) Src("Wi-Fi signal strengths", "wifi-rssi", 0, off = "not used: Privacy mode") else Src("Wi-Fi signal strengths", "wifi-rssi", 6200),
-            if (privacy) Src("Bluetooth signal strengths", "bt-rssi", 0, off = "not used: Privacy mode") else Src("Bluetooth signal strengths", "bt-rssi", 3000),
-        )
-    }
-    var extras by remember { mutableStateOf(listOf<Src>()) }
-    var touches by remember { mutableIntStateOf(0) }
-    var nym by remember { mutableIntStateOf(0) }
-    BackHandler { if (step <= startAt) close() else step-- }
-    val all = MACHINE + sensors + other + extras
-    when (step) {
-        0 -> Welcome(all.count { it.dropped == null && it.off == null }) { step = 1 }
-        1 -> Gather(sensors, other, extras, { extras = it }) { step = 2 }
-        2 -> AddYours({ touches = it }, { touches = 0; step = 3 }) { step = 3 }
-        3 -> Mix(all, touches) { step = 4 }
-        4 -> Nym(nym, { nym = (nym + 1) % NYMS.size }) { step = 5 }
-        else -> Backup(role, close)
+fun IdentityWizard(startAt: IdentityAt, playing: Boolean, close: () -> Unit) {
+    val ctx = LocalContext.current
+    var at by remember { mutableStateOf(startAt) }
+    LaunchedEffect(Unit) { Identity.load(ctx) }
+    when (at) {
+        IdentityAt.MAKE -> Wizard(playing) { if (startAt == IdentityAt.MAKE) close() else at = startAt }
+        IdentityAt.NAME -> { BackHandler(onBack = close); NamePage({ at = IdentityAt.MAKE }, { at = IdentityAt.BACKUP }, { at = IdentityAt.RESTORE }, close) }
+        IdentityAt.BACKUP -> { val back = { if (startAt == IdentityAt.BACKUP) close() else at = startAt }; BackHandler(onBack = back); BackupPages(null, back, back) }
+        IdentityAt.RESTORE -> { val back = { if (startAt == IdentityAt.RESTORE) close() else at = startAt }; BackHandler(onBack = back); RestoreName(back) }
+        IdentityAt.COMPUTER -> { BackHandler(onBack = close); Computer(close) }
     }
 }
 
 @Composable
-private fun WizardPage(step: Int, buttons: @Composable RowScope.() -> Unit, content: @Composable ColumnScope.() -> Unit) {
+private fun Wizard(playing: Boolean, close: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var step by remember { mutableIntStateOf(0) }
+    var round by remember { mutableIntStateOf(0) }   // another go at gathering, after a fault
+    val gatherer = remember(round) { Gatherer(ctx) }
+    DisposableEffect(gatherer) { onDispose { gatherer.end() } }
+    var rows by remember { mutableStateOf(gatherer.rows()) }
+    LaunchedEffect(gatherer, step) { while (step < 3) { rows = gatherer.rows(); delay(250) } }
+    var made by remember { mutableStateOf<Identity.Made?>(null) }
+    var fault by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    fun mix(before: Identity.Made?) {
+        if (busy) return
+        busy = true; fault = null
+        scope.launch {
+            try { made = Identity.mix(ctx, if (before == null) withContext(Dispatchers.IO) { gatherer.take() } else org.json.JSONArray(), before) }
+            catch (e: Rpc.RpcException) { fault = e.message ?: e.code }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { fault = e.javaClass.simpleName }
+            busy = false
+        }
+    }
+    LaunchedEffect(step) { if (step == 3 && made == null) mix(null) }
+    // What was gathered is mixed once: from there, back is out. Once the name is kept, back only leaves the backup for later.
+    BackHandler { if (step in 1..2) step-- else if (step == 4 && !busy) { fault = null; step = 3 } else if (!busy) close() }
+    val m = made
+    when (step) {
+        0 -> Welcome(rows) { step = 1 }
+        1 -> Gather(rows, playing, gatherer) { step = 2 }
+        2 -> AddYours(gatherer) { step = 3 }
+        3 -> Mix(m, fault, { made = null; fault = null; round++; step = 1 }) { step = 4 }
+        4 -> if (m != null) MeetName(m, busy, fault, { mix(m) }) {
+            busy = true; fault = null
+            scope.launch {
+                try { Identity.use(ctx, m); step = 5 } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; fault = "It couldn't be kept. Try again." }
+                busy = false
+            }
+        }
+        else -> BackupPages(5, close, close)
+    }
+}
+
+@Composable
+private fun WizardPage(step: Int?, buttons: @Composable RowScope.() -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().background(Ink.bg).safeDrawingPadding().padding(horizontal = Tokens.Space.screenPaddingSide.dp)) {
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (step != null) Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for (i in 0..5) Box(Modifier.weight(1f).height(3.dp).background(if (i < step) Ink.accent else if (i == step) Ink.text else Ink.track, RoundedCornerShape(2.dp)))
         }
         Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp)) {
-            BasicText("YOUR IDENTITY · ${step + 1} OF 6", Modifier.weight(1f), Tokens.Text.cardLabel.style())
-            BasicText(STEP_NAMES[step], style = Tokens.Text.cardLabel.style())
+            BasicText(if (step != null) "YOUR IDENTITY · ${step + 1} OF 6" else "YOUR IDENTITY", Modifier.weight(1f), Tokens.Text.cardLabel.style())
+            if (step != null) BasicText(STEP_NAMES[step], style = Tokens.Text.cardLabel.style())
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            DemoBanner("No key is made yet. Names, words and byte counts are made up until the engine is in the app.")
             content()
             Spacer(Modifier.height(8.dp))
         }
@@ -171,9 +186,8 @@ private fun Tick(text: String) = Row {
 // ---- 1 Welcome ----
 
 @Composable
-private fun Welcome(sources: Int, next: () -> Unit) {
-    var shown by remember { mutableIntStateOf(3) }
-    LaunchedEffect(Unit) { while (shown < sources) { delay(400); shown++ } }
+private fun Welcome(rows: List<Gatherer.Row>, next: () -> Unit) {
+    val sources = rows.count { it.state == Is.USED || (it.state == Is.GATHERING && it.bytes > 0) }
     WizardPage(0, { Primary("Start", onClick = next) }) {
         Canvas(Modifier.padding(vertical = 8.dp).size(56.dp)) {
             val w = 3.dp.toPx()
@@ -185,86 +199,155 @@ private fun Welcome(sources: Int, next: () -> Unit) {
         Title("Your phone makes its own identity.")
         Lead("No account, no email, no server. Your phone makes a key from its own randomness, and the key never leaves it.")
         Tick("Your name for other listeners comes from your key.")
-        Tick("Everything you share is signed with it, so others know it's you.")
+        Tick("Other phones know yours by it, so nobody else can be you.")
         Tick("It takes about 10 seconds.")
-        BasicText("● Already gathering: $shown sources while you read", style = Tokens.Text.small.style(Ink.accent))
+        BasicText("● Already gathering: $sources sources while you read", style = Tokens.Text.small.style(Ink.accent))
     }
 }
 
 // ---- 2 Gathering ----
 
 @Composable
-private fun Gather(sensors: List<Src>, other: List<Src>, extras: List<Src>, setExtras: (List<Src>) -> Unit, next: () -> Unit) {
-    val rows = MACHINE + sensors + other + extras
-    var done by remember { mutableIntStateOf(0) }
-    LaunchedEffect(rows.size) { while (done < rows.size) { delay(220); done++ } }
-    var askCamera by remember { mutableStateOf(false) }
-    val usable = rows.filter { it.dropped == null && it.off == null }
-    val gathered = rows.take(done)
-    val bytes = gathered.filter { it.dropped == null && it.off == null }.sumOf { it.bytes }
-    val dropped = gathered.count { it.dropped != null }
+private fun Gather(rows: List<Gatherer.Row>, playing: Boolean, gatherer: Gatherer, next: () -> Unit) {
+    val ctx = LocalContext.current
+    var ask by remember { mutableStateOf(false) }
+    var looking by remember { mutableStateOf(false) }
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { got ->
+        if (got[Manifest.permission.CAMERA] == true) looking = true else gatherer.listenAndLook(playing, null)
+    }
+    val waiting = rows.count { it.state == Is.GATHERING }
+    val dropped = rows.count { it.state == Is.DROPPED }
+    val used = rows.filter { it.state == Is.USED || it.state == Is.GATHERING }
+    if (looking) { DarkPage { looking = false; gatherer.listenAndLook(playing, it) }; return }
     Box(Modifier.fillMaxSize()) {
-        WizardPage(1, { Primary("Next", done >= rows.size, next) }) {
+        WizardPage(1, { Primary("Next", waiting == 0 && !looking, next) }) {
             Title("Gathering randomness")
             Lead("Every source this phone has. You see each one's name and how much it gave, never what it gave.")
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f)) {
-                    BasicText("${usable.size} sources", style = Tokens.Text.value.style().copy(fontSize = 30.sp))
-                    BasicText("$dropped dropped · ${(rows.size - done).coerceAtLeast(0)} still gathering", style = Tokens.Text.small.style(Ink.textSecondary))
+                    BasicText("${used.size} sources", style = Tokens.Text.value.style().copy(fontSize = 30.sp))
+                    BasicText(if (waiting > 0) "$waiting still gathering" else if (dropped > 0) "✓ enough · $dropped dropped" else "✓ enough", style = Tokens.Text.small.style(Ink.textSecondary))
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    BasicText("${bytes / 1000} KB", style = Tokens.Text.value.style().copy(fontSize = 30.sp))
+                    BasicText(bytesText(used.sumOf { it.bytes }), style = Tokens.Text.value.style().copy(fontSize = 30.sp))
                     BasicText("raw noise, not key size", style = Tokens.Text.small.style(Ink.textSecondary))
                 }
             }
-            var index = 0
-            for ((head, list) in listOf("MACHINE · ALWAYS USED" to MACHINE, "SENSORS · 3 s EACH, FASTEST RATE" to sensors, "OTHER" to other + extras)) {
+            for ((head, group) in listOf("MACHINE · ALWAYS USED" to Group.MACHINE, "SENSORS · 3 s" to Group.SENSOR, "OTHER" to Group.OTHER)) {
+                val list = rows.filter { it.group == group }
                 if (list.isEmpty()) continue
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
                     BasicText(head, Modifier.weight(1f), Tokens.Text.cardLabel.style())
-                    BasicText("${list.count { it.dropped == null && it.off == null }} of ${list.size}", style = Tokens.Text.small.style(Ink.textSecondary))
+                    BasicText("${list.count { it.state == Is.USED }} of ${list.size}", style = Tokens.Text.small.style(Ink.textSecondary))
                 }
-                for (src in list) { SourceRow(src, index < done); index++ }
+                for (row in list) SourceRow(row)
             }
-            BasicText("Dropped means no noise: a sensor that reads the same value every time adds nothing, so it's left out and listed here. Your phone's list will differ.", style = Tokens.Text.small.style(Ink.textSecondary))
-            if (extras.isEmpty()) Card {
+            BasicText("Dropped means no noise: a sensor that reads the same every time adds nothing, so it's left out and listed here.", style = Tokens.Text.small.style(Ink.textSecondary))
+            if (rows.none { it.id == "camera-dark" }) Card {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         BasicText("Also use the camera and microphone?", style = Tokens.Text.bodyStrong.style())
                         BasicText("A dark photo with your finger over the lens, and 1 s of room noise. Asks permission; nothing is kept.", style = Tokens.Text.small.style(Ink.textSecondary))
                     }
                     Spacer(Modifier.width(8.dp))
-                    Outline("Add") { askCamera = true }
+                    Outline("Add") { ask = true }
                 }
             }
         }
-        if (askCamera) Sheet({ askCamera = false }) {
+        if (ask) Sheet({ ask = false }) {
             BasicText("Camera and microphone", style = Tokens.Text.screenTitle.style().copy(fontSize = 20.sp))
-            BasicText("Cover the lens with a finger: one dark photo's sensor noise is used. Then 1 s of room noise from the microphone, only its lowest bits. Nothing is kept, and your music isn't paused.", style = Tokens.Text.body.style(Ink.textSecondary))
-            BasicText("Demo: no permission is asked and nothing is recorded.", style = Tokens.Text.small.style(Ink.warn))
-            PillButton("Add both", true) {
-                setExtras(listOf(Src("Camera, lens covered", "camera-dark", 24600), Src("Microphone, 1 s of room noise", "mic-noise", 9600)))
-                askCamera = false
-            }
-            PillButton("Not now", false) { askCamera = false }
+            BasicText("Cover the lens on the back with a finger: the noise in one dark photo is used. " + (if (playing) "The microphone is left out while music plays." else "Then 1 s of room noise from the microphone.") +
+                " Only the lowest bits of each are taken, too few to see or hear anything in, and nothing is kept.", style = Tokens.Text.body.style(Ink.textSecondary))
+            PillButton(if (playing) "Add the camera" else "Add both", true) { ask = false; permissions.launch(if (playing) arrayOf(Manifest.permission.CAMERA) else arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) }
+            PillButton("Not now", false) { ask = false }
         }
     }
 }
 
+private const val DARK = 24          // the mean of 0 to 255 that counts as covered
+private const val SEEN = 72          // points across the small picture in the ring
+
+/**
+ * Cover the lens (hand-off 97): the ring fills as the camera's picture darkens, and once it has been dark for half a second that one picture is taken by itself.
+ * Only the two lowest bits of each of its points go on. The small picture in the ring is what the camera sees; neither is kept.
+ */
 @Composable
-private fun SourceRow(src: Src, done: Boolean) {
+private fun DarkPage(done: (ByteArray?) -> Unit) {
+    val ctx = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    val latest by rememberUpdatedState(done)
+    var covered by remember { mutableFloatStateOf(0f) }
+    var sees by remember { mutableStateOf<Pair<androidx.compose.ui.graphics.ImageBitmap, Int>?>(null) }
+    val ring by androidx.compose.animation.core.animateFloatAsState(covered, androidx.compose.animation.core.tween(200), label = "covered")
+    DisposableEffect(Unit) {
+        val exec = Executors.newSingleThreadExecutor()
+        val main = ContextCompat.getMainExecutor(ctx)
+        val since = SystemClock.uptimeMillis()
+        var over = false       // main thread only
+        var lightest = 60f; var darkAt = 0L; var frame = 0   // the camera's thread only
+        val finish = { b: ByteArray? -> main.execute { if (!over) { over = true; latest(b) } } }
+        val future = ProcessCameraProvider.getInstance(ctx)
+        val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
+        analysis.setAnalyzer(exec) { img ->
+            img.use {
+                val now = SystemClock.uptimeMillis()
+                if (now - since <= 700) return@use   // the first pictures are black whatever the camera sees
+                val plane = it.planes[0]
+                val y = ByteArray(plane.buffer.remaining()).also { b -> plane.buffer.get(b) }
+                var sum = 0L
+                for (i in y.indices step 64) sum += y[i].toInt() and 0xff
+                val mean = sum.toFloat() / (y.size / 64 + 1)
+                lightest = maxOf(lightest, mean)
+                val f = ((lightest - mean) / (lightest - DARK)).coerceIn(0f, 1f)
+                if (mean < DARK) { if (darkAt == 0L) darkAt = now } else darkAt = 0L
+                if (frame++ % 3 == 0) {
+                    val side = minOf(it.width, it.height); val x0 = (it.width - side) / 2; val y0 = (it.height - side) / 2
+                    val px = IntArray(SEEN * SEEN) { k ->
+                        val v = y[(y0 + k / SEEN * side / SEEN) * plane.rowStride + (x0 + k % SEEN * side / SEEN) * plane.pixelStride].toInt() and 0xff
+                        (0xff shl 24) or (v shl 16) or (v shl 8) or v
+                    }
+                    val small = android.graphics.Bitmap.createBitmap(px, SEEN, SEEN, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+                    val turn = it.imageInfo.rotationDegrees
+                    main.execute { if (!over) { covered = f; sees = small to turn } }
+                }
+                if (darkAt > 0 && now - darkAt >= 500) finish(lowBits(y, 2, 16_384))
+                y.fill(0)
+            }
+        }
+        future.addListener({ if (!over) runCatching { future.get().bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, analysis) }.onFailure { finish(null) } }, main)
+        onDispose { over = true; if (future.isDone) runCatching { future.get().unbind(analysis) }; exec.shutdown() }
+    }
+    val skip = { latest(null) }
+    MessagePage(null, "Cover the lens", "With a finger. One dark picture is full of noise nobody can guess. It’s used once and never kept.", skip, 44f,
+        first = Act("Not dark enough yet", on = false) {}, second = Act("Skip this", Look.WORD, go = skip), middle = {
+            Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), Alignment.Center) {
+                Canvas(Modifier.size(190.dp).semantics { contentDescription = "What the camera sees"; progressBarRangeInfo = ProgressBarRangeInfo(covered, 0f..1f) }) {
+                    val w = 3.dp.toPx(); val r = size.minDimension / 2 - w / 2
+                    drawCircle(Ink.track, r, style = Stroke(w))
+                    drawArc(Ink.accent, -90f, 360f * ring, false, Offset(center.x - r, center.y - r), androidx.compose.ui.geometry.Size(2 * r, 2 * r), style = Stroke(w, cap = StrokeCap.Round))
+                    val hole = r - 9.dp.toPx()
+                    drawCircle(Color.Black, hole)
+                    sees?.let { (b, turn) ->
+                        val clip = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(center, hole)) }
+                        clipPath(clip) { rotate(turn.toFloat(), center) { drawImage(b, dstOffset = androidx.compose.ui.unit.IntOffset((center.x - hole).toInt(), (center.y - hole).toInt()), dstSize = androidx.compose.ui.unit.IntSize((2 * hole).toInt(), (2 * hole).toInt())) } }
+                    }
+                }
+            }
+        })
+}
+
+@Composable
+private fun SourceRow(row: Gatherer.Row) {
+    val used = row.state == Is.USED
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-        BasicText(
-            when { !done -> "◌"; src.dropped != null -> "✕"; src.off != null -> "–"; else -> "✓" },
-            Modifier.width(30.dp), Tokens.Text.body.style(if (done && src.dropped == null && src.off == null) Ink.accent else Ink.muted),
-        )
+        BasicText(when (row.state) { Is.GATHERING -> "◌"; Is.DROPPED -> "✕"; Is.OFF -> "–"; Is.USED -> "✓" }, Modifier.width(30.dp), Tokens.Text.body.style(if (used) Ink.accent else Ink.muted))
         Column(Modifier.weight(1f)) {
-            BasicText(src.name, style = Tokens.Text.body.style(if (src.dropped != null) Ink.muted else Ink.text).copy(textDecoration = if (src.dropped != null && done) TextDecoration.LineThrough else null))
-            BasicText(src.id, style = Tokens.Text.valueSmall.style(Ink.muted).copy(fontSize = 10.sp))
+            BasicText(row.name, style = Tokens.Text.body.style(if (row.state == Is.DROPPED) Ink.muted else Ink.text).copy(textDecoration = if (row.state == Is.DROPPED) TextDecoration.LineThrough else null))
+            BasicText(row.id, style = Tokens.Text.valueSmall.style(Ink.muted).copy(fontSize = 10.sp))
         }
         BasicText(
-            when { !done -> "gathering…"; src.dropped != null -> "dropped · ${src.dropped}"; src.off != null -> src.off; else -> bytesText(src.bytes) },
-            style = Tokens.Text.valueSmall.style(if (done && src.dropped == null && src.off == null) Ink.text else Ink.textSecondary).copy(fontSize = 12.sp),
+            when (row.state) { Is.GATHERING -> if (row.bytes > 0) bytesText(row.bytes) + "…" else "gathering…"; Is.DROPPED -> "dropped · ${row.why}"; Is.OFF -> row.why ?: "not used"; Is.USED -> bytesText(row.bytes) },
+            style = Tokens.Text.valueSmall.style(if (used) Ink.text else Ink.textSecondary).copy(fontSize = 12.sp),
         )
     }
 }
@@ -272,13 +355,16 @@ private fun SourceRow(src: Src, done: Boolean) {
 // ---- 3 Add yours ----
 
 @Composable
-private fun AddYours(setTouches: (Int) -> Unit, skip: () -> Unit, next: () -> Unit) {
+private fun AddYours(gatherer: Gatherer, next: () -> Unit) {
     var mode by remember { mutableIntStateOf(0) }
     val trail = remember { mutableStateListOf<Offset>() }
     var count by remember { mutableIntStateOf(0) }
+    var moved by remember { mutableIntStateOf(0) }
+    DisposableEffect(mode) { gatherer.move(mode == 1); onDispose { gatherer.move(false) } }
+    LaunchedEffect(mode) { while (mode == 1) { moved = gatherer.motionBytes; delay(200) } }
     WizardPage(2, {
-        Outline("Skip", skip)
-        Primary("Add it and mix") { setTouches(count); next() }
+        if (count == 0 && moved == 0) Outline("Skip", next)
+        Primary("Add it and mix", count > 0 || moved > 0, next)
     }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Tag("OPTIONAL", Ink.textSecondary)
@@ -289,9 +375,11 @@ private fun AddYours(setTouches: (Int) -> Unit, skip: () -> Unit, next: () -> Un
         Choice(listOf("Scribble", "Move the phone"), mode, { mode = it })
         val shape = RoundedCornerShape(Tokens.Radius.card.dp)
         if (mode == 0) Canvas(
-            Modifier.fillMaxWidth().height(300.dp).drawBehindDashed(shape).pointerInput(Unit) {
+            Modifier.fillMaxWidth().height(300.dp).pad(shape).pointerInput(gatherer) {
                 detectDragGestures { change, _ ->
-                    trail.add(change.position); count++
+                    val p = change.position
+                    gatherer.touched(p.x, p.y, change.pressure, change.uptimeMillis)
+                    trail.add(p); count++
                     if (trail.size > 300) trail.removeAt(0)
                 }
             },
@@ -302,39 +390,40 @@ private fun AddYours(setTouches: (Int) -> Unit, skip: () -> Unit, next: () -> Un
             }
             trail.lastOrNull()?.let { drawCircle(Ink.accent.copy(alpha = 0.25f), 16.dp.toPx(), it); drawCircle(Ink.accent, 16.dp.toPx(), it, style = Stroke(1.5.dp.toPx())) }
             if (trail.isEmpty()) monoText("Scribble anywhere in here", size.width / 2, size.height / 2, 12f, Ink.textSecondary)
-        } else Box(Modifier.fillMaxWidth().height(300.dp).drawBehindDashed(shape), Alignment.Center) {
-            BasicText("Wave the phone about.\nIn the demo this only shows the idea.", style = Tokens.Text.body.style(Ink.textSecondary).copy(textAlign = TextAlign.Center))
+        } else Box(Modifier.fillMaxWidth().height(300.dp).pad(shape), Alignment.Center) {
+            BasicText("Wave the phone about.", style = Tokens.Text.body.style(Ink.textSecondary).copy(textAlign = TextAlign.Center))
         }
         Row(Modifier.fillMaxWidth()) {
             BasicText("Added", Modifier.weight(1f), Tokens.Text.body.style())
-            BasicText("$count touch points · ${bytesText(count * 12)}", style = Tokens.Text.valueSmall.style(Ink.accent))
+            BasicText(listOfNotNull(if (count > 0 || moved == 0) "$count touch points" else null, if (moved > 0) bytesText(moved) + " of movement" else null).joinToString(" · "), style = Tokens.Text.valueSmall.style(Ink.accent))
         }
-        BasicText("We don't count this in bits: how unpredictable a scribble is can't be measured, so the key never depends on it. Move the phone instead uses the motion sensors while you wave it about.", style = Tokens.Text.small.style(Ink.textSecondary))
+        BasicText("We don't count this in bits: how unpredictable a scribble is can't be measured, so the key never depends on it.", style = Tokens.Text.small.style(Ink.textSecondary))
     }
 }
 
-private fun Modifier.drawBehindDashed(shape: RoundedCornerShape): Modifier = this.then(
-    Modifier.background(Ink.bg, shape).border(1.dp, Ink.grid, shape),
-)
+private fun Modifier.pad(shape: RoundedCornerShape): Modifier = this.then(Modifier.background(Ink.bg, shape).border(1.dp, Ink.grid, shape))
 
 // ---- 4 Mixing ----
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Mix(all: List<Src>, touches: Int, next: () -> Unit) {
+private fun Mix(made: Identity.Made?, fault: String?, again: () -> Unit, next: () -> Unit) {
     var how by remember { mutableStateOf(false) }
-    val used = all.filter { it.off == null }
-    val count = used.count { it.dropped == null } + if (touches > 0) 1 else 0
-    WizardPage(3, { Primary("Meet your name", onClick = next) }) {
+    if (fault != null) { WizardPage(3, { Primary("Try again", onClick = again) }) {
+        BasicText("STOPPED", style = Tokens.Text.cardLabel.style(Ink.danger))
+        Title("No key was made")
+        Lead(if ("SOURCE" in fault) "One of the phone's own generators gave something that can't be right. A sensor that does that is only left out, but this stops everything: a key is never made from doubtful numbers." else "The mesh part of the app didn't answer.")
+        BasicText(fault.take(120), style = Tokens.Text.valueSmall.style(Ink.textSecondary))
+    }; return }
+    WizardPage(3, { Primary(if (made == null) "Mixing…" else "Meet your name", made != null, next) }) {
         Title("Mixing")
-        Lead("All $count sources go through one hash into a 32-byte seed. Every key you'll use comes from that seed.")
+        Lead(if (made == null) "All sources go through one hash into a 32-byte seed." else "All ${made.used.size} sources went through one hash into a 32-byte seed. Everything this phone is on the mesh comes from that seed.")
         Card {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (s in used + if (touches > 0) listOf(Src("touch", "touch-jitter", touches * 12)) else emptyList()) {
-                    val chip = s.id.substringBefore(' ').removePrefix("sensor-")
+                for ((id, on) in made?.used.orEmpty().map { it.first to true } + made?.dropped.orEmpty().map { it to false }) {
+                    val chip = id.removePrefix("sensor-")
                     BasicText(
-                        if (s.dropped != null) "$chip ×" else chip,
-                        Modifier.alpha(if (s.dropped != null) 0.45f else 1f).border(1.dp, Ink.grid, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
+                        if (on) chip else "$chip ×", Modifier.alpha(if (on) 1f else 0.45f).border(1.dp, Ink.grid, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
                         Tokens.Text.valueSmall.style().copy(fontSize = 11.sp),
                     )
                 }
@@ -351,12 +440,12 @@ private fun Mix(all: List<Src>, touches: Int, next: () -> Unit) {
             Canvas(Modifier.fillMaxWidth().height(24.dp)) {
                 val cell = 12.dp.toPx(); val gap = 2.dp.toPx()
                 val x0 = (size.width - 16 * (cell + gap)) / 2
-                for (i in 0 until 32) drawRoundRect(Ink.accent, Offset(x0 + (i % 16) * (cell + gap), (i / 16) * (cell + gap)), androidx.compose.ui.geometry.Size(cell, cell * 0.8f), androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+                for (i in 0 until 32) drawRoundRect(if (made != null) Ink.accent else Ink.track, Offset(x0 + (i % 16) * (cell + gap), (i / 16) * (cell + gap)), androidx.compose.ui.geometry.Size(cell, cell * 0.8f), androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
             }
             BasicText("Your 32-byte seed", Modifier.fillMaxWidth(), Tokens.Text.bodyStrong.style().copy(textAlign = TextAlign.Center))
             BasicText("shown as cells, never as values", Modifier.fillMaxWidth(), Tokens.Text.small.style(Ink.textSecondary).copy(textAlign = TextAlign.Center))
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for ((t, d) in listOf("Ed25519" to "identity, signing", "X25519" to "same key, for sealed messages", "Storage key" to "your music store", "Your name" to "the nym")) {
+                for ((t, d) in listOf("Your key" to "Ed25519: how other phones know yours", "Your name" to "worked out from the key")) {
                     Column(Modifier.weight(1f).fillMaxHeight().border(1.dp, Ink.grid, RoundedCornerShape(10.dp)).padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         BasicText(t, style = Tokens.Text.bodyStrong.style().copy(fontSize = 13.sp, textAlign = TextAlign.Center))
                         BasicText(d, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 11.sp, textAlign = TextAlign.Center))
@@ -364,7 +453,6 @@ private fun Mix(all: List<Src>, touches: Int, next: () -> Unit) {
                 }
             }
         }
-        Tick("Seed made and locked in the security chip (demo: nothing is stored)")
         Card {
             Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Button) { how = !how }, verticalAlignment = Alignment.CenterVertically) {
                 BasicText("How this works", Modifier.weight(1f), Tokens.Text.bodyStrong.style())
@@ -373,9 +461,9 @@ private fun Mix(all: List<Src>, touches: Int, next: () -> Unit) {
             if (how) for ((t, d) in listOf(
                 "Strongest source wins" to "Mixing with a keyed hash means the seed is at least as unpredictable as the best single source. A weak or broken source can't make it worse; it can only be dropped.",
                 "Never from you alone" to "Brocast refuses to make a key from your scribble alone (the \"brain wallet\" mistake), and stops if fewer than two machine sources work.",
-                "Everything comes from the seed by hashing" to "Each key is a hash of the seed with its own label, so none of them can be worked back to the seed or to each other.",
-                "Clamping, and why your seed isn't touched" to "Ed25519 and X25519 clear and set a few bits of a hash of the seed, as their standards require, to keep keys away from weak points on the curve. That's where their ~128-bit strength comes from, and it costs nothing. Brocast never clamps the seed itself, and never uses the library calls that would clamp a key twice.",
-                "Stored" to "The seed is encrypted with a key held in the phone's security chip (StrongBox) and kept in Brocast's private files. Sensor readings were wiped after mixing; location-bearing ones in the same instant.",
+                "Everything comes from the seed by hashing" to "The key is made from a hash of the seed with its own label, so the seed can't be worked back from it.",
+                "Clamping, and why your seed isn't touched" to "Ed25519 clears and sets a few bits of a hash of the seed, as its standard requires, to keep keys away from weak points on the curve. That's where its ~128-bit strength comes from. The seed itself keeps all its 256 bits.",
+                "Stored" to "Once you keep the name, the seed is encrypted with a key held in this phone's secure hardware and kept in Brocast's private files. The readings are wiped after mixing.",
             )) {
                 BasicText(t, style = Tokens.Text.bodyStrong.style())
                 BasicText(d, style = Tokens.Text.small.style(Ink.textSecondary))
@@ -387,121 +475,128 @@ private fun Mix(all: List<Src>, touches: Int, next: () -> Unit) {
 // ---- 5 Your name ----
 
 @Composable
-private fun Nym(index: Int, shuffle: () -> Unit, next: () -> Unit) {
-    val (name, colour) = NYMS[index]
-    WizardPage(4, { Primary("Keep this name", onClick = next) }) {
+private fun NameCard(nym: String, key: String?) = Column(
+    Modifier.fillMaxWidth().border(1.dp, Ink.grid, RoundedCornerShape(20.dp)).padding(vertical = 28.dp, horizontal = 12.dp),
+    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp),
+) {
+    NymAvatar(nym, 76.dp)
+    BasicText(shownNym(nym), style = Tokens.Text.screenTitle.style().copy(fontSize = 30.sp, textAlign = TextAlign.Center))
+    if (key != null) BasicText("key ${key.take(8)}…", style = Tokens.Text.valueSmall.style(Ink.textSecondary))
+}
+
+@Composable
+private fun MeetName(m: Identity.Made, busy: Boolean, fault: String?, another: () -> Unit, keep: () -> Unit) {
+    val now = Identity.nym
+    WizardPage(4, { Primary(if (busy) "One moment…" else "Keep this name", !busy, keep) }) {
         Title("Meet your name")
-        Column(
-            Modifier.fillMaxWidth().border(1.dp, Ink.grid, RoundedCornerShape(20.dp)).padding(vertical = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Canvas(Modifier.size(76.dp)) {
-                drawCircle(Color(colour), size.width / 2)
-                val p = Path().apply {
-                    moveTo(size.width * 0.33f, size.height * 0.68f); quadraticTo(size.width * 0.45f, size.height * 0.4f, size.width * 0.5f, size.height * 0.32f)
-                    quadraticTo(size.width * 0.58f, size.height * 0.45f, size.width * 0.67f, size.height * 0.68f)
-                    moveTo(size.width * 0.5f, size.height * 0.32f); lineTo(size.width * 0.56f, size.height * 0.27f)
-                }
-                drawPath(p, Ink.bg, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round))
-            }
-            BasicText(name, style = Tokens.Text.screenTitle.style().copy(fontSize = 30.sp))
-            BasicText("key e4a107c9…", style = Tokens.Text.valueSmall.style(Ink.textSecondary))
-        }
-        Lead("Other listeners see this name. It's made by signing a word list with your key, so every phone can check it's really yours and nobody else can show it.")
+        NameCard(m.nym, m.key)
+        Lead("Other listeners see this name. Every phone works it out from your key in the same way, so it stays yours for as long as you keep the key.")
+        if (now != null) BasicText("Until you keep it, you are still ${shownNym(now)}.", style = Tokens.Text.body.style(Ink.warn))
+        if (fault != null) BasicText(if (fault.startsWith("It ")) fault else "No other name could be made. Try again.", style = Tokens.Text.body.style(Ink.danger))
         Card {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     BasicText("Not keen on it?", style = Tokens.Text.bodyStrong.style())
-                    BasicText("Shuffle picks another from about a million. Your key stays the same.", style = Tokens.Text.small.style(Ink.textSecondary))
+                    BasicText("Another name is another key. This one hasn't been used yet, so nothing is lost: it's mixed again with new numbers.", style = Tokens.Text.small.style(Ink.textSecondary))
                 }
                 Spacer(Modifier.width(8.dp))
-                Outline("Shuffle", shuffle)
+                Outline("Another") { if (!busy) another() }
             }
         }
         BasicText("If two listeners ever show the same name, the first 4 digits of their keys are shown next to it.", style = Tokens.Text.small.style(Ink.textSecondary))
     }
 }
 
+/** Settings › Your name (hand-off 97): the name, and three things to do with it. */
+@Composable
+private fun NamePage(make: () -> Unit, write: () -> Unit, restore: () -> Unit, close: () -> Unit) {
+    var warn by remember { mutableStateOf(false) }
+    val nym = PearsEngine.view?.nym?.ifEmpty { null } ?: Identity.nym
+    val can = TestFeatures.on
+    Box(Modifier.fillMaxSize()) {
+        if (nym == null) MessagePage(null, "No name yet", "You get one when you first listen to a station.", close, 60f, "Your name",
+            first = if (can) Act("Make it now", go = make) else null, second = if (can) Act("Use my 24 words", Look.WORD, go = restore) else null)
+        else MessagePage(null, nameLines(nym), "This is how other listeners see you. It comes from a key on this phone, so nobody else can use it.", close, 60f, "Your name", rows = if (can) ({
+            PlainRow("Write down the 24 words", if (Identity.backedUp) "done" else "not yet", if (Identity.backedUp) Ink.muted else Ink.warn, write)
+            PlainRow("Use my 24 words", go = restore)
+            PlainRow("Make a new name") { warn = true }
+        }) else null)
+        // Hand-off 35, mesh-moments: a new identity.
+        if (warn) Sheet({ warn = false }) {
+            BasicText("Make a new name?", style = Tokens.Text.screenTitle.style().copy(fontSize = 20.sp))
+            BasicText("You get a new name and a new key. Other phones treat this one as a stranger for a while. Your music, settings and calibration stay.", style = Tokens.Text.body.style(Ink.textSecondary))
+            BasicText(if (Identity.backedUp) "${shownNym(nym.orEmpty())} comes back only with the 24 words you wrote down." else "You haven't written down the 24 words of ${shownNym(nym.orEmpty())}. Without them that name is gone for good.", style = Tokens.Text.body.style(Ink.warn))
+            PillButton("Keep mine", true) { warn = false }
+            PillButton("Make a new name", false) { warn = false; make() }
+        }
+    }
+}
+
 // ---- 6 Back up ----
 
+/** [step] in the wizard, or null when opened from Settings. */
 @Composable
-private fun Backup(startRole: Int, close: () -> Unit) {
-    var role by remember { mutableIntStateOf(startRole) }       // demo only: 0 listener, 1 seeder, 2 station publisher
-    var words by remember { mutableStateOf(false) }
-    var checking by remember { mutableStateOf(false) }
-    var skipArmed by remember { mutableStateOf(false) }
-    val activity = LocalContext.current as? Activity
-    // No screenshots while the words are on screen.
-    DisposableEffect(words) {
-        if (words) activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
-    }
-    val checks = remember { listOf(3, 10, 18) }
-    val typed = remember { mutableStateListOf("", "", "") }
-    val allRight = checks.indices.all { typed[it].trim().equals(WORDS[checks[it]], ignoreCase = true) }
-    WizardPage(5, {
-        when {
-            checking -> Primary("Finish", allRight, close)
-            words -> Primary("I wrote them down") { if (role == 2) checking = true else close() }
-            role == 2 -> Primary("Show my words") { words = true }
-            else -> {
-                Outline(if (role == 1 && skipArmed) "Tap again to skip" else if (role == 1) "Skip" else "Skip for now") { if (role == 1 && !skipArmed) skipArmed = true else close() }
-                Primary("Show my words") { words = true }
-            }
-        }
+private fun BackupPages(step: Int?, back: () -> Unit, done: () -> Unit) {
+    val ctx = LocalContext.current
+    var show by remember { mutableStateOf(false) }
+    if (!show) { WizardPage(step, { Outline(if (step != null) "Skip for now" else "Back", back); Primary("Show my words") { show = true } }) {
+        Tag("OPTIONAL", Ink.textSecondary)
+        Title("Back up your name?")
+        Identity.nym?.let { BasicText(shownNym(it), style = Tokens.Text.bodyStrong.style(Ink.accent)) }
+        Lead("If you lose this phone without a backup, you only lose your name: a new phone makes a new one, and your music is unaffected. 24 words on paper let you keep it.")
+        if (Identity.backedUp) Tick("You wrote these words down.")
+    }; return }
+    NoScreenshots()
+    var words by remember { mutableStateOf<List<String>?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var again by remember { mutableIntStateOf(0) }
+    LaunchedEffect(again) { failed = false; words = try { Identity.words(ctx) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }; failed = words == null }
+    val list = words
+    WizardPage(step, {
+        if (failed) Primary("Try again") { again++ } else Primary("I wrote them down", list != null) { Identity.wroteDown(ctx); done() }
     }) {
-        BasicText("DEMO: SHOW AS", style = Tokens.Text.cardLabel.style(Ink.warn))
-        Choice(listOf("Listener", "Seeder", "Publisher"), role, { role = it; words = false; checking = false; skipArmed = false })
-        when {
-            checking -> {
-                Row(verticalAlignment = Alignment.CenterVertically) { Tag("REQUIRED", Ink.danger); BasicText("  station publisher", style = Tokens.Text.small.style(Ink.textSecondary)) }
-                Title("Check your words · 2 of 2")
-                Lead("Every listener's app trusts this key. Without a backup, losing it means a new station. There is no Skip.")
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    checks.forEachIndexed { i, w ->
-                        val right = typed[i].trim().equals(WORDS[w], ignoreCase = true)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            BasicText("Word ${w + 1}", style = Tokens.Text.small.style(Ink.textSecondary))
-                            BasicTextField(
-                                typed[i], { typed[i] = it }, Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                                    .border(1.5.dp, if (right) Ink.accent else Ink.grid, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 15.dp),
-                                singleLine = true, textStyle = Tokens.Text.valueSmall.style().copy(fontSize = 15.sp), cursorBrush = SolidColor(Ink.accent),
-                            )
-                            if (right) BasicText("✓", style = Tokens.Text.small.style(Ink.accent))
-                        }
-                    }
+        Title("Your 24 words")
+        BasicText("BROCAST RECOVERY WORDS · NOT A CRYPTO WALLET", style = Tokens.Text.cardLabel.style(Ink.warn))
+        if (failed) Lead("The words can't be shown: this phone has no name yet, or can't open its key.")
+        else if (list == null) Lead("Getting them ready…")
+        else for (r in 0 until 8) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (c in 0 until 3) {
+                val i = r * 3 + c
+                Row(Modifier.weight(1f).border(1.dp, Ink.grid, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BasicText("${i + 1}", Modifier.width(22.dp), Tokens.Text.valueSmall.style(Ink.muted).copy(fontSize = 10.sp))
+                    BasicText(list[i], style = Tokens.Text.valueSmall.style().copy(fontSize = 15.sp))
                 }
-                BasicText("Three words picked at random. Finish when all three match.", style = Tokens.Text.small.style(Ink.textSecondary))
-            }
-            words -> {
-                Title("Your recovery words")
-                BasicText("BROCAST RECOVERY WORDS · NOT A CRYPTO WALLET", style = Tokens.Text.cardLabel.style(Ink.warn))
-                for (r in 0 until 8) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (c in 0 until 3) {
-                        val i = r * 3 + c
-                        Row(Modifier.weight(1f).border(1.dp, Ink.grid, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            BasicText("${i + 1}", Modifier.width(22.dp), Tokens.Text.valueSmall.style(Ink.muted).copy(fontSize = 10.sp))
-                            BasicText(WORDS[i], style = Tokens.Text.valueSmall.style().copy(fontSize = 15.sp))
-                        }
-                    }
-                }
-                BasicText("Write them on paper, in order. Anyone with these words can be you. Never type them into a website or a wallet app; Brocast only ever asks for them here, when you set up a new phone. Screenshots are blocked on this screen.", style = Tokens.Text.small.style(Ink.textSecondary))
-            }
-            role == 0 -> {
-                Tag("OPTIONAL", Ink.textSecondary)
-                Title("Back up your identity?")
-                Lead("If you lose this phone without a backup, you only lose your name: a new phone makes a new one, and your music is unaffected. 24 words on paper let you keep it.")
-            }
-            role == 1 -> {
-                Row(verticalAlignment = Alignment.CenterVertically) { Tag("RECOMMENDED", Ink.warn); BasicText("  seeder", style = Tokens.Text.small.style(Ink.textSecondary)) }
-                Title("Back up this seeder's key")
-                Lead("Other phones know this computer by its key. Lose it and they treat a new one as a stranger until it earns trust again. Skip is still allowed, behind a second tap.")
-            }
-            else -> {
-                Row(verticalAlignment = Alignment.CenterVertically) { Tag("REQUIRED", Ink.danger); BasicText("  station publisher", style = Tokens.Text.small.style(Ink.textSecondary)) }
-                Title("Back up the station key")
-                Lead("Every listener's app trusts this key. Without a backup, losing it means a new station. You'll check three of the words next.")
             }
         }
+        BasicText("Write them on paper, in order, along each row. Anyone with these words can be you. Never type them into a website or a wallet app; Brocast only ever asks for them when you set up a phone. Screenshots are blocked on this page.", style = Tokens.Text.small.style(Ink.textSecondary))
     }
+}
+
+/** One word a line. */
+private fun nameLines(nym: String) = shownNym(nym).replace(' ', '\n')
+
+@Composable
+private fun RestoreName(back: () -> Unit) {
+    val ctx = LocalContext.current
+    var name by remember { mutableStateOf<String?>(null) }
+    var station by remember { mutableStateOf(false) }
+    val got = name
+    if (got != null) { MessagePage("Welcome back", nameLines(got), "This phone has your name again. Use it on one phone at a time.", back, 60f, first = Act("Done", go = back)); return }
+    if (station) { MessagePage("Your station", "It’s back on this phone", "It’s under Find a station. Your sets aren’t in the words: what’s on air comes from your listeners.", back, first = Act("Done", go = back)); return }
+    TypeWordsPage("Type your 24 words", Identity.nym?.takeIf { !Identity.backedUp }?.let { "${shownNym(it)} goes for good. You haven’t written down its words." }, null, "Use these words", back) { text ->
+        tryWords({ Identity.restore(ctx, text); name = Identity.nym }) {
+            // They're whole, but a station's.
+            WordsNo("These are a station’s words.", "Restore the station") { t -> tryWords({ org.beachsync.proto.OwnStation.restore(ctx, t); station = true }) { WordsNo("These are a listener’s words.") } }
+        }
+    }
+}
+
+// ---- A computer ----
+
+@Composable
+private fun Computer(close: () -> Unit) = WizardPage(null, { Primary("Done", onClick = close) }) {
+    DemoBanner("The seeder for a computer can't be set up from here yet.")
+    Row(verticalAlignment = Alignment.CenterVertically) { Tag("RECOMMENDED", Ink.warn); BasicText("  seeder", style = Tokens.Text.small.style(Ink.textSecondary)) }
+    Title("Back up the seeder's key")
+    Lead("Other phones know a computer that keeps sets online by its key. Lose it and they treat a new one as a stranger until it earns trust again.")
 }

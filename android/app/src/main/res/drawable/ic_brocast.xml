@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Brocast in the status bar and on the player: the ring and dot of the clock (hand-off 03). One colour: Android tints it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M12,3 A9,9 0 1 1 11.99,3 Z" android:strokeWidth="1.8" android:strokeColor="#FFFFFFFF"/>
+    <path android:pathData="M12,8.8 A3.2,3.2 0 1 1 11.99,8.8 Z" android:fillColor="#FFFFFFFF"/>
+</vector>

@@ -229,7 +229,7 @@ private fun skyRatePerHour(o: org.beachsync.proto.Orbit): Double {
 private fun hm(hours: Double): String { val m = (hours * 60).roundToInt(); return if (m >= 60) "${m / 60} h ${m % 60} m" else "$m m" }
 
 @Composable
-internal fun Sky3D(sats: List<Sat>, position: Pair<Double, Double>?, picked: String?, pick: (String?) -> Unit, barClock: () -> Double? = { null }, flat: () -> Unit) {
+internal fun Sky3D(sats: List<Sat>, position: Pair<Double, Double>?, picked: String?, pick: (String?) -> Unit, barClock: () -> Double? = { null }, flat: () -> Unit, side: androidx.compose.ui.unit.Dp = Tokens.Space.screenPaddingSide.dp, fill: Boolean = false) {
     val ctx = LocalContext.current
     val measurer = rememberTextMeasurer()
     val reduceMotion = remember { runCatching { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false) }
@@ -352,7 +352,6 @@ internal fun Sky3D(sats: List<Sat>, position: Pair<Double, Double>?, picked: Str
     val level = zoom.roundToInt().coerceIn(0, 2)
     val summary = (if (opening == 1) "The globe turns until you touch it. Drag to rotate, pinch with two fingers to zoom, slide two fingers up or down to tilt, or use the zoom buttons. " else "") + "${sats.size} satellites in view, $used in use." + (sel?.let { " ${it.label} selected, ${"%,d".format(rangeOf(it).roundToInt())} km away." } ?: "")
     val slop = LocalViewConfiguration.current.touchSlop
-    val side = Tokens.Space.screenPaddingSide.dp
     val boxHeight by animateDpAsState(if (zoom < 0.5f) 470.dp else 420.dp, if (reduceMotion) snap() else tween(300), label = "box")
 
     // Edge to edge: wider than the screen's column by its side padding (hand-off 45), hairlines top and bottom.
@@ -361,7 +360,7 @@ internal fun Sky3D(sats: List<Sat>, position: Pair<Double, Double>?, picked: Str
             val extra = (side * 2).roundToPx()
             val p = m.measure(c.copy(minWidth = c.maxWidth + extra, maxWidth = c.maxWidth + extra))
             layout(c.maxWidth, p.height) { p.place(-extra / 2, 0) }
-        }.height(boxHeight).background(Color(0xFF05070A)),
+        }.then(if (fill) Modifier.fillMaxSize() else Modifier.height(boxHeight)).background(Color(0xFF05070A)),
     ) {
         Canvas(
             Modifier.fillMaxSize().semantics { contentDescription = summary }

@@ -37,17 +37,26 @@ import androidx.compose.ui.unit.sp
 object TestFeatures {
     var on by mutableStateOf(false)
         private set
-    fun load(ctx: Context) { on = ctx.getSharedPreferences("test_features", 0).getBoolean("on", false) }
-    fun set(ctx: Context, v: Boolean) { on = v; org.beachsync.proto.NtpSettings.verbose = v; ctx.getSharedPreferences("test_features", 0).edit().putBoolean("on", v).apply() }
+    fun load(ctx: Context) { on = ctx.getSharedPreferences("test_features", 0).getBoolean("on", false); shareTarget(ctx); ScreenPrefs.load(ctx); ScreenPrefs.applyBars() }
+    /** Brocast in other apps' Share list for music files (Start a station, hand-off 72): only while the features under test are on. */
+    private fun shareTarget(ctx: Context) {
+        val name = android.content.ComponentName(ctx, "org.beachsync.proto.ShareToStation")
+        val want = if (on) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        runCatching { if (ctx.packageManager.getComponentEnabledSetting(name) != want) ctx.packageManager.setComponentEnabledSetting(name, want, android.content.pm.PackageManager.DONT_KILL_APP) }
+    }
+    fun set(ctx: Context, v: Boolean) { on = v; shareTarget(ctx); ScreenPrefs.applyBars(); org.beachsync.proto.NtpSettings.verbose = v; ctx.getSharedPreferences("test_features", 0).edit().putBoolean("on", v).apply() }
 }
 
-/** A station code: `brocast://station/<64 hex key>`, optionally `?relay=<64 hex key>` (the station's blind relay; critical path gap 5). */
+/**
+ * A station code: `brocast://station/<64 hex key>`, optionally `?relay=<64 hex key>` (the station's blind relay; critical path gap 5). Other
+ * parameters are allowed and ignored, so a later code can carry more (the next key, docs/station-keys.md) and still work here.
+ */
 internal fun parseStationCode(raw: String?): String? =
-    Regex("^brocast://station/([0-9a-fA-F]{64})/?(\\?relay=[0-9a-fA-F]{64})?$").find(raw?.trim() ?: "")?.groupValues?.get(1)?.lowercase()
+    Regex("^brocast://station/([0-9a-fA-F]{64})/?(\\?[A-Za-z0-9=&._-]*)?$").find(raw?.trim() ?: "")?.groupValues?.get(1)?.lowercase()
 
 /** The relay key a station code carries, or null. */
 internal fun parseStationRelay(raw: String?): String? =
-    Regex("^brocast://station/[0-9a-fA-F]{64}/?\\?relay=([0-9a-fA-F]{64})$").find(raw?.trim() ?: "")?.groupValues?.get(1)?.lowercase()
+    Regex("^brocast://station/[0-9a-fA-F]{64}/?\\?(?:[A-Za-z0-9=._-]*&)*relay=([0-9a-fA-F]{64})(?:&[A-Za-z0-9=&._-]*)?$").find(raw?.trim() ?: "")?.groupValues?.get(1)?.lowercase()
 
 /** Until the mesh directory gives stations their four key words, a key is shown as its first 16 hex digits in fours. */
 internal fun keyShort(key: String) = key.take(16).chunked(4).joinToString(" ")
@@ -55,7 +64,7 @@ internal fun keyShort(key: String) = key.take(16).chunked(4).joinToString(" ")
 private fun findSeen(ctx: Context) = ctx.getSharedPreferences("test_features", 0).getBoolean("find_seen", false)
 internal fun markFindSeen(ctx: Context) = ctx.getSharedPreferences("test_features", 0).edit().putBoolean("find_seen", true).apply()
 
-private fun reducedMotion(ctx: Context) =
+internal fun reducedMotion(ctx: Context) =
     android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 
 /** Hand-off 62: the Find button, top right of the home header. On first start it's filled, pulses and shows a tip until first used. */
@@ -105,19 +114,26 @@ private fun RadarIcon(color: androidx.compose.ui.graphics.Color, sweep: Boolean)
 }
 
 /**
- * Hand-off 62: Find a station. The mesh directory (signed listings) isn't built in the engine yet, so On the mesh shows the
- * searching state, then nothing found, with the station you're on under NOW. Scan a code works now: a station code switches
+ * Hand-off 62: Find a station. On the mesh lists the stations the engine finds while this is open (StationList; docs/station-directory.md), with the
+ * station you're on under NOW. The design's most-listened-first order isn't used: a listener count would be the station's own word. Scan a code works now: a station code switches
  * station through the existing flow (the current one keeps playing until the new one is ready); a set code goes to Pass it on.
  * The scanner is the in-app camera (QrScan.kt), plain without the designed brackets.
  */
 @Composable
-fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> Unit, openPass: (PassLink) -> Unit, back: () -> Unit) {
+fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> Unit, openPass: (PassLink) -> Unit, ownStation: () -> Unit, incoming: StationCode? = null, scanned: ((StationCode) -> Unit)? = null, back: () -> Unit) {
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { markFindSeen(ctx) }
     var tab by remember { mutableIntStateOf(0) }
-    var looking by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) { delay(12_000); looking = false }
-    var found by remember { mutableStateOf<String?>(null) }
+    var waited by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(12_000); waited = true }
+    DisposableEffect(Unit) {
+        org.beachsync.proto.PearsEngine.find(ctx, true)
+        onDispose { org.beachsync.proto.PearsEngine.find(ctx, false) }
+    }
+    val onMesh = org.beachsync.proto.StationList.view
+    val listed = onMesh?.stations.orEmpty()
+    var search by remember { mutableStateOf("") }
+    var found by remember(incoming) { mutableStateOf(incoming) }   // a station code: from a link that opened the app, or scanned here
     var setCode by remember { mutableStateOf<PassLink?>(null) }
     var bad by remember { mutableStateOf(false) }
     // Stations listened to before (stations.txt in the music folder). Read in the background; read again once a switch has been written.
@@ -128,20 +144,20 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
         delay(400)
         history = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { StationHistory.load(ctx) }
     }
-    fun scan() = QrScan.start { raw ->
+    // With the new scanner a wrong code is said there, and the camera stays on.
+    fun scan() = QrScan.start({ scanned == null || StationCode.parse(it) != null || PassLink.parse(it) != null }) { raw ->
         if (raw != null) {
-            val key = parseStationCode(raw)
+            val code = StationCode.parse(raw)
             when {
-                key != null -> {
-                    // The code's relay key goes to the engine's setting, so a fresh GitHub install can reach peers behind client isolation.
-                    parseStationRelay(raw)?.let { ctx.getSharedPreferences("proto", android.content.Context.MODE_PRIVATE).edit().putString("relay", it).apply() }
-                    found = key
-                }
+                // Nothing is saved until the person says Listen (hand-off 91 §1).
+                code != null -> if (scanned != null) scanned(code) else found = code
                 PassLink.parse(raw) != null -> setCode = PassLink.parse(raw)
                 else -> bad = true
             }
         }
     }
+    // Find a station opens on the camera (hand-off 91 §3); closing it shows the stations listened to before.
+    LaunchedEffect(Unit) { if (scanned != null && incoming == null) scan() }
     Box(Modifier.fillMaxSize().background(Ink.bg)) {
         Column(
             Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
@@ -156,7 +172,10 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
                         Radar(Modifier.size(84.dp))
                         Spacer(Modifier.width(14.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (looking) {
+                            if (listed.isNotEmpty()) {
+                                BasicText(if (onMesh?.total == 1) "1 station on the mesh" else "${onMesh?.total} stations on the mesh", style = Tokens.Text.bodyStrong.style())
+                                BasicText(if (onMesh?.looking == true) "Still looking · new ones appear as they're found" else "New ones appear as they're found", style = Tokens.Text.small.style(Ink.textSecondary))
+                            } else if (onMesh?.looking != false && !waited) {
                                 BasicText("Looking on the mesh…", style = Tokens.Text.bodyStrong.style())
                                 BasicText("Stations you follow show at once", style = Tokens.Text.small.style(Ink.textSecondary))
                             } else {
@@ -172,14 +191,16 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        BasicText("Brocast Radio", style = Tokens.Text.bodyStrong.style())
+                        BasicText(listed.firstOrNull { it.key.equals(currentKey, true) }?.name ?: "Brocast Radio", style = Tokens.Text.bodyStrong.style(), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         // The station's nym once its hello has checked out (user, 25 Nov: every device shows it).
                         val stationNym = org.beachsync.proto.PearsEngine.view?.stations?.firstOrNull { it.key.equals(currentKey, true) }?.nym
                         BasicText(if (currentKey.isEmpty()) "From the server" else (stationNym?.let { "${nymCase(it)} · " } ?: "") + "Station code ${keyShort(currentKey)}", style = Tokens.Text.small.style(Ink.textSecondary))
                     }
                     BasicText("ON NOW", style = Tokens.Text.small.style(Ink.accent))
                 }
+                if (TestFeatures.on && !org.beachsync.proto.ReleaseNews.off(org.beachsync.proto.ReleaseNews.OWN_STATION)) OwnStationRow(ownStation)
                 KeetStationRow(keet, privacy = !state.counted)
+                StationBlossomRow()
                 if (history.isNotEmpty()) {
                     // Newest first; the current station shows as "now" (hand-off 69). Listening time isn't recorded, so rows show the date only.
                     BasicText("LISTENED BEFORE · ${history.size}", style = Tokens.Text.eyebrow.style())
@@ -197,8 +218,24 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
                         })
                     }
                 }
+                val others = listed.filter { !it.key.equals(currentKey, true) }
+                if (others.isNotEmpty()) {
+                    BasicText("ON THE MESH · ${others.size}", style = Tokens.Text.eyebrow.style())
+                    if (others.size > SEARCH_FROM) androidx.compose.foundation.text.BasicTextField(
+                        search, { search = it.take(40) },
+                        Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).background(Ink.surface, RoundedCornerShape(Tokens.Radius.control.dp))
+                            .border(Tokens.Stroke.control.dp, Ink.border, RoundedCornerShape(Tokens.Radius.control.dp)).padding(horizontal = 12.dp, vertical = 13.dp).semantics { contentDescription = "Search stations" },
+                        singleLine = true, textStyle = Tokens.Text.body.style(), cursorBrush = androidx.compose.ui.graphics.SolidColor(Ink.accent),
+                        decorationBox = { field -> Box { if (search.isEmpty()) BasicText("Search stations and tags", style = Tokens.Text.body.style(Ink.muted)); field() } },
+                    )
+                    val hits = others.filter { it.matches(search) }
+                    if (hits.isEmpty()) {
+                        BasicText("No station matches \"${search.trim()}\"", style = Tokens.Text.body.style(Ink.textSecondary))
+                        PillButton("Clear search", false) { search = "" }
+                    }
+                    for (s in hits) key(s.key) { ListedRow(s) { join(s.key) } }
+                }
                 BasicText("Every listing is signed by its station's key. Anyone can list a station; stations with the same name show different key words.", style = Tokens.Text.small.style(Ink.muted))
-                BasicText("Test feature: the list of stations on the mesh needs the station directory, which isn't built yet.", style = Tokens.Text.small.style(Ink.muted))
             } else {
                 Card {
                     BasicText("Point the camera at a station code on a friend's phone.", style = Tokens.Text.body.style())
@@ -207,13 +244,24 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
                 }
             }
         }
-        found?.let { key ->
+        found?.let { code ->
+            val key = code.key
             Sheet({ found = null }) {
                 BasicText(if (key == currentKey) "You're on this station" else "A station", style = Tokens.Text.screenTitle.style())
+                val known = listed.firstOrNull { it.key == key }
+                if (known != null) {
+                    BasicText(known.name, style = Tokens.Text.bodyStrong.style())
+                    BasicText(nymCase(known.nym), style = Tokens.Text.valueSmall.style(Ink.accent))
+                }
                 BasicText("Station code", style = Tokens.Text.eyebrow.style())
                 BasicText(keyShort(key), style = Tokens.Text.valueSmall.style(Ink.accent))
-                BasicText("Not listed on the mesh yet: check these characters match the code on the other phone.", style = Tokens.Text.small.style(Ink.textSecondary))
-                if (key != currentKey) PillButton("Listen now", true) { found = null; join(key) }
+                BasicText(if (known != null) "Check these characters match the code on the other phone." else "Not found on the mesh's list: check these characters match the code on the other phone.", style = Tokens.Text.small.style(Ink.textSecondary))
+                if (key != currentKey) PillButton("Listen now", true) {
+                    // The code's relay goes to the engine's setting, so a fresh install can reach peers behind client isolation. A code without one doesn't
+                    // keep the last station's: that would tell its relay about this station, and pass it on in this station's own code.
+                    if (code.relay != null || !key.equals(currentKey, true)) ctx.getSharedPreferences("proto", android.content.Context.MODE_PRIVATE).edit().putString("relay", code.relay ?: "").apply()
+                    found = null; join(key)
+                }
             }
         }
         sharing?.let { e -> ShareQrSheet(e) { sharing = null } }
@@ -224,6 +272,37 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
             }
         }
         KeetChatSheets(keet)
+    }
+}
+
+private const val SEARCH_FROM = 8   // with more stations than this there's a search field
+
+/** One station on the mesh: tile in its colour, name, the key's words, its line and tags, and Listen. */
+@Composable
+private fun ListedRow(s: org.beachsync.proto.ListedStation, listen: () -> Unit) {
+    val shape = RoundedCornerShape(Tokens.Radius.card.dp)
+    val tint = s.rgb?.let { androidx.compose.ui.graphics.Color(0xFF000000.toInt() or it) } ?: Ink.textSecondary
+    val words = s.nym.lowercase().split(' ').filter { it.isNotEmpty() }
+    val cut = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+    Row(
+        Modifier.fillMaxWidth().background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.border, shape).padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(48.dp).background(tint.copy(alpha = 0.3f), RoundedCornerShape(Tokens.Radius.tile.dp)).border(Tokens.Stroke.card.dp, tint.copy(alpha = 0.7f), RoundedCornerShape(Tokens.Radius.tile.dp)), Alignment.Center) {
+            BasicText(words.take(2).joinToString("") { it.take(1) }.uppercase().ifEmpty { "··" }, style = Tokens.Text.badge.style(Ink.text))
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            BasicText(s.name, style = Tokens.Text.bodyStrong.style(), maxLines = 1, overflow = cut)
+            BasicText(words.joinToString(" · "), style = Tokens.Text.valueSmall.style(Ink.textSecondary).copy(fontSize = 11.sp), maxLines = 1, overflow = cut)
+            if (s.line != null) BasicText(s.line, style = Tokens.Text.small.style(Ink.textSecondary), maxLines = 2, overflow = cut)
+            val more = if (!s.onAir) "off air" + (s.backAtS?.let { ", back " + java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it * 1000)) } ?: "") else s.tags.joinToString(" · ")
+            if (more.isNotEmpty()) BasicText(more, style = Tokens.Text.small.style(Ink.muted), maxLines = 1, overflow = cut)
+        }
+        Box(
+            Modifier.heightIn(min = Tokens.Space.touchTarget.dp).border(Tokens.Stroke.control.dp, Ink.accent, RoundedCornerShape(Tokens.Radius.control.dp))
+                .clickable(role = Role.Button, onClick = listen).padding(horizontal = 14.dp).semantics { contentDescription = "Listen to ${s.name}" },
+            Alignment.Center,
+        ) { BasicText("Listen", style = Tokens.Text.bodyStrong.style(Ink.accent)) }
     }
 }
 
@@ -248,6 +327,7 @@ private fun HistoryRow(e: StationEntry, here: Boolean, openStation: () -> Unit, 
         Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             BasicText(if (e.nym != null) nymCase(e.nym) else "Station ${keyShort(e.key)}", style = Tokens.Text.bodyStrong.style(), maxLines = 1)
             if (words.isNotEmpty()) BasicText(words.joinToString(" · "), style = Tokens.Text.valueSmall.style(tint).copy(fontSize = 11.sp), maxLines = 1)
+            if (TestFeatures.on) e.was.firstOrNull()?.let { w -> val ctx = LocalContext.current; remember(w.first) { StationHistory.nym(ctx, w.first) }?.let { BasicText("was ${nymCase(it)}", style = Tokens.Text.small.style(Ink.textSecondary), maxLines = 1) } }
             BasicText(if (here) "now" else "last " + StationHistory.lastWords(e.last).removePrefix("last "), style = Tokens.Text.small.style(Ink.muted))
         }
         Box(
@@ -325,5 +405,26 @@ private fun Radar(modifier: Modifier) {
         for (r in listOf(0.48f, 0.32f, 0.16f)) drawCircle(Ink.border, w * r, style = s)
         drawCircle(Ink.accent, w * 0.03f)
         if (!still) drawArc(Ink.accent.copy(alpha = 0.25f), a - 50f, 50f, true, Offset(w * 0.02f, w * 0.02f), androidx.compose.ui.geometry.Size(w * 0.96f, w * 0.96f))
+    }
+}
+
+/**
+ * The station page's Blossom line (h73 §9), from the signed catalog: "Blossom · 2 servers · CC BY 4.0 · attribution", or "not used" when the
+ * station hasn't marked its audio as freely distributable. Privacy mode adds that this phone doesn't use them.
+ */
+@Composable
+internal fun StationBlossomRow() {
+    val b = org.beachsync.proto.PearsEngine.stationBlossom ?: return
+    val privacy = org.beachsync.proto.PearsEngine.privacy
+    Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (!b.free || b.servers.isEmpty()) {
+            BasicText("Blossom · not used", style = Tokens.Text.small.style(Ink.textSecondary))
+            if (!b.free) BasicText("This station hasn't marked its audio as freely distributable.", style = Tokens.Text.small.style(Ink.muted))
+            return@Column
+        }
+        val n = b.servers.size
+        BasicText(listOfNotNull("Blossom", "$n server${if (n == 1) "" else "s"}", org.beachsync.proto.licenceName(b.licence), b.attribution).joinToString(" · "), style = Tokens.Text.small.style(Ink.textSecondary), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        BasicText(b.servers.joinToString("  "), style = Tokens.Text.small.style(Ink.muted).copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        if (privacy) BasicText("In Privacy mode, Brocast doesn't use Blossom servers: a server is a third party that would see this phone's internet address and which set it fetched.", style = Tokens.Text.small.style(Ink.muted))
     }
 }

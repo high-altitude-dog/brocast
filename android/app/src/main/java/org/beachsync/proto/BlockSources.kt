@@ -16,7 +16,8 @@ class BlockSources(
     /** Per block: fetch time in 4 ms steps, 0 = unknown, 255 = 1 s or more. */
     val ms4: ByteArray,
 ) {
-    class Source(val key: String, val nym: String?, val country: String, val route: String?, val station: Boolean)
+    /** [blossom]: the server's domain when the block came from a Blossom server (h73 §9; key "blossom:<domain>", no nym or country). */
+    class Source(val key: String, val nym: String?, val country: String, val route: String?, val station: Boolean, val blossom: String? = null)
 
     /** The source of block [i], or null when it didn't come from a peer. */
     fun sourceOf(i: Int): Source? = (from[i].toInt() and 255).let { if (it in 1..sources.size) sources[it - 1] else null }
@@ -39,7 +40,8 @@ class BlockSources(
             val arr = head.getJSONArray("sources")
             val sources = (0 until arr.length()).map { arr.getJSONObject(it) }.map {
                 Source(it.getString("key"), it.optString("nym").takeIf { s -> s.isNotEmpty() && s != "null" }, it.optString("country", "unknown"),
-                    it.optString("route").takeIf { s -> s.isNotEmpty() && s != "null" }, it.optBoolean("station"))
+                    it.optString("route").takeIf { s -> s.isNotEmpty() && s != "null" }, it.optBoolean("station"),
+                    it.optString("blossom").takeIf { s -> s.isNotEmpty() && s != "null" && s.length <= 253 })
             }
             return BlockSources(blocks, head.optInt("blockSeconds", 1), sources, buf.copyOfRange(at, at + blocks), buf.copyOfRange(at + blocks, at + 2 * blocks))
         }

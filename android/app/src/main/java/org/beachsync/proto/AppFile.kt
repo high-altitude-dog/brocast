@@ -1,0 +1,66 @@
+package org.beachsync.proto
+
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.database.Cursor
+import android.database.MatrixCursor
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
+import java.io.File
+import java.io.FileNotFoundException
+
+/**
+ * Send the app itself (hand-off 91 §5, BL-192): this phone's own copy of Brocast's installer, for Android's share sheet, so it goes phone to phone with no
+ * internet. Read from where Android keeps it, never copied. The other files are the copy of Your moments (hand-off 94 §5) and the saved tests (hand-off 79 §6),
+ * made when they're asked for.
+ * Only the app that was picked in the share sheet may read either.
+ */
+class AppFile : ContentProvider() {
+    private fun apk(): File? = context?.applicationInfo?.takeIf { it.splitSourceDirs.isNullOrEmpty() }?.let { File(it.sourceDir) }?.takeIf { it.isFile }
+    private fun file(uri: Uri): File? = when (uri.path) { "/$NAME" -> apk(); "/$MOMENTS" -> context?.let { File(org.beachsync.proto.ui.Goosebumps.pictures(it), MOMENTS) }?.takeIf { it.isFile }
+        "/$TESTS" -> context?.let { SavedTests.zipFile(it) }?.takeIf { it.isFile }; else -> null }
+
+    override fun onCreate() = true
+    override fun getType(uri: Uri) = when (uri.path) { "/$NAME" -> TYPE; "/$MOMENTS", "/$TESTS" -> "application/zip"; else -> null }
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        if (mode != "r") throw FileNotFoundException("$uri")
+        return ParcelFileDescriptor.open(file(uri) ?: throw FileNotFoundException("$uri"), ParcelFileDescriptor.MODE_READ_ONLY)
+    }
+    override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, order: String?): Cursor? {
+        val f = file(uri) ?: return null
+        val columns = (projection ?: arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).filter { it == OpenableColumns.DISPLAY_NAME || it == OpenableColumns.SIZE }
+        return MatrixCursor(columns.toTypedArray()).apply { addRow(columns.map { if (it == OpenableColumns.SIZE) f.length() else uri.lastPathSegment }) }
+    }
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?) = 0
+    override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = 0
+
+    companion object {
+        private const val NAME = "Brocast.apk"
+        private const val TYPE = "application/vnd.android.package-archive"
+        private const val MOMENTS = "goosebumps.zip"
+        private const val TESTS = "brocast-tests.zip"
+
+        /** Android's share sheet with the app in it. False if this install can't be sent whole. */
+        fun send(ctx: Context): Boolean {
+            if (!ctx.applicationInfo.splitSourceDirs.isNullOrEmpty()) return false
+            return share(ctx, NAME, TYPE, "Send Brocast")
+        }
+
+        /** Android's share sheet with the copy that [org.beachsync.proto.ui.Goosebumps.copy] made. */
+        fun sendMoments(ctx: Context) = share(ctx, MOMENTS, "application/zip", "Save a copy")
+
+        /** Android's share sheet with the zip that [SavedTests.zip] made. */
+        fun sendTests(ctx: Context) = share(ctx, TESTS, "application/zip", "Share")
+
+        private fun share(ctx: Context, name: String, type: String, title: String): Boolean {
+            val uri = Uri.Builder().scheme("content").authority(ctx.packageName + ".app").path(name).build()
+            val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            send.clipData = android.content.ClipData.newRawUri(name, uri)
+            return runCatching { ctx.startActivity(Intent.createChooser(send, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+        }
+    }
+}

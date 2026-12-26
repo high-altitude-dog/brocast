@@ -11,6 +11,12 @@ import java.io.RandomAccessFile
 class LibraryItem(val id: String, val title: String, val artist: String, val seconds: Long, val bytes: Long, val sha256: String, val color: String = "")
 
 /**
+ * Whether [s], a set's or artist's id from a station's list, is safe as part of a file name: no path separators or control characters, not hidden,
+ * and short. Anyone can run a station, so its list must not reach outside the music folder. The engine has the same rule (pears/engine/safe.js).
+ */
+fun safeName(s: String): Boolean = s.isNotEmpty() && s.length <= 120 && s[0] != '.' && s.none { it == '/' || it == '\\' || it < ' ' || it == '\u007f' }
+
+/**
  * One running order from [startNs] on. [number], [message] and [publishedNs] (hand-off 41) come from the upload page: the edition's number,
  * the operator's note to listeners, and when it was published (0 if unknown). It takes over at the ear at [startNs] + D, [fromS] seconds
  * into its loop: a change at a set boundary carries on with the set after the one that ended, not with set 1.

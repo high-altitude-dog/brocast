@@ -34,6 +34,8 @@ class SessionService : Service() {
     private var media: MediaSession? = null
     /** Bass mode's speaker guard and the media volume for the Woofer (6 Dec 2026). */
     private var guard: SpeakerGuard? = null
+    /** Brocast in Android's own player, on the lock screen too (BL-020). Only while the features under test are on, and never for a test. */
+    private var player: LockPlayer? = null
 
     /**
      * Headphones unplugged, or a Bluetooth headset or speaker switched off or out of range: Android is about to send the
@@ -50,15 +52,19 @@ class SessionService : Service() {
         super.onCreate()
         alive = true
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, "Test run", NotificationManager.IMPORTANCE_LOW))
+            NotificationChannel(CHANNEL, if (org.beachsync.proto.ui.TestFeatures.on) "Now playing" else "Test run", NotificationManager.IMPORTANCE_LOW))
         wake = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "beachsync:session")
             .apply { acquire(WAKE_MAX_MS) }
+        if (test?.sound == false) return   // a silent test takes nobody's sound away, and unplugged headphones don't end it
         takeAudioFocus()
         takeMediaButton()
         registerReceiver(noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), RECEIVER_NOT_EXPORTED)
         noisyOn = true
         guard = SpeakerGuard(this).also { it.start() }
+        val m = media
+        if (m != null && test == null && org.beachsync.proto.ui.TestFeatures.on)
+            player = LockPlayer(this, m) { getSystemService(NotificationManager::class.java).notify(ID, notice()) }.also { it.start() }
     }
 
     /**
@@ -69,6 +75,10 @@ class SessionService : Service() {
     private fun takeMediaButton() {
         media = MediaSession(this, "brocast").apply {
             setCallback(object : MediaSession.Callback() {
+                // The player's own buttons. There's no pause on a shared timeline, so its pause is our Stop; the headphones' button comes below, as a key.
+                override fun onPause() { if (player != null) endRun() }
+                override fun onStop() { if (player != null) endRun() }
+                override fun onCustomAction(action: String, extras: android.os.Bundle?) { if (action == LockPlayer.SATELLITES) turnSatellites() }
                 override fun onMediaButtonEvent(intent: Intent): Boolean {
                     val k = intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java) ?: return false
                     if (k.action != KeyEvent.ACTION_DOWN || k.repeatCount > 0) return true
@@ -108,7 +118,17 @@ class SessionService : Service() {
         getSystemService(AudioManager::class.java).requestAudioFocus(req)
     }
 
+    /** Use satellites, from the player: the same switch as in Settings. The music plays on. Main thread. */
+    private fun turnSatellites() {
+        val s = MainActivity.session ?: return
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
+        val on = !s.gps.active
+        MainActivity.satellitesTurned(this, on)
+        s.setSatellites(on)   // the service has had the location type since the app was on screen ([foreground])
+    }
+
     private fun endRun() {
+        player?.stop()
         MainActivity.stopRun()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -119,10 +139,16 @@ class SessionService : Service() {
             endRun()
             return START_NOT_STICKY
         }
-        val satellites = intent?.getBooleanExtra(EXTRA_SATELLITES, false) == true &&
-            checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        // The warm-up (Settings > Time > Keep satellites warm) also needs the location type, or Android stops the GNSS engine in the background.
-        val located = satellites || (NtpSettings.warmMin != 0 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)
+        if (intent?.action == ACTION_SATELLITES) { if (MainActivity.session == null) endRun() else turnSatellites(); return START_NOT_STICKY }   // no run: a notice left behind
+        foreground(intent?.getBooleanExtra(EXTRA_SATELLITES, false) == true)
+        guard?.publishVolume()
+        return START_NOT_STICKY
+    }
+
+    private fun foreground(wanted: Boolean) {
+        // The warm-up (Settings > Time > Keep satellites warm) also needs the location type, or Android stops the GNSS engine in the background. So does the
+        // player's satellites button: Android gives the type only while the app is on screen, so it's held from the start, whether or not satellites are on.
+        val located = (wanted || NtpSettings.warmMin != 0 || player != null) && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val music = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
         try {
             startForeground(ID, notice(), if (located) music or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else music)
@@ -131,12 +157,12 @@ class SessionService : Service() {
             Log.w(TAG, "foreground with location refused", e)
             try { startForeground(ID, notice(), music) } catch (e2: RuntimeException) { Log.w(TAG, "foreground refused", e2); stopSelf() }
         }
-        guard?.publishVolume()
-        return START_NOT_STICKY
     }
 
     /** Swiping the app away from Recents closes it, so the music stops. */
     override fun onTaskRemoved(rootIntent: Intent?) {
+        // The page over the lock screen has a task of its own: Android clearing that away isn't the user closing Brocast.
+        if (rootIntent?.component?.className == LockedActivity::class.java.name) { super.onTaskRemoved(rootIntent); return }
         endRun()
         super.onTaskRemoved(rootIntent)
     }
@@ -146,6 +172,9 @@ class SessionService : Service() {
         guard?.stop()
         guard = null
         News.stop()
+        // Gone for good: one last word from the player's thread mustn't leave a notice behind.
+        player?.let { it.stop(); getSystemService(NotificationManager::class.java).cancel(ID) }
+        player = null
         media?.release()
         media = null
         focus?.let { getSystemService(AudioManager::class.java).abandonAudioFocusRequest(it) }
@@ -162,10 +191,16 @@ class SessionService : Service() {
             PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1,
             Intent(this, SessionService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
+        player?.let { p ->
+            // Over the lock screen the page made for it opens without unlocking.
+            val front = if (p.locked) PendingIntent.getActivity(this, 3, LockedActivity.intent(this), PendingIntent.FLAG_IMMUTABLE) else open
+            return p.notice(CHANNEL, front, stop, PendingIntent.getService(this, 2, Intent(this, SessionService::class.java).setAction(ACTION_SATELLITES), PendingIntent.FLAG_IMMUTABLE))
+        }
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("Brocast test run")
-            .setContentText("Playing. Tap to open.")
+            .setContentTitle(test?.let { "${it.title} test" } ?: "Brocast test run")
+            .setContentText(if (test == null) "Playing. Tap to open." else if (test?.sound == true) "Playing until the test ends. Tap to open." else "Silent. Tap to open.")
+            .setUsesChronometer(test != null)
             .setContentIntent(open)
             .setOngoing(true)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
@@ -176,10 +211,13 @@ class SessionService : Service() {
     companion object {
         /** True while a run's service exists; the between-sessions warm-up job stays out of its way. */
         @Volatile var alive = false
+        /** The test this run is for (Run a test), or null. Set before [run]. */
+        @Volatile var test: TestKind? = null
         private const val TAG = "SessionService"
         private const val CHANNEL = "run"
         private const val ID = 1
         private const val ACTION_STOP = "org.beachsync.proto.STOP"
+        private const val ACTION_SATELLITES = "org.beachsync.proto.SATELLITES"
         private const val EXTRA_SATELLITES = "satellites"
         private const val WAKE_MAX_MS = 24 * 60 * 60 * 1000L   // a safety limit: a forgotten run can't hold the phone awake for ever
 
@@ -187,6 +225,10 @@ class SessionService : Service() {
         fun run(ctx: Context, satellites: Boolean) {
             ctx.startForegroundService(Intent(ctx, SessionService::class.java).putExtra(EXTRA_SATELLITES, satellites))
         }
+
+        /** The player's own buttons, for the page over the lock screen. Only while something of Brocast's is on screen. */
+        fun stop(ctx: Context) { ctx.startService(Intent(ctx, SessionService::class.java).setAction(ACTION_STOP)) }
+        fun satellites(ctx: Context) { ctx.startService(Intent(ctx, SessionService::class.java).setAction(ACTION_SATELLITES)) }
 
         fun end(ctx: Context) {
             ctx.stopService(Intent(ctx, SessionService::class.java))

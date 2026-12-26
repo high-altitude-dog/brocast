@@ -1,0 +1,11 @@
+Tide data in Brocast (assets/tides.bin)
+
+Changed by Brocast: the smallest terms and near-tideless places are left out, seven names are corrected, and heights count from each place's chart level.
+
+Neaps tide database (https://github.com/openwatersio/tide-database)
+
+Neaps tide database (https://github.com/openwatersio/tide-database). Source: Hart-Davis, M., Dettmering, D., Seitz, F. (2025), TICON-4: TIdal CONstants based on GESLA-4 sea-level records, SEANOE, https://doi.org/10.17882/109129. Licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Modified: see https://github.com/openwatersio/tide-database#modifications-to-source-data
+
+Neaps tide database (https://github.com/openwatersio/tide-database). Source: Kartverket / Norwegian Mapping Authority, Hydrographic Service. Licensed CC BY 4.0 (https://www.kartverket.no/en/api-and-data/terms-of-use). Modified: see https://github.com/openwatersio/tide-database#modifications-to-source-data
+
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/legalcode

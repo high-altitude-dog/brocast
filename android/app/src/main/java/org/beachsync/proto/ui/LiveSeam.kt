@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -144,6 +145,7 @@ internal class SeamState(val still: Boolean) {
     var bpm by mutableDoubleStateOf(0.0)      // from the set's beat grid at flow; 0 with no grid
     var toBar by mutableDoubleStateOf(0.0)    // seconds to the next bar line
     var bar by mutableLongStateOf(0L)         // number of the bar now playing
+    var perBar by mutableIntStateOf(4)        // and its beats
     var bounds by mutableStateOf<Rect?>(null)
     val reveal = Animatable(if (SeamPortal.returning || still) 1f else 0f)
     val portal = Animatable(if (SeamPortal.returning) 1f else 0f)
@@ -156,7 +158,7 @@ private fun toBarLine(lib: LibraryStore, id: String, s: Double): Pair<Double, Do
     val pos = lib.beats(id)?.at(s * SetBeats.RATE) ?: return null
     if (pos.bpm <= 0.0) return null
     val beat = 60.0 / pos.bpm
-    return ((4 - pos.beatInBar) - pos.beatFrac) * beat to beat * 4
+    return ((pos.beats - pos.beatInBar) - pos.beatFrac) * beat to beat * pos.beats
 }
 
 @Composable
@@ -200,15 +202,18 @@ internal fun rememberSeam(lib: LibraryStore?, playing: Boolean): SeamState {
     }
     LaunchedEffect(lib, shownId) {
         if (lib == null || shownId == null) return@LaunchedEffect
-        while (true) withFrameNanos {
-            earAt(lib, Session.nowBoot())?.let {
-                seam.flow = it.second
-                val pos = lib.beats(shownId)?.at(it.second * SetBeats.RATE)
-                if (pos != null && pos.bpm > 0.0) {
-                    seam.bpm = pos.bpm
-                    seam.toBar = ((4 - pos.beatInBar) - pos.beatFrac) * 60.0 / pos.bpm
-                    seam.bar = pos.bar
-                } else { seam.bpm = 0.0; seam.toBar = 0.0 }
+        while (true) {
+            withFrameNanos {
+                earAt(lib, Session.nowBoot())?.let {
+                    seam.flow = it.second
+                    val pos = lib.beats(shownId)?.at(it.second * SetBeats.RATE)
+                    if (pos != null && pos.bpm > 0.0) {
+                        seam.bpm = pos.bpm
+                        seam.toBar = ((pos.beats - pos.beatInBar) - pos.beatFrac) * 60.0 / pos.bpm
+                        seam.perBar = pos.beats
+                        seam.bar = pos.bar
+                    } else { seam.bpm = 0.0; seam.toBar = 0.0 }
+                }
             }
         }
     }
@@ -256,7 +261,7 @@ private fun DrawScope.drawNodes(n: SeamNodes, flow: Double, reveal: Float, still
  * coming ones 65-100%. The node file has no note length or hit/held flag, so every cell is a short tick of a sixteenth of a beat or more.
  * Still mode scrolls the same way; it only skips the flashing and reveal effects.
  */
-private fun DrawScope.drawRoll(n: SeamNodes, flowNow: Double, bpm: Double, toBar: Double, bar: Long, reveal: Float, still: Boolean, area: Rect) {
+private fun DrawScope.drawRoll(n: SeamNodes, flowNow: Double, bpm: Double, toBar: Double, bar: Long, perBar: Int, reveal: Float, still: Boolean, area: Rect) {
     val ni = n.colours.size
     if (ni == 0) return
     val flow = flowNow
@@ -295,13 +300,13 @@ private fun DrawScope.drawRoll(n: SeamNodes, flowNow: Double, bpm: Double, toBar
         if (bpm > 0.0) {
             var k = 0
             var t = flow + toBar
-            while (t > t0 && k < 12) { t -= 4 * beat; k++ }   // back to the first bar line on screen
+            while (t > t0 && k < 12) { t -= perBar * beat; k++ }   // back to the first bar line on screen
             var b = bar + 1 - (k - 1)
-            t = flow + toBar - (k - 1) * 4 * beat
+            t = flow + toBar - (k - 1) * perBar * beat
             while (t <= t0 + span) {
                 val x = area.left + area.width * ((t - t0) / span).toFloat()
                 drawLine(grid, Offset(x, area.top), Offset(x, area.bottom), dp, alpha = if ((b - 1) % 4 == 0L) 0.9f else 0.35f)
-                t += 4 * beat; b++
+                t += perBar * beat; b++
             }
         }
         val px = area.left + area.width * head.toFloat()
@@ -310,11 +315,11 @@ private fun DrawScope.drawRoll(n: SeamNodes, flowNow: Double, bpm: Double, toBar
     drawLine(grid, Offset(area.left, area.bottom), Offset(area.right, area.bottom), dp, alpha = 0.5f)
 }
 
-/** The strip itself; it takes no room until the set at the ear has its whole visual. */
+/** The way into the visualiser: the strip opens over the whole screen, landing on a bar line. Nothing without the set's visual. */
 @Composable
-internal fun LiveSeam(seam: SeamState, lib: LibraryStore?, open: () -> Unit) {
+internal fun rememberEnter(seam: SeamState, lib: LibraryStore?, open: () -> Unit): () -> Unit {
     val scope = rememberCoroutineScope()
-    val enter: () -> Unit = enter@{
+    return enter@{
         val n = seam.nodes ?: return@enter
         if (seam.opening) return@enter
         seam.opening = true
@@ -331,6 +336,12 @@ internal fun LiveSeam(seam: SeamState, lib: LibraryStore?, open: () -> Unit) {
             open()
         }
     }
+}
+
+/** The strip itself; it takes no room until the set at the ear has its whole visual. */
+@Composable
+internal fun LiveSeam(seam: SeamState, lib: LibraryStore?, open: () -> Unit) {
+    val enter = rememberEnter(seam, lib, open)
     AnimatedVisibility(seam.nodes != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         val shape = RoundedCornerShape(10.dp)
         Box(
@@ -350,7 +361,7 @@ internal fun LiveSeam(seam: SeamState, lib: LibraryStore?, open: () -> Unit) {
                 seam.nodes?.let {
                     val top = 22.dp.toPx()   // header row above the roll
                     val pad = 10.dp.toPx()
-                    drawRoll(it, seam.flow, seam.bpm, seam.toBar, seam.bar, seam.reveal.value, seam.still, Rect(pad, top, size.width - pad, size.height - 8.dp.toPx()))
+                    drawRoll(it, seam.flow, seam.bpm, seam.toBar, seam.bar, seam.perBar, seam.reveal.value, seam.still, Rect(pad, top, size.width - pad, size.height - 8.dp.toPx()))
                 }
             }
             BasicText(

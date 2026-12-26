@@ -57,15 +57,21 @@ private val BEFORE = Color(0xFF262B33)
 private val TOP = listOf(BLUE, ORANGE, AQUA)
 
 /** One colour of a view: its sources (indexes into BlockSources.sources, 255 = overflow), name, sub-line and block count. */
-private class Group(val id: String, val name: String, val flag: String?, val sub: String, val idx: Set<Int>, val blocks: Int, val station: Boolean, var colour: Color = SLATE)
+private class Group(val id: String, val name: String, val flag: String?, val sub: String, val idx: Set<Int>, val blocks: Int, val station: Boolean, var colour: Color = SLATE, val blossom: Boolean = false)
+
+/** Blossom (h73 §9): a dotted texture, not a listener colour. */
+private val BLOSSOM = Color(0xFFB9A6E8)
 
 private fun whereRouteWords(route: String?) = when (route) { "lan" -> "same Wi-Fi"; "relayed" -> "relayed"; null -> "route unknown"; else -> "across the internet" }
 private fun whereCountryName(code: String): String = if (code.length == 2) Locale("", code).getDisplayCountry(Locale.UK).ifEmpty { code } else if (code == "hidden") "Country hidden" else "Country unknown"
 
-/** The groups of [view] (0 listener, 1 country, 2 route), biggest first, coloured; the station last. */
+/** The groups of [view] (0 listener, 1 country, 2 route), biggest first, coloured; then Blossom servers (dotted); the station last. */
 private fun groups(src: BlockSources, view: Int): List<Group> {
     val counts = src.counts()
-    val peers = src.sources.withIndex().filter { !it.value.station }
+    val peers = src.sources.withIndex().filter { !it.value.station && it.value.blossom == null }
+    val blossom = src.sources.withIndex().filter { it.value.blossom != null }.groupBy { it.value.blossom!! }.map { (host, l) ->
+        Group("blossom:$host", "Blossom · $host", null, "fallback server · HTTPS", l.map { it.index + 1 }.toSet(), l.sumOf { counts[it.index + 1] }, false, BLOSSOM, blossom = true)
+    }.filter { it.blocks > 0 }.sortedByDescending { it.blocks }
     val station = src.sources.withIndex().filter { it.value.station }.map { it.index + 1 }.toSet()
     val raw: List<Group> = when (view) {
         0 -> peers.map { (i, s) -> Group(s.key, s.nym?.let(::nymCase) ?: "A listener · ${s.key.take(4)}", s.country.takeIf { it.length == 2 }, whereRouteWords(s.route), setOf(i + 1), counts[i + 1], false) } +
@@ -80,7 +86,7 @@ private fun groups(src: BlockSources, view: Int): List<Group> {
     val sorted = raw.filter { it.blocks > 0 }.sortedByDescending { it.blocks }
     sorted.forEachIndexed { i, g -> g.colour = TOP.getOrElse(i) { SLATE } }
     val st = if (station.isEmpty()) null else Group("station", "The station", null, "fills gaps nobody else has", station, station.sumOf { counts[it] }, true, STATION)
-    return sorted + listOfNotNull(st?.takeIf { it.blocks > 0 })
+    return sorted + blossom + listOfNotNull(st?.takeIf { it.blocks > 0 })
 }
 
 @Composable
@@ -128,8 +134,8 @@ fun WhereFromScreen(lib: LibraryStore?, setId: String, back: () -> Unit, openSwa
                 style = Tokens.Text.small.style(Ink.textSecondary),
             )
             val gs = groups(s, view)
-            val listenerBlocks = gs.filter { !it.station }.sumOf { it.blocks }
-            val listeners = s.sources.count { !it.station }
+            val listenerBlocks = gs.filter { !it.station && !it.blossom }.sumOf { it.blocks }
+            val listeners = s.sources.count { !it.station && it.blossom == null }
             Row(verticalAlignment = Alignment.Bottom) {
                 BasicText(if (viaMesh == 0) "–" else "${listenerBlocks * 100 / viaMesh}%", style = Tokens.Text.screenTitle.style().copy(fontSize = 34.sp))
                 Spacer(Modifier.width(10.dp))
@@ -141,13 +147,14 @@ fun WhereFromScreen(lib: LibraryStore?, setId: String, back: () -> Unit, openSwa
             val colourOf = remember(gs) { IntArray(256).also { a -> gs.forEach { g -> g.idx.forEach { i -> a[i] = gs.indexOf(g) + 1 } } } }
             BlockMap(s, seconds, gs, colourOf, whole, lit, picked, startNs, onPick = { picked = it }) { sec -> proof = sec }
             val shown = if (showAll || view != 0) gs else gs.filter { it.colour != SLATE || it.station }
-            val rest = gs.filter { it.colour == SLATE && !it.station }
+            val rest = gs.filter { it.colour == SLATE && !it.station && !it.blossom }
             Column(Modifier.padding(top = 6.dp)) {
-                for (g in shown.filter { !it.station }) LegendRow(g, viaMesh, lit, onTap = { if (lit == g.id) { if (view == 0) openSwarm() else lit = null } else lit = g.id })
+                for (g in shown.filter { !it.station && !it.blossom }) LegendRow(g, viaMesh, lit, onTap = { if (lit == g.id) { if (view == 0) openSwarm() else lit = null } else lit = g.id })
                 if (!showAll && view == 0 && rest.isNotEmpty()) {
                     val r = Group("rest", "${rest.size} other listener${if (rest.size == 1) "" else "s"}", null, "tap to list them", rest.flatMap { it.idx }.toSet(), rest.sumOf { it.blocks }, false)
                     LegendRow(r, viaMesh, lit, onTap = { showAll = true })
                 }
+                for (g in gs.filter { it.blossom }) LegendRow(g, viaMesh, lit, onTap = { lit = if (lit == g.id) null else g.id })
                 gs.firstOrNull { it.station }?.let { g -> LegendRow(g, viaMesh, lit, onTap = { lit = if (lit == g.id) null else g.id }) }
             }
             Footer()
@@ -162,6 +169,16 @@ private fun Footer() {
     Row(Modifier.padding(top = 8.dp)) {
         BasicText("✓", Modifier.width(24.dp), Tokens.Text.small.style(Ink.textSecondary))
         BasicText("Whoever sent it, every block was checked against the station's signature before it was kept. Tap a square for its proof.", style = Tokens.Text.small.style(Ink.textSecondary))
+    }
+}
+
+/** Blossom's texture: a faint square with a grid of dots. */
+private fun DrawScope.dots(r: Rect, c: Color, step: Float) {
+    clipRect(r.left, r.top, r.right, r.bottom) {
+        drawRect(c.copy(alpha = c.alpha * 0.25f), r.topLeft, r.size)
+        val rad = maxOf(0.6f, step * 0.18f)
+        var y = r.top + step / 2
+        while (y < r.bottom) { var x = r.left + step / 2; while (x < r.right) { drawCircle(c, rad, Offset(x, y)); x += step }; y += step }
     }
 }
 
@@ -184,6 +201,7 @@ private fun ShareBar(gs: List<Group>, lit: String?) {
             val w = usable * g.blocks / total
             val a = if (lit == null || lit == g.id) 1f else 0.22f
             if (g.station) stripes(Rect(x, 0f, x + w, size.height), STATION.copy(alpha = a), 3.dp.toPx())
+            else if (g.blossom) dots(Rect(x, 0f, x + w, size.height), BLOSSOM.copy(alpha = a), 3.dp.toPx())
             else drawRoundRect(g.colour.copy(alpha = a), Offset(x, 0f), Size(w, size.height), CornerRadius(3.dp.toPx()))
             x += w + gap
         }
@@ -224,10 +242,11 @@ private fun BlockMap(s: BlockSources, seconds: Int, gs: List<Group>, colourOf: I
                 val gi = colourOf[v]
                 val g = if (gi > 0) gs[gi - 1] else null
                 val x = lx + (sec % 60) * c; val y = (sec / 60) * c
-                val a = if (lit == null || (g != null && lit == g.id) || (lit == "rest" && g != null && g.colour == SLATE && !g.station)) 1f else 0.22f
+                val a = if (lit == null || (g != null && lit == g.id) || (lit == "rest" && g != null && g.colour == SLATE && !g.station && !g.blossom)) 1f else 0.22f
                 when {
                     g == null -> drawRect(if (v == 0 && whole) BEFORE else MISSING, Offset(x, y), Size(sq, sq))
                     g.station -> stripes(Rect(x, y, x + sq, y + sq), STATION.copy(alpha = a), sq * 0.6f)
+                    g.blossom -> dots(Rect(x, y, x + sq, y + sq), BLOSSOM.copy(alpha = a), sq / 2)
                     else -> drawRect(g.colour.copy(alpha = a), Offset(x, y), Size(sq, sq))
                 }
             }
@@ -250,10 +269,11 @@ private fun BlockMap(s: BlockSources, seconds: Int, gs: List<Group>, colourOf: I
                     val name = when {
                         src == null -> if (v == 255) "One of many listeners" else if (whole) "On this phone before peer-to-peer" else "Not here yet"
                         src.station -> "The station"
+                        src.blossom != null -> "Blossom · ${src.blossom}"
                         else -> src.nym?.let(::nymCase) ?: "A listener · ${src.key.take(4)}"
                     }
                     // Hand-off 71: a 4:3 flag image (19x14) replaces the emoji flag; none for an unknown code.
-                    val code = src?.takeIf { !it.station }?.country?.takeIf { it.length == 2 }
+                    val code = src?.takeIf { !it.station && it.blossom == null }?.country?.takeIf { it.length == 2 }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (code != null && Flags.run { init(androidx.compose.ui.platform.LocalContext.current); get(code) } != null) { FlagRect(code, 19.dp, 14.dp); Spacer(Modifier.width(6.dp)) }
                         BasicText(name, style = Tokens.Text.bodyStrong.style(), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -275,6 +295,7 @@ private fun Swatch(g: Group?) {
         when {
             g == null -> drawRoundRect(MISSING, cornerRadius = CornerRadius(3.dp.toPx()))
             g.station -> stripes(r, STATION, 4.dp.toPx())
+            g.blossom -> dots(r, BLOSSOM, 4.5.dp.toPx())
             else -> drawRoundRect(g.colour, cornerRadius = CornerRadius(3.dp.toPx()))
         }
     }

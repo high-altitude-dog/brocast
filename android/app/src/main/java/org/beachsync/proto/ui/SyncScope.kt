@@ -242,12 +242,22 @@ private fun discAt(c: Offset, turn: Float, radius: Float): Offset {
 /** The seconds disc of the dial (grey face, filled sweep, ten ticks, accent hand), shared with the Clock diagnosis tile. [scale] shrinks the stroke widths for small clocks. Allocates nothing. */
 internal fun DrawScope.drawSecondsDisc(r: Float, second: Float, hasTime: Boolean, scale: Float = 1f, dim: Boolean = false) {
     drawCircle(Ink.grid, r)
-    drawArc(if (dim) Ink.muted else Ink.text, -90f, second * 360f, true, Offset(center.x - r, center.y - r), Size(2 * r, 2 * r))
+    // ONE angle (turns, clamped 0..1) drives both the wedge edge and the hand, so they cannot differ.
+    val turn = second.coerceIn(0f, 1f)
+    val tip = discAt(center, turn, r)
+    val wedge = androidx.compose.ui.graphics.Path().apply {
+        moveTo(center.x, center.y)
+        lineTo(center.x, center.y - r)
+        arcTo(androidx.compose.ui.geometry.Rect(center.x - r, center.y - r, center.x + r, center.y + r), -90f, turn * 360f, false)
+        lineTo(center.x, center.y)
+        close()
+    }
+    drawPath(wedge, if (dim) Ink.muted else Ink.text)
     for (i in 0 until 10) {
         val heavy = i == 0
         drawLine(Ink.bg, discAt(center, i / 10f, r * if (heavy) 0.9f else 0.94f), discAt(center, i / 10f, r), (if (heavy) 3.dp else 1.5.dp).toPx() * scale)
     }
-    if (hasTime) drawLine(Ink.accent, discAt(center, second, r * 0.56f), discAt(center, second, r), 2.5.dp.toPx() * scale, StrokeCap.Round)
+    if (hasTime) drawLine(Ink.accent, center, tip, 2.5.dp.toPx() * scale, StrokeCap.Round)
 }
 
 /** A UTC estimate (ns) at a boot-clock instant; a fun interface so the per-frame call boxes nothing. */

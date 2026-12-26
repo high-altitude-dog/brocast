@@ -60,11 +60,10 @@ object Sun {
     private fun position(jd: Double): Pair<Double, Double> {
         val t = (jd - 2_451_545.0) / 36_525.0
         val l0 = (280.46646 + t * (36_000.76983 + t * 0.0003032)) % 360.0
-        val m = Math.toRadians(357.52911 + t * (35_999.05029 - 0.0001537 * t))
-        val e = 0.016708634 - t * (0.000042037 + 0.0000001267 * t)
-        val c = sin(m) * (1.914602 - t * (0.004817 + 0.000014 * t)) + sin(2 * m) * (0.019993 - 0.000101 * t) + sin(3 * m) * 0.000289
+        val m = anomaly(t)
+        val e = eccentricity(t)
         val omega = Math.toRadians(125.04 - 1934.136 * t)
-        val lambda = Math.toRadians(l0 + c - 0.00569 - 0.00478 * sin(omega))
+        val lambda = Math.toRadians(longitude(t))
         val eps0 = 23.0 + (26.0 + (21.448 - t * (46.815 + t * (0.00059 - t * 0.001813))) / 60.0) / 60.0
         val eps = Math.toRadians(eps0 + 0.00256 * cos(omega))
         val decl = Math.toDegrees(asin(sin(eps) * sin(lambda)))
@@ -72,6 +71,20 @@ object Sun {
         val l = Math.toRadians(l0)
         val eqTime = 4 * Math.toDegrees(y * sin(2 * l) - 2 * e * sin(m) + 4 * e * y * sin(m) * cos(2 * l) - 0.5 * y * y * sin(4 * l) - 1.25 * e * e * sin(2 * m))
         return decl to eqTime
+    }
+
+    /** Where the sun appears along its yearly path, in degrees (not folded into 0 to 360), [t] Julian centuries from 2000. Within 0.01°. */
+    fun longitude(t: Double): Double =
+        280.46646 + t * (36_000.76983 + t * 0.0003032) + centre(t) - 0.00569 - 0.00478 * sin(Math.toRadians(125.04 - 1934.136 * t))
+    fun distanceKm(t: Double): Double {
+        val e = eccentricity(t)
+        return 149_597_870.7 * 1.000001018 * (1 - e * e) / (1 + e * cos(anomaly(t) + Math.toRadians(centre(t))))
+    }
+    private fun anomaly(t: Double) = Math.toRadians(357.52911 + t * (35_999.05029 - 0.0001537 * t))
+    private fun eccentricity(t: Double) = 0.016708634 - t * (0.000042037 + 0.0000001267 * t)
+    private fun centre(t: Double): Double {
+        val m = anomaly(t)
+        return sin(m) * (1.914602 - t * (0.004817 + 0.000014 * t)) + sin(2 * m) * (0.019993 - 0.000101 * t) + sin(3 * m) * 0.000289
     }
 
     /** A rough place for a time zone when the phone has no position: its main city if known, else the zone's offset as longitude. */

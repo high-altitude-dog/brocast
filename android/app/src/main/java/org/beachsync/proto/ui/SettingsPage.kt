@@ -14,7 +14,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -32,127 +39,223 @@ import androidx.compose.ui.unit.dp
 
 /** Only the LISTENING section for now: the design's other sections have nothing behind them yet. */
 @Composable
-fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, openCalibration: () -> Unit, openSatellites: () -> Unit, openSync: () -> Unit, openBeat: () -> Unit, openStereo: () -> Unit, openData: () -> Unit, openIdentity: (step: Int, role: Int) -> Unit, openKept: () -> Unit, openWhereFrom: () -> Unit, openTestCard: () -> Unit = {}, openRealign: () -> Unit = {}, openDeveloper: () -> Unit = {}, openBassEq: () -> Unit = {}, openNews: () -> Unit = {}) {
+fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, openCalibration: () -> Unit, openSatellites: () -> Unit, openSync: () -> Unit, openBeat: () -> Unit, openStereo: () -> Unit, openData: () -> Unit, openIdentity: (IdentityAt) -> Unit, openKept: () -> Unit, openWhereFrom: () -> Unit, openTestCard: () -> Unit = {}, openRealign: () -> Unit = {}, openDeveloper: () -> Unit = {}, openBassEq: () -> Unit = {}, openMoments: () -> Unit = {}, openTests: () -> Unit = {}, openFlood: () -> Unit = {}, openNews: () -> Unit = {}) {
     if (DefinitionsNav.open) { DefinitionsScreen { DefinitionsNav.open = false }; return }
-    if (NtpServersNav.open) { NtpServersScreen { NtpServersNav.open = false }; return }   // BL-103: Internet time servers
+    if (NtpServersNav.open) { if (TestFeatures.on) InternetTimePage { NtpServersNav.open = false } else NtpServersScreen { NtpServersNav.open = false }; return }   // BL-103: Internet time servers
     rememberTick(SETTINGS_TICK_MS).value    // the output's name can change during a run
     val s = state.session
-    Column(
-        Modifier.fillMaxSize().background(Ink.bg).safeDrawingPadding().verticalScroll(rememberScrollState())
-            .padding(top = Tokens.Space.screenPaddingTop.dp, start = Tokens.Space.screenPaddingSide.dp, end = Tokens.Space.screenPaddingSide.dp, bottom = Tokens.Space.screenPaddingBottom.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        ScreenHeader("Settings", back)
-        val ctx = androidx.compose.ui.platform.LocalContext.current
-        androidx.compose.runtime.LaunchedEffect(Unit) { ReactPrefs.load(ctx) }
-        BasicText("LISTENING", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
-        Card {
-            SatellitesRow(state.satellites, actions::setSatellites, "GPS time only · your position stays on this phone")
-            SwitchRow("Be counted as a listener", "Adds you to the listener estimate · off: you still listen and share", state.counted, actions::setCounted)
-            SwitchRow("Show reactions", "Counts and floating emoji from other listeners", ReactPrefs.show) { ReactPrefs.set(ctx, show = it) }
-            SwitchRow("Send reactions", "Off hides the tray on Now playing", ReactPrefs.send) { ReactPrefs.set(ctx, send = it) }
-            SwitchRow("Show my country", "Others may see it from your internet address · off by default", state.showCountry, actions::setShowCountry)
-            Column(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).clickable(role = Role.Button, onClick = openNews), Arrangement.Center) {
-                BasicText("News on the headphone button", style = Tokens.Text.bodyStrong.style())
-                BasicText(newsSummary(state.library), style = Tokens.Text.small.style(Ink.textSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Column(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).clickable(role = Role.Button, onClick = openSatellites), Arrangement.Center) {
-                BasicText("Satellites", style = Tokens.Text.bodyStrong.style())
-                BasicText("Your chip, your sky and what limits timing", style = Tokens.Text.small.style(Ink.textSecondary))
-            }
-            Column(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).clickable(role = Role.Button, onClick = openStereo), Arrangement.Center) {
-                BasicText("Stereo pair", style = Tokens.Text.bodyStrong.style())
-                BasicText(when (state.channel) { org.beachsync.proto.Renderer.LEFT -> "This phone plays Left"; org.beachsync.proto.Renderer.RIGHT -> "This phone plays Right"; org.beachsync.proto.Renderer.WOOFER -> "This phone plays Woofer"; else -> "Stereo · back to Stereo each start" }.let { if (it.startsWith("This phone plays ")) it.removePrefix("This phone plays ") + " · until the app restarts" else it }, style = Tokens.Text.small.style(Ink.textSecondary))
-            }
-            Column(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).clickable(role = Role.Button, onClick = openCalibration), Arrangement.Center) {
-                BasicText("Calibration", style = Tokens.Text.bodyStrong.style())
-                val out = actions.output()
-                val cal = actions.savedCalibration(out) ?: actions.tableCalibration(out)
-                val value = if (cal.source == org.beachsync.proto.CalSource.NONE) "Not measured" else "${org.beachsync.proto.fmtMillis(cal.lagMs)} · ${cal.source.name.lowercase().replaceFirstChar { it.uppercase() }}"
-                BasicText("${out.name} · $value", style = Tokens.Text.small.style(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).toggleable(state.localTime, role = Role.Switch, onValueChange = actions::setLocalTime),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    BasicText("Local time under the clock", style = Tokens.Text.bodyStrong.style())
-                    BasicText("Teddington · Greenwich stays on top", style = Tokens.Text.small.style())
+    val wc = rememberWindowClass()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(Unit) { ReactPrefs.load(ctx) }
+    // The eight groups, in the h86 index order. Compact shows them as one list; wider windows put an index beside them (h86 §8).
+    val groups: List<Pair<String, @Composable () -> Unit>> = buildList {
+        val g = this
+        g.add("Listening" to { 
+            BasicText("LISTENING", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
+            Card {
+                SatellitesRow(state.satellitesOn(androidx.compose.ui.platform.LocalContext.current), actions::setSatellites, "GPS time only · your position stays on this phone")
+                SwitchRow("Be counted as a listener", "Adds you to the listener estimate · off: you still listen and share", state.counted, actions::setCounted)
+                SwitchRow("Show reactions", "Counts and floating emoji from other listeners", ReactPrefs.show) { ReactPrefs.set(ctx, show = it) }
+                SwitchRow("Send reactions", "Off hides the tray on Now playing", ReactPrefs.send) { ReactPrefs.set(ctx, send = it) }
+                if (TestFeatures.on) SwitchRow("Brocast on the lock screen", "There when you wake the phone · or tap the player", ScreenPrefs.lockPage) { ScreenPrefs.setLockPage(ctx, it) }
+                SwitchRow("Show my country", "Others may see it from your internet address · off by default", state.showCountry, actions::setShowCountry)
+                Column(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).clickable(role = Role.Button, onClick = openNews), Arrangement.Center) {
+                    BasicText("News on the headphone button", style = Tokens.Text.bodyStrong.style())
+                    BasicText(newsSummary(state.library), style = Tokens.Text.small.style(Ink.textSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Spacer(Modifier.width(10.dp))
-                SatellitesSwitch(state.localTime)
-            }
-        }
-        // You (hand-off 64): identity was only reachable at first start. Each row opens the identity flow at its own step.
-        BasicText("YOU", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
-        Card {
-            val nym = (org.beachsync.proto.PearsEngine.view?.nym?.ifEmpty { null } ?: DemoMesh.NYM).lowercase().split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
-            NavRow("Your name", "$nym · made from your key") { openIdentity(4, 0) }
-            NavRow("Back up your key", "24 words · demo, nothing is saved yet") { openIdentity(5, 0) }
-            NavRow("Brocast on a computer", "Run a seeder that keeps sets online") { openIdentity(5, 1) }
-        }
-        Card {
-            var tipsReset by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-            NavRow(if (tipsReset) "Tips will show again" else "Tips", if (tipsReset) "You will see each first-time hint once more" else "Show the first-time hints again") { HelperFlags.resetAll(ctx); tipsReset = true }
-            NavRow("Definitions", "Plain-English meanings of the terms used here") { DefinitionsNav.open = true }
-        }
-        BasicText("DEVELOPER", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
-        Card {
-            NavRow("Bass equaliser", "Woofer presets, filters and speaker protection · ${state.woofer.preset}") { openBassEq() }
-            NavRow("Developer options", "Test bench · resets after a reboot") { openDeveloper() }
-        }
-        androidx.compose.runtime.LaunchedEffect(Unit) { ScreenPrefs.load(ctx) }
-        BasicText("SCREEN", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
-        Card {
-            SwitchRow("New home screen", "Off shows the previous home screen", ScreenPrefs.newHome) { ScreenPrefs.setNewHome(ctx, it) }
-            SwitchRow("No flashing", "Nothing on screen ever flashes, whatever else is set", ScreenPrefs.noFlashing) { ScreenPrefs.set(ctx, noFlashing = it) }
-            SwitchRow("On air today card", "Countries on air today, on Now playing", ScreenPrefs.showOnAirToday) { ScreenPrefs.setShowOnAirToday(ctx, it) }
-            SwitchRow("Show beat reports", "When other listeners report the beats where you are", ScreenPrefs.showBeatReports) { ScreenPrefs.setShowBeatReports(ctx, it) }
-            Column(Modifier.alpha(if (ScreenPrefs.noFlashing) 0.4f else 1f)) {
-                SwitchRow("Flash on each new bar", if (ScreenPrefs.noFlashing) "Off while No flashing is on" else "The beat counter's border flashes on beat 1", ScreenPrefs.flashBar) { if (!ScreenPrefs.noFlashing) ScreenPrefs.set(ctx, barFlash = it) }
-            }
-        }
-        BasicText("TIME", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
-        InternetTimeCard(state.session?.ntp ?: org.beachsync.proto.ClockRounds.idleNtp, actions)
-        // Flowtime realignment (user, 29 Nov): was the Stream gap card on Now playing. Auto or Manual, and the period a gap closes over.
-        Card { NavRow("Flowtime realignment", realignSummary(state), openRealign) }
-        // Archive (hand-off 64): only Open Kept for now. In the beta every set is kept, so Keep and Size limit have nothing to set, and there's no Archive screen yet.
-        BasicText("ARCHIVE", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
-        Card { NavRow("Open Kept", "Every set on this phone · all kept in the beta", openKept) }
-        // Where the sets are kept: Music/Brocast stays after an uninstall, and needs All files access.
-        Card { NavRow(state.musicFolderText, "Tap to choose where sets are kept · a change takes effect when Brocast restarts") { state.musicChoiceOpen = true } }
-        BasicText("DELIVERY", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
-        // Swarm › Block (hand-off 46): the one place to undo it.
-        // Once shown, the card stays while this page is open, so unblocking never shifts the page under the finger (a second tap opened Your identity).
-        val blocked = org.beachsync.proto.PearsEngine.blocked
-        var undo by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Set<String>>(emptySet()) }
-        if (blocked.isNotEmpty() || undo.isNotEmpty()) Card {
-            val ctx = androidx.compose.ui.platform.LocalContext.current
-            Row(Modifier.heightIn(min = Tokens.Space.touchTarget.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    BasicText("Blocked listeners", style = Tokens.Text.bodyStrong.style())
-                    BasicText(if (blocked.isNotEmpty()) "${blocked.size} blocked · they can't connect to you" else "${undo.size} unblocked · they can connect again", style = Tokens.Text.small.style(Ink.textSecondary))
+                Column(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).clickable(role = Role.Button, onClick = openSatellites), Arrangement.Center) {
+                    BasicText("Satellites", style = Tokens.Text.bodyStrong.style())
+                    BasicText("Your chip, your sky and what limits timing", style = Tokens.Text.small.style(Ink.textSecondary))
                 }
-                if (blocked.isNotEmpty()) BasicText("Unblock all", Modifier.clickable(role = Role.Button) { undo = blocked; org.beachsync.proto.PearsEngine.setBlocked(ctx, emptySet()) }.padding(10.dp), Tokens.Text.body.style(Ink.accent))
-                else BasicText("Undo", Modifier.clickable(role = Role.Button) { org.beachsync.proto.PearsEngine.setBlocked(ctx, undo); undo = emptySet() }.padding(10.dp), Tokens.Text.body.style(Ink.accent))
+                Column(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).clickable(role = Role.Button, onClick = openStereo), Arrangement.Center) {
+                    BasicText("Stereo pair", style = Tokens.Text.bodyStrong.style())
+                    BasicText(when (state.channel) { org.beachsync.proto.Renderer.LEFT -> "This phone plays Left"; org.beachsync.proto.Renderer.RIGHT -> "This phone plays Right"; org.beachsync.proto.Renderer.WOOFER -> "This phone plays Woofer"; else -> "Stereo · back to Stereo each start" }.let { if (it.startsWith("This phone plays ")) it.removePrefix("This phone plays ") + " · until the app restarts" else it }, style = Tokens.Text.small.style(Ink.textSecondary))
+                }
+                Column(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).clickable(role = Role.Button, onClick = openCalibration), Arrangement.Center) {
+                    BasicText("Calibration", style = Tokens.Text.bodyStrong.style())
+                    val out = actions.output()
+                    val cal = actions.savedCalibration(out) ?: actions.tableCalibration(out)
+                    val value = if (cal.source == org.beachsync.proto.CalSource.NONE) "Not measured" else "${org.beachsync.proto.fmtMillis(cal.lagMs)} · ${cal.source.name.lowercase().replaceFirstChar { it.uppercase() }}"
+                    BasicText("${out.name} · $value", style = Tokens.Text.small.style(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).toggleable(state.localTime, role = Role.Switch, onValueChange = actions::setLocalTime),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        BasicText("Local time under the clock", style = Tokens.Text.bodyStrong.style())
+                        BasicText("Teddington · Greenwich stays on top", style = Tokens.Text.small.style())
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    SatellitesSwitch(state.localTime)
+                }
+            }
+            // You (hand-off 64): identity was only reachable at first start. Each row opens the identity flow at its own step.
+        })
+        g.add("You" to { 
+            BasicText("YOU", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
+            Card {
+                val made = org.beachsync.proto.PearsEngine.view?.nym?.ifEmpty { null } ?: org.beachsync.proto.Identity.nym
+                NavRow("Your name", made?.let { n -> n.lowercase().split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } } + " · made from your key" } ?: "You get one when you first listen to a station") { openIdentity(IdentityAt.NAME) }
+                if (TestFeatures.on && made != null) NavRow("Back up your name", if (org.beachsync.proto.Identity.backedUp) "24 words · you wrote them down" else "24 words on paper bring it back on another phone") { openIdentity(IdentityAt.BACKUP) }
+                NavRow("Brocast on a computer", "Run a seeder that keeps sets online") { openIdentity(IdentityAt.COMPUTER) }
+            }
+            Card {
+                var tipsReset by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                NavRow(if (tipsReset) "Tips will show again" else "Tips", if (tipsReset) "You will see each first-time hint once more" else "Show the first-time hints again") { HelperFlags.resetAll(ctx); HomeCards.reset(ctx); tipsReset = true }
+                if (TestFeatures.on) {
+                    NavRow("I hear an echo", "Two phones side by side: what's out, and how to fix it") { HomeCards.sheet = HomeSheet.ECHO }
+                    NavRow("Bring someone in", "Your station's code, a link, or the app itself") { HomeCards.sheet = HomeSheet.BRING }
+                }
+                NavRow("Definitions", "Plain-English meanings of the terms used here") { DefinitionsNav.open = true }
+            }
+        })
+        g.add("Screen" to { 
+            androidx.compose.runtime.LaunchedEffect(Unit) { ScreenPrefs.load(ctx); Goosebumps.load(ctx) }
+            BasicText("SCREEN", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
+            Card {
+                SwitchRow("New home screen", "Off shows the previous home screen", ScreenPrefs.newHome) { ScreenPrefs.setNewHome(ctx, it) }
+                if (ScreenPrefs.newHome) NavRow("Arrange Home", "Place, remove, move and resize the tiles") { HomeEditRequest.pending = true; back() }
+                if (TestFeatures.on) { FloodPrefs.load(ctx); NavRow("Clock colours", if (FloodPrefs.look == org.beachsync.proto.FloodLook.OFF) "Off" else "${FloodPrefs.look.label} · ${FloodPrefs.speed.label.lowercase()}", openFlood) }
+                SwitchRow("No flashing", "Nothing on screen ever flashes, whatever else is set", ScreenPrefs.noFlashing) { ScreenPrefs.set(ctx, noFlashing = it) }
+                SwitchRow("On air today card", "Countries on air today, on Now playing", ScreenPrefs.showOnAirToday) { ScreenPrefs.setShowOnAirToday(ctx, it) }
+                SwitchRow("Show beat reports", "When other listeners report the beats where you are", ScreenPrefs.showBeatReports) { ScreenPrefs.setShowBeatReports(ctx, it) }
+                if (TestFeatures.on) SwitchRow("Always count in 4", "Even where the music has 3, 5, 6 or 7 beats in a bar", ScreenPrefs.countInFour) { ScreenPrefs.setCountInFour(ctx, it) }
+                if (TestFeatures.on) {
+                    SwitchRow("Goosebumps", "A circle on the visuals to tap when a moment gets you · only on this phone", Goosebumps.on) { Goosebumps.turn(ctx, it) }
+                    NavRow("Your moments", "What was on when you tapped it", openMoments)
+                }
+                Column(Modifier.alpha(if (ScreenPrefs.noFlashing) 0.4f else 1f)) {
+                    SwitchRow("Flash on each new bar", if (ScreenPrefs.noFlashing) "Off while No flashing is on" else "The beat counter's border flashes on beat 1", ScreenPrefs.flashBar) { if (!ScreenPrefs.noFlashing) ScreenPrefs.set(ctx, barFlash = it) }
+                }
+            }
+        })
+        g.add("Time" to { 
+            BasicText("TIME", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
+            InternetTimeCard(state.session?.ntp ?: org.beachsync.proto.ClockRounds.idleNtp, actions)
+            // Flowtime realignment (user, 29 Nov): was the Stream gap card on Now playing. Auto or Manual, and the period a gap closes over.
+            Card { NavRow("Flowtime realignment", realignSummary(state), openRealign) }
+            // Archive (hand-off 64): only Open Kept for now. In the beta every set is kept, so Keep and Size limit have nothing to set, and there's no Archive screen yet.
+        })
+        g.add("Archive" to { 
+            BasicText("ARCHIVE", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
+            Card { NavRow("Open Kept", "Every set on this phone · all kept in the beta", openKept) }
+            // Where the sets are kept: Music/Brocast stays after an uninstall, and needs All files access.
+            Card { NavRow(state.musicFolderText, "Tap to choose where sets are kept · a change takes effect when Brocast restarts") { state.musicChoiceOpen = true } }
+        })
+        g.add("Delivery" to { 
+            BasicText("DELIVERY", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
+            // Swarm › Block (hand-off 46): the one place to undo it.
+            // Once shown, the card stays while this page is open, so unblocking never shifts the page under the finger (a second tap opened Your identity).
+            val blocked = org.beachsync.proto.PearsEngine.blocked
+            var undo by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Set<String>>(emptySet()) }
+            if (blocked.isNotEmpty() || undo.isNotEmpty()) Card {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                Row(Modifier.heightIn(min = Tokens.Space.touchTarget.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        BasicText("Blocked listeners", style = Tokens.Text.bodyStrong.style())
+                        BasicText(if (blocked.isNotEmpty()) "${blocked.size} blocked · they can't connect to you" else "${undo.size} unblocked · they can connect again", style = Tokens.Text.small.style(Ink.textSecondary))
+                    }
+                    if (blocked.isNotEmpty()) BasicText("Unblock all", Modifier.clickable(role = Role.Button) { undo = blocked; org.beachsync.proto.PearsEngine.setBlocked(ctx, emptySet()) }.padding(10.dp), Tokens.Text.body.style(Ink.accent))
+                    else BasicText("Undo", Modifier.clickable(role = Role.Button) { org.beachsync.proto.PearsEngine.setBlocked(ctx, undo); undo = emptySet() }.padding(10.dp), Tokens.Text.body.style(Ink.accent))
+                }
+            }
+            Card { NavRow("Where it came from", "Which listener sent each block of a set", openWhereFrom) }
+            Card { SwitchRow("Thank-you notes", "Once a day, after you've kept someone listening an hour", ReactPrefs.thanks) { ReactPrefs.set(ctx, thanks = it) } }
+            // No made-up figures or switches that do nothing (hand-off 91 §3); without Test features they stay, marked.
+            if (TestFeatures.on) Card { NavRow("Data and sharing", "Blossom, and how a station's chat works", openData) }
+            else Card {
+                BasicText("DEMO: nothing here reaches a mesh yet", style = Tokens.Text.cardLabel.style(Ink.warn))
+                SwitchRow("Share with other listeners", "On Wi-Fi as your profile allows · never on mobile data unless you choose", DemoSharing.shareOn) { DemoSharing.shareOn = it }
+                Column(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).clickable(role = Role.Button, onClick = openData), Arrangement.Center) {
+                    BasicText("Data and sharing", style = Tokens.Text.bodyStrong.style())
+                    BasicText("${DemoSharing.profileLine} · shared 1.2 GB today on Wi-Fi", style = Tokens.Text.small.style(Ink.textSecondary))
+                }
+            }
+            // Advanced (hand-off 64): the Sync view row the spec promised, with the other sync checks beside it.
+        })
+        g.add("Advanced" to { 
+            BasicText("ADVANCED", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
+            Card {
+                NavRow("Sync view", "Check two phones side by side, by eye and ear", openSync)
+                NavRow("Beat sync view", "The same, flashing on a snare in the music", openBeat)
+                NavRow("Camera test card", "Film phones side by side to time screen and sound", openTestCard)
+            }
+        })
+        g.add("Developer" to { 
+            BasicText("DEVELOPER", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
+            Card {
+                NavRow("Bass equaliser", "Woofer presets, filters and speaker protection · ${state.woofer.preset}") { openBassEq() }
+                if (TestFeatures.on) NavRow("Run a test", "A short test you start when you like · saved on this phone", openTests)
+                NavRow("Developer options", "Test bench · resets after a reboot") { openDeveloper() }
+            }
+        })
+    }
+    if (wc == WindowClass.COMPACT) {
+        Box(Modifier.fillMaxSize().background(Ink.bg)) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pagePadding(wc, gutter = 16.dp)), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ScreenHeader("Settings", back)
+                for ((_, g) in groups) g()
+                Card { VersionRow() }   // last, for everyone (hand-off 97)
+            }
+            TopScrim(Modifier.align(Alignment.TopCenter))
+        }
+    } else SettingsTwoPane(wc, groups, back)
+}
+
+/** h86 §8: an index of the groups beside the detail, which lists every group in order; a tap scrolls the detail, and the index follows the scroll. */
+@Composable
+private fun SettingsTwoPane(wc: WindowClass, groups: List<Pair<String, @Composable () -> Unit>>, back: () -> Unit) {
+    val ins = rememberSafeInsets()
+    val scroll = rememberScrollState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val ys = remember { FloatArray(groups.size) }
+    var viewportY by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var picked by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val topPx = with(density) { (ins.top + wc.top).toPx() }
+    // Selected: the last group whose top has reached the top of the detail (a little slack), while scrolling or after a tap.
+    val following by androidx.compose.runtime.remember { androidx.compose.runtime.derivedStateOf {
+        var best = 0; var bestY = -1f
+        for (i in ys.indices) if (ys[i] - viewportY - topPx <= scroll.value + 24f && ys[i] >= bestY) { best = i; bestY = ys[i] }
+        best
+    } }
+    androidx.compose.runtime.LaunchedEffect(scroll.isScrollInProgress) { if (scroll.isScrollInProgress) picked = -1 }
+    val selected = if (picked >= 0) picked else following
+    val indexW = if (wc == WindowClass.COMPACT_HEIGHT) 200.dp else 230.dp
+    Row(Modifier.fillMaxSize().background(Ink.bg)) {
+        Column(Modifier.width(indexW + ins.left).fillMaxHeight().background(Color(0xFF0D1014)).verticalScroll(rememberScrollState()).padding(start = ins.left, top = ins.top + wc.top, bottom = ins.bottom + wc.bottom, end = 8.dp)) {
+            ScreenHeader("Settings", back)
+            groups.forEachIndexed { i, (name, _) ->
+                val on = i == selected
+                Box(
+                    Modifier.fillMaxWidth().height(44.dp).background(if (on) Ink.accent.copy(alpha = 0.12f) else Color.Transparent, RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Tab, onClickLabel = "Show $name") { picked = i; scope.launch { scroll.animateScrollTo((ys[i] - viewportY - topPx).toInt().coerceAtLeast(0)) } },
+                    Alignment.CenterStart,
+                ) {
+                    if (on) Box(Modifier.width(3.dp).fillMaxHeight().background(Ink.accent))
+                    BasicText(name, Modifier.padding(start = 14.dp), Tokens.Text.bodyStrong.style(if (on) Ink.accent else Ink.text), maxLines = 1)
+                }
             }
         }
-        Card { NavRow("Where it came from", "Which listener sent each block of a set", openWhereFrom) }
-        Card { SwitchRow("Thank-you notes", "Once a day, after you've kept someone listening an hour", ReactPrefs.thanks) { ReactPrefs.set(ctx, thanks = it) } }
-        Card {
-            BasicText("DEMO: nothing here reaches a mesh yet", style = Tokens.Text.cardLabel.style(Ink.warn))
-            SwitchRow("Share with other listeners", "On Wi-Fi as your profile allows · never on mobile data unless you choose", DemoSharing.shareOn) { DemoSharing.shareOn = it }
-            Column(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).clickable(role = Role.Button, onClick = openData), Arrangement.Center) {
-                BasicText("Data and sharing", style = Tokens.Text.bodyStrong.style())
-                BasicText("${DemoSharing.profileLine} · shared 1.2 GB today on Wi-Fi", style = Tokens.Text.small.style(Ink.textSecondary))
+        Box(Modifier.width(1.dp).fillMaxHeight().background(Ink.cardBorder))
+        Box(Modifier.weight(1f).fillMaxHeight().onGloballyPositioned { viewportY = it.positionInRoot().y }) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val twoCols = maxWidth >= 1100.dp
+                // Left: Listening, You, Archive, Advanced. Right: Screen, Time, Delivery, Developer (a switch is never far from its label).
+                val left = if (twoCols) listOf(0, 1, 4, 6) else groups.indices.toList()
+                val right = if (twoCols) listOf(2, 3, 5, 7) else emptyList()
+                Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(pagePadding(wc, gutter = 24.dp, startIsRail = true)), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        for (col in listOf(left, right).filter { it.isNotEmpty() }) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (i in col) androidx.compose.runtime.key(i) {
+                                Column(Modifier.onGloballyPositioned { ys[i] = it.positionInRoot().y + scroll.value }, verticalArrangement = Arrangement.spacedBy(8.dp)) { groups[i].second() }
+                            }
+                        }
+                    }
+                }
+                TopScrim(Modifier.align(Alignment.TopCenter))
             }
-        }
-        // Advanced (hand-off 64): the Sync view row the spec promised, with the other sync checks beside it.
-        BasicText("ADVANCED", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
-        Card {
-            NavRow("Sync view", "Check two phones side by side, by eye and ear", openSync)
-            NavRow("Beat sync view", "The same, flashing on a snare in the music", openBeat)
-            NavRow("Camera test card", "Film phones side by side to time screen and sound", openTestCard)
         }
     }
 }
@@ -233,6 +336,9 @@ private fun KeepWarmChoice(actions: BenchActions) {
     }
 }
 
+/** What a round costs now that every server is asked: 76 bytes there and 76 back for each. */
+private fun roundSize() = org.beachsync.proto.NtpServers.pool().size.let { "$it servers, about ${(it * 152 + 1023) / 1024} KB" }
+
 /** Settings › Time › Internet time (hand-off 69): how often the phone asks the time servers, the last round, and Round now. */
 @Composable
 private fun InternetTimeCard(ntp: org.beachsync.proto.NtpClient?, actions: BenchActions) {
@@ -255,18 +361,19 @@ private fun InternetTimeCard(ntp: org.beachsync.proto.NtpClient?, actions: Bench
             }
         }
         BasicText(
-            if (every == org.beachsync.proto.NtpSettings.ONLY_WHEN_NEEDED) "Only when needed: when satellites aren't in charge and the ± passes 5 ms, or the phone's clock jumps. A round is 8 small packets, about 1 KB."
-            else "$every min${if (every == 10) " (default)" else ""}: a round is 8 small packets, about 1 KB.",
+            if (every == org.beachsync.proto.NtpSettings.ONLY_WHEN_NEEDED) "Only when needed: when satellites aren't in charge and the ± passes 5 ms, or the phone's clock jumps. A round asks ${roundSize()}."
+            else "$every min${if (every == 10) " (default)" else ""}: a round asks ${roundSize()}.",
             style = Tokens.Text.small.style(Ink.textSecondary),
         )
         KeepWarmChoice(actions)
         ClockSheetLink()   // hand-off 75: under the round interval
-        NavRow("Internet time servers", ntpServersSummary()) { NtpServersNav.open = true }
+        if (TestFeatures.on) NavRow("Places", placesSummary()) { NtpServersNav.open = true }
+        else NavRow("Internet time servers", ntpServersSummary()) { NtpServersNav.open = true }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val last = ntp?.lastRoundWallMs ?: 0L
             BasicText(
                 if (last == 0L) "no round yet" else "last round " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(last)) +
-                    " · ${ntp?.lastUsed} servers · ±" + org.beachsync.proto.fmtMillis(ntp?.boundMs ?: 0.0),
+                    " · ${(if (TestFeatures.on) placesUsed() else null) ?: "${ntp?.lastUsed} servers"} · ±" + org.beachsync.proto.fmtMillis(ntp?.boundMs ?: 0.0),
                 Modifier.weight(1f), Tokens.Text.valueSmall.style(Ink.textSecondary),
             )
             Box(Modifier.width(112.dp)) { PillButton("Round now", false) { ntp?.roundNow() } }

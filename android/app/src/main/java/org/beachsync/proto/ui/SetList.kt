@@ -102,7 +102,7 @@ internal fun nextStartNs(lib: LibraryStore, id: String, utcNow: Long): Long? =
 private val HM = SimpleDateFormat("HH:mm", Locale.UK)
 private fun hm(utcNs: Long) = HM.format(Date(utcNs / 1_000_000L))
 internal fun lengthText(s: Long) = if (s >= 3600) "${s / 3600} h ${"%02d".format(s % 3600 / 60)} m" else if (s >= 60) "${s / 60} min" else "$s s"
-private fun gb(b: Long) = if (b >= 1_000_000_000) "%.1f GB".format(b / 1e9) else "${b / 1_000_000} MB"
+internal fun gb(b: Long) = if (b >= 1_000_000_000) "%.1f GB".format(b / 1e9) else "${b / 1_000_000} MB"
 
 private fun setColour(item: LibraryItem): Color =
     runCatching { Color(android.graphics.Color.parseColor(item.color.trim().let { if (it.startsWith("#")) it else "#$it" })) }.getOrNull() ?: Ink.track

@@ -37,6 +37,9 @@ object HoldStore {
         }
         if (n != null) put(e, "ntp.", n)
         e.apply()
+        val now = Session.nowBoot()
+        HoldAudit.log("FIT_SAVE", "gps" to (g != null), "gps_err_ms" to (g?.errAt(now)?.div(1e6) ?: Double.NaN),
+            "ntp" to (n != null), "ntp_err_ms" to (n?.errAt(now)?.div(1e6) ?: Double.NaN), "restored_only" to restoredOnly)
     }
 
     private val KEYS = listOf("boot0", "off0", "slope", "err0", "growth")
@@ -46,6 +49,14 @@ object HoldStore {
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (p.getLong("boot0", 0L) == 0L) return
         p.edit().remove("boot0").remove("off0").remove("slope").remove("err0").remove("growth").apply()
+        HoldAudit.log("FIT_DROP", "what" to "gps")
+    }
+
+    /** Hold audit only: the saved GPS fit, if it was saved this boot. Read-only. */
+    fun savedGps(ctx: Context): ClockFit? {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (p.getInt("boot", -2) != bootCount(ctx)) return null
+        return get(p, "")
     }
 
     private fun put(e: android.content.SharedPreferences.Editor, k: String, f: ClockFit) {
@@ -64,10 +75,18 @@ object HoldStore {
         if (FlowTime.gps != null && FlowTime.ntp != null) return
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val boot = bootCount(ctx)
-        if (boot < 0 || p.getInt("boot", -2) != boot) return
+        if (boot < 0 || p.getInt("boot", -2) != boot) { HoldAudit.log("FIT_RESTORE", "result" to "other_boot", "saved_boot" to p.getInt("boot", -2)); return }
+        val gpsBefore = FlowTime.gps; val ntpBefore = FlowTime.ntp
         // 7 Dec: a GPS fit over an hour old is not restored (its rate came from a minute of noisy samples on the moto: -562 ms after 4 h).
         if (FlowTime.gps == null) get(p, "")?.takeIf { FlowTime.restoredGpsUsable(it, Session.nowBoot()) }?.let { FlowTime.gps = it; FlowTime.gpsRestored = it }
         if (FlowTime.ntp == null) get(p, "ntp.")?.let { FlowTime.ntp = it }
         FlowTime.reselect(Session.nowBoot())
+        val now = Session.nowBoot()
+        val sg = get(p, "")
+        HoldAudit.log("FIT_RESTORE", "result" to "same_boot",
+            "gps" to (gpsBefore == null && FlowTime.gps != null), "gps_age_s" to (sg?.let { (now - it.boot0) / 1e9 } ?: Double.NaN),
+            "gps_err_ms" to (if (gpsBefore == null) FlowTime.gps?.errAt(now)?.div(1e6) ?: Double.NaN else Double.NaN),
+            "gps_too_old" to (gpsBefore == null && sg != null && FlowTime.gps == null),
+            "ntp" to (ntpBefore == null && FlowTime.ntp != null))
     }
 }

@@ -121,11 +121,15 @@ internal fun ScreenHeader(title: String, back: () -> Unit, trailing: @Composable
 
 @Composable
 internal fun Screen(content: @Composable () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().background(Ink.bg).safeDrawingPadding().verticalScroll(rememberScrollState())
-            .padding(top = Tokens.Space.screenPaddingTop.dp, start = Tokens.Space.screenPaddingSide.dp, end = Tokens.Space.screenPaddingSide.dp, bottom = Tokens.Space.screenPaddingBottom.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) { content() }
+    // h86: the background and the scroll run to every edge; the safe insets are content padding, with a scrim under the status bar.
+    val wc = rememberWindowClass()
+    Box(Modifier.fillMaxSize().background(Ink.bg)) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pagePadding(wc, gutter = 16.dp)),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) { content() }
+        TopScrim(Modifier.align(Alignment.TopCenter))
+    }
 }
 
 // ---- Event log ----
@@ -430,6 +434,7 @@ private fun Preview(gap: Long, period: Double) {
 /** The app asks one NPL server at a time, so the design's several NTP nodes and rows are one. Satellite positions aren't collected yet. */
 @Composable
 fun TimeSignalsScreen(state: BenchState, actions: BenchActions, openSatellites: () -> Unit, back: () -> Unit) {
+    if (TestFeatures.on && NtpServersNav.open) { InternetTimePage { NtpServersNav.open = false }; return }
     val boot = rememberTick(SCREEN_TICK_MS).value
     val s = state.session
     val fit = FlowTime.fit()
@@ -437,6 +442,7 @@ fun TimeSignalsScreen(state: BenchState, actions: BenchActions, openSatellites: 
     Box(Modifier.fillMaxSize()) {
     Screen {
         ScreenHeader("Time signals", back)
+        if (TestFeatures.on) { AdjudicationTile(state); InternetTimeTile(state) { NtpServersNav.open = true } }   // hand-offs 96 and 93
         Card {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
                 BasicText("SOURCES", style = Tokens.Text.cardLabel.style())
@@ -458,7 +464,7 @@ fun TimeSignalsScreen(state: BenchState, actions: BenchActions, openSatellites: 
         ClockDiagnosis()
         Card {
             BasicText("SKY", style = Tokens.Text.cardLabel.style())
-            SatellitesRow(state.satellites, actions::setSatellites, "Position stays on this phone · Off = Privacy mode")
+            SatellitesRow(state.satellitesOn(androidx.compose.ui.platform.LocalContext.current), actions::setSatellites, "Position stays on this phone · Off = Privacy mode")
             BasicText("Your chip and sky in Satellites", Modifier.clickable(onClick = openSatellites).padding(vertical = 6.dp), Tokens.Text.body.style(Ink.accent))
             if (s != null && s.gps.active) {
                 BasicText("${s.gps.used} used / ${s.gps.seen} seen", style = Tokens.Text.value.style())
@@ -466,7 +472,7 @@ fun TimeSignalsScreen(state: BenchState, actions: BenchActions, openSatellites: 
                 BasicText("${grade}full tracking", style = Tokens.Text.small.style(Ink.textSecondary))
             } else BasicText("—", style = Tokens.Text.value.style(Ink.muted))
         }
-        ClockInline(state, boot)   // hand-off 75: the NTP servers section is the round's picture; tap opens How the clock is set
+        if (!TestFeatures.on) ClockInline(state, boot)   // hand-off 75: the NTP servers section is the round's picture; tap opens How the clock is set
         Card {
             val us = s?.ntp?.minusGpsUs ?: Double.NaN
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -602,7 +608,7 @@ private fun SourcesField(s: Session?, boot: Long, picked: Int?, state: BenchStat
             if (!reduce) {
                 // Beat 1: a ring spreads over the ground from the phone, gone by 60% of the bar; the glow brightens.
                 if (beatPos != null) {
-                    val bar = (beatInBar + phase) / 4f
+                    val bar = (beatInBar + phase) / beatPos.beats
                     if (bar < 0.6f) {
                         val rx = (12 + 138 * bar / 0.6f).dp.toPx(); val ry = (4 + 22 * bar / 0.6f).dp.toPx()
                         drawOval(Ink.accent.copy(alpha = 0.6f * (1 - bar / 0.6f)), Offset(phone.x - rx, ground - ry), Size(rx * 2, ry * 2), style = Stroke(1.5.dp.toPx()))
@@ -627,10 +633,11 @@ private fun SourcesField(s: Session?, boot: Long, picked: Int?, state: BenchStat
                 drawRoundRect(Ink.accent.copy(alpha = 0.2f), Offset(phone.x - pw / 2 + 2.dp.toPx(), phone.y - ph / 2 + 2.dp.toPx()), Size(pw - 4.dp.toPx(), ph - 4.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
             }
         }
-        // Four beat dots on the phone, the current beat lit (grey with no beat).
-        if (phase != null) for (i in 0..3) {
+        // A dot on the phone for each beat of the bar, the current one lit (grey with no beat).
+        val dots = beatPos?.beats ?: 4
+        if (phase != null) for (i in 0 until dots) {
             val c = if (beatPos != null && i == beatInBar) Ink.accent else Ink.faint
-            drawCircle(c, 1.3.dp.toPx(), Offset(phone.x + (i - 1.5f) * 4.dp.toPx(), phone.y + ph / 2 - 6.dp.toPx()))
+            drawCircle(c, 1.3.dp.toPx(), Offset(phone.x + (i - (dots - 1) / 2f) * (if (dots > 5) 3.2f else 4f).dp.toPx(), phone.y + ph / 2 - 6.dp.toPx()))
         }
         picked?.let { val (fx, fy) = spots[it]; drawCircle(Color.White, 30.dp.toPx(), Offset(w * fx, h * fy), style = Stroke(2.dp.toPx())) }
         drawIntoCanvas { c ->
@@ -674,7 +681,7 @@ private fun SourcesField(s: Session?, boot: Long, picked: Int?, state: BenchStat
 }
 
 /** The phone's last known position, if it has one and may read it: used only to place the sun, never sent anywhere. */
-private fun lastPosition(ctx: android.content.Context): Pair<Double, Double>? {
+internal fun lastPosition(ctx: android.content.Context): Pair<Double, Double>? {
     if (ctx.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
         ctx.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) return null
     val lm = ctx.getSystemService(android.location.LocationManager::class.java)
@@ -686,12 +693,12 @@ private fun lastPosition(ctx: android.content.Context): Pair<Double, Double>? {
 /** Tap a source (user, 5 Nov): what the node is, in plain words, then its live details. */
 @Composable
 private fun SourceSheet(which: Int, s: Session?, boot: Long, openSatellites: () -> Unit, close: () -> Unit) {
-    val chosen = if (s != null) FlowTime.chosen else null
+    val chosen = FlowTime.chosen   // the idle clock chooses too, with nothing playing
     val holding = chosen != null && FlowTime.mode(boot) == org.beachsync.proto.ClockMode.HOLD
     val gpsFit = FlowTime.gps
     val ntpFit = FlowTime.ntp
     val gps = s?.gps
-    val ntp = s?.ntp
+    val ntp = s?.ntp ?: org.beachsync.proto.ClockRounds.idleNtp
     fun ago(b: Long) = if (b == 0L) "—" else "${((boot - b) / 1_000_000_000L).coerceAtLeast(0)} s ago"
     fun err(f: org.beachsync.proto.ClockFit?) = f?.let { "±" + fmtDuration(it.errAt(boot)) } ?: "—"
     val (name, stateWord, definition) = when (which) {

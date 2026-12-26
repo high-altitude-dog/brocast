@@ -81,7 +81,7 @@ fun msToNextBar(lib: LibraryStore, utc: Long): Long? {
     val (item, offS) = playingAt(lib.editions, lib.dMs, utc) ?: return null
     val frac = Math.floorMod(utc - lib.dMs * 1_000_000L - STREAM_EPOCH_NS, 1_000_000_000L) / 1e9
     val p = lib.beats(item.id)?.at((offS + frac) * 48000.0) ?: return null
-    return (((4 - p.beatInBar) - p.beatFrac) * 60_000.0 / p.bpm).toLong()
+    return (((p.beats - p.beatInBar) - p.beatFrac) * 60_000.0 / p.bpm).toLong()
 }
 
 /** The tray under the mesh card on Now playing; the Chat chip sits in its header (hand-off 77). [chat] draws it, and is null-safe when the station has no Keet room. */

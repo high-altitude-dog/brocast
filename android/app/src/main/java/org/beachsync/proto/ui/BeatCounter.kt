@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -64,7 +65,7 @@ fun BeatCounter(state: BenchState, open: () -> Unit) {
     // Mark bar 1 (user, 15 Nov): press and hold the card, then tap 8 times, once on each bar's first beat. Each tap snaps to the nearest
     // beat; if at least 6 land on the same beat of the grid's bar, one bar apart, that beat becomes bar 1 from the last change in the music
     // to the next. 8 taps that agree can't come from a pocket.
-    val mark = remember { object { var on by mutableStateOf(false); var taps by mutableStateOf(listOf<Triple<Int, Long, Int>>()); var menu by mutableStateOf(false); var lastAt = 0L; var note by mutableStateOf<Pair<String, Long>?>(null) } }
+    val mark = remember { object { var on by mutableStateOf(false); var taps by mutableStateOf(listOf<Triple<Int, Long, Int>>()); var menu by mutableStateOf(false); var lastAt = 0L; var beats = 4; var note by mutableStateOf<Pair<String, Long>?>(null) } }
     val nowMs = android.os.SystemClock.uptimeMillis()
     if (mark.on && mark.taps.isNotEmpty() && nowMs - mark.lastAt > 6000) { mark.on = false; mark.taps = emptyList(); mark.note = "Marking stopped: no tap for 6 s" to nowMs }
     fun tap() {
@@ -75,10 +76,12 @@ fun BeatCounter(state: BenchState, open: () -> Unit) {
         val (it2, bl) = segmentAt(lib.editions, nn) ?: return
         if (it2.id != item.id) return
         val smp = bl * 48000.0 + (ps - nn * 48000.0)
-        val raw = g.at(smp, false) ?: return
+        // In a stretch in 3, 5, 6 or 7 the taps mark its own bars; everywhere else, an odd bar included, the grid's bars of 4.
+        val raw = g.at(smp, false)?.takeIf { it.beats != 4 && !it.odd } ?: g.at(smp, false, false) ?: return
         val up = raw.beatFrac >= 0.5
-        val beat = if (up) (raw.beatInBar + 1) % 4 else raw.beatInBar
-        val bar = raw.bar + if (up && raw.beatInBar == 3) 1 else 0
+        val beat = if (up) (raw.beatInBar + 1) % raw.beats else raw.beatInBar
+        val bar = raw.bar + if (up && raw.beatInBar == raw.beats - 1) 1 else 0
+        if (raw.beats != mark.beats) { mark.taps = emptyList(); mark.beats = raw.beats }   // the bars changed length between taps: start again
         mark.taps = mark.taps + Triple(beat, bar, g.windowOf(smp)); mark.lastAt = android.os.SystemClock.uptimeMillis()
         if (mark.taps.size < MARK_TAPS) return
         val taps = mark.taps; mark.on = false; mark.taps = emptyList()
@@ -86,15 +89,18 @@ fun BeatCounter(state: BenchState, open: () -> Unit) {
         val on = taps.filter { it.first == b }
         val steady = on.zipWithNext().all { (x, y) -> y.second - x.second in 1..2 }
         mark.note = (if (hits < MARK_TAPS - 1 || !steady) "The taps didn't line up with one beat. Try again: one tap on each bar's first beat, a bar apart"
-        else { lib.addBarFix(item.id, taps.last().third, b); if (b == 0) "Bar 1 was already right here. Thank you" else "Bar 1 is ${b} beat${if (b == 1) "" else "s"} later than shown, from here until the music next changes. Kept on this phone; nothing was sent" }) to android.os.SystemClock.uptimeMillis()
+        else { lib.addBarFix(item.id, taps.last().third, b, mark.beats); if (b == 0) "Bar 1 was already right here. Thank you" else "Bar 1 is ${b} beat${if (b == 1) "" else "s"} later than shown, from here until the music next changes. Kept on this phone; nothing was sent" }) to android.os.SystemClock.uptimeMillis()
     }
     // A new tempo shows in accent for one bar.
-    val seen = remember { object { var bpm = 0; var accentBar = Long.MIN_VALUE } }
+    val seen = remember { object { var bpm = 0; var accentBar = Long.MIN_VALUE; var beats = 0; var beatsBar = Long.MIN_VALUE } }
     val bpm = p?.bpm?.roundToInt() ?: 0
     if (p != null) {
         if (seen.bpm != 0 && abs(bpm - seen.bpm) >= 2) seen.accentBar = p.bar
         seen.bpm = bpm
+        // So does a new bar length (hand-off 73 §1); an odd bar isn't one.
+        if (!p.odd) { if (seen.beats != 0 && p.beats != seen.beats) seen.beatsBar = p.bar; seen.beats = p.beats }
     }
+    val tag = p?.let { metreTag(it, it.bar == seen.beatsBar, if (TestFeatures.on && ScreenPrefs.countInFour) grid?.at(sample, true, true) else null) }
     val flash = ScreenPrefs.flashBar && p != null && p.beatInBar == 0 && p.sinceBeatSamples < 0.12 * 48000   // a setting, off by default (hand-offs 27, 29)
     val shape = RoundedCornerShape(Tokens.Radius.card.dp)
     val working = SetBeatAnalyser.current()?.working?.takeIf { it.first == item.title }?.second ?: 0
@@ -114,6 +120,10 @@ fun BeatCounter(state: BenchState, open: () -> Unit) {
             Spacer(Modifier.width(6.dp))
             BasicText(p?.let { "${it.beatInBar + 1}" } ?: "—", style = Tokens.Text.value.style(dim).copy(fontSize = 14.sp))
         }
+        tag?.let { (words, colour) ->
+            Spacer(Modifier.width(10.dp))
+            BasicText(words, Modifier.border(1.dp, Ink.border, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp), Tokens.Text.valueSmall.style(colour).copy(fontSize = 11.sp), maxLines = 1)
+        }
         Spacer(Modifier.weight(1f))
         if (p == null) BasicText(if (grid == null) "working them out" else if (idle) "starts when you hear the music" else "no steady beat", style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 11.sp))
         else {
@@ -130,16 +140,21 @@ fun BeatCounter(state: BenchState, open: () -> Unit) {
             .semantics { contentDescription = if (idle && grid != null) "Beat counter waiting for the music to be heard" else if (p != null) "Bar ${p.bar + 1}, beat ${p.beatInBar + 1}, $bpm beats per minute. Press and hold to report a wrong beat." else if (grid == null) "Working out the beats, $working percent" else "No steady beat" },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            for (i in 0..3) BeatCell(i, p, Modifier.weight(if (i == 0) 1.35f else 1f))
+        // One cell for each beat of the bar. The number changes only on a bar's first beat, with a short fade.
+        androidx.compose.animation.Crossfade(p?.beats ?: 4, animationSpec = androidx.compose.animation.core.tween(150), label = "bar") { n ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                for (i in 0 until n) BeatCell(i, p, Modifier.weight(if (i == 0) 1.35f else 1f))
+            }
         }
+        // Screen readers hear a new bar length once, when it changes.
+        if (TestFeatures.on && p != null && !p.odd) Box(Modifier.size(1.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite; contentDescription = "${p.beats} beats in a bar" })
         if (mark.menu) {
             // "What's off?" (hand-off 69): the hold opens the reasons. Only the bar-1 one can be acted on today.
             BasicText("What's off?", style = Tokens.Text.bodyStrong.style())
-            for ((i, o) in listOf("Bar 1 is on the wrong beat" to "Tap along to show where it really is", "The tempo drifts" to "Beats slide away from the music over time", "There's no beat here" to "Talk, ambient or a break: stop counting").withIndex()) {
+            for ((i, o) in listOf("Bar 1 is on the wrong beat" to "Tap along to show where it really is", "The tempo drifts" to "Beats slide away from the music over time", *(if (TestFeatures.on) arrayOf("The bar has a different number of beats" to "3, 5, 6 or 7 where it counts 4, or the other way round") else emptyArray()), "There's no beat here" to "Talk, ambient or a break: stop counting").withIndex()) {
                 val r = RoundedCornerShape(Tokens.Radius.control.dp)
                 Column(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).border(Tokens.Stroke.card.dp, if (i == 0) Ink.accent else Ink.border, r)
-                    .clickable(role = Role.Button) { mark.menu = false; if (i == 0) { mark.on = true; mark.taps = emptyList() } else mark.note = "Thanks. Tempo and no-beat reports can't be sent yet, so nothing was recorded" to android.os.SystemClock.uptimeMillis() }
+                    .clickable(role = Role.Button) { mark.menu = false; if (i == 0) { mark.on = true; mark.taps = emptyList() } else mark.note = "Thanks. Only bar 1 reports work so far, so nothing was recorded" to android.os.SystemClock.uptimeMillis() }
                     .padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     BasicText(o.first, style = Tokens.Text.bodyStrong.style())
                     BasicText(o.second, style = Tokens.Text.small.style(Ink.textSecondary))
@@ -188,6 +203,18 @@ private fun BeatCell(i: Int, p: org.beachsync.proto.SetBeats.Pos?, modifier: Mod
         },
         Alignment.Center,
     ) { BasicText("${i + 1}", style = Tokens.Text.valueSmall.style(if (lit) Ink.bg else if (p == null) Ink.muted else Ink.textSecondary).copy(fontSize = 13.sp)) }
+}
+
+/**
+ * What the tag beside BAR says, and its colour, or null for none (hand-off 73 §1): the bar's length when it isn't 4, an odd bar, or `4/4?` where that's not
+ * sure. [changed]: the length is new in this bar. [real]: the bar's own length, while Always count in 4 hides it.
+ */
+private fun metreTag(p: org.beachsync.proto.SetBeats.Pos, changed: Boolean, real: org.beachsync.proto.SetBeats.Pos?): Pair<String, androidx.compose.ui.graphics.Color>? = when {
+    real != null -> if (real.beats != 4) "count in 4" to Ink.textSecondary else null
+    p.odd -> "ODD BAR · ${p.beats}" to Ink.warn
+    p.beats != 4 || changed -> (if (p.beats >= 6) "${p.beats}/8" else "${p.beats}/4") to if (changed) Ink.accent else Ink.textSecondary
+    p.unsure -> "4/4?" to Ink.muted
+    else -> null
 }
 
 /** The playing set's beat at flowtime [utc] (the beat counter's numbers), for other screens. Null when nothing plays from the library. */

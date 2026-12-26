@@ -7,7 +7,12 @@ import java.io.ByteArrayOutputStream
  * body and a reply, and events (requests with id 0) from the engine. No streams. Each frame is a u32 LE length, then
  * compact-encoding fields: type, id, then for a request command, stream flags (0) and the body as length + bytes.
  */
-class Rpc(private val send: (ByteArray) -> Unit, private val onEvent: (Int, ByteArray) -> Unit) {
+class Rpc(
+    private val send: (ByteArray) -> Unit,
+    private val onEvent: (Int, ByteArray) -> Unit,
+    /** A request from the engine (id > 0): answer it with [respond] or [respondError], on any thread. Unset: refused at once. */
+    private val onRequest: ((id: Int, command: Int, body: ByteArray) -> Unit)? = null,
+) {
     class RpcException(val code: String, message: String) : Exception("$code: $message")
 
     private var nextId = 1
@@ -45,7 +50,9 @@ class Rpc(private val send: (ByteArray) -> Unit, private val onEvent: (Int, Byte
                 val id = r.uint().toInt()
                 val command = r.uint().toInt()
                 val stream = r.uint()
-                if (id == 0 && stream == 0L) onEvent(command, r.buffer())
+                if (stream != 0L) return
+                if (id == 0) onEvent(command, r.buffer())
+                else onRequest?.invoke(id, command, r.buffer()) ?: respondError(id, "no handler for command $command", "BAD_REQUEST")
             }
             RESPONSE -> {
                 val id = r.uint().toInt()
@@ -60,6 +67,12 @@ class Rpc(private val send: (ByteArray) -> Unit, private val onEvent: (Int, Byte
             }
         }
     }
+
+    /** The answer to the engine's request [id]. */
+    fun respond(id: Int, body: ByteArray) = send(response(id, body, null, null))
+
+    /** A refusal of the engine's request [id]: its reply() rejects with an Error carrying [message] and [code]. */
+    fun respondError(id: Int, message: String, code: String) = send(response(id, null, message, code))
 
     private class Reader(val b: ByteArray) {
         var at = 0
@@ -91,6 +104,25 @@ class Rpc(private val send: (ByteArray) -> Unit, private val onEvent: (Int, Byte
                 v <= 0xffffffffL -> { out.write(0xfe); le(4) }
                 else -> { out.write(0xff); le(8) }
             }
+        }
+
+        private fun utf8(out: ByteArrayOutputStream, s: String) { val b = s.toByteArray(Charsets.UTF_8); uint(out, b.size.toLong()); out.write(b) }
+
+        private fun framed(payload: ByteArray): ByteArray {
+            val n = payload.size
+            return byteArrayOf(n.toByte(), (n shr 8).toByte(), (n shr 16).toByte(), (n shr 24).toByte()) + payload
+        }
+
+        /** A response frame: type, id, error flag, stream flags (0), then the error (message, code, errno 0) or the body as length + bytes. */
+        fun response(id: Int, body: ByteArray?, message: String?, code: String?): ByteArray {
+            val m = ByteArrayOutputStream()
+            uint(m, RESPONSE.toLong())
+            uint(m, id.toLong())
+            m.write(if (message != null) 1 else 0)
+            uint(m, 0)
+            if (message != null) { utf8(m, message); utf8(m, code ?: ""); uint(m, 0) /* errno, zigzag 0 */ }
+            else { val b = body ?: ByteArray(0); uint(m, b.size.toLong()); m.write(b) }
+            return framed(m.toByteArray())
         }
 
         fun frame(type: Int, id: Int, command: Int, body: ByteArray): ByteArray {

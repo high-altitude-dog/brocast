@@ -20,7 +20,7 @@ object NtpSettings {
     /** Mirrors Test features: every answer and round goes to logcat under BrocastNTP. */
     @Volatile var verbose = false
 
-    /** Minutes between brief satellite warm-ups between sessions, as a periodic job (0 = off; Android allows 15 min at the least). Default off; any other value needs background location. */
+    /** Minutes between brief satellite warm-ups between sessions, as a periodic job (0 = off; Android allows 15 min at the least). Default 3 h; any value but 0 needs background location. */
     val WARM_CHOICES_MIN = listOf(0, 60, 180)
     /** Earlier builds offered 15/20/40 min; a stored one of those is kept (shown as an extra choice), never replaced. */
     private val WARM_LEGACY_MIN = listOf(15, 20, 40)
@@ -31,16 +31,31 @@ object NtpSettings {
 
     /** No background location: the job is off for now, in memory only, so a stored choice or the default returns once it is granted. */
     fun suspendWarm() { warmMin = 0 }
+    /** The permission is there (again): the in-memory value follows the stored one. */
+    fun restoreWarm(min: Int) { warmMin = min }
 
     fun setWarm(ctx: Context, min: Int, sync: Boolean = true) {
         warmMin = min
-        ctx.getSharedPreferences("ntp", Context.MODE_PRIVATE).edit().putInt("warmMin", min).apply()
+        ctx.getSharedPreferences("ntp", Context.MODE_PRIVATE).edit().putInt(WARM_KEY, min).apply()
         if (sync) WarmJob.sync(ctx)
     }
 
+    /**
+     * The stored choice, or the default. Builds up to 2290c4b wrote 0 under "warmMin" by themselves whenever background location was
+     * missing (every phone at first start), so an old 0 is not a choice and gives the default; an old 15/20/40/60/180 was the user's and
+     * is kept. Only Settings writes [WARM_KEY].
+     */
+    fun storedWarm(ctx: Context): Int {
+        val p = ctx.getSharedPreferences("ntp", Context.MODE_PRIVATE)
+        fun ok(m: Int) = m in WARM_CHOICES_MIN || m in WARM_LEGACY_MIN
+        if (p.contains(WARM_KEY)) return p.getInt(WARM_KEY, WARM_DEFAULT_MIN).takeIf { ok(it) } ?: WARM_DEFAULT_MIN
+        return p.getInt("warmMin", 0).takeIf { it != 0 && ok(it) } ?: WARM_DEFAULT_MIN
+    }
+    private const val WARM_KEY = "warmMin2"
+
     fun load(ctx: Context) {
         intervalMin = ctx.getSharedPreferences("ntp", Context.MODE_PRIVATE).getInt("intervalMin", 10).takeIf { it in CHOICES_MIN } ?: 10
-        warmMin = ctx.getSharedPreferences("ntp", Context.MODE_PRIVATE).getInt("warmMin", WARM_DEFAULT_MIN).takeIf { it in WARM_CHOICES_MIN || it in WARM_LEGACY_MIN } ?: WARM_DEFAULT_MIN
+        warmMin = storedWarm(ctx)
         verbose = ctx.getSharedPreferences("test_features", Context.MODE_PRIVATE).getBoolean("on", false)
         NtpVsGps.dir = ctx.getExternalFilesDir(null) ?: ctx.filesDir
         NtpServers.load(ctx)
@@ -78,8 +93,8 @@ object NtpServers {
         NtpHost("ntp.nict.jp", "ASIA", "NICT", "Tokyo", 35.71, 139.49, "2026-12-06"),
         NtpHost("time1.nimt.or.th", "ASIA", "NIMT", "Pathum Thani", 14.07, 100.61, "2026-12-06"),
         NtpHost("time.nplindia.org", "ASIA", "NPLI", "New Delhi", 28.63, 77.17, "2026-12-06"),
-        NtpHost("a.st1.ntp.br", "SA", "NIC.br", "Sao Paulo", -23.55, -46.63, "2026-12-06"),
-        NtpHost("ntp.shoa.cl", "SA", "SHOA", "Valparaiso", -33.05, -71.62, "2026-12-06"),
+        NtpHost("a.st1.ntp.br", "SA", "NIC.br", "São Paulo", -23.55, -46.63, "2026-12-06"),
+        NtpHost("ntp.shoa.cl", "SA", "SHOA", "Valparaíso", -33.05, -71.62, "2026-12-06"),
         NtpHost("time.nmisa.org", "AFR", "NMISA", "Pretoria", -25.75, 28.19, "2026-12-06"),
     )
 

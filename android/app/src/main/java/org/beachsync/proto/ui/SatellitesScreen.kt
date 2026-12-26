@@ -12,6 +12,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -87,41 +93,59 @@ fun SatellitesScreen(state: BenchState, actions: BenchActions, back: () -> Unit,
     val prefs = LocalContext.current.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
     var flat by remember { mutableStateOf(prefs.getBoolean("sky_flat", false)) }
     val setFlat = { f: Boolean -> flat = f; prefs.edit().putBoolean("sky_flat", f).apply() }
-    Screen {
-        ScreenHeader("Satellites", back)
-        if (gps == null) {
+    // h86 §7: compact and medium keep the one scrolling page (sky full width); compact height and expanded put the sky in a pane
+    // behind the bars and the cutout, and everything else in a scrolling pane beside it (470 dp sky on a phone on its side, 420 dp pane on a tablet).
+    val wc = rememberWindowClass()
+    val split = wc == WindowClass.COMPACT_HEIGHT || wc == WindowClass.EXPANDED
+    if (gps == null) {
+        Screen {
+            ScreenHeader("Satellites", back)
             Card {
                 BasicText("Satellites aren't running.", style = Tokens.Text.bodyStrong.style())
                 BasicText("Turn on Use satellites to start them. This screen then shows your chip and your sky.", style = Tokens.Text.body.style())
             }
-        } else {
+        SatellitesRow(state.satellitesOn(androidx.compose.ui.platform.LocalContext.current), actions::setSatellites, "Off: Privacy mode. Brocast uses internet time instead.")
+        BasicText(
+            "Compare with internet time in Time signals",
+            Modifier.clickable(onClick = openSignals).padding(vertical = 8.dp),
+            Tokens.Text.body.style(Ink.accent),
+        )
+        }
+        return
+    }
+    run {
             val stamp = gps.erUncNs.takeIf { !it.isNaN() }?.div(1e6) ?: 0.0
-            val signal = gps.biasUncNs.takeIf { !it.isNaN() }?.div(1e6) ?: 0.0
-            val gold = gps.gold
-            val link = if (gold == false) GpsFitter.SILVER_LINK_NS / 1e6 else 0.01
-            val noRaw = !gps.reportsRaw
-            val largest = when {
-                noRaw -> Limit.NO_RAW
-                stamp >= signal && stamp >= link -> Limit.CHIP
-                signal >= link -> Limit.SIGNAL
-                else -> Limit.LINK
-            }
-            val total = FlowTime.gps?.errAt(boot)?.div(1e6)?.takeIf { it.isFinite() } ?: (2 * max(stamp, max(signal, link)))
-            // Under 1 ms in total: nothing is holding it back, so no row is tagged LIMIT (hand-off 13, "Very accurate").
-            val accurate = !noRaw && total < 1.0
-            val sats = gps.sats
-            // Each satellite's distance, once a second while this screen is open, for the rate on its card.
-            remember(boot) { sats.forEach { s -> tracks.getOrPut(s.label) { RangeTrack() }.add(boot / 1e9, rangeOf(s)) } }
-            val used = sats.count { it.used }
+        val signal = gps.biasUncNs.takeIf { !it.isNaN() }?.div(1e6) ?: 0.0
+        val gold = gps.gold
+        val link = if (gold == false) GpsFitter.SILVER_LINK_NS / 1e6 else 0.01
+        val noRaw = !gps.reportsRaw
+        val largest = when {
+            noRaw -> Limit.NO_RAW
+            stamp >= signal && stamp >= link -> Limit.CHIP
+            signal >= link -> Limit.SIGNAL
+            else -> Limit.LINK
+        }
+        val total = FlowTime.gps?.errAt(boot)?.div(1e6)?.takeIf { it.isFinite() } ?: (2 * max(stamp, max(signal, link)))
+        // Under 1 ms in total: nothing is holding it back, so no row is tagged LIMIT (hand-off 13, "Very accurate").
+        val accurate = !noRaw && total < 1.0
+        val sats = gps.sats
+        // Each satellite's distance, once a second while this screen is open, for the rate on its card.
+        remember(boot) { sats.forEach { s -> tracks.getOrPut(s.label) { RangeTrack() }.add(boot / 1e9, rangeOf(s)) } }
+        val used = sats.count { it.used }
+        val head: @Composable () -> Unit = {
             BasicText("YOUR SKY", style = Tokens.Text.cardLabel.style())
             // BL-119 follow-up: the count is the headline of this screen, big and plain, above the globe.
             if (sats.isEmpty()) BasicText("No satellites in view of this device", style = Tokens.Text.bodyStrong.style(Ink.warn).copy(fontSize = 26.sp, lineHeight = 32.sp))
             else BasicText("$used in use of ${sats.size}", style = Tokens.Text.bodyStrong.style(Color.White).copy(fontSize = 34.sp, lineHeight = 40.sp))
             if (sats.isNotEmpty()) BasicText("satellites used, out of those in view", style = Tokens.Text.body.style(Ink.textSecondary))
-            if (flat) {
+        }
+        val sky: @Composable (Modifier, Dp, Boolean) -> Unit = { skyMod, skySide, fill ->
+            if (flat) Column(if (fill) Modifier.fillMaxSize().padding(top = 48.dp) else Modifier) {
                 BasicText("Show in 3D", Modifier.clickable { setFlat(false) }.padding(vertical = 6.dp), Tokens.Text.body.style(Ink.accent))
-                Sky(sats, picked, { picked = it })
-            } else Sky3D(sats, gps.position, picked, { picked = it }, barClock(state)) { setFlat(true) }
+                Sky(sats, picked, { picked = it }, skyMod)
+            } else Sky3D(sats, gps.position, picked, { picked = it }, barClock(state), flat = { setFlat(true) }, side = skySide, fill = fill)
+        }
+        val tail: @Composable () -> Unit = {
             if (TestFeatures.on) org.beachsync.proto.WarmJob.lastLine(androidx.compose.ui.platform.LocalContext.current)?.let { BasicText(it, style = Tokens.Text.small.style(Ink.textSecondary)) }
             if (TestFeatures.on && gps.diagLine.isNotEmpty()) BasicText(gps.diagLine, style = Tokens.Text.small.style(Ink.textSecondary))
             BasicText("● GPS   ◆ Galileo   ▲ GLONASS   ■ BeiDou   ○ in view, not used", style = Tokens.Text.small.style(Ink.textSecondary))
@@ -154,13 +178,35 @@ fun SatellitesScreen(state: BenchState, actions: BenchActions, back: () -> Unit,
                 val leap = when (gps.leapFromChip) { true -> "leap seconds from the chip"; false -> "leap seconds assumed"; null -> "leap seconds not known yet" }
                 BasicText("${gps.chip} · raw clock reports: ${if (gps.reportsRaw) "yes" else "no"} · $leap", style = Tokens.Text.small.style(Ink.textSecondary))
             }
-        }
-        SatellitesRow(state.satellites, actions::setSatellites, "Off: Privacy mode. Brocast uses internet time instead.")
+        SatellitesRow(state.satellitesOn(androidx.compose.ui.platform.LocalContext.current), actions::setSatellites, "Off: Privacy mode. Brocast uses internet time instead.")
         BasicText(
             "Compare with internet time in Time signals",
             Modifier.clickable(onClick = openSignals).padding(vertical = 8.dp),
             Tokens.Text.body.style(Ink.accent),
         )
+        }
+        if (!split) Screen {
+            ScreenHeader("Satellites", back)
+            head()
+            sky(Modifier.fillMaxWidth().widthIn(max = 560.dp).aspectRatio(1f), 16.dp, false)
+            tail()
+        } else {
+            val ins = rememberSafeInsets()
+            Row(Modifier.fillMaxSize().background(Ink.bg)) {
+                Box(Modifier.then(if (wc == WindowClass.COMPACT_HEIGHT) Modifier.width(470.dp + ins.left) else Modifier.weight(1f)).fillMaxHeight().background(Color(0xFF05070A))) {
+                    Box(Modifier.fillMaxSize(), Alignment.Center) { sky(Modifier.fillMaxSize(), 0.dp, true) }
+                    Box(Modifier.padding(start = ins.left, top = ins.top)) { ScreenHeader("Satellites", back) }
+                }
+                if (wc == WindowClass.EXPANDED) Box(Modifier.width(1.dp).fillMaxHeight().background(Ink.cardBorder))
+                Box(Modifier.then(if (wc == WindowClass.EXPANDED) Modifier.width(420.dp + ins.right) else Modifier.weight(1f)).fillMaxHeight()) {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pagePadding(wc, gutter = 16.dp, startIsRail = true)), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        head()
+                        tail()
+                    }
+                    TopScrim(Modifier.align(Alignment.TopCenter))
+                }
+            }
+        }
     }
 }
 
@@ -218,12 +264,12 @@ private fun LimitRow(title: String, detail: String, value: Double, top: Double, 
 
 /** The sky: horizon circle, 30 and 60 degree rings, N E S W, one mark per satellite and the ones in use joined by their shortest tree. */
 @Composable
-private fun Sky(sats: List<Sat>, picked: String?, pick: (String?) -> Unit) {
+private fun Sky(sats: List<Sat>, picked: String?, pick: (String?) -> Unit, modifier: Modifier = Modifier.fillMaxWidth().aspectRatio(1f)) {
     val measurer = rememberTextMeasurer()
     val used = sats.count { it.used }
     val label = "Sky view with ${sats.size} satellites, $used in use"
     Canvas(
-        Modifier.fillMaxWidth().aspectRatio(1f).background(Ink.surface, RoundedCornerShape(12.dp)).semantics { contentDescription = label }
+        modifier.background(Ink.surface, RoundedCornerShape(12.dp)).semantics { contentDescription = label }
             .pointerInput(sats) {
                 detectTapGestures { tap ->
                     val c = Offset(size.width / 2f, size.height / 2f)
@@ -386,5 +432,5 @@ private fun barClock(state: BenchState): () -> Double? = clock@{
     val n = Math.floorDiv(Math.floor(pos).toLong(), 48000L)
     val (item, block) = org.beachsync.proto.segmentAt(lib.editions, n) ?: return@clock null
     val p = lib.beats(item.id)?.at(block * 48000.0 + (pos - n * 48000.0)) ?: return@clock null
-    p.bar + (p.beatInBar + p.beatFrac) / 4.0
+    p.bar + (p.beatInBar + p.beatFrac) / p.beats
 }

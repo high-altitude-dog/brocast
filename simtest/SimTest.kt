@@ -1,10 +1,11 @@
 // Desktop tests of the app's pure timing code: NTP parsing, the GPS and NTP fits, and the playout loop.
 // Needs the Kotlin compiler (kotlinc) and the Android SDK's android.jar. From the app folder:
 //   P=android/app/src/main/java/org/beachsync/proto; J=$ANDROID_HOME/platforms/android-35/android.jar
-//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt
+//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt
 //   java -cp /tmp/simtest:$J:<kotlinc folder>/lib/kotlin-stdlib.jar SimTestKt   (kotlinc 2.4.20 is at ~/kotlinc-2.4.20/kotlinc, 5 Dec 2026)
 import org.beachsync.proto.*
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
@@ -27,6 +28,32 @@ fun testBenchReset() {
     check(!BenchReset.shouldReset(6, -1), "no last-seen value: no reset")
     check(!BenchReset.shouldReset(-1, 5), "boot count unavailable: no reset")
     check(BenchReset.KEYS.containsAll(listOf("policy", "channel", "pitch", "lag", "url")) && "satellites" !in BenchReset.KEYS && "nym" !in BenchReset.KEYS && "station" !in BenchReset.KEYS, "keys cover the bench, not identity or station")
+}
+
+fun testPeerVote() {
+    println("Borrowed time: whose to believe")
+    val sec = 1_000_000_000L
+    val x = 1_761_955_200L * sec
+    fun heard(who: String, boot: Long, errMs: Double, boundMs: Double) = PeerVote.Heard(who, who, (0 until 4).map { NtpFitter.Sample(boot + it * 5_000_000L, x + (errMs * 1e6).toLong(), boundMs * 1e6) })
+    val wall = x + 300_000_000L   // the phone's own clock, 0.3 s off
+    val v = PeerVote()
+    check(v.pick(100 * sec, wall) == null, "nobody heard: no time")
+    v.hear(heard("liar", 100 * sec, 5000.0, 0.1))
+    val one = v.pick(100 * sec, wall)!!
+    check(one.of == 1 && one.from.who == "liar", "one neighbour: it's believed, and marked as the only one")
+    check(abs(v.take(one)!!.utcAt(100 * sec) - 100 * sec - x - 5 * sec) < 1000, "its time is used")
+    v.hear(heard("a", 101 * sec, 1.0, 4.0)); v.hear(heard("b", 102 * sec, -1.0, 2.5))
+    val p = v.pick(102 * sec, wall)!!
+    check(p.of == 3 && p.agree == 2 && p.from.who == "b", "three, one 5 s out: the middle, and the more precise of those that fit it (${p.from.who}, ${p.agree} of ${p.of})")
+    val fit = v.take(p)!!
+    check(abs(fit.utcAt(102 * sec) - 102 * sec - x) < 2_000_000L, "the wrong time is dropped, not averaged in")
+    check(v.take(v.pick(103 * sec, wall)!!) === v.fit, "the same answer again adds nothing")
+    v.hear(heard("liar", 170 * sec, 5000.0, 0.1))
+    val alone = v.pick(170 * sec, wall)!!
+    check(alone.of == 1 && v.take(alone) == null && abs(v.fit!!.utcAt(170 * sec) - 170 * sec - x) < 10_000_000L, "left alone with the liar, the phone keeps the time two agreed on")
+    val two = PeerVote()
+    two.hear(heard("liar", 100 * sec, 5000.0, 0.1)); two.hear(heard("a", 100 * sec, 1.0, 4.0))
+    check(two.pick(100 * sec, wall)!!.let { it.from.who == "a" && it.agree == 1 }, "two that disagree: the one nearer the phone's own clock")
 }
 
 fun testNym() {
@@ -192,6 +219,8 @@ fun testNtpFit() {
     }
     println("    after 16 min: off by ${"%.2f".format(lastErr / 1e6)} ms, bound ±${"%.2f".format(lastBound / 1e6)} ms")
     check(inside.toDouble() / total > 0.95, "true error inside the bound ${inside} of ${total} seconds")
+    val last = f.add(NtpFitter.Sample(b, truth(b), 1e7))
+    check(last.growth >= 5e-6 && last.errAt(b + 7_200_000_000_000L) - last.errAt(b) >= 36e6, "two hours without internet: at least 36 ms more in the bound (5 ppm)")
 }
 
 var lastSimJumps = 0
@@ -1408,7 +1437,7 @@ fun testNtpHostList() {
     check(cleanHostName("192.0.2.1") == "192.0.2.1" && cleanHostName("999.1.1.1") == null, "IPv4 accepted, bad IPv4 refused")
     check(cleanHostName("localhost") == null && cleanHostName("bad_name.org") == null && cleanHostName("") == null && cleanHostName("-x.org") == null, "names without a dot or with bad characters refused")
     check(addHostVerdict(HostProbe("x.org", true, 1, 5 * ms)) == null, "stratum 1 answer: added")
-    check(addHostVerdict(HostProbe("x.org", true, 2, 5 * ms))?.contains("Not added") == true && addHostVerdict(HostProbe("x.org", false, 0, -1))?.startsWith("No answer") == true, "stratum 2 or no answer: warned, not added")
+    check(addHostVerdict(HostProbe("x.org", true, 2, 5 * ms))?.contains("Not added") == true && addHostVerdict(HostProbe("x.org", false, 0, -1)).orEmpty().let { "didn't answer" in it && "Not added" in it }, "stratum 2 or no answer: warned, not added")
 }
 
 fun testNtpShare() {
@@ -1439,12 +1468,12 @@ fun testNtpSites() {
     val site = siteKeys(hosts)
     check(listedLabel("time-a-b.nist.gov", hosts) == "NIST · Boulder" && listedLabel("time-d-wwv.nist.gov", hosts) == "NIST · Fort Collins" &&
         listedLabel("time-e-g.nist.gov", hosts) == "NIST · Gaithersburg" && listedLabel("mine.example", hosts) == null, "labels: NIST hosts by their own city, not all Gaithersburg")
-    // The Pixel's 16:09 round (RTT ms), plus the rest of the NA survey.
+    // The Pixel's 16:09 round (RTT ms), plus the rest of the NA survey (USNO hosts left out: no longer in the list, BL-116).
     val ms = 1_000_000L; val t0 = 1_000_000_000_000L
     val rtt = mapOf("time-d-b.nist.gov" to 76, "time-a-wwv.nist.gov" to 77, "time-e-b.nist.gov" to 82, "time-e-wwv.nist.gov" to 83, "time-b-b.nist.gov" to 89,
-        "time-b-wwv.nist.gov" to 89, "time-c-wwv.nist.gov" to 90, "tick.usnogps.navy.mil" to 92, "time-c-b.nist.gov" to 95,
+        "time-b-wwv.nist.gov" to 89, "time-c-wwv.nist.gov" to 90, "time-c-b.nist.gov" to 95,
         "time-a-b.nist.gov" to 96, "time-d-wwv.nist.gov" to 100, "ntp1.net.berkeley.edu" to 105, "ntp.ucsd.edu" to 110, "ntp.your.org" to 112,
-        "navobs1.wustl.edu" to 115, "time-e-g.nist.gov" to 122, "time-a-g.nist.gov" to 125, "tick.usno.navy.mil" to 128, "navobs1.gatech.edu" to 135)
+        "navobs1.wustl.edu" to 115, "time-e-g.nist.gov" to 122, "time-a-g.nist.gov" to 125, "navobs1.gatech.edu" to 135)
     val book = recordProbes(emptyMap(), rtt.map { HostProbe(it.key, true, 1, it.value * ms) }, t0, true)
     val plain = rankBook(book, t0)
     check(plain.count { it.endsWith("nist.gov") } >= 10, "without sites: ${plain.count { it.endsWith("nist.gov") }} of 12 NIST (Pixel: 11)")
@@ -1510,17 +1539,1056 @@ fun testSun() {
     }
 }
 
+/** From the US Naval Observatory (aa.usno.navy.mil, 26 Dec 2026), to the minute, on the hours from UTC given: place, date, latitude, longitude, hours, phase, % lit, rise, set.
+ * The phase is theirs for the date a new, half or full moon falls on; on other dates it's their word for the day, which they judge at noon. */
+val MOON_DAYS = """
+Toronto|2026-12-24|43.6532|-79.3832|-5|Waning Gibbous|99|17:26|08:42|
+Toronto|2026-12-31|43.6532|-79.3832|-5|Waning Crescent|41|01:06|11:59|
+Toronto|2027-01-07|43.6532|-79.3832|-5|New Moon|0|08:02|16:42|
+Toronto|2027-03-15|43.6532|-79.3832|-5|First Quarter|50|10:21|01:57|
+Toronto|2027-06-21|43.6532|-79.3832|-5|Waning Gibbous|94|22:06|06:45|
+Toronto|2027-10-03|43.6532|-79.3832|-5|Waxing Crescent|16|10:40|19:32|
+Sydney|2026-12-24|-33.8688|151.2093|11|Full Moon|100|20:37|05:12|
+Sydney|2026-12-31|-33.8688|151.2093|11|Last Quarter|48|00:21|13:22|
+Sydney|2027-01-07|-33.8688|151.2093|11|Waning Crescent|1|04:50|19:57|
+Sydney|2027-03-15|-33.8688|151.2093|11|Waxing Crescent|43|13:49|23:27|
+Sydney|2027-06-21|-33.8688|151.2093|11|Waning Gibbous|96|19:45|09:37|
+Sydney|2027-10-03|-33.8688|151.2093|11|Waxing Crescent|11|07:56|22:35|
+London|2026-12-24|51.5|-0.13|0|Full Moon|100|16:08|08:57|
+London|2026-12-31|51.5|-0.13|0|Waning Crescent|43|00:45|11:23|
+London|2027-01-07|51.5|-0.13|0|New Moon|0|08:18|15:30|
+London|2027-03-15|51.5|-0.13|0|First Quarter|48|09:04|02:11|
+London|2027-06-21|51.5|-0.13|0|Waning Gibbous|95|22:12|05:39|
+London|2027-10-03|51.5|-0.13|0|Waxing Crescent|14|10:44|18:28|
+La Paz|2026-12-24|-16.4897|-68.1193|-4|Waning Gibbous|99|20:05|06:21|
+La Paz|2026-12-31|-16.4897|-68.1193|-4|Waning Crescent|41|00:29|13:17|
+La Paz|2027-01-07|-16.4897|-68.1193|-4|New Moon|0|05:46|19:17|
+La Paz|2027-03-15|-16.4897|-68.1193|-4|First Quarter|50|13:16|-|
+La Paz|2027-06-21|-16.4897|-68.1193|-4|Waning Gibbous|94|20:31|09:01|
+La Paz|2027-10-03|-16.4897|-68.1193|-4|Waxing Crescent|15|08:38|22:08|
+Tromso|2026-12-24|69.6492|18.9553|1|Full Moon|100|-|-|up
+Tromso|2026-12-31|69.6492|18.9553|1|Waning Crescent|43|01:20|09:59|
+Tromso|2027-01-07|69.6492|18.9553|1|New Moon|0|-|-|down
+Tromso|2027-03-15|69.6492|18.9553|1|First Quarter|48|-|-|up
+Tromso|2027-06-21|69.6492|18.9553|1|Waning Gibbous|95|-|-|down
+Tromso|2027-10-03|69.6492|18.9553|1|Waxing Crescent|14|-|-|down
+""".trim().lines()
+/** Its phases of 2027, UTC. */
+val MOON_PHASES = """
+2027-01-07T20:24 New Moon
+2027-01-15T20:34 First Quarter
+2027-01-22T12:17 Full Moon
+2027-01-29T10:55 Last Quarter
+2027-02-06T15:56 New Moon
+2027-02-14T07:58 First Quarter
+2027-02-20T23:23 Full Moon
+2027-02-28T05:16 Last Quarter
+2027-03-08T09:29 New Moon
+2027-03-15T16:25 First Quarter
+2027-03-22T10:44 Full Moon
+2027-03-30T00:54 Last Quarter
+2027-04-06T23:51 New Moon
+2027-04-13T22:56 First Quarter
+2027-04-20T22:27 Full Moon
+2027-04-28T20:18 Last Quarter
+2027-05-06T10:58 New Moon
+2027-05-13T04:44 First Quarter
+2027-05-20T10:59 Full Moon
+2027-05-28T13:58 Last Quarter
+2027-06-04T19:40 New Moon
+2027-06-11T10:56 First Quarter
+2027-06-19T00:44 Full Moon
+2027-06-27T04:54 Last Quarter
+2027-07-04T03:02 New Moon
+2027-07-10T18:39 First Quarter
+2027-07-18T15:45 Full Moon
+2027-07-26T16:55 Last Quarter
+2027-08-02T10:05 New Moon
+2027-08-09T04:54 First Quarter
+2027-08-17T07:29 Full Moon
+2027-08-25T02:27 Last Quarter
+2027-08-31T17:41 New Moon
+2027-09-07T18:31 First Quarter
+2027-09-15T23:03 Full Moon
+2027-09-23T10:20 Last Quarter
+2027-09-30T02:36 New Moon
+2027-10-07T11:47 First Quarter
+2027-10-15T13:47 Full Moon
+2027-10-22T17:29 Last Quarter
+2027-10-29T13:36 New Moon
+2027-11-06T08:00 First Quarter
+2027-11-14T03:26 Full Moon
+2027-11-21T00:48 Last Quarter
+2027-11-28T03:24 New Moon
+2027-12-06T05:22 First Quarter
+2027-12-13T16:09 Full Moon
+2027-12-20T09:11 Last Quarter
+2027-12-27T20:12 New Moon
+""".trim().lines()
+
+fun testMoon() {
+    println("The moon, against the US Naval Observatory")
+    // Meeus, example 47.a: 12 April 1992, 0 h in the planets' time.
+    val m = Moon.at(java.time.Instant.parse("1992-04-12T00:00:00Z").toEpochMilli() - 69_184)
+    val plain = m.longitude + 0.00478 * sin(Math.toRadians(125.04 - 1934.136 * -0.077221081451))
+    check(abs(plain - 133.162655) < 2e-5 && abs(m.latitude + 3.229126) < 2e-5 && abs(m.km - 368_409.7) < 0.2, "the book's worked example: ${"%.6f %.6f %.1f".format(plain, m.latitude, m.km)}")
+    var worst = 0.0; var off = 0; var lit = 0.0
+    for (r in MOON_DAYS) {
+        val c = r.split("|"); val zone = java.time.ZoneOffset.ofHours(c[4].toInt()); val day = java.time.LocalDate.parse(c[1])
+        val from = day.atStartOfDay(zone).toInstant().toEpochMilli(); val to = from + 86_400_000
+        val got = Moon.riseSet(from, to, c[2].toDouble(), c[3].toDouble())
+        fun err(ms: Long?, t: String): Double = if (t == "-") { if (ms == null) 0.0 else 999.0 } else if (ms == null) 999.0 else abs(ms - day.atTime(java.time.LocalTime.parse(t)).toInstant(zone).toEpochMilli()) / 60_000.0
+        val e = maxOf(err(got.riseMs, c[7]), err(got.setMs, c[8])); worst = maxOf(worst, e)
+        val name = Moon.phase(from, to).words.lowercase(); val always = c[9].isEmpty() || got.up == (c[9] == "up")
+        if (e > 2 || name != c[5].lowercase() || !always) { off++; println("    ${c[0]} ${c[1]}: off ${"%.1f".format(e)} min, $name for ${c[5]}, up ${got.up}") }
+        lit = maxOf(lit, abs(Moon.at(from + 43_200_000).lit * 100 - c[6].toDouble()))
+    }
+    check(MOON_DAYS.size == 30 && off == 0, "rise, set and name on ${MOON_DAYS.size} days in five cities, Tromsø's days without either included; worst ${"%.2f".format(worst)} min")
+    check(lit < 1.5, "how much is lit, within ${"%.1f".format(lit)} points of theirs, which are whole")
+    var t = java.time.Instant.parse("2027-01-01T00:00:00Z").toEpochMilli(); var late = 0.0; var wrong = 0
+    for (r in MOON_PHASES) {
+        val (p, ms) = Moon.next(t); val ref = java.time.Instant.parse(r.substringBefore(' ') + ":00Z").toEpochMilli()
+        late = maxOf(late, abs(ms - ref) / 60_000.0); if (!p.words.equals(r.substringAfter(' '), true)) wrong++; t = ms
+    }
+    check(MOON_PHASES.size == 49 && wrong == 0 && late < 3, "all ${MOON_PHASES.size} phases of 2027 in order, each asked for from the one before; worst ${"%.1f".format(late)} min")
+    // Two days after the first quarter, at its highest: lit on the right from Vancouver, on the left from Sydney.
+    fun atTop(lat: Double, lon: Double): Double { val d = java.time.Instant.parse("2027-01-17T00:00:00Z").toEpochMilli(); val top = (0 until 1440).maxBy { Moon.above(d + it * 60_000L, lat, lon) }; return Moon.litSide(d + top * 60_000L, lat, lon) }
+    val north = atTop(49.28, -123.12); val south = atTop(-33.87, 151.21)
+    check(north in 45.0..135.0 && south in 225.0..315.0, "a waxing moon is lit on the right in Vancouver (${"%.0f".format(north)}°) and on the left in Sydney (${"%.0f".format(south)}°)")
+    val t0 = System.nanoTime(); repeat(20) { Moon.riseSet(t + it * 86_400_000L, t + (it + 1) * 86_400_000L, 49.0, -123.0) }
+    println("  a day's rise and set: ${"%.2f".format((System.nanoTime() - t0) / 20e6)} ms here")
+}
+
+/** From NOAA's tide tables (tidesandcurrents.noaa.gov, 26 Dec 2026): place, latitude, longitude, heights above the tables' level or mean water, year, then date, UTC, High or Low, metres. The last three follow another place. */
+val TIDE_TABLES = """
+Seattle|47.6026|-122.3393|table|2027|01-10T00:58H2.99 01-10T07:49L-0.26 01-10T15:12H3.69 01-10T20:59L2.03 01-11T01:42H2.90 01-11T08:23L-0.10 01-11T15:36H3.71 01-11T21:35L1.82 01-12T02:28H2.79 01-12T08:58L0.16 01-12T16:02H3.73 01-12T22:15L1.57 01-13T03:20H2.66 01-13T09:33L0.51 01-13T16:29H3.72 01-13T22:58L1.28 01-14T04:20H2.53 01-14T10:10L0.95 01-14T16:58H3.68 01-14T23:45L0.96 01-15T05:33H2.45 01-15T10:49L1.44 01-15T17:28H3.62 01-16T00:36L0.63 01-16T07:03H2.47 01-16T11:38L1.95 01-16T18:03H3.55
+Honolulu|21.3033|-157.8645|table|2027|01-10T03:08H0.21 01-10T08:21L-0.01 01-10T15:40H0.61 01-10T22:46L0.03 01-11T03:51H0.22 01-11T08:58L0.04 01-11T16:07H0.57 01-11T23:14L0.02 01-12T04:41H0.25 01-12T09:40L0.09 01-12T16:34H0.52 01-12T23:43L0.02 01-13T05:42H0.28 01-13T10:34L0.15 01-13T17:01H0.46 01-14T00:13L0.01 01-14T06:55H0.33 01-14T11:57L0.21 01-14T17:31H0.38 01-15T00:47L0.00 01-15T08:13H0.39 01-15T14:05L0.24 01-15T18:07H0.30 01-16T01:27L-0.01 01-16T09:23H0.47 01-16T16:27L0.21 01-16T19:05H0.23
+New York (The Battery)|40.7006|-74.0142|table|2027|01-10T02:24H1.18 01-10T08:29L0.06 01-10T14:26H1.39 01-10T21:03L-0.07 01-11T03:00H1.17 01-11T09:03L0.09 01-11T14:59H1.34 01-11T21:34L-0.05 01-12T03:35H1.17 01-12T09:36L0.12 01-12T15:33H1.29 01-12T22:04L-0.02 01-13T04:11H1.19 01-13T10:11L0.16 01-13T16:13H1.24 01-13T22:35L0.02 01-14T04:50H1.22 01-14T10:57L0.19 01-14T17:00H1.19 01-14T23:14L0.05 01-15T05:34H1.26 01-15T12:04L0.22 01-15T17:52H1.14 01-16T00:07L0.07 01-16T06:24H1.31 01-16T13:27L0.20 01-16T18:50H1.10
+Eastport|44.9046|-66.9829|mean|2031|07-10T01:44L-3.17 07-10T07:46H3.11 07-10T14:10L-3.23 07-10T20:17H3.07 07-11T02:40L-2.98 07-11T08:43H2.82 07-11T15:05L-2.95 07-11T21:13H2.90 07-12T03:38L-2.81 07-12T09:42H2.55 07-12T16:01L-2.68 07-12T22:10H2.76 07-13T04:37L-2.67 07-13T10:42H2.35 07-13T16:58L-2.48 07-13T23:08H2.66 07-14T05:36L-2.59 07-14T11:41H2.23 07-14T17:55L-2.35 07-15T00:04H2.62 07-15T06:33L-2.58 07-15T12:38H2.20 07-15T18:50L-2.32 07-16T00:57H2.64 07-16T07:26L-2.63 07-16T13:30H2.23 07-16T19:42L-2.34
+Boston|42.3539|-71.0503|mean|2031|07-10T01:57L-1.63 07-10T08:12H1.65 07-10T14:24L-1.68 07-10T20:46H1.65 07-11T02:57L-1.52 07-11T09:11H1.46 07-11T15:19L-1.51 07-11T21:42H1.57 07-12T03:57L-1.43 07-12T10:11H1.29 07-12T16:15L-1.35 07-12T22:39H1.51 07-13T04:58L-1.36 07-13T11:12H1.16 07-13T17:11L-1.22 07-13T23:35H1.45 07-14T05:58L-1.32 07-14T12:13H1.07 07-14T18:06L-1.13 07-15T00:31H1.43 07-15T06:57L-1.31 07-15T13:12H1.04 07-15T19:01L-1.10 07-16T01:24H1.43 07-16T07:51L-1.34 07-16T14:04H1.06 07-16T19:52L-1.10
+Pago Pago Harbor|-14.28|-170.69|mean|2031|07-10T04:44L-0.44 07-10T11:09H0.45 07-10T17:17L-0.39 07-10T23:31H0.41 07-11T05:44L-0.40 07-11T12:11H0.43 07-11T18:23L-0.36 07-12T00:34H0.35 07-12T06:44L-0.37 07-12T13:10H0.41 07-12T19:27L-0.35 07-13T01:33H0.31 07-13T07:41L-0.34 07-13T14:05H0.41 07-13T20:25L-0.35 07-14T02:27H0.28 07-14T08:31L-0.34 07-14T14:55H0.40 07-14T21:15L-0.35 07-15T03:16H0.27 07-15T09:16L-0.34 07-15T15:40H0.39 07-15T21:58L-0.36 07-16T04:00H0.26 07-16T09:56L-0.34 07-16T16:20H0.39 07-16T22:36L-0.37
+Nismeni Cove|57.5617|-135.412|table|2027|01-10T05:08L-0.33 01-10T11:32H4.23 01-10T17:22L1.06 01-10T23:02H4.68 01-11T05:38L-0.25 01-11T12:00H4.26 01-11T17:56L1.03 01-11T23:36H4.49 01-12T06:08L-0.08 01-12T12:28H4.27 01-12T18:32L1.01 01-13T00:12H4.23 01-13T06:39L0.17 01-13T12:58H4.27 01-13T19:12L1.01 01-14T00:52H3.91 01-14T07:13L0.51 01-14T13:32H4.26 01-14T20:00L1.02 01-15T01:40H3.56 01-15T07:53L0.91 01-15T14:14H4.24 01-15T20:58L1.01 01-16T02:43H3.22 01-16T08:43L1.34 01-16T15:07H4.24 01-16T22:09L0.92
+Great Wicomico River Light|37.805|-76.2683|table|2027|01-10T00:25L-0.02 01-10T06:16H0.25 01-10T12:21L-0.02 01-10T18:34H0.30 01-11T00:56L-0.02 01-11T06:52H0.25 01-11T12:57L-0.01 01-11T19:09H0.29 01-12T01:29L-0.02 01-12T07:31H0.26 01-12T13:38L-0.01 01-12T19:45H0.28 01-13T02:05L-0.02 01-13T08:11H0.26 01-13T14:24L0.00 01-13T20:24H0.26 01-14T02:46L-0.02 01-14T08:54H0.27 01-14T15:15L0.01 01-14T21:07H0.25 01-15T03:31L-0.02 01-15T09:41H0.27 01-15T16:13L0.02 01-15T21:54H0.23 01-16T04:21L-0.02 01-16T10:34H0.28 01-16T17:17L0.02 01-16T22:51H0.22
+South Hartford|41.755|-72.6583|table|2027|01-10T04:36L-0.01 01-10T09:05H0.49 01-10T16:39L0.03 01-10T21:17H0.57 01-11T05:14L-0.01 01-11T09:49H0.49 01-11T17:22L0.04 01-11T21:56H0.55 01-12T05:53L-0.01 01-12T10:33H0.50 01-12T18:11L0.05 01-12T22:35H0.52 01-13T06:33L0.00 01-13T11:15H0.51 01-13T19:03L0.05 01-13T23:15H0.49 01-14T07:15L0.01 01-14T11:57H0.52 01-14T19:57L0.05 01-14T23:57H0.46 01-15T07:59L0.03 01-15T12:41H0.53 01-15T20:54L0.04 01-16T00:48H0.43 01-16T08:47L0.03 01-16T13:33H0.55 01-16T21:54L0.02
+""".trim().lines()
+
+/** What the app shows against a table: how many of its turns are in the table within the margin given with them, how many it shows, and the largest move it leaves out. */
+fun tidesShown(place: Tides.Place, want: List<Triple<Long, Boolean, Double>>): Triple<Int, Int, Double> {
+    val shown = place.turns(want.first().first - 1_800_000, want.last().first + 1_800_000)
+    val kept = shown.count { g -> want.any { it.second == g.high && abs(it.first - g.ms) <= g.within * 60_000 } }
+    val left = want.indices.filter { i -> shown.none { it.high == want[i].second && abs(it.ms - want[i].first) < 5_400_000 } }
+    return Triple(kept, shown.size, left.maxOfOrNull { i -> listOf(i - 1, i + 1).filter { it in want.indices }.minOf { abs(want[it].third - want[i].third) } } ?: 0.0)
+}
+
+fun testTides() {
+    println("Tides, against NOAA's tables")
+    val data = java.io.File("android/app/src/main/assets/tides.bin").readBytes()
+    fun utc(s: String) = java.time.Instant.parse(s).toEpochMilli()
+    var inside = 0; var all = 0
+    for (r in TIDE_TABLES) {
+        val c = r.split("|"); val near = Tides.near(data, c[1].toDouble(), c[2].toDouble(), 1.0); val place = near.place
+        if (place == null) { check(false, "${c[0]}: no place found, mixed ${near.mixed}"); continue }
+        val want = c[5].split(' ').map { Triple(utc("${c[4]}-${it.take(11)}:00Z"), it[11] == 'H', it.drop(12).toDouble()) }
+        val got = place.turns(want.first().first - 7_200_000, want.last().first + 7_200_000, 0.0)
+        // Mean water: only how far apart highs and lows are can be compared, so the average is taken off both.
+        val pairs = want.mapNotNull { w -> got.filter { it.high == w.second && abs(it.ms - w.first) < 5_400_000 }.minByOrNull { abs(it.ms - w.first) }?.let { w to it } }
+        val off = if (c[3] == "mean") pairs.map { (w, g) -> g.metres - w.third }.average() else 0.0
+        val mins = pairs.maxOf { (w, g) -> abs(g.ms - w.first) / 60_000.0 }; val metres = pairs.maxOf { (w, g) -> abs(g.metres - off - w.third) }
+        val (kept, n, left) = tidesShown(place, want); inside += kept; all += n
+        check(place.name == c[0] && pairs.size == want.size && kept >= n * 0.8 && left < 0.2 && metres <= 0.08, "${c[0]} ${c[4]}: $kept of $n shown within their margin (middle one ${pairs.map { it.second.within }.sorted()[pairs.size / 2]} min); all ${want.size}: worst ${"%.0f".format(mins)} min and ${"%.2f".format(metres)} m")
+    }
+    check(inside >= all * 0.93, "$inside of $all times within the margin given with them")
+    fun at(lat: Double, lon: Double) = Tides.near(data, lat, lon)
+    check(at(49.274, -123.154).place?.name == "Kitsilano" && at(50.819, -0.137).place?.name == "Brighton" && at(-33.891, 151.277).place?.country == "AU", "Kits Beach, Brighton (called Teignmouth Pier at the source) and Bondi have one")
+    check(listOf(48.857 to 2.352, 43.65 to -79.38, -16.5 to -68.15, 15.573 to 73.741).all { (a, b) -> at(a, b).let { it.place == null && !it.mixed } }, "Paris, Toronto on its lake, La Paz and Goa have none")
+    check(at(45.262, -66.075).let { it.place == null && it.mixed }, "between Saint John's harbour and the river above it: no guess")
+    val kits = at(49.274, -123.154).place!!; val from = utc("2027-01-10T08:00:00Z")
+    val day = kits.turns(from, from + 86_400_000)
+    check(day.size in 3..4 && day.zipWithNext().all { (a, b) -> a.high != b.high && a.ms < b.ms && (a.metres > b.metres) == a.high }, "Kits, a day: " + day.joinToString { (if (it.high) "high " else "low ") + java.time.Instant.ofEpochMilli(it.ms).toString().substring(11, 16) + " %.1f m".format(it.metres) })
+    val times = LongArray(145) { from + it * 600_000L }; val curve = kits.heights(times); val follower = Tides.near(data, 37.8045, -76.2683, 5.0).place
+    check(curve.max() <= kits.turns(from - 86_400_000, from + 2 * 86_400_000L).maxOf { it.metres } + 0.01 && day.all { d -> abs(curve[((d.ms - from) / 600_000).toInt()] - d.metres) < 0.05 }, "the curve goes through its highs and lows")
+    check(follower != null && follower.heights(times).let { h -> follower.turns(from, from + 86_400_000, 0.0).all { d -> abs(h[((d.ms - from) / 600_000).toInt()] - d.metres) < 0.02 } }, "so does one that follows another place")
+    check(kits.turns(from, from + 7 * 86_400_000L, 0.5).zipWithNext().all { (a, b) -> a.high != b.high && abs(a.metres - b.metres) >= 0.5 }, "small ones are left out in pairs, so high and low still take turns")
+    check(kits.credit.contains("CC BY 4.0") && kits.credit.contains("TICON-4"), "the credit comes with the place")
+    // Canada's own tables may not be passed on, so they stay outside this public repo (backlog/tide-reference) and this only runs where they are.
+    val chs = java.io.File("../backlog/tide-reference/chs.txt")
+    inside = 0; all = 0
+    if (chs.exists()) for (r in chs.readLines().filter { it.isNotBlank() }) {
+        val c = r.split("|"); val place = Tides.near(data, c[1].toDouble(), c[2].toDouble(), 2.0).place ?: continue
+        val want = c[3].split(' ').map { Triple(utc(it.substringBefore('=').dropLast(1)), it.substringBefore('=').last() == 'H', it.substringAfter('=').toDouble()) }
+        val got = place.turns(want.first().first - 7_200_000, want.last().first + 7_200_000, 0.0)
+        val pairs = want.mapNotNull { w -> got.filter { it.high == w.second && abs(it.ms - w.first) < 5_400_000 }.minByOrNull { abs(it.ms - w.first) }?.let { w to it } }
+        val mins = pairs.map { (w, g) -> abs(g.ms - w.first) / 60_000.0 }; val m = pairs.maxOf { (w, g) -> abs(g.metres - w.third) }
+        val (kept, n, left) = tidesShown(place, want); inside += kept; all += n
+        check(kept >= n * 0.8 && left < 0.2 && m <= 0.2, "${c[0]}: $kept of $n shown within their margin, nothing over ${"%.2f".format(left)} m left out; all by ${place.name}: ${mins.count { it <= 10 }} of ${want.size} within 10 min, worst ${"%.0f".format(mins.max())}; heights within ${"%.2f".format(m)} m")
+    }
+    if (chs.exists()) check(all == 0 || inside >= all * 0.93, "Canada: $inside of $all times within the margin given with them")
+    val t0 = System.nanoTime(); at(49.274, -123.154); val t1 = System.nanoTime(); repeat(10) { kits.turns(from, from + 2 * 86_400_000L) }
+    println("  finding the place ${"%.1f".format((t1 - t0) / 1e6)} ms, two days of tides ${"%.1f".format((System.nanoTime() - t1) / 1e7)} ms here")
+}
+/**
+ * BL-170. simtest/orbits: the record of 19 December 2026 as the station packs it, and what phones in six places would hear by the PRECISE orbits and clocks of
+ * ESA (that day) and the IGS (one, three and six days later), worked out apart from this code by gen.py: place, arrival, satellite, the reading of its clock.
+ */
+fun testOrbits() {
+    println("Satellite orbits, and the time from a few of them")
+    val dir = java.io.File("orbits").takeIf { it.exists() } ?: java.io.File("simtest/orbits")
+    val raw = java.io.File(dir, "2026-12-19.bin").readBytes()
+    val o = Orbits.read(raw)
+    check(o != null && o.size == 57 && o.leap == 18 && o.has(1001) && o.has(6002) && !o.has(6014) && !o.has(5001), "orbits: the record is read"); o!!
+    fun bent(at: Int, v: Int) = Orbits.read(raw.copyOf().also { it[at] = v.toByte() })
+    check(Orbits.read(raw.copyOf(1000)) == null && Orbits.read(ByteArray(0)) == null && bent(0, 0) == null && bent(4, 2) == null && bent(6, 56) == null && bent(12, 5) == null &&
+        bent(13, 33) == null && bent(12 + 78 + 1, raw[13].toInt()) == null && bent(12 + 10 + 4 * 5 + 3, 0) == null && bent(5, 0) == null, "orbits: cut short, bent or doubled, it isn't")
+    val places = listOf(Orbits.Place(51.5074, -0.1278, 40.0), Orbits.Place(39.9076, 1.4, 5.0), Orbits.Place(-33.8688, 151.2093, 30.0), Orbits.Place(15.5524, 73.7517, 3.0), Orbits.Place(69.6492, 18.9553, 10.0), Orbits.Place(-22.9711, -43.1822, 8.0))
+    class Row(val place: Int, val at: Long, val key: Int, val clock: Long)
+    val rows = java.io.File(dir, "heard.txt").readLines().filter { it.isNotBlank() }.map { l -> l.split(' ').let { Row(it[0].toInt(), it[1].toLong(), it[2].toInt(), it[3].toLong()) } }
+    // The distance, one satellite at a time.
+    // Hours from the record's making: close to it, the satellites' own accuracy; further off, 4.5 us a day.
+    for ((h, most) in listOf(3 to 300.0, 10 to 1_875.0, 18 to 3_375.0, 9 to 1_687.0, 57 to 10_690.0, 129 to 24_190.0)) {
+        val e = rows.filter { val s = it.at / 1_000_000_000L - o.made; (if (h == 9 || h > 18) s else -s) / 3600.0 in h - 0.6..h + 0.6 && o.has(it.key) }.map { abs(o.signal(it.key, it.at, places[it.place])!!.clockNs - it.clock).toDouble() }.sorted()
+        println("orbits, $h h off: ${e.size} signals, timing error median %.0f ns, 95%% %.0f ns, worst %.0f ns".format(e[e.size / 2], e[e.size * 95 / 100], e.last()))
+        check(e.size > 40 && e.last() <= most, "orbits: $h h off, every signal timed to $most ns")
+    }
+    val near = rows.filter { r -> o.setFor(r.key)?.let { abs(it - r.at) < 3700 * 1_000_000_000L } == true }.map { abs(o.signal(it.key, it.at, places[it.place])!!.clockNs - it.clock) }
+    check(near.size > 40 && near.max() <= 12, "orbits: within an hour of a satellite's own set, to 12 ns (${near.size} signals, worst ${near.max()})")
+    val some = rows.first(); val sky = o.overhead(some.at, places[some.place], 10.0).map { it.key }.toSet()
+    check(rows.filter { it.place == some.place && abs(it.at - some.at) < 100_000_000L }.map { it.key }.filter { o.has(it) }.let { h -> h.size > 5 && h.count { it in sky } >= h.size - 1 }, "orbits: the satellites overhead are those that are heard")
+
+    // The time, from a few. The chip's clock is off GPS time by an amount of its own; each phone is 100 m from where it thinks it is.
+    val rnd = java.util.Random(170); val chip = 1_234_567_890_123L; val ms = 1_000_000L
+    fun heard(r: Row, cycle: Long, noise: Double = 30.0, late: Long = 0) = FewSats.Heard(r.key, r.at - chip, Math.floorMod(r.clock - late + Math.round(rnd.nextGaussian() * noise), cycle), cycle, noise)
+    val groups = rows.filter { o.has(it.key) }.groupBy { it.place to it.at / 1_000_000_000L }.values.filter { it.size >= 4 }
+    val moved = places.map { Orbits.Place(it.lat + 0.0009, it.lon, 0.0) }
+    for (n in 1..4) {
+        var worst = 0.0; var over = 0; var none = 0
+        for (g in groups) {
+            val pick = g.shuffled(rnd).take(n)
+            val a = FewSats.time(o, pick.map { heard(it, FewSats.WEEK) }, chip + 3 * 3600 * 1_000_000_000L, 1e14, moved[pick[0].place], 150.0)
+            if (a == null || a.used.size != n) { none++; continue }
+            val e = abs(a.offsetNs - chip).toDouble(); worst = maxOf(worst, e); if (e > a.boundNs) over++
+        }
+        println("few satellites with orbits: $n heard, ${groups.size} tries, worst %.1f us, outside the bound $over, none $none".format(worst / 1000))
+        check(groups.size > 40 && over == 0 && none == 0 && worst < 28_000, "orbits: time from $n satellites, no clock to start from, always within its bound")
+    }
+    val day0 = groups.filter { (o.made - it[0].at / 1_000_000_000L) / 3600.0 in 2.0..4.0 }
+    val fresh = day0.maxOf { g -> abs(FewSats.time(o, g.take(3).map { heard(it, FewSats.WEEK) }, chip, 1e14, places[g[0].place], 20.0)!!.offsetNs - chip) }
+    check(day0.size == 6 && fresh < 100, "orbits: from three, 3 h off, under 0.1 us")
+    // Before any satellite has given the time: flowtime's own, 6 ms out, is enough for satellites that give 20 ms cycles, and those let the 1 ms ones in.
+    var worst = 0L; var all = 0
+    for (g in day0) {
+        val h = g.take(4).mapIndexed { i, r -> heard(r, if (i < 2) 20 * ms else if (r.key > 6000) 4 * ms else ms) }
+        val a = FewSats.time(o, h, chip + 6 * ms, 7e6, places[g[0].place], 20.0)!!
+        worst = maxOf(worst, abs(a.offsetNs - chip)); if (a.used.size == 4 && a.whole == 0) all++
+    }
+    check(worst < 100 && all == day0.size, "orbits: from 20 ms and 1 ms cycles and a clock 6 ms out, under 0.1 us")
+    val g = day0.first { it.size >= 6 }; val at = places[g[0].place]
+    check(FewSats.time(o, g.take(4).map { heard(it, 20 * ms) }, chip, 9e6, at, 20.0) == null, "orbits: with a clock 9 ms uncertain the cycle can't be told, so nothing is said")
+    check(FewSats.time(o, g.take(4).map { heard(it, ms) }, chip, 1e3, at, 200_000.0) == null, "orbits: nor a 1 ms cycle when the phone may be 200 km off")
+    val odd = FewSats.time(o, g.take(5).mapIndexed { i, r -> heard(r, FewSats.WEEK, late = if (i == 2) 700_000 else 0) }, chip, 1e14, at, 20.0)!!
+    check(odd.left == listOf(g[2].key) && odd.used.size == 4 && abs(odd.offsetNs - chip) < 200, "orbits: one of five that was moved is left out")
+    val pair = FewSats.time(o, g.take(2).mapIndexed { i, r -> heard(r, FewSats.WEEK, late = if (i == 1) 700_000 else 0) }, chip, 1e14, at, 20.0)!!
+    check(pair.used.size == 2 && pair.spreadNs > 690_000 && pair.boundNs > 345_000 && abs(pair.offsetNs - chip) <= pair.boundNs, "orbits: of two that disagree neither is believed, and the bound says so")
+    val under = o.signal(o.overhead(g[0].at, Orbits.Place(-at.lat, at.lon + 180, 0.0), 60.0)[0].key, g[0].at, at)!!
+    check(under.elevation < 0 && FewSats.time(o, listOf(FewSats.Heard(under.key, g[0].at - chip, under.clockNs, FewSats.WEEK, 30.0)), chip, 1e14, at, 20.0) == null, "orbits: a satellite under the ground isn't used")
+    check(FewSats.time(o, emptyList(), chip, 1e6, at, 20.0) == null, "orbits: no satellites, no time")
+    check(FewSats.cycle(1, 8 or 1) == FewSats.WEEK && FewSats.cycle(1, 7) == 6000 * ms && FewSats.cycle(1, 3) == 20 * ms && FewSats.cycle(1, 1) == ms && FewSats.cycle(1, 16 or 3) == ms &&
+        FewSats.cycle(6, 16384) == FewSats.WEEK && FewSats.cycle(6, 4096 or 1024) == 2000 * ms && FewSats.cycle(6, 2048) == 100 * ms && FewSats.cycle(6, 1024) == 4 * ms && FewSats.cycle(6, 1) == 0L && FewSats.cycle(3, 8) == FewSats.WEEK && FewSats.cycle(5, 1) == 0L, "orbits: what a signal's state gives")
+}
+
+
+fun testSkyDay() {
+    println("The Sky tile's figures")
+    val data = java.io.File("android/app/src/main/assets/tides.bin").readBytes(); val van = java.time.ZoneId.of("America/Vancouver")
+    fun utc(s: String) = java.time.Instant.parse(s).toEpochMilli()
+    val now = utc("2027-01-10T20:00:00Z"); val s = SkyDay.at(now, van, 49.274, -123.154, true, data); val t = s.tide
+    check(t != null && t.place.name == "Kitsilano" && t.turns.size == SkyDay.TURNS && t.turns.all { it.ms > now } && t.rising == t.turns[0].high && t.now in 0.45f..0.55f && t.curve.size == 49, "Kits at noon: the next four turns, and the day's curve")
+    check(s.moon == Moon.Phase.WAXING_CRESCENT && s.lit in 0.02..0.2 && s.nextPhase == Moon.Phase.FIRST_QUARTER && s.moonRiseMs != null && s.moonSetMs != null, "a thin moon, three days old")
+    check(s.until > now && s.until <= now + 3_600_000, "good for an hour at most")
+    val far = SkyDay.at(now, van, 49.28, -123.12, false, data)
+    check(far.tide == null && !far.tideMixed && far.sun is Sun.Day.Times, "without the phone's own position: sun and moon, no tide")
+    val spring = SkyDay.at(utc("2026-03-08T20:00:00Z"), java.time.ZoneId.of("America/Los_Angeles"), 34.009, -118.497, true, data)
+    check(spring.tide!!.curve.size == 47, "the day the clocks go forward has 23 hours")
+    val pole = SkyDay.at(utc("2027-01-07T11:00:00Z"), java.time.ZoneId.of("Europe/Oslo"), 69.6492, 18.9553, true, data)
+    check(pole.sun == Sun.Day.NeverUp && !pole.moonUp && pole.moonRiseMs == null && pole.moon == Moon.Phase.NEW, "Tromsø on 7 January: no sun, no moon")
+    val clock = { ms: Long -> java.time.Instant.ofEpochMilli(ms).toString().substring(11, 16) }
+    check(tideTime(Tides.Turn(utc("2027-01-10T16:03:20Z"), 4.8, true, 9), clock) == "16:05" && tideTime(Tides.Turn(utc("2027-01-10T21:42:00Z"), 3.4, false, 22), clock) == "about 21:40", "times to five minutes, and \"about\" when unsure")
+}
+
+// Start a station (BL-025, hand-off 72): the names and colours suggested, the order, the three-word check, and the sample-rate converter for picked files.
+/** A made-up set at 120 beats a minute, as a grid in 4 and its sound: [bars] are the lengths of its real bars, one after another from the first beat. */
+class BarSet(bars: List<Int>, seed: Int, quiet: IntRange = IntRange.EMPTY, moveAt: Int = -1, moveBy: Int = 0) {
+    val inBar = bars.flatMap { n -> List(n) { it to n } }
+    private val barOf = bars.flatMapIndexed { j, n -> List(n) { j } }
+    val windows = (inBar.size / 2 - 16) / 8 + 1
+    // Window w is used from beat 16w + 8. From window [moveAt] the grid's bars start [moveBy] beats later.
+    val grid = SetBeats(List(windows) { w ->
+        val i = 16 * w + 8; val by = if (moveAt in 0..w) moveBy else 0; val down = i - Math.floorMod(i - by, 4)
+        SetBeats.Win(24000.0, down * 24000.0, Math.floorDiv(down - by, 4).toLong(), 0.9f, w == moveAt)
+    })
+    val feat: FloatArray; val bass: FloatArray
+    init {
+        val rnd = Random(seed)
+        // Each beat of the bar has its own sound, each bar its own chord on top, and everything some noise. The low bands go away in [quiet].
+        val part = (3..7).associateWith { n -> List(n) { b -> FloatArray(BeatFeatures.BANDS) { k -> if (k < 4) (if (b == 0) 6f else 5f) else 2f + 3f * rnd.nextFloat() } } }
+        val chord = List(bars.size) { FloatArray(BeatFeatures.BANDS) { k -> if (k < 4) 0f else 1.5f * rnd.nextFloat() } }
+        val root = List(bars.size) { rnd.nextInt(12) }
+        feat = FloatArray(inBar.size * 16 * BeatFeatures.BANDS) { x ->
+            val i = x / (16 * BeatFeatures.BANDS); val k = x % BeatFeatures.BANDS; val (b, n) = inBar[i]
+            (if (k < 4 && i in quiet) 0f else part.getValue(n)[b][k] + chord[barOf[i]][k]) + 0.5f * rnd.nextFloat()
+        }
+        bass = FloatArray(inBar.size * 4 * BassChroma.PCS) { x ->
+            val g = x / BassChroma.PCS; val i = (((g + 1) * 500 - 1024) / 2000).coerceIn(0, inBar.lastIndex)
+            (if (x % BassChroma.PCS == root[barOf[i]]) 1f else 0f) + 0.1f * rnd.nextFloat()
+        }
+    }
+    fun find() = SetBars.find(grid, feat, bass).also { grid.bars = it }
+    /** Beats of [r] where the count isn't the real one. */
+    fun wrong(r: IntRange) = r.count { i -> grid.at(i * 24000.0 + 9000, true, true)?.let { it.beatInBar to it.beats } != inBar[i] }
+}
+
+fun testBars() {
+    println("Bars that aren't 4 beats long")
+    val four = BarSet(List(300) { 4 }, 1); val none = four.find()
+    check(none.spans.isEmpty() && none.unsure.isEmpty() && four.wrong(0 until 1190) == 0, "a set in 4 is left alone")
+    for (n in intArrayOf(3, 5, 6, 7)) {
+        // 4 min in 4, 3 to 4 min in n, then 4 again.
+        val m = BarSet(List(120) { 4 } + List(420 / n) { n } + List(120) { 4 }, 10 + n); val f = m.find()
+        val a = 480; val b = a + 420 / n * n
+        check(f.spans.size == 1 && f.spans[0].metre == n && f.spans[0].confidence >= 0.5f, "a stretch in $n is found, once")
+        check(m.wrong(a + 32 until b - 32) == 0 && m.wrong(16 until a - 32) == 0 && m.wrong(b + 32 until b + 440) == 0, "its beats are counted right, and so are those round it")
+        val num = (16 until b + 440).map { m.grid.at(it * 24000.0 + 9000, true, true)!!.bar }
+        check(num.zipWithNext().all { (x, y) -> y - x in 0..1 }, "the bar numbers run on through it")
+        check((0 until b).all { i -> val x = m.grid.at(i * 24000.0 + 9000, true, true)!!; val y = m.grid.at(i * 24000.0 + 9000, true, false)!!; x.beatFrac == y.beatFrac && x.bpm == y.bpm && y.beats == 4 }, "the beats themselves stay put, and Always count in 4 still does")
+        val back = SetBars.decode(f.encode(m.grid), m.grid)
+        check(back != null && back.encode(m.grid) == f.encode(m.grid) && SetBars.decode(f.encode(m.grid), four.grid) == null, "it's read back as it was saved, and not for another grid")
+        val mid = (a + b) / 2; val w = m.grid.windowOf(mid * 24000.0)
+        m.grid.fixes = listOf(SetBeats.Fix(w, w, 1, n))
+        check(m.grid.at(mid * 24000.0 + 9000, true, true)!!.beatInBar == Math.floorMod(m.inBar[mid].first - 1, n) && m.grid.at(mid * 24000.0 + 9000, true, false)!!.beatInBar == Math.floorMod(mid, 4), "a listener's bar 1 there moves only that count")
+    }
+    // One bar of 5 before the drop at beat 485: the grid's bars move a beat later from the next window (8 s from beat 488).
+    for ((len, by) in listOf(5 to 1, 6 to 2, 3 to 3)) {
+        val drop = 480 + len
+        val o = BarSet(List(120) { 4 } + listOf(len) + List(120) { 4 }, 30 + len, quiet = drop - 9 until drop, moveAt = 30, moveBy = by); val f = o.find()
+        check(f.spans.size == 1 && f.spans[0].odd >= 0 && f.spans[0].beats[f.spans[0].odd] == len && f.spans[0].metre == 0, "one bar of $len is found where the grid's bars move")
+        check(o.wrong(16 until drop + 440) == 0 && o.grid.at((drop - 2) * 24000.0 + 9000, true, true)!!.odd && !o.grid.at((drop + 1) * 24000.0 + 9000, true, true)!!.odd, "only that bar is odd, and every beat is counted right")
+        o.grid.fixes = listOf(SetBeats.Fix(25, 29, 1))
+        check(!o.grid.at((drop - 2) * 24000.0 + 9000, true, true)!!.odd, "not where a listener has said where bar 1 is")
+    }
+}
+
+fun testJoinPlan() {
+    println("Joining a station: Music, Time, Sound")
+    fun facts(asked: Boolean = true, since: Double = 3.0, online: Boolean = true, wifi: Boolean = true, found: Boolean = true, list: Boolean = true, ahead: Long = 2, music: Boolean = false, keep: Boolean = false,
+              clock: ClockMode? = ClockMode.NTP, ms: Double = 23.2, wait: Double = 3.0, sats: Boolean = false, approx: Boolean = false, volume: Int = 60) =
+        joinPlan(JoinFacts(asked, since, online, wifi, found, list, ahead, music, keep, clock, ms, wait, sats, approx, "Headphones", volume))
+    val good = facts(music = true)
+    check(good.ready && !good.fixing && good.time.figure == "±24 ms" && good.time.text == "From the internet" && good.sound.text == "Headphones, volume 60 %", "all three done: the music can start")
+    check(facts(asked = false, found = false, list = false, ahead = 0).let { it.music.state == JoinState.WAITING && !it.ready }, "nothing is fetched before Listen")
+    check(facts(found = false, list = false, ahead = 0).music.text == "Finding the station" && facts(list = false, ahead = 0).music.text == "Getting the set list" && facts().music.figure == "40 %", "then each step in turn")
+    val apart = facts(since = 21.0, found = false, list = false, ahead = 0)
+    check(apart.music.fixes == listOf(JoinFix.USE_MOBILE, JoinFix.KEEP_TRYING) && apart.fixing, "20 s on Wi-Fi with nobody reached")
+    check(facts(since = 21.0, found = false, list = false, ahead = 0, keep = true).music.state == JoinState.BUSY && facts(since = 21.0, found = false, list = false, ahead = 0, wifi = false).music.state == JoinState.BUSY, "not once they keep trying, nor on mobile data")
+    check(facts(since = 61.0, found = false, list = false, ahead = 0, keep = true).music.fixes == listOf(JoinFix.OTHER_STATIONS) && facts(since = 61.0, ahead = 3).music.state == JoinState.BUSY, "a minute with nothing: nobody has it, unless music is coming")
+    val off = facts(online = false, found = false, list = false, ahead = 0, clock = null)
+    check(off.music.fixes == listOf(JoinFix.OPEN_WIFI) && off.time.fixes == listOf(JoinFix.USE_SATELLITES) && !off.ready, "no internet: both name their fix")
+    check(facts(online = false, music = true, clock = ClockMode.PEER).let { it.ready && it.time.text == "From a phone nearby" }, "music and time from a phone nearby will do")
+    val loose = facts(music = true, ms = 140.0)
+    check(loose.ready && loose.time.state == JoinState.MISSING && loose.time.figure == "±140 ms" && facts(music = true, ms = 40.0).time.state == JoinState.DONE, "a loose clock is said, and doesn't stop the music")
+    check(facts(music = true, volume = 0).let { it.ready && it.sound.fixes == listOf(JoinFix.VOLUME_UP) }, "nor does the volume")
+    check(!facts(music = true, clock = null, sats = true).ready && facts(clock = null, approx = true).time.fixes == listOf(JoinFix.PRECISE), "no time at all does; an approximate location is explained")
+    val n = { x: Int -> "$x" }
+    check(inStepWords(213, 23.1, n) == ("with 213 phones, to within 24 ms" to "In 24 ms, sound travels about 8 metres."), "in step with everyone")
+    check(inStepWords(0, 0.4, n) == ("You're the first one here." to "In 1 ms, sound travels about 34 cm.") && inStepWords(null, 24.0, n).first == "to within 24 ms" && inStepWords(1, Double.NaN, n) == ("with 1 phone" to ""), "alone, unknown, and one other")
+}
+
+fun testCardPlan() {
+    println("Home's one card slot")
+    val notes = HashMap<HomeCard, CardNote>()
+    fun pick(heard: Double = 30.0, ever: Double = heard, first: Boolean = false, shown: Set<HomeCard> = emptySet(), passed: Set<HomeCard> = emptySet(), cur: HomeCard? = null, curS: Double = 0.0, err: Double? = 24.0, sats: Boolean = false,
+             given: Boolean = false, back: Boolean = false, notices: Boolean = false, day: Int = 0, newName: Boolean = false, renamed: Boolean = false, quiet: Boolean = false, now: Long = 1_000_000L) =
+        pickCard(CardFacts(now, heard, ever, first, shown, passed, cur, curS, err, sats, given, true, back, notices, true, day, newName, renamed, quiet) { notes[it] ?: CardNote() })
+    check(pick(heard = 19.0) == null && pick() == HomeCard.TOGETHER && pick(heard = 0.0, ever = 5000.0, day = 3) == null, "nothing before 20 s of sound, nor while nothing plays")
+    check(pick(heard = 90.0, cur = HomeCard.TOGETHER, curS = 70.0) == HomeCard.TOGETHER, "a card keeps its place while another waits")
+    check(pick(heard = 400.0, cur = HomeCard.TOGETHER, curS = 301.0) == HomeCard.SATELLITES && pick(heard = 400.0, cur = HomeCard.TOGETHER, curS = 301.0, sats = true) == HomeCard.TOGETHER, "for five minutes, or for good if nothing waits")
+    check(pick(heard = 400.0, cur = HomeCard.SATELLITES, passed = setOf(HomeCard.TOGETHER)) == HomeCard.SATELLITES && pick(heard = 400.0, sats = true, passed = setOf(HomeCard.TOGETHER)) == null, "one that was passed over stays away")
+    notes[HomeCard.TOGETHER] = CardNote().ended()
+    check(pick(heard = 59.0) == null && pick(heard = 61.0) == HomeCard.SATELLITES && pick(heard = 61.0, err = 4.9) == null && pick(heard = 61.0, err = null) == null, "satellites after a minute, only while the time is loose")
+    notes[HomeCard.SATELLITES] = CardNote().notNow(1_000_000L)
+    val week = CardNote.WAIT_MS
+    check(pick(heard = 61.0) == null && pick(heard = 61.0, now = 1_000_001L + week) == HomeCard.SATELLITES, "Not now is seven days")
+    check(pick(heard = 61.0, now = -5L) == HomeCard.SATELLITES, "a phone clock that went back doesn't make it longer")
+    notes[HomeCard.SATELLITES] = notes[HomeCard.SATELLITES]!!.notNow(1_000_001L + week)
+    check(pick(heard = 61.0, now = 9 * week) == null, "twice is never")
+    check(pick(heard = 61.0, ever = 600.0) == HomeCard.SHOW_CODE && pick(heard = 61.0, ever = 599.0) == null, "the code after ten minutes in all")
+    check(pick(back = true) == HomeCard.KEPT_PLAYING && pick(back = true, notices = true) == null && pick(day = 1) == HomeCard.COUNTRY, "notifications on the first return, the country on day 2")
+    val two = setOf(HomeCard.TOGETHER, HomeCard.SATELLITES)
+    check(pick(ever = 700.0, first = true, shown = two) == null && pick(ever = 700.0, shown = two) == HomeCard.SHOW_CODE, "two at most in the first session")
+    check(pick(first = true, shown = two, newName = true, cur = HomeCard.TOGETHER) == HomeCard.NEW_NAME && pick(heard = 0.0, renamed = true) == HomeCard.RENAMED, "a station's new name comes first and doesn't count")
+    check(pick(first = true, shown = two, given = true, sats = true, err = 1.2) == HomeCard.AGAIN && pick(given = true, sats = true, err = 8.0) == null, "satellites in: listen again, once the time is tight")
+    check(pick(heard = 0.0, quiet = true) == HomeCard.QUIET, "gone quiet shows with nothing playing")
+    val n = CardNote.parse(notes[HomeCard.SATELLITES]!!.toString())!!
+    check(n.no == 2 && !n.done && n.untilMs == notes[HomeCard.SATELLITES]!!.untilMs && CardNote.parse("x") == null && CardNote.parse("1:a:2") == null, "answers survive a restart")
+    val h = 3_600_000L
+    val q = QuietWatch(); q.tick(1000L, true, true)
+    for (i in 1..3500) q.tick(1000L + i * 1000L, false, true)
+    check(!q.quiet(1000L + 25 * h), "a day without a word, but not an hour online: not quiet")
+    for (i in 3501..3700) q.tick(1000L + i * 1000L, false, true)
+    check(q.quiet(1000L + 25 * h) && !q.quiet(1000L + 23 * h), "an hour online and a day")
+    q.tick(1000L + 25 * h, false, false); check(q.quiet(1000L + 25 * h) && q.onlineS < 3710, "a long gap doesn't count as online")
+    q.tick(1000L + 26 * h, true, true); check(!q.quiet(1000L + 26 * h), "and one word from it ends it")
+}
+
+fun testPlacePlan() {
+    println("Internet time by place")
+    val ms = 1_000_000L
+    val list = listOf(NtpHost("a1", "EU", "METAS", "Bern", 46.93, 7.45, ""), NtpHost("a2", "EU", "METAS", "Bern", 46.93, 7.45, ""), NtpHost("b", "EU", "OBSPM", "Paris", 48.84, 2.34, ""),
+        NtpHost("c", "NA", "NIST", "Boulder", 39.99, -105.26, ""), NtpHost("d", "ASIA", "NICT", "Tokyo", 35.71, 139.49, ""), NtpHost("e", "EU", "CZ.NIC", "Prague", 50.08, 14.43, ""), NtpHost("f", "EU", "CESNET", "Prague", 50.08, 14.43, ""))
+    val places = placesOf(list, listOf("mine.example", "a1"))
+    check(places.size == 7 && places[0].hosts == listOf("a1", "a2") && places.last().added && places.count { it.city == "Prague" } == 2, "a place is an operator in a city; the listener's own stand alone")
+    val asked = askedOutcomes(listOf("a1", "a2", "b", "c", "d", "e", "f"), mapOf("a1" to (NtpFate.KEPT to 13 * ms), "b" to (NtpFate.REJECTED_BY_IQR to 28 * ms), "e" to (NtpFate.REJECTED_BY_INTERSECTION to 18 * ms), "f" to (NtpFate.KEPT to 11 * ms)),
+        mapOf("a2" to 15 * ms), mapOf("c" to 300 * ms), emptyMap(), emptySet())
+    val rows = placeRows(places, asked)
+    check(rows.map { it.fate } == listOf(PlaceFate.USED, PlaceFate.USED, PlaceFate.OFF, PlaceFate.DISAGREED, PlaceFate.TOO_SLOW, PlaceFate.SILENT), "one fate each, in the page's order")
+    check(rows[0].place.operator == "CESNET" && rows[1].servers.map { it.host } == listOf("a1", "a2") && rows[1].rttNs == 13 * ms, "quickest first; the counted server speaks for the place")
+    check(placeRows(places, listOf(NtpAsked("a1", NtpOutcome.SILENT, -1, false), NtpAsked("a2", NtpOutcome.COUNTED, 9 * ms, true)))[0].let { it.fate == PlaceFate.USED && it.servers[0].host == "a2" }, "a spare that stood in counts")
+    val kept = carryOver(asked, listOf(NtpAsked("b", NtpOutcome.COUNTED, 20 * ms, true)), setOf("c", "b"))
+    check(kept.map { it.host } == listOf("b", "c") && kept[0].outcome == NtpOutcome.COUNTED, "resting servers keep what they had, others don't")
+    check(abs(bearingDeg(0.0, 0.0, 0.0, 10.0) - 90) < 1e-9 && abs(bearingDeg(10.0, 0.0, 0.0, 0.0) - 180) < 1e-9 && bearingDeg(45.46, 9.19, 39.99, -105.26).let { it > 300 && it < 330 }, "bearings: east, south, and Boulder is north-west of Milan")
+    check(abs(dialRadius(25.0) - 0.316) < 0.001 && dialRadius(900.0) == 1.0 && replayMs(0.0) == 0.0 && replayMs(1.7) == 250.0 && replayMs(9.0) == 250.0, "the rings and the replay's ring")
+    val here = roughlyHere(rows)!!
+    check(here.first in 46.0..51.0 && here.second in 5.0..15.0 && roughlyHere(emptyList()) == null, "roughly here: between the three quickest")
+    val crowd = (0 until 54).map { i -> PlaceRow(Place("p$i", "c", "o", "EU", 48.0 + (i % 7) * 0.2, 11.0 + (i / 7) * 0.2, listOf("h$i")), if (i == 53) PlaceFate.TOO_SLOW else PlaceFate.USED, (if (i == 53) 400 else 15 + i % 5) * ms, listOf(NtpAsked("h$i", NtpOutcome.COUNTED, 1, true))) }
+    val spots = dialSpots(crowd, 45.46 to 9.19, 133.0)
+    var worst = 1e9
+    for (i in spots.indices) for (j in 0 until i) worst = minOf(worst, hypot(spots[i].x - spots[j].x, spots[i].y - spots[j].y) - spots[i].r - spots[j].r)
+    check(worst > 1.5 && spots.all { hypot(it.x, it.y) <= 133.01 }, "54 places in one corner don't touch (closest gap ${"%.2f".format(worst)} dp) and stay on the dial")
+    check(spots.first { it.row.fate == PlaceFate.TOO_SLOW }.let { abs(hypot(it.x, it.y) - 133) < 0.01 } && spots[spotAt(spots, spots[7].x, spots[7].y, 141.0)] === spots[7], "too slow sits on the rim; a touch finds its dot")
+    check(pickSpread((0 until 40).map { Place("$it", "", "", "", 0.0, 0.0, listOf("$it")) to it * ms }).let { l -> l.size == 12 && l.first().key == "0" && l.last().key == "39" && l.distinct().size == 12 } && pickSpread(emptyList()).isEmpty(), "12 spread from the nearest to the farthest")
+    fun w(b: RoundBoard?, asking: Pair<Int, Int>? = null, net: Boolean = true, err: Double? = 5.9, clock: Double? = 30.2, age: Long = 125_000, next: Int? = 5) = boardWords(b, asking, 54, net, err, clock, age, next)
+    val b = RoundBoard(1, 0, "intersection", 36, 44, asked)
+    check(w(b) == ("36 places agree" to "to within ±5.9 ms, 2 min ago") && w(b, err = 23.1, age = 5_000).second == "to within ±24 ms, just now", "the headline")
+    check(w(b, 33 to 54) == ("33 answers" to "asking all 54 places") && w(b, 1 to 49) == ("1 answer" to "asking 49 places") && w(null) == ("Asking" to "asking all 54 places"), "counting up")
+    check(w(RoundBoard(1, 0, "single", 1, 3, asked)) == ("Only 3 answers" to "Too few to be sure. It asks again in 5 minutes."), "too few")
+    val none = RoundBoard(1, 0, "none", 0, 0, asked)
+    check(w(none).second == "This network may be blocking time servers." && w(none, net = false).second == "No internet. Your clock runs on by itself, ±31 ms by now.", "nothing at all")
+    check(!checkWords(HostProbe("h", false, 0, -1), null, 0.0).second && !checkWords(HostProbe("h", true, 2, ms), 0.0, 9.0).second && checkWords(HostProbe("h", true, 1, 24 * ms), 4.0, 30.0) == ("It answered in 24 ms and keeps good time." to true) &&
+        checkWords(HostProbe("h", true, 1, 24 * ms), -3204.0, 30.0) == ("It answered, but its time is 3.2 s off." to false) && checkWords(HostProbe("h", true, 1, 24 * ms), null, 30.0).first == "It answered in 24 ms.", "adding one")
+}
+
+/** The goosebumps log (hand-off 94, BL-168, BL-209): places in a set, rows, the cap, and stretches of watching. */
+/** The Enter the set dock (hand-off 80, BL-090): bars from the beat grid, layers, the window of 32 bars, the line to come in on, and the words. */
+fun testDock() {
+    fun check(what: String, ok: Boolean) = check(ok, what)
+    // 120 BPM from 0.5 s: a bar is 2 s. After 40 s the next record's bars start a beat later, at the grid's own mark.
+    val per = 24000.0
+    fun win(down: Double, bar0: Long, moved: Boolean = false) = SetBeats.Win(per, down, bar0, 1f, moved)
+    val steady = SetBeats(List(20) { win(24000.0, 0) })
+    val bars = dockBars(steady, 100.0)
+    check("dock: 2 s bars from 0.5 s, none missed", (1 until bars.size).all { Math.abs(bars.from[it] - bars.to[it - 1]) < 1e-6 && Math.abs(bars.to[it] - bars.from[it] - 2.0) < 1e-6 } && Math.abs(bars.from[1] - 0.5) < 1e-6)
+    check("dock: numbers go up by one", (1 until bars.size).all { bars.number[it] == bars.number[it - 1] + 1 })
+    check("dock: half-way through a bar", Math.abs(bars.place(bars.from[7] + 1.0) - 7.5) < 1e-6 && bars.place(-9.0) == 0.0)
+    check("dock: the next bar", bars.after(bars.from[7] + 0.1) == 8 && bars.after(1000.0) == null)
+    val moved = SetBeats(List(20) { if (it < 5) win(24000.0, 0) else win(48000.0, 0, it == 5) })
+    val m = dockBars(moved, 100.0)
+    check("dock: where the bars move, they stay in order and never overlap", (1 until m.size).all { m.from[it] > m.from[it - 1] && m.to[it - 1] <= m.from[it] + 1e-6 })
+    check("dock: a set with no beats has no bars", dockBars(SetBeats(List(5) { null }), 40.0).size == 0)
+
+    val t = floatArrayOf((bars.from[3] - 0.02).toFloat(), (bars.from[3] + 1).toFloat(), (bars.from[5] + 1).toFloat(), (bars.from[6] + 1).toFloat())
+    val on = dockLanes(bars, t, { intArrayOf(0, 2, 0, -1)[it] }) { floatArrayOf(-3f, -5f, -20f, 0f)[it] }
+    check("dock: a kick just before the line belongs to its bar", on[2].toInt() == 0 && on[3].toInt() == 0b101)
+    check("dock: far under its loud level isn't playing, and an instrument with no lane isn't shown", on[5].toInt() == 0 && on[6].toInt() == 0)
+    check("dock: lanes", dockLane("lead") == DockLane.MELODIC && dockLane("hats") == null)
+
+    check("dock: window starts at the set's start", dockWindow(3.0, 200, 4, true) == 0.0)
+    check("dock: 16 to 20 bars in", listOf(100.9, 101.5, 103.9).all { dockWindow(it, 200, 4, true) == 84.0 })
+    check("dock: it slides on over a beat, with no jump", Math.abs(dockWindow(100.0, 200, 4, true) - dockWindow(99.999, 200, 4, true)) < 0.01 && dockWindow(100.0, 200, 4, false) == 84.0)
+    check("dock: and stops at the set's end", dockWindow(199.0, 200, 4, true) == 168.0)
+
+    val l = nextBarLine(steady, 10.0, 0.3)!!
+    check("dock: the next line is 0.5 s on", Math.abs(l.inS - 0.5) < 1e-6 && Math.abs(l.barS - 2.0) < 1e-6)
+    check("dock: a line too close is passed over", Math.abs(nextBarLine(steady, 10.4, 0.3)!!.inS - 2.1) < 1e-6)
+    check("dock: no line without beats", nextBarLine(SetBeats(List(5) { null }), 10.0, 0.3) == null)
+
+    check("dock: states", listOf(dockState(true, true, true, 3.0, false), dockState(true, false, true, 210.0, false), dockState(false, false, true, 210.0, false), dockState(false, false, true, 48.6, false), dockState(false, false, true, 3.0, true), dockState(true, false, false, Double.NaN, true)) ==
+        listOf(DockState.ENTERING, DockState.PLAYING, DockState.WAITING, DockState.READY, DockState.DOWNLOADING, DockState.WAITING))
+    // The Moto g32's speaker, never measured, with its clock at 35 ms: ready, and it says what's in the way (26 Dec).
+    check("dock: an unmeasured speaker is not a clock to wait for", dockState(false, false, true, 35.1, false) == DockState.READY && dockBlock(35.1, 300.0, false, "speaker") == "speaker not measured")
+    check("dock: what's in the way", dockBlock(Double.NaN, 3.0, true, "speaker") == "no clock" && dockBlock(35.1, 3.0, true, "speaker") == "sync error above 5 ms" && dockBlock(0.2, 3.0, true, "speaker") == null && dockBlock(210.0, 300.0, false, "speaker") == "sync error above 5 ms" && dockBlock(0.2, 300.0, false, "headphones") == "headphones not measured")
+    check("dock: header", dockHead(DockState.PLAYING, 165, 4, 124.2) == "NOW · BARS 166–167 · 4/4 · 124 BPM" && dockHead(DockState.READY, 164, 4, 124.0) == "LIVE · BAR 165 · 4/4 · 124 BPM" && dockHead(DockState.ENTERING, 165, 4, 124.0) == "ENTERING · BAR 166 · 124 BPM" && dockHead(DockState.READY, null, 4, 0.0) == "LIVE")
+    check("dock: who sends it and how long", dockWait(3, false, 960_000, 1920) == "3 listeners · about 4 s" && dockWait(0, true, 960_000, 0) == "from the station" && dockWait(0, false, 960_000, 0) == "looking for someone who has it")
+    val loud = dockLoud(FloatArray(101) { it.toFloat() }); check("dock: loudness from the set's quiet to its loud", loud[0] == 0.05f && loud[100] == 1f && Math.abs(loud[51] - 0.4946f) < 0.01f)
+}
+
+/** Brocast in Android's own player (BL-020): the state, its words, and when the picture may change. */
+fun testPlayerFace() {
+    fun check(what: String, ok: Boolean) = check(ok, what)
+    fun st(clock: Boolean = true, bad: Boolean = false, music: Boolean = true, sat: Boolean = true, mode: ClockMode? = ClockMode.GPS, src: Source? = Source.GPS) = syncState(clock, bad, music, sat, mode, src)
+    check("player: no clock comes before everything", st(clock = false, bad = true, sat = false) == SyncState.NOT_IN_SYNC)
+    check("player: a failed clock check comes before Privacy mode", st(bad = true, sat = false) == SyncState.CLOCK_CHECK)
+    check("player: satellites off is Privacy mode, also on internet time", st(sat = false, mode = ClockMode.NTP, src = Source.NTP) == SyncState.PRIVACY)
+    check("player: holding, borrowed, internet, in sync", listOf(st(mode = ClockMode.HOLD), st(mode = ClockMode.PEER, src = Source.PEER), st(mode = ClockMode.NTP, src = Source.NTP), st()) == listOf(SyncState.HOLDING, SyncState.BORROWED, SyncState.INTERNET, SyncState.IN_SYNC))
+    check("player: in sync is amber past 5 ms, Privacy mode never is", lookOf(SyncState.IN_SYNC, 5.1) == SyncLook.WARN && lookOf(SyncState.IN_SYNC, 4.9) == SyncLook.STATION && lookOf(SyncState.PRIVACY, 80.0) == SyncLook.NEUTRAL)
+    check("player: album words", albumWords(SyncState.IN_SYNC, "±3.2 ms") == "In sync ±3.2 ms · GPS" && albumWords(SyncState.PRIVACY, "±6.2 ms") == "Privacy mode ±6.2 ms" && albumWords(SyncState.NOT_IN_SYNC, "±9.0 ms") == "Not in sync")
+    check("player: names", playerWords("Tide", "Golden Hour", "Mara") == ("Tide" to "Mara · Golden Hour") && playerWords(null, "Golden Hour", "Mara") == ("Golden Hour" to "Mara") && playerWords(null, "", null) == ("Brocast Radio" to ""))
+    val r = RedrawRule(); var n = 0
+    fun at(s: Int, ms: Double, state: String = "a") { if (r.due(state, ms, s * 1000L)) n++ }
+    for (s in 0..60) at(s, 3.0 + 0.01 * s); check("player: drawn once while the ± stays in its step", n == 1)
+    for (s in 61..69) at(s, 6.0); check("player: a new step waits", n == 1)
+    at(70, 4.0); for (s in 71..80) at(s, 6.0); check("player: and starts again when it goes back", n == 1)
+    at(81, 6.0); check("player: redrawn once it has held for 10 s", n == 2)
+    at(82, 6.0, "b"); at(83, 6.0, "b"); check("player: another state is drawn at once, and once", n == 3)
+}
+
+/** Run a test (hand-off 79): what each test waits for, its verdict, the checks before it, and what is saved. */
+fun testRunATest() {
+    fun check(what: String, ok: Boolean, got: Any? = null) = check(ok, if (ok || got == null) what else "$what (got $got)")
+    fun clock(upTo: Double, r: (Double) -> TestReading) = ClockTrustJudge().also { j -> var s = 0.0; while (j.verdict == null && s <= upTo) { j.update(r(s)); s += 0.25 } }
+    // Internet time at 2 s to ±14 ms, satellites at 48 s, closing in on 3 ms by 112 s.
+    val good = clock(400.0) { s -> TestReading(s, s >= 2, if (s < 48) 14.0 else if (s < 112) 6.1 else 3.2, if (s < 48) Source.NTP else Source.GPS, s >= 2, 14.0, s >= 48, 9, 4, if (s >= 48) 0.4 else Double.NaN) }
+    check("clock trust: passes, 30 s after the error went under 5 ms", good.verdict == TestVerdict.PASS && good.line == "Trusted clock from GPS at 1:52", good.line)
+    check("clock trust: figures", good.figures.map { it.value } == listOf("1:52", "GPS", "±3.2 ms", "+0.4 ms"), good.figures.map { it.value })
+    check("clock trust: every step done", good.steps.all { it.state == TestStep.State.DONE } && good.steps.map { it.value } == listOf("0:02", "0:48", "1:52", "30 s"), good.steps.map { it.value })
+    val broken = clock(400.0) { s -> TestReading(s, true, if (s in 20.0..30.0) 7.0 else 2.0, Source.GPS, gps = true, seen = 9, used = 5) }
+    check("clock trust: a break starts the 30 s again", broken.line == "Trusted clock from GPS at 0:30", broken.line)
+    val late = clock(400.0) { s -> TestReading(s, true, if (s < 290) 9.0 else 2.0, Source.GPS, gps = true) }
+    check("clock trust: trusted just before the end still passes", late.verdict == TestVerdict.PASS && late.line.endsWith("still settling at the end"), late.line)
+    val inside = clock(400.0) { s -> TestReading(s, s > 1, 14.0, Source.NTP, s > 1, 14.0) }
+    check("clock trust: fails with the best it had", inside.verdict == TestVerdict.FAIL && inside.line == "No trusted clock in 5 min. The best was ±14 ms, from internet time; no time from satellites", inside.line)
+    val nothing = clock(400.0) { TestReading(it) }
+    check("clock trust: nothing at all fails, and was said early", nothing.verdict == TestVerdict.FAIL && nothing.early != null && nothing.line.startsWith("Nothing set the clock"), nothing.line)
+    check("clock trust: no early word when satellites are in view", clock(60.0) { TestReading(it, seen = 3) }.early == null)
+
+    fun listen(r: (Double) -> TestReading) = FirstListenJudge().also { j -> var s = 0.0; while (j.verdict == null && s < 200) { j.update(r(s)); s += 0.25 } }
+    val fine = listen { s -> TestReading(s, true, 1.0, Source.GPS, music = s > 3, aheadS = 60, heardS = if (s > 6) 6.2 else Double.NaN, breaks = if (s < 6) (s * 1000).toLong() else 6000, bytes = 1_400_000) }
+    check("first listen: silence before the first sound isn't a gap", fine.verdict == TestVerdict.PASS && fine.line == "First sound after 6.2 s, no gaps", fine.line)
+    check("first listen: figures", fine.figures.map { it.value } == listOf("6.2 s", "0", "1.4 MB", "60 s"), fine.figures.map { it.value })
+    val gappy = listen { s -> TestReading(s, true, 1.0, Source.GPS, music = true, heardS = if (s > 2) 2.0 else Double.NaN, breaks = if (s < 30) 0 else if (s < 40) 480 else 960) }
+    check("first listen: two breaks are two gaps", gappy.verdict == TestVerdict.FAIL && gappy.line == "First sound after 2.0 s, 2 gaps in a minute", gappy.line)
+    val slow = listen { s -> TestReading(s, true, 1.0, Source.GPS, music = true, heardS = if (s > 22) 22.0 else Double.NaN) }
+    check("first listen: over 15 s fails", slow.verdict == TestVerdict.FAIL && "over the 15 s target" in slow.line, slow.line)
+    val mute = listen { s -> TestReading(s, true, 1.0, Source.GPS) }
+    check("first listen: gives up after a minute and says why", mute.verdict == TestVerdict.FAIL && mute.line == "No sound in a minute: there's no music ready on this phone" && mute.early != null, mute.line)
+
+    fun facts(on: Boolean = true, fine: Boolean = true, sat: Boolean = true, vol: Int = 40, net: String? = "Wi-Fi", playing: Boolean = false, sets: Int = 3, free: Long = 5000) =
+        PhoneFacts(on, fine, true, sat, false, false, true, vol, 14.0, free, net, playing, sets, "the phone's speaker")
+    fun red(k: TestKind, f: PhoneFacts) = checksFor(k, f).filter { it.light == Light.STOP }.map { it.label }
+    check("before: all well has nothing red", red(TestKind.CLOCK_TRUST, facts()).isEmpty() && red(TestKind.FIRST_LISTEN, facts()).isEmpty())
+    check("before: every red row but storage and network has a fix", listOf(facts(on = false), facts(fine = false), facts(sat = false), facts(vol = 0), facts(playing = true)).flatMap { f -> TestKind.entries.take(2).flatMap { checksFor(it, f) } }.none { it.light == Light.STOP && it.fix == null })
+    check("before: clock trust minds satellites, not the volume", red(TestKind.CLOCK_TRUST, facts(sat = false, vol = 0)) == listOf("Satellites"))
+    check("before: first listen minds the volume, not satellites", red(TestKind.FIRST_LISTEN, facts(sat = false, on = false, vol = 0)) == listOf("Media volume"))
+    check("before: no network is fine with music on the phone", red(TestKind.FIRST_LISTEN, facts(net = null)).isEmpty() && red(TestKind.FIRST_LISTEN, facts(net = null, sets = 0)) == listOf("Network"))
+    check("before: playing music can't be started past", checksFor(TestKind.CLOCK_TRUST, facts(playing = true)).any { it.hard && it.light == Light.STOP })
+    check("before: started anyway says why", startedAnyway(checksFor(TestKind.CLOCK_TRUST, facts(on = false, sat = false))) == "location was off, satellites were off at start (Started anyway)" && startedAnyway(checksFor(TestKind.CLOCK_TRUST, facts())) == null)
+
+    check("conditions read as one line", conditions(mapOf("where" to "By a window", "sky" to "Partly", "network" to "Wi-Fi", "phone" to "On a table"), listOf("late start")) == "By a window · partly blocked sky · Wi-Fi · on a table · late start")
+    val r = TestRecord("20261205-234600-clock_trust", "clock_trust", 1L, 142.0, TestVerdict.PASS, "Say \"hi\"\n\\", figures = listOf("1:52" to "to a trusted clock"), note = "tab\there")
+    check("saved: quotes, new lines and tabs are escaped", "\"line\":\"Say \\\"hi\\\"\\n\\\\\"" in r.json() && "tab\\u0009here" in r.json(), r.json())
+    check("saved: what isn't known is null", "\"rating\":null" in r.json() && TestRecord.json(Double.NaN) == "null")
+    check("saved: the summary has the verdict and the folder", r.summary("Sat 5 Dec 23:46").let { it.startsWith("CLOCK TRUST · Sat 5 Dec 23:46") && "PASS" in it && "sessions/20261205-234600-clock_trust/" in it })
+    check("saved: the oldest go first, never the newest", testsToDrop(listOf("a" to 8L, "b" to 8L, "c" to 8L), 16) == listOf("a") && testsToDrop(listOf("a" to 8L, "b" to 80L), 16) == listOf("a") && testsToDrop(listOf("a" to 8L), 16).isEmpty())
+}
+
+fun testGooseLog() {
+    // The label first here: the conditions are long.
+    fun check(what: String, ok: Boolean, got: String = "") = check(ok, if (ok || got.isEmpty()) what else "$what (got $got)")
+    // A set of 64 beats at 120 bpm: an intro of 4 bars, then a drop; the second track starts at beat 32. The first bar has 3 beats.
+    val n = 64
+    val bars = IntArray(n) { if (it < 3) 0 else (it + 1) / 4 }
+    val inBar = IntArray(n) { if (it < 3) it else (it + 1) % 4 }
+    val head = """{"beats":$n,"bpm":120.0,"events":[{"bar":4,"beat":15,"kind":"drop"}],"fields":[{"bytes":${n * 8},"comps":1,"name":"t","offset":0,"type":"f64"},""" +
+        """{"bytes":${n * 4},"comps":1,"name":"bar","offset":${n * 8},"type":"i32"},{"bytes":$n,"comps":1,"name":"beatInBar","offset":${n * 12},"type":"u8"}],""" +
+        """"sections":[{"bar":0,"bars":4,"beat":0,"kind":"intro"},{"bar":4,"bars":12,"beat":15,"kind":"drop"}],"tracks":[0, 32]}"""
+    val h = head.toByteArray()
+    val b = java.nio.ByteBuffer.allocate(12 + h.size + n * 13).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    b.put("BVIZ".toByteArray()).putInt(1).putInt(h.size).put(h)
+    for (i in 0 until n) b.putDouble(10.0 + i * 0.5)
+    for (v in bars) b.putInt(v)
+    for (v in inBar) b.put(v.toByte())
+    val m = VizMap.parse(b.array())
+    check("goose: a .viz file is read", m != null)
+    check("goose: anything else isn't", VizMap.parse(ByteArray(40)) == null && VizMap.parse(b.array().copyOf(60)) == null)
+    if (m != null) {
+        val drop = m.at(17_500)                                            // beat 15, the drop's first
+        check("goose: the drop's first bar", drop.barBeat == "4.1" && drop.section == "drop" && drop.barsIn == 0 && drop.track == 1, "${drop.barBeat} ${drop.section} ${drop.barsIn}")
+        val later = m.at(10_000 + 32 * 500 + 200)
+        check("goose: bars in, and the next track", later.barBeat == "8.2" && later.barsIn == 4 && later.track == 2, "${later.barBeat} ${later.barsIn} ${later.track}")
+        check("goose: before the first beat is the first beat", m.at(0).barBeat == "0.1" && m.at(0).section == "intro")
+        check("goose: 8 bars back is 32 beats", m.shift(10_000 + 40 * 500 + 120, -32) == 10_000L + 8 * 500 + 120, "${m.shift(10_000 + 40 * 500 + 120, -32)}")
+        check("goose: kept inside the set", m.shift(12_000, -32) == 10_000L && m.shift(40_000, 32) == 10_000L + 63 * 500)
+        check("goose: words", momentWords(drop) == "First bar of the drop" && momentWords(later) == "Four bars into the drop" && momentWords(null) == "" &&
+            momentWords(SetPlace("9.1", "groove", 1, 1)) == "One bar into the groove" && momentWords(SetPlace("40.1", "groove", 31, 1)) == "31 bars into the groove")
+    }
+    check("goose: time in the set", setClock(317_900) == "5:17" && setClock(3_917_000) == "1:05:17" && setClock(0) == "0:00")
+
+    val row = GooseRow("tap", 1_767_000_000_123, 1_767_000_000_100_000_000, "7f74", 317_000, -1, SetPlace("324.2", "breakdown", 4, 3), "Drift", true, """{"fx":{"pulse":true}}""", """[[-6.2,"scene","Club"]]""",
+        "3.4", "high", "412x915", "speaker", "0.4", "1.0")
+    val back = GooseRow.parse(row.csv())
+    check("goose: a row comes back whole", back != null && back.csv() == row.csv() && back.cfg == row.cfg && back.cfg10s == row.cfg10s && back.place?.barsIn == 4 && back.auto && back.toMs == -1L, row.csv())
+    check("goose: as many cells as the header", row.csv().let { GooseRow.parse(it) } != null && GooseRow.HEADER.split(',').size == 20)
+    check("goose: a row is one line", '\n' !in GooseRow("seen", 1, 2, "7f74", 3, 4, cfg = "a\nb").csv())
+    check("goose: the header, half a row and an unsafe set aren't rows", GooseRow.parse(GooseRow.HEADER) == null && GooseRow.parse(row.csv().take(60)) == null && GooseRow.parse(row.csv().replace("7f74", "../x")) == null)
+
+    val lines = listOf(GooseRow.HEADER) + (1..100).map { "row $it ".padEnd(99, '.') }
+    check("goose: under the cap nothing goes", gooseTrim(lines, 20_000) === lines)
+    val cut = gooseTrim(lines, 5_000)
+    check("goose: over it, the oldest go and the header stays", cut[0] == GooseRow.HEADER && cut.last() == lines.last() && cut.size < 50 && cut.sumOf { it.length + 1 } <= 4_500, "${cut.size}")
+
+    val s = 1_000_000_000L
+    val run = SeenRun()
+    check("goose: a stretch opens with the button", run.step(true, "a", 5_000, 0) == null && run.open && run.opened == 1)
+    run.step(true, "a", 6_000, s)
+    val off = run.step(false, "a", 6_400, s + 400_000_000)
+    check("goose: and ends when it goes", off?.setId == "a" && off.fromMs == 5_000L && off.toMs == 6_400L && !run.open)
+    run.step(true, "a", 60_000, 60 * s); run.step(true, "a", 62_000, 62 * s)
+    val next = run.step(true, "b", 0, 63 * s)
+    check("goose: a new set ends one and opens the next", next?.setId == "a" && next.toMs == 62_000L && run.open && run.opened == 3)
+    run.step(true, "b", 2_000, 65 * s)
+    check("goose: a jump in the music does too", run.step(true, "b", 300_000, 66 * s)?.toMs == 2_000L && run.opened == 4)
+    check("goose: less than a second isn't kept", run.step(false, "b", 300_500, 66 * s + 500_000_000) == null)
+    run.step(true, "b", 400_000, 100 * s); run.step(true, "b", 402_000, 102 * s)
+    check("goose: between sets it ends where it was", run.step(true, null, 0, 103 * s)?.toMs == 402_000L && !run.open)
+}
+
+fun testMeshFace() {
+    println("The compact Mesh card")
+    val kinds = Regex("KINDS = \\[(.*?)]").find(java.io.File("pears/engine/cost.js").readText())!!.groupValues[1].split(",").map { it.trim().trim('\'') }
+    check(kinds.sorted() == CameFrom.entries.flatMap { it.kinds.toList() }.sorted(), "each of the engine's kinds is in one of the four words")
+    fun words(web: Long, vararg k: Pair<String, Long>) = cameWords(cameFrom(mapOf(*k), web))
+    check(words(0) == null && words(0, "local" to 5L, "hairpin" to 1L, "station" to 5L) == "Most of your music came from this Wi-Fi.", "most is more than half")
+    check(words(0, "station" to 4L, "billed" to 2L) == "All of your music came from the station." && words(9, "station" to 5L) == "Most of your music came from Blossom servers.", "all of it, and the web counted in")
+    check(words(0, "local" to 4L, "relayed" to 5L, "station" to 3L) == "Your music came from several places, the most from other listeners." && cameFrom(emptyMap(), 0).size == 4, "no half, and four rows until the web sent something")
+    fun p(k: String, path: String?, i: Int = 0, o: Int = 0, st: Boolean = false, rtt: Int? = 50) = MapPeer(k, st, path, i, o, null, rtt, null)
+    val five = listOf(p("a", "lan", 9600, rtt = 5), p("b", "direct", 0, 2400), p("c", "punched", 4800, 0), p("d", "relayed", rtt = 200), p("e", "direct", 0, 2400))
+    // The board's first card.
+    check(rateWords(five.sumOf { it.inKbps }, five.sumOf { it.outKbps }) == "↓ 1.8  ↑ 0.6 MB/s" && peerWords(five) == ("5 peers" to "3 direct · 1 punched · 1 relay"), "rate, peers and paths as drawn")
+    check(rateWords(130, 0) == "↓ 16  ↑ 0 kB/s" && rateWords(3, 0) == "↓ 1  ↑ 0 kB/s" && rateWords(0, 0) == "↓ 0  ↑ 0" && rateWords(800, 40) == "↓ 0.1  ↑ 0.0 MB/s", "slow ones in kB/s, and a trickle isn't nothing")
+    val place = { c: String -> if (c == "DE") "Germany" else null }
+    val finch = Server(Server.Kind.LISTENER, "a", "Opal Jackfruit Finch", "DE", "direct")
+    check(serverWords(finch, place) == ("Opal Jackfruit Finch" to "this block, from Germany"), "who sent this block, and from where")
+    check(serverWords(Server(Server.Kind.LISTENER, "a", "Opal Jackfruit Finch", "DE", "relayed"), place).second == "this block, via relay" && serverWords(Server(Server.Kind.STATION, "s", path = "direct"), place) == ("The station" to "this block, direct") &&
+        serverWords(Server(Server.Kind.LISTENER, "x", null, "ZZ", null), place) == ("A listener" to "this block, from a listener"), "through a relay, from the station, and from who knows whom")
+    check(peerWords(listOf(p("s", "direct", st = true), p("b", "lan"), p("c", "punched"))) == ("3 peers" to "including the station") && peerWords(listOf(p("s", "direct", st = true))) == ("1 peer" to "the station") &&
+        peerWords(listOf(p("a", "relayed"), p("b", "relayed"))).second == "both through a relay" && peerWords(listOf(p("a", null))).second == "connecting", "with the station, all relayed, and not yet known")
+    // News, by what matters most.
+    val now = 1_000_000_000L; val clock = { ms: Long -> "t" + (ms - now) / 1000 }
+    fun news(l: List<MapPeer> = five, air: StationAir? = null, off: Long? = null, end: Long? = null, re: String? = null) = meshNews(l, air, off, end, re, now, clock)
+    check(news(off = now - 60_000, end = now + 90_000, re = "3 ms")!!.let { it.text == "Station offline since t-60 · its order runs to t90" && it.amber }, "the station gone comes first")
+    check(news(off = now - 60_000, air = StationAir(OnAir.HEARD, 50)) == null && news(air = StationAir(OnAir.QUIET, 300)) == null, "a station that listeners still hear is not gone")
+    check(news(air = StationAir(OnAir.AWAY, 600), end = now - 5)!!.text == "Station offline since t-600 · its last order repeats" && news(air = StationAir(OnAir.OFF, 60, backAtMs = now + 5000))!!.text == "Station off for now · back about t5", "since its last heartbeat; or for as long as it said")
+    check(news(listOf(p("a", "relayed")), re = "3 ms")!!.kind == MeshNews.Kind.RELAY && news(re = "3 ms")!!.let { it.kind == MeshNews.Kind.REALIGN && !it.amber } && news(emptyList())!!.kind == MeshNews.Kind.ALONE && news() == null, "then relay only, then realigning, then alone, then nothing")
+    // The map.
+    for (n in 1..MAP_PEERS) {
+        val at = mapPlaces(n)
+        val near = at.zipWithNext { a, b -> hypot((a.first - b.first).toDouble(), (a.second - b.second).toDouble()) }.minOrNull() ?: 99.0
+        val even = at.indices.all { i -> abs(at[i].second + at[n - 1 - i].second) < 1.1 && abs(at[i].first - at[n - 1 - i].first) < 1.1 }
+        check(at.size == n && near > 23 && even && at.all { 34 + it.first + 11.5 <= 150 && abs(it.second) + 11 <= 56.5 }, "$n on the arc: none touch (nearest ${"%.0f".format(near)} dp), and all fit")
+    }
+    val o = MapOrder(); val many = (0 until 9).map { p("k$it", "direct", rtt = 90 - it * 10) }
+    check(o.shown(many, null).map { it.key } == listOf("k8", "k7", "k6", "k5", "k4", "k3"), "the six nearest")
+    check(o.shown(many.map { p(it.key, "direct", rtt = 100 - it.rttMs!!) }, null).first().key == "k8", "they keep their places when round trips change")
+    check(o.shown(many, "k0").map { it.key } == listOf("k8", "k7", "k6", "k5", "k4", "k0") && o.shown(many, "gone").size == 6, "whoever sends this block is always there")
+    check(o.shown(many.take(2) + p("n", "lan", rtt = 1), null).map { it.key } == listOf("n", "k1", "k0"), "somebody new or gone sorts them again")
+    check(blocksOn(0) == 0 && blocksOn(20) == 1 && blocksOn(9000) == 2, "at most two blocks on a line")
+    check(meshFoot(38_400_000, 30) == ("Passed on 38 MB today" to "30 reactions") && meshFoot(500, 0) == (null to null), "the foot, when there's something to say")
+    check(aloneWords(true, 1, true).map { it.second } == listOf("listening from this phone's library", "on the station's topic for 1 min", "nothing to pass on") && aloneWords(false, 0, false)[1].first == "Looking", "alone")
+    check(meshTalk("FROM LISTENERS", five, serverWords(finch, place), news(off = now, end = null)) ==
+        "Mesh. From listeners. 5 peers, 3 direct, 1 punched, 1 relay. Receiving 1.8 megabytes a second. Opal Jackfruit Finch, this block, from Germany. Station offline since t0.", "said aloud")
+}
+
+fun testSourcePlan() {
+    println("Home's time sources")
+    fun f(mode: ClockMode?, chosen: Source?, gps: Double? = null, ntp: Double? = null, peer: Double? = null, rival: Source? = null, rivalS: Double = 0.0, lost: Source? = null, on: Boolean = true, veto: Boolean = false, gpsLive: Boolean = gps != null,
+          used: Int = 0, seen: Int = 0, lastFix: Double? = null, net: Boolean = true, ntpLive: Boolean = ntp != null, mesh: Boolean = true, near: List<String> = emptyList(), age: Double = 0.0, apart: Double? = null) =
+        sourceTiles(SourceFacts(mode, chosen, gps, ntp, peer, rival, rivalS, lost, on, veto, gpsLive, used, seen, lastFix, net, ntpLive, 54, 36, 31.0, apart, mesh, "Amber Fig Heron", near, age))
+    fun words(t: List<SourceTile>) = t.map { it.word }
+    val I = SourceWord.IN_CHARGE; val R = SourceWord.READY; val S = SourceWord.SEARCHING; val O = SourceWord.OFF; val T = SourceWord.TAKING_OVER
+    var t = f(ClockMode.GPS, Source.GPS, gps = 0.9e6, ntp = 24e6, used = 4, seen = 9, near = listOf("Amber Fig Heron"), apart = 0.4e6)
+    check(words(t) == listOf(I, R, R, R) && t[0].detail == "4 of 9 in use · 3D fix" && t[1].detail.startsWith("agrees") && t[2].detail == "Amber Fig Heron · spare" && t[2].errNs == null, "1: satellites in charge")
+    t = f(ClockMode.NTP, Source.NTP, gps = 0.9e6, ntp = 24e6, rival = Source.GPS, rivalS = 4.2, used = 4, seen = 9)
+    check(words(t) == listOf(T, I, S, R) && t[0].second == "taking over in 6 s" && t[1].detail == "36 places · quickest 31 ms", "2: satellites taking over")
+    check(f(ClockMode.NTP, Source.NTP, gps = 1.0, ntp = 2.0, rival = Source.GPS, rivalS = 0.0)[0].second == "taking over in 10 s" && f(ClockMode.NTP, Source.NTP, gps = 1.0, ntp = 2.0, rival = Source.GPS, rivalS = 10.4)[0].second == "taking over in 1 s", "the countdown stays between 10 and 1")
+    t = f(ClockMode.NTP, Source.NTP, gps = 21e6, ntp = 24e6, lost = Source.GPS, used = 3, seen = 7)
+    check(words(t)[0] == R && t[0].detail == "3 of 7 in use · 2D fix" && t[0].second == "lead lost · starts again", "3: lead lost")
+    t = f(ClockMode.HOLD, Source.GPS, gps = 2.1e6, gpsLive = false, net = false, lastFix = 725.0, age = 725.0)
+    check(words(t) == listOf(S, O, S, I) && t[0].detail == "0 in use · last fix 12 min ago" && t[3].detail == "from satellites · 12 min" && t[3].errNs == 2.1e6, "4: holding, offline")
+    t = f(ClockMode.PEER, Source.PEER, peer = 3.1e6, net = false, used = 0, seen = 3)
+    check(words(t) == listOf(S, O, I, R) && t[0].detail == "3 seen · none strong enough" && t[0].second == "a window helps" && t[2].detail == "from Amber Fig Heron", "5: nearby in charge")
+    t = f(null, null)
+    check(words(t) == listOf(S, S, S, O) && t[1].detail == "asking 54 places" && t[3].detail == "nothing to hold yet", "6: no time yet")
+    check(f(ClockMode.NTP, Source.NTP, ntp = 5e6, on = false)[0].word == O && f(ClockMode.NTP, Source.NTP, gps = 1e6, ntp = 5e6, veto = true)[0].let { it.word == O && it.second!!.startsWith("disagrees") }, "off, and left out by the clock check")
+    check(f(ClockMode.HOLD, Source.NTP, ntp = 5e6, ntpLive = false)[1].let { it.word == S && it.detail == "no answer lately" } && f(ClockMode.GPS, Source.GPS, gps = 9e6, ntp = 5e6, rival = Source.NTP, rivalS = 5.0)[1].detail == "in 5 s · 20 % better", "internet silent, and internet taking over")
+    check(f(ClockMode.PEER, Source.PEER, peer = 3e6, near = listOf("a", "b"))[2].word == I && f(null, null, near = listOf("a", "b"))[2].detail == "asking 2 phones" && f(null, null, mesh = false)[2].word == O, "nearby is never spare without a fit of our own")
+    check(sourceTalk(f(ClockMode.GPS, Source.GPS, gps = 0.9e6, used = 4, seen = 9)[0]) == "Satellites, in charge, plus or minus 900 microseconds, 4 of 9 in use, 3D fix. Opens Satellites.", "said aloud")
+    // The getter only reports what reselect() is already doing.
+    FlowTime.reset(Policy.AUTO)
+    FlowTime.ntp = ClockFit(0L, 0L, 0.0, 20e6, 0.0); FlowTime.reselect(1L)
+    check(FlowTime.chosen == Source.NTP && FlowTime.challenger == null, "no challenger alone")
+    FlowTime.gps = ClockFit(0L, 0L, 0.0, 1e6, 0.0); FlowTime.reselect(1_000_000_000L)
+    check(FlowTime.challenger == Source.GPS && FlowTime.challengerSince == 1_000_000_000L && FlowTime.chosen == Source.NTP, "a better source is the challenger from its first tick")
+    FlowTime.gps = ClockFit(0L, 0L, 0.0, 17e6, 0.0); FlowTime.reselect(5_000_000_000L)
+    check(FlowTime.challenger == null, "one tick without the 20 % resets it")
+    FlowTime.gps = ClockFit(0L, 0L, 0.0, 1e6, 0.0); FlowTime.reselect(6_000_000_000L); FlowTime.reselect(16_000_000_000L)
+    check(FlowTime.chosen == Source.GPS && FlowTime.challenger == null, "and after 10 s it's in charge")
+    FlowTime.reset(Policy.AUTO)
+}
+
+fun testAdjudication() {
+    println("Flowtime adjudication")
+    val now = 100_000_000_000_000L; val MIN = 60_000_000_000L
+    fun fit(errMs: Double, ppm: Double = 5.0, off: Long = 0L) = ClockFit(now, off, 0.0, errMs * 1e6, ppm * 1e-6)
+    fun w(f: ClockFit?, live: Boolean = f != null, age: Long = 0L) = Witness(f, live, now - age)
+    fun b(chosen: Source?, mode: ClockMode?, gps: Witness = w(null), ntp: Witness = w(null), peer: Witness = w(null), veto: Boolean = false, rival: Source? = null, rivalS: Double = 0.0, policy: Policy = Policy.AUTO,
+          on: Boolean = true, net: Boolean = true, near: List<String> = emptyList()) =
+        Bench(now, policy, chosen, mode, gps, ntp, peer, veto, rival, if (rival == null) 0L else now - (rivalS * 1e9).toLong(), on, net, true, if (chosen == Source.PEER) "Amber Fig Heron" else null, near, 36)
+    val sat = w(fit(0.9)); val net = w(fit(6.0), age = 3 * MIN)
+    val day = b(Source.GPS, ClockMode.GPS, sat, net, near = listOf("Amber Fig Heron"))
+    var c = court(day)
+    check(c.title == "Satellites" && c.under == "set the time, to within ±0.9 ms" && c.rows.map { it.state } == listOf("heard now", "3 min ago", "spare · Amber Fig Heron") && c.ahead && !c.whatIf, "satellites lead")
+    check(c.rows[0].lead && c.rows[0].ticks && !c.rows[0].amber && c.rows.all { it.answering } && c.rows[2].errNs == null && c.scaleNs in 6.59e6..6.61e6, "the longest line is just under the tile's width")
+    c = court(b(Source.NTP, ClockMode.NTP, w(fit(1.2)), net, rival = Source.GPS, rivalS = 6.2))
+    check(c.title == "Internet" && c.under == "Satellites take over in 4 s" && c.why.startsWith("Satellites just answered") && c.rows[0].state == "a fifth shorter" && abs(c.rows[0].fill - 0.62f) < 1e-3 && c.rows[1].amber && !c.ahead, "satellites taking over")
+    check(court(b(Source.GPS, ClockMode.GPS, w(fit(8.0)), net, rival = Source.NTP, rivalS = 0.0)).let { it.under == "Internet takes over in 10 s" && it.why.startsWith("The internet’s line is a fifth") }, "internet taking over")
+    c = court(b(Source.NTP, ClockMode.NTP, w(fit(3.0, off = 61_000_000L)), w(fit(6.0)), veto = true))
+    check(c.title == "Internet" && c.under == "Satellites disagree, so they sit out" && "36 places" in c.why && c.rows[0].state == "61 ms away" && c.rows[0].offNs == 61e6 && c.rows[0].amber && !c.rows[1].ticks && !c.ahead, "they disagree")
+    check((c.rows[0].offNs + c.rows[0].errNs!!) / c.scaleNs < 0.93, "and the odd one's line still fits")
+    c = court(b(Source.PEER, ClockMode.PEER, peer = w(fit(31.0)), net = false))
+    check(c.title == "Amber Fig Heron" && c.under == "lends its time, to within ±31 ms" && c.rows.map { it.state } == listOf("searching", "no network", "heard now") && c.rows[2].lead && !c.ahead, "a borrowed time")
+    c = court(b(Source.GPS, ClockMode.HOLD, w(fit(4.5), false, 12 * MIN), net = false))
+    check(c.title == "Satellites" && c.under == "from memory, to within ±4.5 ms" && c.rows[0].state == "12 min ago" && !c.rows[0].answering && c.rows[0].lead && c.why.startsWith("Nothing is answering") && c.ahead, "from memory")
+    check(court(b(Source.GPS, ClockMode.HOLD, w(fit(4.5), false, 12 * MIN), net)).why.startsWith("Satellites are quiet"), "from memory, while the internet still answers")
+    c = court(b(null, null))
+    check(c.title == "Nobody yet" && c.under == "The music waits for the time." && c.rows.none { it.lead || it.errNs != null } && !c.ahead, "no source")
+    check(court(b(Source.GPS, ClockMode.GPS, sat, net, policy = Policy.GPS_ONLY)).let { it.under == "the only one asked, by your choice" && it.rows[1].errNs == null && it.rows[1].state == "not asked" }, "one source only")
+    check(court(b(null, null, on = false)).rows[0].state == "off", "satellites off")
+
+    // Looking ahead: ±0.9 ms growing at 5 ppm is a fifth longer than ±6 ms at 6 / 0.8 = 7.5 ms, after 22 min.
+    val q = setOf(Source.GPS)
+    c = court(day, q)
+    check(c.whatIf && c.title == "Satellites" && c.under == "would still lead, ±0.9 ms" && c.rows[0].state == "silenced" && !c.rows[0].answering && "internet would take over after 22 min" in c.why, "satellites silenced: ${c.why}")
+    c = court(day, q, 10 * MIN)
+    check(c.title == "Satellites" && c.under == "would still lead after 10 min, ±3.9 ms" && c.rows[0].state == "quiet for 10 min", "ten minutes on")
+    c = court(day, q, 23 * MIN)
+    check(c.title == "Internet" && c.under == "would set the time after 22 min, ±6.0 ms" && c.rows[1].lead && c.rows[1].amber && c.rows[0].state == "quiet for 23 min" && c.why.startsWith("The satellites’ line grew"), "after it has changed")
+    check(court(day, setOf(Source.NTP), 60 * MIN).let { it.title == "Satellites" && it.why.startsWith("Satellites don’t need") } && court(day, setOf(Source.PEER)).why.startsWith("Nearby phones are only asked"), "silencing what isn't in charge")
+    c = court(day, setOf(Source.GPS, Source.NTP), 60 * MIN)
+    check(c.title == "Satellites" && c.why.endsWith("Both lines grow at the same pace.") && c.rows.take(2).none { it.answering }, "both silent")
+    check(court(b(Source.GPS, ClockMode.GPS, sat, w(fit(6.0, 12.0))), setOf(Source.GPS, Source.NTP), MIN).why.endsWith("it had."), "no word on pace when they differ")
+    check(court(b(Source.GPS, ClockMode.GPS, sat), q, AHEAD_NS).why.startsWith("Past ±100 ms") && "Nothing else has the time" in court(b(Source.GPS, ClockMode.GPS, sat), q).why, "nothing to take over")
+    check("wouldn’t take over within 6 hours" in court(b(Source.GPS, ClockMode.GPS, w(fit(0.9, 0.1)), net), q).why, "a line that hardly grows")
+    check(court(day, emptySet(), 60 * MIN).let { it.whatIf && it.under == "would still lead after 1 h, ±0.9 ms" }, "looking ahead with all answering")
+
+    // The same answer as FlowTime itself, run through the same hour with satellites gone.
+    for ((g, n, ppm) in listOf(Triple(0.9, 6.0, 5.0), Triple(0.3, 3.0, 5.4), Triple(2.0, 9.0, 11.0))) {
+        FlowTime.reset(Policy.AUTO)
+        FlowTime.gps = fit(g, ppm); FlowTime.reselect(now)
+        var real = 0L; var at = now
+        while (at <= now + 60 * MIN && real == 0L) { FlowTime.ntp = ClockFit(at, 0L, 0.0, n * 1e6, 5e-6); FlowTime.reselect(at); if (FlowTime.chosen == Source.NTP) real = at - now; at += 1_000_000_000L }
+        val said = lookAhead(b(Source.GPS, ClockMode.GPS, w(fit(g, ppm)), w(fit(n))), q, 60 * MIN)!!.changedAt!!
+        check(real > 0 && abs(said - real) <= 20_000_000_000L, "FlowTime changes when the look ahead said: ${real / 1_000_000_000} s, ${said / 1_000_000_000} s")
+    }
+    FlowTime.reset(Policy.AUTO)
+    check(aheadAt(0f) == 0L && aheadAt(1f) == AHEAD_NS && listOf(10L, 60L, 200L).all { abs(aheadAt(knobAt(it * MIN)) - it * MIN) <= 10_000_000_000L }, "the knob and its marks agree")
+    check(pmWords(0.9e6) == "±0.9 ms" && pmWords(31e6) == "±31 ms" && pmWords(9.96e6) == "±10 ms" && pmWords(40e3) == "±40 µs" && pmWords(1.24e9) == "±1.2 s" && spanWords(100 * MIN) == "1 h 40 min" && spanWords(20_000_000_000L) == "20 s", "short figures")
+    check(aheadTalk(22 * MIN) == "after 22 minutes" && aheadTalk(61 * MIN) == "after 1 hour 1 minute" && aheadTalk(0) == "now", "the knob, said aloud")
+    check(courtTalk(court(day).rows[0], court(day)) == "Satellites, heard now, plus or minus 0.9 milliseconds, sets the time.", "a row, said aloud")
+}
+
+fun testMessages() {
+    println("One thing at a time")
+    val now = 1_790_000_000_000L; val day = 24L * 3600 * 1000
+    fun pick(withdrawn: Boolean = false, faultNo: Long = 0L, space: String? = "ok", need: Long = 24_000_000_000L, fullNo: Boolean = false, roomNo: Long = 0L) = pickNotice(NoticeFacts(now, withdrawn, faultNo, space, need, fullNo, roomNo))
+    check(pick() == null && pick(space = null) == null, "nothing to say")
+    check(pick(true, space = "full") == Notice.FAULT && pick(space = "full") == Notice.FULL && pick(space = "limit") == Notice.ROOM, "a fault goes before a full phone")
+    check(pick(true, now - day + 1) == null && pick(true, now - day) == Notice.FAULT && pick(true, now + 5000) == Notice.FAULT, "not now is a day, and a clock set back doesn't silence it")
+    check(pick(space = "full", fullNo = true) == null && pick(true, now - 1, "full") == Notice.FULL, "answered, or put away for the next one")
+    check(pick(space = "limit", roomNo = 24_000_000_000L) == null && pick(space = "limit", need = 35_900_000_000L, roomNo = 24_000_000_000L) == null && pick(space = "limit", need = 36_000_000_000L, roomNo = 24_000_000_000L) == Notice.ROOM, "keep it is an answer until the station has grown by half")
+    check(wholeGb(24_400_000_000L) == "24 GB" && wholeGb(600_000_000L) == "0.6 GB" && roomToAsk(24_400_000_000L) == 26_000_000_000L, "whole gigabytes, with one to spare")
+
+    val list = Regex("\"([a-z]+)\"").findAll(java.io.File("pears/engine/recovery-words.json").readText()).map { it.groupValues[1] }.toList()
+    val book = WordBook(list)
+    check(list.size == 2048 && WordBook.parse(java.io.File("pears/engine/recovery-words.json").readText()).look(list.take(24).joinToString(" ")).good == 24, "the engine's own list, 2,048 words")
+    check(list.all { book.wordFor(it) == it } && list.filter { it.length > 4 }.all { book.wordFor(it.take(4)) == it || it.take(4) in list }, "every word, and its first four letters")
+    check(list.filter { it.length > 4 }.none { book.wordFor(it.take(3)) == it }, "three letters aren't enough")
+    val w = list[700]; val long = list.first { it.length >= 7 }
+    val slip = long.dropLast(1) + (if (long.last() == 'q') 'z' else 'q')
+    var l = book.look("$w $slip")
+    check(l.good == 1 && l.bad == -1, "a word still being typed isn't wrong yet")
+    l = book.look("$w $slip ")
+    check(l.bad == 1 && long in l.offers && l.typed[1].start == w.length + 1 && l.typed[1].end == w.length + 1 + slip.length, "checked at the space, with the word that was meant")
+    check(book.look("$w  1. ${w.uppercase()},\n$w").let { it.good == 3 && it.bad == -1 } && book.look("").let { it.good == 0 && it.bad == -1 }, "any case, commas, numbers and lines")
+    check(book.look("xqzvw ").let { it.bad == 0 && it.offers.isEmpty() }, "nothing like it: no offer")
+    val r = java.util.Random(7); var one = 0; var n = 0
+    repeat(600) {
+        val a = list[r.nextInt(list.size)]; val p = r.nextInt(a.length); val c = 'a' + r.nextInt(26)
+        val t = when (r.nextInt(4)) { 0 -> a.removeRange(p, p + 1); 1 -> a.substring(0, p) + c + a.substring(p); 2 -> if (p + 1 < a.length) a.substring(0, p) + a[p + 1] + a[p] + a.substring(p + 2) else a + c; else -> a.replaceRange(p, p + 1, c.toString()) }
+        if (book.wordFor(t) == null && t.length >= 2) { n++; val o = book.offers(t); if (a in o) one++ else check(o.isEmpty(), "never only wrong offers: $t for $a gave $o") }
+    }
+    check(one > 0.93 * n, "a slip of one letter is put right: $one of $n")
+}
+
+fun testLockFace() {
+    println("The page over the lock screen")
+    // Two beats a second for 30 min: quiet for the first half, loud for the rest, and one silent bar.
+    val t = DoubleArray(3600) { it * 0.5 }; val loud = FloatArray(3600) { if (it < 1800) -20f else -10f }; for (i in 100..103) loud[i] = -90f
+    val h = ringHeights(t, loud, 1800.0)
+    check(h.size == RING && h.all { it in 0.06f..1f } && h[143] > 0.95f && h[30] < h[100], "a stroke for each part of the set, louder is longer")
+    check(ringHeights(DoubleArray(0), FloatArray(0), 1800.0).all { it == FLAT } && ringHeights(doubleArrayOf(0.0), floatArrayOf(-12f), 0.0).all { it == FLAT }, "nothing known: an even ring")
+    check(ringHeights(doubleArrayOf(0.0, 900.0), floatArrayOf(-20f, -10f), 1800.0).let { it[10] == it[0] && it[100] == it[72] }, "a gap between beats keeps the last height")
+    val parts = listOf(SetPart(0, "intro"), SetPart(60_000, "build"), SetPart(90_000, "drop"), SetPart(150_000, "groove"), SetPart(300_000, "drop"), SetPart(360_000, "outro"))
+    fun at(ms: Long) = countdownAt(parts, ms, 400_000).let { "${it.label} ${countText(it.atMs - ms)} ${it.from} ${it.to}" }
+    check(at(34_000) == "Drop in 0:56 90000 150000" && at(150_000) == "Drop in 2:30 300000 360000", "to the next drop")
+    check(at(90_000) == "Drop, for another 1:00 90000 150000" && at(370_500) == "Set ends in 0:30 -1 -1", "in a drop, and after the last one")
+    check(countdownAt(emptyList(), 5000, 65_000).let { it.label == "Set ends in" && it.atMs == 65_000L }, "a set without a picture counts to its end")
+    check(countText(-5) == "0:00" && countText(3_600_000) == "1:00:00" && countText(3_599_001) == "1:00:00" && leftText(45_000) == "45 s" && leftText(840_000) == "14 min" && leftText(4_440_000) == "1 h 14" && leftText(7_200_000) == "2 h", "times in words")
+    check(sourceLine(Source.GPS, ClockMode.GPS, true, 9, 14) == "Satellites set the time, 9 of 14 in use" && sourceLine(Source.NTP, ClockMode.NTP, false, 0, 0) == "The internet sets the time" &&
+        sourceLine(Source.GPS, ClockMode.HOLD, true, 0, 0) == "Keeping time by itself since the satellites went" && sourceLine(null, null, true, 0, 0) == "Getting the time", "who sets the time")
+    check(withYou(5, true) == "5 phones with you" && withYou(1, false) == "1 phone with you" && withYou(0, true) == "You and the station" && withYou(0, false) == "Nobody with you yet", "who's with you")
+
+    val g = SoundGaps(); val clock = { ms: Long -> "$ms" }
+    g.look(0, 1000); g.look(6, 3000)
+    check(g.count == 0 && gapLine(g.count, g.sinceMs, 9000, clock) == "No gaps in the sound since 1000", "starting up isn't a gap")
+    g.look(6, 20_000); g.pageOpens(); g.look(6, 21_000)
+    check(!g.still && g.pageCloses() == 0, "a visit that did no harm")
+    g.look(7, 30_000)
+    check(g.count == 1 && !g.still && gapLine(g.count, g.sinceMs, 40_000, clock) == "A gap in the sound just now" && gapLine(g.count, g.sinceMs, 95_000, clock) == "No gaps in the sound since 30000", "a gap with the page away doesn't blame it")
+    g.pageOpens(); g.look(9, 41_000)
+    check(g.still && g.pageCloses() == 2 && g.still, "one while it's open: the page keeps still, and stays so")
+
+    val hr = 3_600_000L
+    val arcs = dayArcs(0, listOf(2 * hr to true, 5 * hr to false, 11 * hr to true, 14 * hr to true), true)
+    check(arcs.map { it.fromMs / hr to it.toMs / hr } == listOf(0L to 2L, 2L to 5L, 5L to 11L, 11L to 12L) && arcs[0].now && arcs.count { it.now } == 1 && !arcs[2].here, "twelve hours at most, so the dial never overlaps")
+    check(dayArcs(0, emptyList(), true).isEmpty(), "nothing after this: no arcs")
+}
+
+fun testMeshAir() {
+    println("On air and the count, seen from here")
+    val clock = { ms: Long -> "t$ms" }
+    fun words(a: StationAir) = airWords(a, clock)
+    check(stationAir(false, 40).state == OnAir.HEARD && words(stationAir(false, 40)) == "on air · heard 40 s ago, through a listener", "a heartbeat of 40 s ago, passed on")
+    check(stationAir(false, 180).state == OnAir.HEARD && stationAir(false, 181).state == OnAir.QUIET && stationAir(false, 360).state == OnAir.QUIET && stationAir(false, 361).state == OnAir.AWAY, "on air for 3 min, quiet for 3 more, then away")
+    check(words(stationAir(false, 240)) == "quiet · not heard for 4 min · may be away" && !stationAir(false, 400).there && stationAir(false, 300).there, "quiet still counts as there, away doesn't")
+    check(stationAir(true, 9000).state == OnAir.LINKED && stationAir(false, null).let { it.state == OnAir.UNKNOWN && !it.there && words(it) == null }, "connected beats any heartbeat; no heartbeat says nothing")
+    check(words(stationAir(true, 10, off = true, backAtMs = 5)) == "off for now · back about t5" && !stationAir(true, 10, off = true).there, "a planned stop")
+    check(countWords(1) { "" } == "Just you, seen from here" && countWords(6) { "" } == "6 listening, seen from here" && countWords(37) { "≈ $it" } == "≈ 37 listening · seen from here", "the count in words")
+    check(countRange(9, 3) == null && countRange(1000, 8) == 935..1065 && countRange(12, 14) == 14..14, "its likely range, never fewer than this phone knows of")
+}
+
+fun testAskedOutcomes() {
+    println("What became of each time server")
+    val l = askedOutcomes(listOf("a", "b", "c", "d", "e", "f", "a"), mapOf("a" to (NtpFate.KEPT to 9L), "b" to (NtpFate.REJECTED_BY_IQR to 12L)), mapOf("c" to 20L), mapOf("d" to 900L), mapOf("e" to 30L), setOf("a", "c"))
+    check(l.map { it.outcome } == listOf(NtpOutcome.COUNTED, NtpOutcome.OUTVOTED, NtpOutcome.SPARE, NtpOutcome.TOO_SLOW, NtpOutcome.NOT_STRATUM_1, NtpOutcome.SILENT), "each server asked has one outcome, once")
+    check(l.map { it.fresh } == listOf(true, false, true, false, true, false) && l[5].rttNs == -1L && l[3].rttNs == 900L, "with its round trip, and whether the answer is this round's")
+}
+
+fun testNoise() {
+    println("Randomness for a key")
+    val still = Noise(); repeat(50) { still.add(floatArrayOf(5f, 0f), 1000L * it) }
+    check(still.fault() == "always the same" && still.size == 50 * 16, "a sensor that reads the same every time is dropped, though the times differ")
+    val live = Noise(); repeat(50) { live.add(floatArrayOf(5f, if (it == 49) 0.001f else 0f), 1000L * it) }
+    check(live.fault() == null && Noise().fault() == "gave nothing", "one changed reading is noise; none at all isn't")
+    val small = Noise(100); repeat(50) { small.add(floatArrayOf(it.toFloat()), 1L) }
+    check(small.size == 96 && small.full, "it stops when it's full, at a whole reading")
+    val b = Noise(4); b.add(byteArrayOf(1, 2, -1, 0, 9))
+    check(b.size == 4 && b.takeHex() == "0102ff00" && b.size == 0 && b.fault() == "gave nothing", "bytes in hex, and nothing is left after")
+    val f = Noise(); f.add(floatArrayOf(1f), 0x0102L); check(f.takeHex() == "0000803f0201000000000000", "a reading is its bits and its time")
+    check(lowBits(byteArrayOf(0x71, 0x42, 0x33, 0x04), 2, 10).toList() == listOf(0b01101100.toByte()) && lowBits(byteArrayOf(0x71, 9, 0x42, 9), 4, 10, 2).toList() == listOf(0x12.toByte()), "only the lowest bits are kept")
+}
+
+fun testOwnStation() {
+    println("Own station")
+    check(OwnStationPlan.names(listOf("Ana", "", "Bo", "Ana"), "Amber Fig Heron", "Low Water") == listOf("Ana Radio", "Amber Fig Heron FM", "Low Water"), "names from the artist played most, the nym and the first set")
+    check(OwnStationPlan.names(emptyList(), null, "x".repeat(41)).isEmpty(), "no name that is too long")
+    check(OwnStationPlan.initials("Pier Nine") == "PN" && OwnStationPlan.initials("Low") == "LO" && OwnStationPlan.initials("") == "··", "the tile's letters")
+    check(OwnStationPlan.needBytes(listOf(3600, 1800)) == 5400L * 20_000 * 2 + 3600L * 20_000, "room needed: two copies of each, and the longest once more")
+    check(OwnStationPlan.order(listOf("b", "a"), listOf("a", "b")) == listOf("b", "a"), "this phone's own list is the order")
+    check(OwnStationPlan.order(listOf("b", "a"), listOf("x", "a")) == listOf("x", "a", "b"), "with a co-host's sets: the station's order, what's new last")
+    val palette = listOf(0xFF7070, 0x7CC8FF, 0x6BFFB8)
+    val art = IntArray(100) { if (it < 60) 0x2060C0 else if (it < 90) 0xC02020 else 0x808080 }
+    check(OwnStationPlan.colours(art, palette) == listOf(0x7CC8FF, 0xFF7070), "an artwork's colours, the most of it first, greys left out")
+    check(OwnStationPlan.colours(IntArray(50) { 0x111111 }, palette).isEmpty(), "none from a black cover")
+    val words = (1..24).map { "word$it" }
+    val quiz = OwnStationPlan.quiz(words, java.util.Random(5))
+    check(quiz.size == 3 && quiz.map { it.first }.zipWithNext().all { (a, b) -> a < b } && quiz.all { (i, o) -> words[i] in o && o.toSet().size == 6 }, "three words to check, each among six")
+
+    fun tone(rate: Int, hz: Double, n: Int) = FloatArray(2 * n) { val v = 0.5 * kotlin.math.sin(2 * Math.PI * hz * (it / 2) / rate); (if (it % 2 == 0) v else -v).toFloat() }
+    fun run(from: Int, pcm: FloatArray, chunks: List<Int>): FloatArray {
+        val r = Resample(from, 48000); var out = FloatArray(0); var at = 0; var k = 0
+        while (2 * at < pcm.size) { val n = minOf(chunks[k++ % chunks.size], pcm.size / 2 - at); out += r.feed(pcm.copyOfRange(2 * at, 2 * (at + n)), n); at += n }
+        return out + r.end()
+    }
+    fun worst(out: FloatArray, hz: Double): Double {
+        val want = tone(48000, hz, out.size / 2)
+        return (2 * 400 until out.size - 2 * 400).maxOf { abs(out[it] - want[it]).toDouble() }
+    }
+    val a = run(44100, tone(44100, 1000.0, 44101), listOf(1152))
+    check(a.size / 2 == 48002, "44.1 to 48 kHz keeps the length to the sample: ${a.size / 2}")
+    check(worst(a, 1000.0) < 0.001, "a 1 kHz tone comes out the same and in time: off by ${worst(a, 1000.0)}")
+    val b = run(44100, tone(44100, 15000.0, 44100), listOf(1152))
+    check(worst(b, 15000.0) < 0.003, "15 kHz too: off by ${worst(b, 15000.0)}")
+    check(run(44100, tone(44100, 1000.0, 44101), listOf(1, 700, 4096, 13)).contentEquals(a), "however it's cut up")
+    check(worst(run(8000, tone(8000, 1000.0, 8000), listOf(160)), 1000.0) < 0.001, "from 8 kHz")
+    val c = run(96000, tone(96000, 30000.0, 96000), listOf(2048))
+    check(c.size / 2 == 48000 && (800 until c.size - 800).maxOf { abs(c[it]) } < 0.001f, "from 96 kHz, what 48 kHz can't hold is gone, not folded back")
+}
+
+/** Fake phones with known delays, mics, places and drifting clocks, clicking in a noisy, echoing room: does the test find the delays? */
+fun testSpeakers() {
+    println("Speaker test: several phones")
+    val rnd = Random(26)
+    val click = Earcup.click()
+    val rate = Speakers.RATE
+    val start = 5_000_000_000_000L                    // the first click, on phone 0's clock
+    // One run of [out].size phones. The Wi-Fi's one-way times differ by up to [lopsided] ms at best. Phones in [mute] make no sound.
+    fun run(out: DoubleArray, lopsided: Double, mute: Set<Int> = emptySet(), noise: Float = 0.004f): Triple<List<ClickReport?>, List<DoubleArray>, DoubleArray> {
+        val n = out.size
+        val off = DoubleArray(n) { if (it == 0) 0.0 else rnd.nextDouble(-4e14, 4e14) }
+        val drift = DoubleArray(n) { if (it == 0) 0.0 else rnd.nextDouble(-4e-5, 4e-5) }
+        fun theirs(i: Int, t: Double) = t + off[i] + drift[i] * (t - start)
+        val end = start + ((Speakers.runMs(n) - Speakers.LEAD_MS) * 1e6).toLong()
+        val t0 = start - 3_000_000_000L
+        val fits = (0 until n).map { i ->
+            val c = ClockPair()
+            var t = t0 - 4_000_000_000L
+            while (t < end) {
+                val there = (0.9 + lopsided + rnd.nextDouble().let { it * it * it } * 12) * 1e6; val hold = 60_000.0; val home = (0.9 + rnd.nextDouble().let { it * it * it } * 12) * 1e6
+                c.add(t, theirs(i, t + there).toLong(), theirs(i, t + there + hold).toLong(), (t + there + hold + home).toLong())
+                t += 25_000_000L * maxOf(1, n - 1)
+            }
+            c
+        }
+        val go = (0 until n).map { i -> if (i == 0) start else start + Math.round(fits[i].fit(t0 - 6_000_000_000L, t0)!!.offset(start)) }
+        val mic = DoubleArray(n) { rnd.nextDouble(-20.0, 60.0) }
+        val emit = List(n) { DoubleArray(Speakers.ROUNDS) { rnd.nextDouble(-0.02, 0.02) } }
+        fun due(s: Int, k: Int) = Speakers.dueMs(s, k, n)
+        val reports = (0 until n).map { j ->
+            val rec = FloatArray((((end - start) / 1e9 + 1.0) * rate).toInt()) { (rnd.nextFloat() - 0.5f) * 2 * noise }
+            for (s in 0 until n) if (s !in mute) for (k in 0 until Speakers.ROUNDS) {
+                // When it left, on phone 0's clock; then the air, then this phone's mic, on this phone's clock.
+                val left = start + (go[s] + (due(s, k) + emit[s][k] + out[s]) * 1e6 - theirs(s, start.toDouble())) / (1 + drift[s])
+                val far = if (s == j) 0.0 else 0.4 + 0.25 * abs(s - j)
+                for ((later, loud) in listOf(0.0 to if (s == j) 0.6f else 0.08f, 3.1 to if (s == j) 0.1f else 0.03f, 11.7 to 0.02f)) {
+                    val at = Math.round((theirs(j, left + (far + later) * 1e6) - go[j]) / 1e9 * rate + (mic[j] / 1000 + 0.5) * rate).toInt()
+                    for (i in click.indices) if (at + i in rec.indices) rec[at + i] += click[i] * loud
+                }
+            }
+            ClickReport(emit[j], Array(n) { s -> DoubleArray(Speakers.ROUNDS) { k -> findClick(rec, rec.size, Math.round((due(s, k) / 1000 + 0.5) * rate), click) } }, 0.6f)
+        }
+        val f = fits.map { it.fit(t0, end)!! }
+        val shift = (0 until n).map { i -> DoubleArray(Speakers.ROUNDS) { k -> if (i == 0) 0.0 else { val t = start + (due(i, k) * 1e6).toLong(); ((go[i] - start) - f[i].offset(t)) / 1e6 } } }
+        return Triple(reports, shift, DoubleArray(n) { if (it == 0) 0.0 else f[it].plusMinusMs })
+    }
+    val two = doubleArrayOf(14.7, 0.0)
+    run(two, 0.0).let { (r, s, c) ->
+        val g = solveGroup(r, s, c)
+        check(abs(g.laterMs[1] + 14.7) < 0.35, "two phones: the second is 14.7 ms earlier, found ${"%.2f".format(-g.laterMs[1])}")
+        check(g.plusMinusMs[1] in abs(g.laterMs[1] + 14.7)..3.0, "and its ± (${"%.2f".format(g.plusMinusMs[1])} ms) covers the mistake")
+    }
+    run(two, 1.5).let { (r, s, c) ->
+        val g = solveGroup(r, s, c); val miss = abs(g.laterMs[1] + 14.7)
+        check(miss in 0.4..1.2 && miss < g.plusMinusMs[1], "Wi-Fi 1.5 ms slower one way: ${"%.2f".format(miss)} ms out, inside its ±${"%.2f".format(g.plusMinusMs[1])}")
+    }
+    val four = doubleArrayOf(3.0, 0.0, 31.0, -6.0)
+    val runs = List(3) { run(four, 0.2).let { (r, s, c) -> solveGroup(r, s, c) } }
+    check(runs.all { g -> (1..3).all { abs(g.laterMs[it] - (four[it] - four[0])) < 0.5 } }, "four phones, three runs: every phone within 0.5 ms (${runs.last().laterMs.joinToString { "%.2f".format(it) }})")
+    val unknown = Calibration(0.0, CalLimits.UNKNOWN_PLUS_MINUS_MS, CalSource.NONE)
+    val phones = listOf(GroupPhone("moto g32", unknown), GroupPhone("Pixel 10 Pro", Calibration(0.0, 3.0, CalSource.TABLE)), GroupPhone("SM-A166B", Calibration(14.7, 4.0, CalSource.TABLE)), GroupPhone("Other", unknown))
+    val res = groupResult(phones, runs)!!
+    check(res.anchor == 1 && res.anchorKnown, "the phone with the surest known delay is the one the rest are measured against")
+    check(abs(res.rows[0].lagMs - 3.0) < 0.5 && abs(res.rows[2].lagMs - 31.0) < 0.5 && res.rows[0].laterMs > 0, "a later phone gets more lag: the starter's own is ${"%.2f".format(res.rows[0].lagMs)}")
+    check(res.rows[0].plusMinusMs in 3.0..5.0 && res.rows[1].lagMs == 0.0, "the known phone's own ± is in the answer (${"%.2f".format(res.rows[0].plusMinusMs)})")
+    check(groupResult(phones.map { GroupPhone(it.name, unknown) }, runs)!!.let { it.anchor == 0 && !it.anchorKnown }, "nobody known: measured against the phone that started, and it says so")
+    run(four, 0.2, mute = setOf(2)).let { (r, s, c) ->
+        val g = solveGroup(r, s, c)
+        check(g.laterMs[2].isNaN() && listOf(1, 3).all { abs(g.laterMs[it] - (four[it] - four[0])) < 0.5 }, "a silent phone has no answer, and doesn't spoil the others'")
+    }
+    run(two, 0.0, mute = setOf(0, 1)).let { (r, s, c) -> check(solveGroup(r, s, c).laterMs.all { it.isNaN() } && groupResult(phones.take(2), List(3) { solveGroup(r, s, c) }) == null, "nothing heard, nothing claimed") }
+    check(solveGroup(listOf(null, null), listOf(DoubleArray(8), DoubleArray(8)), DoubleArray(2)).laterMs.all { it.isNaN() }, "no reports: no answer")
+    check(groupResult(phones, runs.take(1)) == null, "one run isn't enough")
+    // Runs that disagree widen the ±.
+    val far = GroupRun(doubleArrayOf(0.0, runs[0].laterMs[1] + 6), runs[0].plusMinusMs.copyOf(2))
+    val near = GroupRun(runs[0].laterMs.copyOf(2), runs[0].plusMinusMs.copyOf(2))
+    check(groupResult(phones.take(2), listOf(near, far))!!.rows[0].measuredMs > 3.0, "runs 6 ms apart add 3 ms to the ±")
+    // The packets.
+    fun rt(b: ByteArray) = SpeakerWire.read(b, b.size)!!
+    val h = SpeakerWire.asHere(rt(SpeakerWire.here(7, SpeakerWire.Here("moto g(32)", SpeakerWire.Ready.HEADPHONES, 60, Calibration(14.7, 2.0, CalSource.TABLE)))))!!
+    check(h.name == "moto g(32)" && h.ready == SpeakerWire.Ready.HEADPHONES && h.volume == 60 && abs(h.now.lagMs - 14.7) < 1e-4 && h.now.source == CalSource.TABLE, "a phone's introduction survives the trip")
+    val g = SpeakerWire.asGo(rt(SpeakerWire.go(7, SpeakerWire.Go(2, 3, 8, 123_456_789_012_345L, List(8) { "Phone $it" }))))!!
+    check(g.run == 2 && g.slot == 3 && g.phones == 8 && g.startNs == 123_456_789_012_345L && g.names[7] == "Phone 7", "so does the timetable, for eight phones")
+    val rep = ClickReport(DoubleArray(8) { it * 0.1 }, Array(8) { s -> DoubleArray(8) { k -> if (k == 3) Double.NaN else s + k * 0.01 } }, 0.5f)
+    val back = SpeakerWire.asReport(rt(SpeakerWire.report(7, 1, rep)), 8)!!
+    check(back.heardMs[6][3].isNaN() && abs(back.heardMs[6][4] - 6.04) < 1e-5 && SpeakerWire.report(7, 1, rep).size < 600, "and what eight phones heard, in one packet")
+    check(SpeakerWire.asReport(rt(SpeakerWire.report(7, 1, null)), 8) == null && SpeakerWire.asReport(rt(SpeakerWire.report(7, 1, rep)), 3) == null, "not ready, or for another number of phones: no report")
+    val rr = SpeakerWire.asResult(rt(SpeakerWire.result(7, 2, res)))!!
+    check(rr.first == 2 && rr.second.anchor == 1 && abs(rr.second.rows[2].lagMs - res.rows[2].lagMs) < 1e-3, "and the answer")
+    check(SpeakerWire.asLook(rt(SpeakerWire.look(7, "Bad\u0007name\u202E!")))!!.all { it in ' '..'~' }, "a name from another phone is plain letters only")
+    var survived = true
+    repeat(20_000) {
+        val b = if (it % 2 == 0) ByteArray(rnd.nextInt(0, 700)).also { x -> rnd.nextBytes(x) } else SpeakerWire.result(7, 2, res).also { x -> repeat(4) { x[6 + rnd.nextInt(x.size - 6)] = rnd.nextInt().toByte() } }.let { x -> x.copyOf(rnd.nextInt(6, x.size + 1)) }
+        try { SpeakerWire.read(b, b.size)?.let { m -> SpeakerWire.asResult(m); m.body.position(14); SpeakerWire.asHere(m); m.body.position(14); SpeakerWire.asGo(m); m.body.position(14); SpeakerWire.asReport(m, 4); m.body.position(14); SpeakerWire.asPong(m) } } catch (e: Exception) { survived = false }
+    }
+    check(survived, "20,000 broken packets do no harm")
+}
+
+fun testFlood() {
+    println("Time floods in")
+    check(abs(Flood.level(26.1e6) - 0.396f) < 0.01f && Flood.level(0.2e6) == 0.92f && Flood.level(5e9) == 0.03f && Flood.level(Double.NaN) == 0.03f, "a more exact clock keeps a higher level")
+    val clock = Flood.Box(100f, 500f, 1000f, 900f)
+    fun at(l: Float, t: Float, r: Float, b: Float) = Flood.inlet(clock, Flood.Box(l, t, r, b), SourceKind.INTERNET)
+    at(100f, 940f, 380f, 1200f).let { check(it.y == 400f && it.dy == -1f && it.x == 140f, "a box just below: up through the bottom edge, level with it") }
+    at(100f, 3000f, 380f, 3300f).let { check(it.y == 400f && it.dy == -1f && it.x == 140f, "the same with other tiles between") }
+    at(700f, 100f, 1000f, 300f).let { check(it.y == 0f && it.dy == 1f, "above: down through the top") }
+    at(1040f, 520f, 1900f, 700f).let { check(it.x == 900f && it.dx == -1f && it.y == 110f, "in the next column: in from the side") }
+    at(-900f, 100f, 60f, 2000f).let { check(it.x == 0f && it.dx == 1f && it.y in 0f..400f, "a tall tile in the other column: still inside the edge") }
+    check(SourceKind.entries.all { k -> Flood.inlet(clock, null, k).let { it.x in 0f..900f && it.y in 0f..400f } } && Flood.inlet(clock, null, SourceKind.SATELLITES).dy == 1f, "sources not on the page: satellites from above, the rest from their own sides")
+    val s = 1_000_000_000L
+    val w = FloodWatch()
+    fun look(t: Long, m: ClockMode?, g: Long, n: Long, p: Long = 0) = w.look(t * s, m, longArrayOf(g, n, p))
+    check(look(1, ClockMode.NTP, 0, 5).isEmpty(), "opening Home floods nothing")
+    check(look(2, ClockMode.NTP, 0, 5).isEmpty(), "no reading, no flash")
+    look(60, ClockMode.NTP, 0, 59).let { check(it.size == 1 && it[0].kind == SourceKind.INTERNET && it[0].floods && !it[0].fresh, "a round of internet time floods the clock") }
+    look(61, ClockMode.NTP, 0, 59, 61).let { check(it.size == 1 && it[0].kind == SourceKind.NEARBY && !it[0].floods, "a spare's reading only flashes its own box") }
+    check(look(62, ClockMode.NTP, 62, 59, 61).isEmpty(), "satellites that aren't in charge don't flash each second")
+    look(70, ClockMode.GPS, 70, 59, 61).let { check(it.size == 1 && it[0].kind == SourceKind.SATELLITES && it[0].floods && it[0].fresh, "taking charge floods at once, once") }
+    check((71L..79).all { look(it, ClockMode.GPS, it, 59, 61).isEmpty() } && look(80, ClockMode.GPS, 80, 59, 61).single().floods, "then one satellite reading in ten")
+    look(100, ClockMode.HOLD, 80, 59, 61).let { check(it.single().kind == SourceKind.HOLD && it[0].fresh, "hold floods once, in its own colour") }
+    check((101L..400).all { look(it, ClockMode.HOLD, 80, 59, 61).isEmpty() }, "and never again: nothing feeds it")
+    check(look(401, null, 80, 59, 61).isEmpty() && look(402, ClockMode.NTP, 80, 402, 61).single().let { it.fresh && it.floods }, "a source after none at all counts as new")
+    fun pace(vararg gapsMs: Int, times: Int = 40) = FloodPace().also { p -> var at = 0L; for (i in 0 until times) { p.frame(at); at += gapsMs[i % gapsMs.size] * 1_000_000L } }
+    check(!pace(17, times = 400).slow && !pace(8, times = 400).slow && !pace(17, 17, 17, 17, 33, times = 400).slow, "a phone that keeps up, or stumbles now and then, stays at full rate")
+    check(pace(17, 17, 33, times = 45).slow, "one that's late every third picture goes to half the rate within a second")
+    check(FloodPace().let { p -> var at = 0L; repeat(100) { p.frame(at); p.rest(); at += 60_000_000L }; !p.slow }, "pauses between floods don't count as late")
+}
+
 fun main() {
+    testPeerVote()
+    testBars()
+    testAskedOutcomes()
+    testJoinPlan()
+    testCardPlan()
+    testPlacePlan()
+    testSourcePlan()
+    testAdjudication()
+    testMessages()
+    testLockFace()
+    testPlayerFace()
+    testDock()
+    testMeshFace()
+    testRunATest()
+    testGooseLog()
+    testMeshAir()
+    testNoise()
+    testOwnStation()
     testNtpShare()
     testNtpSites()
     testLibrary()
     testOpusBlock()
-    testEarcupAnalysis()
+    testEarcupAnalysis(); testSpeakers(); testFlood()
     testCalibration()
     testFetchPlan()
     testTickPattern()
     testSoloGate()
-    testNym(); testBenchReset(); testSun()
+    testNym(); testBenchReset(); testSun(); testMoon(); testTides(); testSkyDay(); testOrbits()
     testNtp(); testNtpRound(); testIqrMinWidth(); testGps(); testStampGuard(); testStampLink(); testRttCap(); testNtpRank(); testNtpExplore(); testNtpHostList(); testGpsWeighting(); testGpsEstimate(); testNtpFit(); testPlayout(); testTickTiming(); testChannel(); testChannelSwitch(); testWoofer(); testBassEq(); testLowMid(); testMorePresets(); testSpeakerGuard(); testEvents(); testClockCheck(); testLibraryNow(); testNotOnAir(); testBeats(); testBeatGrid(); testNudge()
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
+    if (failures > 0) kotlin.system.exitProcess(1)
 }

@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.beachsync.proto.Event
 import org.beachsync.proto.EventLog
 import org.beachsync.proto.FlowTime
@@ -85,6 +86,11 @@ class BenchState {
     var pitch by mutableStateOf("2000")
     var lag by mutableStateOf("0")
     var satellites by mutableStateOf(true)
+    /** Android was asked for Location and gave only an approximate one, which satellite time can't use. */
+    var approximate by mutableStateOf(false)
+    /** Our own page before Android's question about Location (hand-off 91 §5), and the one after an approximate answer. */
+    var satelliteSheet by mutableStateOf(false)
+    var approximateNotice by mutableStateOf(false)
     /** The GPS engine of the idle clock, while no run is going; null otherwise. */
     var idleGps by mutableStateOf<org.beachsync.proto.GpsTime?>(null)
     var localTime by mutableStateOf(true)
@@ -98,6 +104,7 @@ class BenchState {
     var session by mutableStateOf<Session?>(null)
     var eventLog by mutableStateOf<EventLog?>(null)
     var earcup by mutableStateOf<org.beachsync.proto.EarcupRun?>(null)
+    var speakers by mutableStateOf<org.beachsync.proto.SpeakerTest?>(null)
     var lagSource by mutableStateOf("typed")
     var library by mutableStateOf<org.beachsync.proto.LibraryStore?>(null)
     /** Now playing may still offer "Show your headphones' name?" (hand-off 34): not at first launch, and only once. */
@@ -122,6 +129,20 @@ interface BenchActions {
     /** Asks for fine location if missing, then background location (Android 11+ sends the user to Settings); [done] gets whether both are granted. */
     fun askBackgroundLocation(done: (Boolean) -> Unit)
     fun startOrStop()
+    /**
+     * Joining (hand-off 91): switches to a code's station, or back to the one before if that's changed ([unjoinStation]: false when there was none, unless [evenToNone]).
+     * [listenNow] starts the music with no Android questions, on internet time if satellites aren't allowed.
+     */
+    fun joinStation(code: StationCode)
+    fun unjoinStation(evenToNone: Boolean = false): Boolean
+    fun listenNow()
+    /** Run a test (hand-off 79): a run of its own in the test's folder, or null if there can't be one now: something is playing, or Brocast isn't on screen. */
+    fun startTest(kind: org.beachsync.proto.TestKind, folder: java.io.File): Session?
+    /** Past our own page about satellites: Android's question, or its settings once it has stopped asking. The same for notifications. */
+    fun allowSatellites()
+    fun askNotices()
+    /** The station has a new name: over to it now, with a short silence (hand-off 95). */
+    fun changeOver()
     fun setSatellites(on: Boolean)
     fun setChannel(channel: Int)
     fun setWoofer(p: org.beachsync.proto.WooferParams)
@@ -140,6 +161,9 @@ interface BenchActions {
     fun startEarcup(o: org.beachsync.proto.AudioOutput, runs: Int = 3)
     fun cancelEarcup()
     fun resetEarcup()
+    /** The speaker test with other phones: [lead] on the one that starts it, false on the ones that join. */
+    fun startSpeakers(lead: Boolean)
+    fun endSpeakers()
     fun setNudgeMode(mode: NudgeMode)
     fun setNudgePeriod(seconds: Double?)
     /** Android's Nearby devices prompt, or app settings once Android has stopped asking. */
@@ -175,7 +199,7 @@ internal val LOCAL_DIGITS = DateTimeFormatter.ofPattern("HH:mm:ss z", Locale.UK)
 fun eventTime(e: Event): String = e.utc?.let { CLOCK_DIGITS.format(Instant.ofEpochSecond(0, it)) } ?: "--:--:--"
 
 @Composable
-fun TestBench(state: BenchState, actions: BenchActions, openLog: (Lane?) -> Unit, openNudge: () -> Unit, openVisualiser: () -> Unit = {}) {
+fun TestBench(state: BenchState, actions: BenchActions, openLog: (Lane?) -> Unit, openNudge: () -> Unit, openTests: () -> Unit = {}, openVisualiser: () -> Unit = {}) {
     val running = state.session != null
     Column(
         Modifier.fillMaxSize().background(Ink.bg).safeDrawingPadding().imePadding().verticalScroll(rememberScrollState())
@@ -206,12 +230,13 @@ fun TestBench(state: BenchState, actions: BenchActions, openLog: (Lane?) -> Unit
                 }
             }
             Box(Modifier.fillMaxWidth().padding(top = 2.dp).background(Ink.track).heightIn(min = 1.dp, max = 1.dp))
-            SatellitesRow(state.satellites, actions::setSatellites)
+            SatellitesRow(state.satellitesOn(androidx.compose.ui.platform.LocalContext.current), actions::setSatellites)
         }
         RunButton(running, actions::startOrStop)
         EventRow(state.eventLog) { openLog(null) }
         NudgeRow(state, openNudge)
         StatusGrid(state, openLog)
+        HoldAuditSection()
         // Features under test (user, 17 Nov), behind one switch (TestFeatures), off by default and remembered. In release builds
         // too since 19 Nov, so a GitHub install can open the Visualiser.
         run {
@@ -224,6 +249,7 @@ fun TestBench(state: BenchState, actions: BenchActions, openLog: (Lane?) -> Unit
                 }
                 BasicText(if (TestFeatures.on) "ON" else "OFF", style = Tokens.Text.valueSmall.style(if (TestFeatures.on) Ink.accent else Ink.muted))
             }
+            if (TestFeatures.on) LinkRow(openTests) { BasicText("Run a test", Modifier.weight(1f), Tokens.Text.body.style()) }
             if (TestFeatures.on) LinkRow(openVisualiser) { BasicText("Visualiser (node look on flowtime)", Modifier.weight(1f), Tokens.Text.body.style()) }
             if (TestFeatures.on) {
                 // GNSS A/B arms (8 Dec balcony test): each is logged at run start ("GNSS A/B: ..."); set before START RUN.
@@ -621,4 +647,114 @@ private fun meshLine(): String {
     val lib = s.optJSONObject("library")
     return "Mesh: ${s.optString("phase")} · ${sw?.optInt("connected") ?: 0} peers · ${lib?.optInt("held")}/${lib?.optInt("total")} blocks" +
         (if (e.sharing) " · sharing" else " · receive-only (metered)")
+}
+
+/**
+ * Hold audit (HoldAudit.kt): every reference check, newest first, with each predictor's error against the best GPS fit, coloured by
+ * whether it was within its own claimed bound, and chips summing up the events since the previous check. Tap a check for its events.
+ * Files are read off the main thread, only while the section is open.
+ */
+@Composable
+private fun HoldAuditSection() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var reload by androidx.compose.runtime.remember { mutableStateOf(0) }
+    var expanded by androidx.compose.runtime.remember { mutableStateOf<Long?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    Card {
+        Row(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).toggleable(open) { open = it }, verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                BasicText("HOLD AUDIT", style = Tokens.Text.cardLabel.style())
+                BasicText("Holdover vs the best GPS fit, and what happened in between", style = Tokens.Text.small.style(Ink.textSecondary))
+            }
+            BasicText(if (open) "HIDE" else "SHOW", style = Tokens.Text.valueSmall.style(Ink.muted))
+        }
+        if (!open) return@Card
+        val rows by produceState<List<org.beachsync.proto.HoldAudit.Row>?>(null, reload) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { org.beachsync.proto.HoldAudit.readAll() }
+        }
+        val checks = androidx.compose.runtime.remember(rows) { rows?.let { org.beachsync.proto.HoldAudit.checks(it) } }
+        val path = org.beachsync.proto.HoldAudit.dir?.absolutePath ?: "-"
+        BasicText("adb pull $path", style = Tokens.Text.small.style(Ink.muted).copy(fontSize = 10.5.sp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AuditButton("REFRESH") { reload++ }
+            AuditButton("SHARE") {
+                val r = rows ?: return@AuditButton
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(android.content.Intent.EXTRA_SUBJECT, "Brocast hold audit")
+                    .putExtra(android.content.Intent.EXTRA_TEXT, org.beachsync.proto.HoldAudit.exportText(r))
+                val chooser = android.content.Intent.createChooser(send, "Share hold audit")
+                if (ctx !is android.app.Activity) chooser.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                try { ctx.startActivity(chooser) } catch (_: Exception) { }
+            }
+            AuditButton("CLEAR") {
+                scope.launch {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { org.beachsync.proto.HoldAudit.clearBlocking() }
+                    expanded = null; reload++
+                }
+            }
+        }
+        when {
+            checks == null -> BasicText("Reading…", style = Tokens.Text.body.style(Ink.muted))
+            checks.isEmpty() -> BasicText("No checks yet: one is made when GPS has a fit within ±%.0f ms.".format(Locale.ROOT, org.beachsync.proto.HoldAudit.REF_MAX_ERR_NS / 1e6) +
+                " ${rows?.size ?: 0} events logged.", style = Tokens.Text.body.style(Ink.muted))
+            else -> for (c in checks.take(30)) {
+                val key = c.row.wallMs
+                AuditCheckRow(c, expanded == key) { expanded = if (expanded == key) null else key }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AuditButton(label: String, onClick: () -> Unit) {
+    BasicText(label,
+        Modifier.heightIn(min = Tokens.Space.touchTarget.dp).border(Tokens.Stroke.control.dp, Ink.grid, RoundedCornerShape(Tokens.Radius.pill.dp))
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 13.dp),
+        Tokens.Text.badge.style().copy(fontSize = 11.sp))
+}
+
+private val AUDIT_TIME = DateTimeFormatter.ofPattern("d MMM HH:mm:ss", Locale.ROOT).withZone(ZoneId.systemDefault())
+
+@Composable
+private fun AuditCheckRow(c: org.beachsync.proto.HoldAudit.Check, open: Boolean, onTap: () -> Unit) {
+    val small = Tokens.Text.small.style().copy(fontSize = 11.sp)
+    val mono = Tokens.Text.valueSmall.style().copy(fontSize = 11.5.sp)
+    Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onTap).padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Box(Modifier.fillMaxWidth().background(Ink.track).heightIn(min = 1.dp, max = 1.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BasicText(AUDIT_TIME.format(Instant.ofEpochMilli(c.row.wallMs)), Modifier.weight(1f), mono)
+            BasicText("hold " + org.beachsync.proto.HoldAudit.dur(c.holdAgeS) + " · ref ±" + (c.row.fields["ref_err_ms"] ?: "-") + " ms", style = small.copy(color = Ink.textSecondary))
+        }
+        for (p in c.preds) {
+            val tint = when { p.boundMs.isNaN() -> Ink.muted; p.within -> Ink.accent; else -> Ink.warn }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BasicText(p.name, Modifier.width(72.dp), small.copy(color = Ink.textSecondary))
+                BasicText("%+.3f ms".format(Locale.ROOT, p.errMs), Modifier.width(104.dp), mono.copy(color = tint))
+                BasicText(
+                    (if (p.boundMs.isNaN()) "no bound" else "±%.3f · %.2f×".format(Locale.ROOT, p.boundMs, if (p.boundMs > 0) abs(p.errMs) / p.boundMs else Double.NaN)) +
+                        (if (p.ageS.isNaN()) "" else " · " + org.beachsync.proto.HoldAudit.dur(p.ageS)),
+                    Modifier.weight(1f), small.copy(color = Ink.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (c.chips.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Chips wrap by hand: rows of up to four.
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (line in c.chips.chunked(4)) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for ((text, notable) in line) BasicText(text,
+                        Modifier.border(Tokens.Stroke.card.dp, if (notable) Ink.warn else Ink.faint, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                        Tokens.Text.badge.style(if (notable) Ink.warn else Ink.text).copy(fontSize = 10.sp))
+                }
+            }
+        }
+        if (open) {
+            if (c.events.isEmpty()) BasicText("No events since the previous check", style = small.copy(color = Ink.muted))
+            for (e in c.events.takeLast(200)) Row {
+                BasicText(AUDIT_TIME.format(Instant.ofEpochMilli(e.wallMs)), Modifier.width(112.dp), small.copy(color = Ink.muted, fontSize = 10.sp))
+                BasicText(e.type, Modifier.width(96.dp), small.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold))
+                BasicText(e.fields.entries.joinToString(" ") { "${it.key}=${it.value}" }, Modifier.weight(1f), small.copy(color = Ink.textSecondary, fontSize = 10.sp))
+            }
+            if (c.events.size > 200) BasicText("${c.events.size - 200} earlier events: see the file", style = small.copy(color = Ink.muted))
+        }
+    }
 }

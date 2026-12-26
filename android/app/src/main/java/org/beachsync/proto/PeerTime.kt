@@ -16,7 +16,6 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Borrowed flowtime (option A, user 2 Dec; hardened 2 Dec). A phone with no time fit at all (no GPS, no NTP, nothing restored by
@@ -29,8 +28,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * a Wi-Fi low-latency lock for the exchange only, [PRIMES] throwaway packets [PRIME_GAP_MS] apart to wake both radios and the access point,
  * then [TIMED] timed requests. Both sides stamp the boot clock right next to send() and receive(); the lender reports its own receive and
  * transmit stamps (t2, t3) and its flowtime at each (u2, u3), NTP-style. Samples with a round trip over [PEER_MAX_RTT_NS] are dropped.
- * [peerSample] turns each into an [NtpFitter] sample (bound = RTT/2 + lender's error + 1 ms); the fitter keeps the smallest-RTT ones and its
- * fit goes to [FlowTime.peer], which [FlowTime.reselect] uses only while there is no GPS or NTP fit.
+ * [peerSample] turns each into an [NtpFitter] sample (bound = RTT/2 + lender's error + 1 ms). Up to [LENDERS] neighbours are timed for each
+ * question, one after another, and [PeerVote] picks whose samples to use (BL-198: the middle of three or more); the fitter keeps the
+ * smallest-RTT ones and its fit goes to [FlowTime.peer], which [FlowTime.reselect] uses only while there is no GPS or NTP fit.
  *
  * Loop rules: a phone whose own time is borrowed never answers (mesh or UDP), and an answer marked PEER is ignored; holdover answers are
  * marked HOLD. The server answers only packets from its own Wi-Fi subnet, and is bound only while the engine runs a station session.
@@ -40,14 +40,16 @@ import java.util.concurrent.atomic.AtomicBoolean
  * as before: no flowtime, so nothing plays.
  */
 object PeerTime {
-    private val fitter = NtpFitter(KEEP_NS)
+    private val vote = PeerVote()
     private val askId = IntArray(8)
     private val askBoot = LongArray(8)
     private var nextId = 0
     private var lastAsk = 0L
+    // The question whose offers are being timed: the lenders taken up so far, when the first offered, and exchanges still to finish.
     private var timedId = 0
-    private var bestBound = Double.POSITIVE_INFINITY
-    private var bestBoot = 0L
+    private val lenders = HashSet<String>()
+    private var firstOffer = 0L
+    private var pending = 0
 
     /** Timed samples kept, and timed requests answered for others, for the event log's detail. */
     @Volatile var samples = 0
@@ -59,7 +61,6 @@ object PeerTime {
     @Volatile var log: ((String, String) -> Unit)? = null
     @Volatile private var app: Context? = null
 
-    private val busy = AtomicBoolean(false)
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "peer-time").apply { isDaemon = true } }
 
     /** Once a second, on each engine status: asks the peers while this phone has no fit of its own. [ask] sends the question id. */
@@ -68,7 +69,7 @@ object PeerTime {
         val boot = Session.nowBoot()
         if (FlowTime.hasOwnFit()) {
             // Hand over first; the borrowed fit is cleared a tick later, so the audio thread never reads PEER chosen with its fit gone.
-            if (FlowTime.chosen == Source.PEER) FlowTime.reselect(boot) else if (fitter.size > 0 || FlowTime.peer != null) clear()
+            if (FlowTime.chosen == Source.PEER) FlowTime.reselect(boot) else if (vote.fit != null || FlowTime.peer != null) clear()
             return
         }
         if (peers <= 0) return
@@ -84,7 +85,8 @@ object PeerTime {
 
     /**
      * A peer's offer to lend time: { id, nym, host, path, port, s } from the engine (host and path are this side's view of the connection).
-     * The first offer per question that passes the same-segment checks starts one timed UDP exchange; the rest are dropped or logged.
+     * Each offer that passes the same-segment checks starts one timed UDP exchange, for the first [LENDERS] addresses per question; the rest are
+     * dropped or logged.
      */
     @Synchronized
     fun onOffer(a: JSONObject) {
@@ -107,15 +109,52 @@ object PeerTime {
         val addr = InetAddress.getByName(host)   // a numeric literal, so no DNS lookup
         if (!onSubnet(w.lp, addr)) return reject(who, "$host ($path) is not on this phone's Wi-Fi subnet ${subnets(w.lp)}")
         // BL-008: the same checks passed (direct, same subnet): the neighbour's best NTP host names are candidates, once per question.
-        if (timedId == id) return
-        NtpSurvey.addShared(parseSharedHosts(a.optString("n")))
-        if (!busy.compareAndSet(false, true)) return
-        timedId = id
-        worker.execute { try { exchange(ctx, w.net, addr, port, nym) } finally { busy.set(false) } }
+        if (timedId != id) {
+            if (pending > 0) return   // still timing the last question's
+            timedId = id; lenders.clear(); firstOffer = SystemClock.elapsedRealtimeNanos()
+            NtpSurvey.addShared(parseSharedHosts(a.optString("n")))
+        }
+        if (lenders.size >= LENDERS || !lenders.add(host)) return
+        pending++
+        worker.execute {
+            val got = try { exchange(ctx, w.net, addr, port, nym) } finally { synchronized(this) { pending-- } }
+            if (got != null) synchronized(this) { vote.hear(PeerVote.Heard(host, nym, got)) }
+            decide()
+        }
     }
 
-    /** The timed exchange, on the peer-time thread: lock, prime, time, release. Samples go to the fitter at the end. */
-    private fun exchange(ctx: Context, net: Network, addr: InetAddress, port: Int, nym: String?) {
+    /** On the peer-time thread, after each exchange: once every offer has been timed, and others have had [OFFERS_NS] to come, the choice. */
+    private fun decide() {
+        val wait = synchronized(this) { if (pending > 0 || lenders.size >= LENDERS) 0L else firstOffer + OFFERS_NS - SystemClock.elapsedRealtimeNanos() }
+        if (wait > 0) Thread.sleep(wait / 1_000_000L + 1)
+        val boot = SystemClock.elapsedRealtimeNanos()
+        val p: PeerVote.Pick
+        val hadPeer: Boolean
+        synchronized(this) {
+            if (pending > 0 || FlowTime.hasOwnFit()) return   // the last exchange decides
+            p = vote.pick(boot, System.currentTimeMillis() * 1_000_000L - boot) ?: return
+            hadPeer = FlowTime.chosen == Source.PEER
+            val fit = vote.take(p)
+            if (fit != null) {
+                samples += p.from.samples.size
+                FlowTime.peerNym = p.from.nym
+                FlowTime.peerOf = p.of
+                FlowTime.peerGoodBoot = p.from.samples.last().boot
+                FlowTime.peer = fit
+                FlowTime.reselect(boot)
+            }
+        }
+        val who = p.from.nym ?: "a nearby phone"
+        if (FlowTime.peer == null || vote.fit == null) return
+        if (p.agree < p.of) reject("${p.of - p.agree} of ${p.of} nearby phones", "their time disagrees with the one chosen, $who")
+        if (!hadPeer && FlowTime.chosen == Source.PEER) log?.invoke("Time borrowed from $who: no GPS or internet time yet" + if (p.of == 1) ". No other phone to check it against" else "",
+            "PEER fit over direct UDP on this Wi-Fi subnet ($PRIMES priming packets, $TIMED timed; ${p.of} phone(s) heard, ${p.agree} agree; the middle one's time, or the most precise that fits it): " +
+                "offset = ((u2 - t1) + (u3 - t4)) / 2 on the boot clock, bound = (RTT - peer hold) / 2 + peer error + 1 ms (${"%.2f".format(p.from.best.bound / 1e6)} ms); " +
+                "${fitDetail(FlowTime.peer, SystemClock.elapsedRealtimeNanos())}; dropped as soon as GPS or NTP has a fit")
+    }
+
+    /** The timed exchange with one neighbour, on the peer-time thread: lock, prime, time, release. Its samples, or null if it gave none to use. */
+    private fun exchange(ctx: Context, net: Network, addr: InetAddress, port: Int, nym: String?): List<NtpFitter.Sample>? {
         val got = ArrayList<NtpFitter.Sample>(TIMED)
         var slow = 0; var lost = 0; var lent = 0; var minRtt = Long.MAX_VALUE
         var failed: String? = null
@@ -165,36 +204,15 @@ object PeerTime {
             if (lock?.isHeld == true) lock.release()
         }
         val who = nym ?: "a nearby phone"
-        if (failed != null) return reject(who, "UDP exchange failed ($failed)")
-        if (lent > 0) return reject(who, "its UDP answer was marked PEER")
+        if (failed != null) { reject(who, "UDP exchange failed ($failed)"); return null }
+        if (lent > 0) { reject(who, "its UDP answer was marked PEER"); return null }
         if (got.isEmpty()) {
             val why = if (slow > 0) "$slow sample(s) with RTT over ${PEER_MAX_RTT_NS / 1_000_000} ms (best ${"%.1f".format(minRtt / 1e6)} ms)" else "no answer to $TIMED timed requests"
-            return reject(who, why + if (lost > 0 && slow > 0) ", $lost lost" else "")
+            reject(who, why + if (lost > 0 && slow > 0) ", $lost lost" else "")
+            return null
         }
-        val hadPeer = FlowTime.chosen == Source.PEER
-        if (!add(got, nym)) return
         if (slow > 0) reject(who, "$slow of $TIMED samples dropped, RTT over ${PEER_MAX_RTT_NS / 1_000_000} ms")
-        if (!hadPeer && FlowTime.chosen == Source.PEER) log?.invoke("Time borrowed from $who: no GPS or internet time yet",
-            "PEER fit over direct UDP on this Wi-Fi subnet ($PRIMES priming packets, $TIMED timed; kept ${got.size}, best RTT ${"%.2f".format(minRtt / 1e6)} ms): " +
-                "offset = ((u2 - t1) + (u3 - t4)) / 2 on the boot clock, bound = (RTT - peer hold) / 2 + peer error + 1 ms; " +
-                "${fitDetail(FlowTime.peer, SystemClock.elapsedRealtimeNanos())}; dropped as soon as GPS or NTP has a fit")
-    }
-
-    @Synchronized
-    private fun add(got: List<NtpFitter.Sample>, nym: String?): Boolean {
-        if (FlowTime.hasOwnFit()) return false
-        var fit: ClockFit? = null
-        var last = 0L
-        for (s in got) {
-            fit = fitter.add(s)
-            samples++
-            last = s.boot
-            if (s.bound <= bestBound || s.boot - bestBoot > KEEP_NS) { bestBound = s.bound; bestBoot = s.boot; FlowTime.peerNym = nym }
-        }
-        FlowTime.peerGoodBoot = last
-        FlowTime.peer = fit
-        FlowTime.reselect(last)
-        return true
+        return got
     }
 
     /**
@@ -302,10 +320,10 @@ object PeerTime {
 
     // ---- Wi-Fi ----
 
-    private class Wifi(val net: Network, val lp: LinkProperties)
+    internal class Wifi(val net: Network, val lp: LinkProperties)
 
     /** The active network if it's Wi-Fi, else any connected Wi-Fi network, with its LinkProperties. */
-    private fun wifi(ctx: Context): Wifi? {
+    internal fun wifi(ctx: Context): Wifi? {
         val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return null
         @Suppress("DEPRECATION")
         val nets = listOfNotNull(cm.activeNetwork) + cm.allNetworks.toList()
@@ -317,13 +335,13 @@ object PeerTime {
         return null
     }
 
-    private fun onSubnet(lp: LinkProperties, peer: InetAddress): Boolean =
+    internal fun onSubnet(lp: LinkProperties, peer: InetAddress): Boolean =
         peer is Inet4Address && lp.linkAddresses.any { la -> la.address is Inet4Address && la.address != peer && PeerWire.sameSubnet(la.address.address, la.prefixLength, peer.address) }
 
     private fun subnets(lp: LinkProperties) = lp.linkAddresses.filter { it.address is Inet4Address }.joinToString { "${it.address.hostAddress}/${it.prefixLength}" }.ifEmpty { "(none)" }
 
     /** Low-latency Wi-Fi (API 29+; high-perf before), not reference-counted. Held only for an exchange, released in finally. */
-    private fun wifiLock(ctx: Context): WifiManager.WifiLock? = runCatching {
+    internal fun wifiLock(ctx: Context): WifiManager.WifiLock? = runCatching {
         val wm = ctx.getSystemService(WifiManager::class.java) ?: return null
         @Suppress("DEPRECATION")
         val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
@@ -347,14 +365,16 @@ object PeerTime {
 
     /** GPS or NTP has a fit and is already in charge: borrowed time is of no further use. */
     private fun clear() {
-        fitter.clear()
-        FlowTime.peer = null; FlowTime.peerNym = null
-        bestBound = Double.POSITIVE_INFINITY; bestBoot = 0L; lastAsk = 0L
+        vote.clear()
+        FlowTime.peer = null; FlowTime.peerNym = null; FlowTime.peerOf = 0
+        lastAsk = 0L
     }
 
     private val IPV4 = Regex("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$")
 
-    private const val KEEP_NS = 600_000_000_000L      // samples kept 10 min, as for NTP's smaller window
+    /** Neighbours timed for each question, and how long after the first offer others may still come before the choice. */
+    private const val LENDERS = 5
+    private const val OFFERS_NS = 400_000_000L
     private const val ASK_FAST_NS = 2_000_000_000L    // every 2 s until there's a fit
     private const val ASK_SLOW_NS = 16_000_000_000L   // then every 16 s, as NTP's rounds, to tighten it and measure drift
     /** Throwaway packets before the timed ones, and the gap between them (user 2 Dec: 2–3 packets, 5–10 ms apart). */
@@ -371,5 +391,8 @@ object PeerTime {
     private const val SERVER_MAX_PER_S = 64
 }
 
-/** Borrowed time named honestly for the screens: "PEER (from <derived nym>)", or plain "PEER" before a nym is known. */
-fun peerSourceName(): String = FlowTime.peerNym?.let { "PEER (from $it)" } ?: "PEER"
+/**
+ * Borrowed time named honestly for the screens: "PEER (from <derived nym>)", with "only" when it was the one phone heard, so nothing checked it;
+ * or plain "PEER" before a nym is known.
+ */
+fun peerSourceName(): String = FlowTime.peerNym?.let { "PEER (from $it${if (FlowTime.peerOf == 1) " only" else ""})" } ?: "PEER"

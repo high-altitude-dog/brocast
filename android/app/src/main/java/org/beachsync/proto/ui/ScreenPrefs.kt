@@ -25,13 +25,24 @@ object ScreenPrefs {
     var findHelpDismissed by mutableStateOf(false)
         private set
     fun dismissFindHelp(ctx: Context) { findHelpDismissed = true; ctx.getSharedPreferences("screen", Context.MODE_PRIVATE).edit().putBoolean("findHelpDismissed", true).apply() }
+    /** Settings › Screen › Always count in 4 (hand-off 73 §1): the beat counter ignores bars of other lengths. */
+    var countInFour by mutableStateOf(false)
+        private set
+    fun setCountInFour(ctx: Context, on: Boolean) { countInFour = on; ctx.getSharedPreferences("screen", Context.MODE_PRIVATE).edit().putBoolean("countInFour", on).apply(); applyBars() }
+    /** What the beat grids do about bars that aren't 4 long: nothing while Test features is off. */
+    fun applyBars() { org.beachsync.proto.SetBeats.wantBars = TestFeatures.on; org.beachsync.proto.SetBeats.countBars = TestFeatures.on && !countInFour }
+    /** Settings › Listening › Brocast on the lock screen: the page is there when the phone wakes, if Brocast was on screen and playing when it locked. */
+    var lockPage by mutableStateOf(true)
+        private set
+    fun setLockPage(ctx: Context, on: Boolean) { lockPage = on; ctx.getSharedPreferences("screen", Context.MODE_PRIVATE).edit().putBoolean("lockPage", on).apply() }
     private var loaded = false
 
     fun load(ctx: Context) {
         if (loaded) return
         val p = ctx.getSharedPreferences("screen", Context.MODE_PRIVATE)
         showBeatReports = p.getBoolean("beatReports", true); showOnAirToday = p.getBoolean("onAirToday", false); newHome = p.getBoolean("newHome", true); findHelpDismissed = p.getBoolean("findHelpDismissed", false); noFlashing = p.getBoolean("noFlashing", false); barFlash = p.getBoolean("barFlash", false)
-        screenLagMs = p.getFloat("screenLagMs", 0f).toDouble(); cardDpi = p.getFloat("cardDpi", 0f); loaded = true
+        screenLagMs = p.getFloat("screenLagMs", 0f).toDouble(); cardDpi = p.getFloat("cardDpi", 0f); countInFour = p.getBoolean("countInFour", false); lockPage = p.getBoolean("lockPage", true); loaded = true
+        applyBars()
     }
 
     fun set(ctx: Context, noFlashing: Boolean = this.noFlashing, barFlash: Boolean = this.barFlash) {

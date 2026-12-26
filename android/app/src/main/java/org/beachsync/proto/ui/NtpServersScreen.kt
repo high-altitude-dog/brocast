@@ -53,13 +53,13 @@ private val REGION_NAMES = mapOf("EU" to "Europe", "NA" to "North America", "ASI
 
 /** The Settings row's grey line. */
 fun ntpServersSummary(): String =
-    if (NtpServers.mode == NtpMode.AUTO) "Auto · nearest of ${NtpServers.hosts.size + NtpServers.added.size}"
+    if (NtpServers.mode == NtpMode.AUTO) "Auto · all ${NtpServers.hosts.size + NtpServers.added.size}"
     else "Your choice · ${NtpServers.pool().size} servers"
 
 /**
- * Settings > Internet time servers (BL-103). Auto (default): Brocast picks the nearest, fastest servers from the whole list.
+ * Settings > Internet time servers (BL-103). Auto (default): every server on the list (since 7 Dec).
  * Choose: only ticked servers. Add: a typed server is checked once and added only if it answers as a primary time server
- * (stratum 1). Either way each round asks about 12, compares them and drops the odd ones out. Kept in prefs "ntp_servers".
+ * (stratum 1). Either way each round asks them all, compares them and drops the odd ones out. Kept in prefs "ntp_servers".
  */
 @Composable
 fun NtpServersScreen(back: () -> Unit) {
@@ -85,10 +85,10 @@ fun NtpServersScreen(back: () -> Unit) {
         Card {
             BasicText(
                 "Brocast checks its clock against public time servers that are set straight from atomic clocks or satellites. " +
-                    "Each round asks about 12 of them, compares the answers and leaves out any that disagree.",
+                    "Each round asks them all, compares the answers and leaves out any that disagree.",
                 style = Tokens.Text.small.style(Ink.textSecondary),
             )
-            ModeRow("Auto (recommended)", "The nearest, fastest servers from all $total. A server that doesn't answer is skipped and tried again later.", mode == NtpMode.AUTO) {
+            ModeRow("Auto (recommended)", "All $total servers. One that doesn't answer is skipped and tried again later.", mode == NtpMode.AUTO) {
                 NtpServers.setMode(NtpMode.AUTO); mode = NtpMode.AUTO
             }
             ModeRow("Choose servers", "Only the servers you tick below.", mode == NtpMode.CHOOSE) {

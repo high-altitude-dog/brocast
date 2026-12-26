@@ -3,6 +3,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- The speaker test: hearing another phone look for this one on the same Wi-Fi. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_LOCATION_EXTRA_COMMANDS" />
@@ -31,7 +33,9 @@
     </queries>
 
     <!-- usesCleartextTraffic: the prototype server speaks plain http on your own network -->
+    <!-- BrocastApp starts the hold audit (HoldAudit.kt) with the process. -->
     <application
+        android:name=".BrocastApp"
         android:label="Brocast"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
@@ -41,12 +45,28 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:screenOrientation="portrait"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode">
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
+        <!-- Brocast while the phone is locked (docs/locked.md): shown over the lock screen, without unlocking. Nothing on it is private or changes a setting. -->
+        <activity
+            android:name=".LockedActivity"
+            android:exported="false"
+            android:showWhenLocked="true"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode" />
+        <activity
+            android:name=".LinkActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true">
             <!-- Pass it on (hand-off 53): a code scanned with the camera app opens Brocast. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -54,7 +74,43 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="brocast" android:host="pass" />
             </intent-filter>
+            <!-- A station's code, read by any camera app or tapped in a message (hand-off 91 §1). It never switches station by itself. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="brocast" android:host="station" />
+            </intent-filter>
         </activity>
+        <!-- Start a station (hand-off 72): music files shared from another app. Off until the features under test are on (TestFeatures). -->
+        <activity-alias
+            android:name="org.beachsync.proto.ShareToStation"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/mpeg" />
+                <data android:mimeType="audio/ogg" />
+                <data android:mimeType="audio/opus" />
+                <data android:mimeType="application/ogg" />
+            </intent-filter>
+        </activity-alias>
+        <!-- The app started by a test command: am start -n org.beachsync.proto/.AdbStart (with es station or es relay). The permission is one only adb holds,
+             so no other app can change the station or its relay this way: from anywhere else a station only opens the page that asks. -->
+        <activity-alias
+            android:name="org.beachsync.proto.AdbStart"
+            android:targetActivity=".MainActivity"
+            android:permission="android.permission.DUMP"
+            android:exported="true" />
+        <!-- Send the app itself (hand-off 91 §5): this app's own installer, readable only by the app picked in the share sheet. -->
+        <provider
+            android:name=".AppFile"
+            android:authorities="${applicationId}.app"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <service
             android:name=".SessionService"
             android:exported="false"
@@ -78,5 +134,16 @@
             android:name=".OutputLatencyReceiver"
             android:exported="true"
             android:permission="android.permission.DUMP" />
+        <!-- Hold audit: only actions exempt from Android 8's implicit-broadcast limits (all protected system broadcasts). The rest are
+             registered at run time in HoldAudit. -->
+        <receiver
+            android:name=".HoldAuditReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

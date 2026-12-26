@@ -15,8 +15,10 @@ android {
         applicationId = "org.beachsync.proto"
         minSdk = 31          // Android 12: full-tracking GNSS requests without fallbacks
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        // Goes up with every release (version.properties, tools/sign-release.sh): without that, an old APK installs over a newer one.
+        val version = Properties().apply { rootProject.file("version.properties").inputStream().use { load(it) } }
+        versionCode = version.getProperty("code").trim().toInt()
+        versionName = version.getProperty("name").trim()
         ndk { abiFilters += "arm64-v8a" }   // the engine's native add-ons are built for arm64 only; every test phone is arm64
         // The default station news feed (hand-off 47). The BBC URL carries a key, so it comes from local.properties (gitignored), never this file.
         val local = Properties().apply { rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
@@ -30,8 +32,14 @@ android {
     packaging { jniLibs { useLegacyPackaging = false } }
 
     // Release key for public APKs. It lives outside the repo; its path and password come from ~/.gradle/gradle.properties
-    // (brocastReleaseStore, brocastReleaseAlias, brocastReleasePassword). Without them a release build falls back to the debug key.
+    // (brocastReleaseStore, brocastReleaseAlias, brocastReleasePassword). Without them a release build stops, unless it's asked for unsigned with
+    // -PunsignedRelease, to be signed by hand with tools/sign-release.sh. It's never signed with the debug key: such an APK looks like a release and isn't.
     val releaseStore = (findProperty("brocastReleaseStore") as String?)?.let { file(it) }?.takeIf { it.exists() }
+    val unsignedRelease = hasProperty("unsignedRelease")
+    val noKey = releaseStore == null && !unsignedRelease
+    tasks.matching { it.name == "packageRelease" || it.name == "packageReleaseBundle" }.configureEach {
+        doFirst { if (noKey) throw GradleException("No release key: set brocastReleaseStore, brocastReleaseAlias and brocastReleasePassword, or build with -PunsignedRelease and sign with tools/sign-release.sh") }
+    }
     signingConfigs {
         if (releaseStore != null) create("release") {
             storeFile = releaseStore
@@ -46,7 +54,7 @@ android {
             // No R8 yet: the engine's JNI, bare-kit and the reflection in the Bluetooth codec read are untested under shrinking.
             isMinifyEnabled = false
             isShrinkResources = false
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = if (unsignedRelease) null else signingConfigs.findByName("release")
         }
     }
 
@@ -238,8 +246,8 @@ val copyVisualiser by tasks.registering {
     }
 }
 android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("visualiser/assets"))
-// The nym word lists (../pears/engine/nym-words.json), copied in as an asset so the app names stations the same way the engine does.
-val nymWords = rootDir.resolve("../pears/engine/nym-words.json").normalize()
+// The nym word lists and the recovery words (../pears/engine), copied in as assets so the app names stations and checks typed words the way the engine does.
+val nymWords = listOf("nym-words.json", "recovery-words.json").map { rootDir.resolve("../pears/engine/$it").normalize() }
 val copyNymWords by tasks.registering(Sync::class) {
     from(nymWords)
     into(layout.buildDirectory.dir("nymwords/assets"))

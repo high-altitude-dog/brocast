@@ -39,8 +39,47 @@ class SetBeatAnalyser(private val store: LibraryStore) : Thread("set-beats") {
                 try { analyse(item, f, out) } catch (e: InterruptedException) { return } catch (e: Exception) { Log.w(TAG, "beats for ${item.id}", e) }
                 finally { working = null }
             }
+            // Then the bars that aren't 4 beats long, once every set has its beats (BL-018). Only while the features under test are on.
+            if (SetBeats.wantBars) for (item in store.editions.flatMap { it.items }.distinctBy { it.id }) {
+                val grid = store.beats(item.id, fresh = true) ?: continue
+                if (grid.bars != null || grid === barsTried[item.id] || !store.file(item.id).exists()) continue
+                barsTried[item.id] = grid
+                try { bars(item, grid) } catch (e: InterruptedException) { return } catch (e: Exception) { Log.w(TAG, "bars for ${item.id}", e) }
+            }
             try { sleep(RESCAN_MS) } catch (_: InterruptedException) { return }
         }
+    }
+
+    private val barsTried = HashMap<String, SetBeats>()
+
+    /** Finds the bars of other lengths and saves them. A set whose grid came from the station has no sound features here: they're worked out and not kept. */
+    private fun bars(item: LibraryItem, grid: SetBeats) {
+        val started = System.nanoTime()
+        val saved = store.featuresFile(item.id).exists() && store.bassFile(item.id).exists()
+        val (feat, bass) = if (saved) readFloats(store.featuresFile(item.id)) to readFloats(store.bassFile(item.id)) else soundOf(item)
+        val found = SetBars.find(grid, feat, bass)
+        val tmp = File(store.barsFile(item.id).path + ".tmp")
+        tmp.writeText(found.encode(grid))
+        if (!tmp.renameTo(store.barsFile(item.id))) throw IllegalStateException("couldn't save ${item.id}.bars")
+        grid.bars = found
+        Log.i(TAG, "${item.id}: bars not in 4: ${found.spans.joinToString { s -> (if (s.odd >= 0) "one of ${s.beats[s.odd]}" else "${s.starts.size} of ${s.metre}") + " at ${s.from / 48000} s (${s.confidence})" }.ifEmpty { "none" }}; " +
+            "unsure ${found.unsure}; ${(System.nanoTime() - started) / 1_000_000L} ms, features ${if (saved) "saved" else "worked out"}")
+    }
+
+    private fun soundOf(item: LibraryItem): Pair<FloatArray, FloatArray> {
+        val n = item.seconds.toInt()
+        val feat = FloatArray(n * BeatFeatures.PER_S * BeatFeatures.BANDS); val bass = FloatArray(n * BassChroma.PER_S * BassChroma.PCS)
+        val decoder = OpusDecoder(); val features = BeatFeatures(); val chroma = BassChroma()
+        try {
+            OpusFile(store.file(item.id)).use { file ->
+                for (b in 0 until n) {
+                    val pcm = decoder.decode(file.block(b.toLong()))
+                    features.block(pcm).let { it.copyInto(feat, b * it.size) }
+                    chroma.block(pcm).let { it.copyInto(bass, b * it.size) }
+                }
+            }
+        } finally { decoder.close() }
+        return feat to bass
     }
 
     private fun analyse(item: LibraryItem, f: File, out: File) {

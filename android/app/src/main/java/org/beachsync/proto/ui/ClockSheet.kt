@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.beachsync.proto.NtpServers
 import org.beachsync.proto.NtpFate
 import org.beachsync.proto.NtpRoundSnapshot
 import org.beachsync.proto.ClockRounds
@@ -159,7 +160,7 @@ private fun ClockSheetContent(state: BenchState, close: () -> Unit) {
         BasicText("THIS ROUND", style = Tokens.Text.eyebrow.style())
         if (info == null || ntp == null) {
             BasicText("±…", style = Tokens.Text.value.style(Ink.muted).copy(fontSize = 34.sp))
-            BasicText("Asking the nearest servers for the first round…", style = Tokens.Text.body.style(Ink.textSecondary))
+            BasicText("Asking ${NtpServers.pool().size} servers for the time…", style = Tokens.Text.body.style(Ink.textSecondary))
             return@Sheet
         }
         val cut = info.method == "intersection"
@@ -397,7 +398,7 @@ private fun Plainly(info: NtpRoundInfo) {
 @Composable
 private fun Steps(asked: Int) {
     val steps = listOf(
-        "Ask" to "Every round Brocast asks the $asked nearest stratum 1 servers, each wired to an atomic clock or GPS, for the time. It keeps each server's quickest answer of its last 4.",
+        "Ask" to "Every round Brocast asks all $asked servers for the time. Each is set straight from an atomic clock or satellites. It keeps each server's quickest answer of its last 4.",
         "Each answer is a range" to "An answer takes time to travel there and back, and nobody can tell how that time splits between the two ways. So each answer only says the true time is somewhere in a range: the longer the trip, the wider the range.",
         "Keep the overlap" to "The true time is inside every honest range, so it must be where they all overlap. Brocast uses the middle of the answers that hold that overlap. A far server's wide range can only make the overlap narrower, never wider.",
         "Drop the odd ones (IQR)" to "Among the answers that hold the overlap, Brocast lines the readings up and sets aside any outside the middle half (Q1 to Q3). Those rows turn grey and say outlier.",
@@ -466,7 +467,7 @@ fun ClockInline(state: BenchState, boot: Long) {
         val info = l.info
         val ntp = l.ntp
         if (info == null || ntp == null) {
-            BasicText("±…  asking the nearest servers", style = Tokens.Text.valueSmall.style(Ink.muted))
+            BasicText("±…  asking", style = Tokens.Text.valueSmall.style(Ink.muted))
             return@Card
         }
         Row(verticalAlignment = Alignment.CenterVertically) {

@@ -62,16 +62,23 @@ internal fun topCountries(listeners: List<MeshPeer>): List<Pair<String, List<Mes
 
 /** Swarm's WHERE YOUR CO-LISTENERS ARE card, under the stats. */
 @Composable
-internal fun CountriesCard(listeners: List<MeshPeer>, source: String?) {
-    if (listeners.none { it.country != null }) return
-    val rows = topCountries(listeners)
-    val most = rows.maxOfOrNull { it.second.size } ?: 1
+internal fun CountriesCard(listeners: List<MeshPeer>, source: String?, heard: List<Pair<String, Int>> = emptyList()) {
+    if (listeners.none { it.country != null } && heard.isEmpty()) return
+    val linked = topCountries(listeners)
+    val far = heard.toMap()
+    // Those with a listener connected first, then those only heard of (hand-off 73 §6).
+    val rows = linked + heard.filter { h -> linked.none { it.first == h.first } }.take(12).map { it.first to emptyList<MeshPeer>() }
+    val most = rows.maxOfOrNull { it.second.size + (far[it.first] ?: 0) }?.coerceAtLeast(1) ?: 1
     val hidden = listeners.count { it.country == "hidden" }
     val unknown = listeners.filter { it.country == "unknown" }
     Card {
         Row(Modifier.fillMaxWidth()) {
             BasicText("WHERE YOUR CO-LISTENERS ARE", Modifier.weight(1f), Tokens.Text.cardLabel.style())
             BasicText(if (rows.size == 1) "1 country" else "${rows.size} countries", style = Tokens.Text.small.style(Ink.textSecondary))
+        }
+        if (heard.isNotEmpty()) Row(Modifier.fillMaxWidth()) {
+            Spacer(Modifier.weight(1f))
+            for (t in listOf("LINKED", "HEARD")) BasicText(t, Modifier.width(56.dp), Tokens.Text.cardLabel.style().copy(textAlign = androidx.compose.ui.text.style.TextAlign.End))
         }
         for ((code, ps) in rows) {
             val lan = ps.count { it.path == "lan" }
@@ -84,12 +91,13 @@ internal fun CountriesCard(listeners: List<MeshPeer>, source: String?) {
                     BasicText(countryName(code), style = Tokens.Text.body.style(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (lan > 0) BasicText("$lan on your Wi-Fi", style = Tokens.Text.small.style(Ink.accent))
                 }
-                Canvas(Modifier.width(96.dp).height(6.dp)) {
+                Canvas(Modifier.width(if (heard.isEmpty()) 96.dp else 60.dp).height(6.dp)) {
                     val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
                     drawRoundRect(Ink.track, cornerRadius = r)
                     drawRoundRect(Ink.accent, size = Size(size.width * ps.size / most, size.height), cornerRadius = r)
                 }
-                BasicText("${ps.size}", Modifier.width(28.dp), Tokens.Text.valueSmall.style().copy(textAlign = androidx.compose.ui.text.style.TextAlign.End))
+                BasicText("${ps.size}", Modifier.width(if (heard.isEmpty()) 28.dp else 40.dp), Tokens.Text.valueSmall.style().copy(textAlign = androidx.compose.ui.text.style.TextAlign.End))
+                if (heard.isNotEmpty()) BasicText(far[code]?.let { "+$it" } ?: "–", Modifier.width(56.dp), Tokens.Text.valueSmall.style(Ink.textSecondary).copy(textAlign = androidx.compose.ui.text.style.TextAlign.End))
             }
         }
         if (rows.isEmpty()) BasicText("No connected listener shows their country yet.", style = Tokens.Text.small.style(Ink.textSecondary))
@@ -101,7 +109,7 @@ internal fun CountriesCard(listeners: List<MeshPeer>, source: String?) {
         val n = listeners.size
         BasicText(
             "Of the $n listener${if (n == 1) "" else "s"} this phone is connected to. Countries come from the internet addresses phones already see when they connect, " +
-                "looked up on this phone, and only for listeners who allow it. A VPN shows the VPN's country.",
+                "looked up on this phone, and only for listeners who allow it. A VPN shows the VPN's country." + if (heard.isEmpty()) "" else " Heard: listeners this phone was told about, who say it themselves.",
             style = Tokens.Text.small.style(Ink.textSecondary),
         )
         // DB-IP's licence (CC BY 4.0) asks for this credit wherever its data is shown.

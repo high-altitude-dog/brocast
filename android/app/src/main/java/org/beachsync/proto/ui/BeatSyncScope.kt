@@ -73,7 +73,7 @@ fun BeatSyncScope(state: BenchState, back: () -> Unit) {
         sinceBeat = beatFrac * grid.periodSamples
     }
     val haveBeat = setBeat != null || grid != null
-    val sweep = if (!haveBeat) 0f else if (perBar) ((beatInBar + beatFrac) / 4.0).toFloat() else beatFrac.toFloat()
+    val sweep = if (!haveBeat) 0f else if (perBar) ((beatInBar + beatFrac) / (setBeat?.beats ?: 4)).toFloat() else beatFrac.toFloat()
     val flashNow = flashOn && haveBeat && sinceBeat < 0.05 * rate && (!perBar || beatInBar == 0)
     Box(Modifier.fillMaxSize()) {
         Screen {
@@ -92,7 +92,7 @@ fun BeatSyncScope(state: BenchState, back: () -> Unit) {
                 }
                 BasicText(
                     when {
-                        setBeat != null -> "%.1f beats per minute · bar %d · beat %d of 4 · worked out in advance".format(Locale.ROOT, setBeat.bpm, setBeat.bar + 1, beatInBar + 1)
+                        setBeat != null -> "%.1f beats per minute · bar %d · beat %d of %d · worked out in advance".format(Locale.ROOT, setBeat.bpm, setBeat.bar + 1, beatInBar + 1, setBeat.beats)
                         grid != null -> "%.1f beats per minute · beat %d of 4 · confidence %.0f%%".format(Locale.ROOT, 60 * rate / grid.periodSamples, beatInBar + 1, grid.confidence * 100)
                         known -> "No clear beat in this stretch of music."
                         else -> "Listening for the beat… (needs about 16 s of music)"

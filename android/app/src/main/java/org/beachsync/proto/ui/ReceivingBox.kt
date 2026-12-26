@@ -93,6 +93,15 @@ internal fun ReceivingBox(lib: LibraryStore?, openSwarm: () -> Unit, openWhere: 
                 }
             }
         }
+        // Blossom (h73 §9): only while a server is sending; its domain in mono and the rate of the last chunk.
+        org.beachsync.proto.PearsEngine.blossom?.takeIf { !ready && it.activeHost != null }?.let { b ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BasicText("From Blossom · fallback", Modifier.weight(1f), Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 11.sp))
+                BasicText(b.activeHost ?: "", style = Tokens.Text.valueSmall.style(Ink.text).copy(fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.width(6.dp))
+                BasicText(if (b.lastRate > 0) mbps(b.lastRate) else "…", style = Tokens.Text.valueSmall.style(Ink.textSecondary).copy(fontSize = 11.sp))
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             BasicText(if (lib.partMesh) "From listeners, peer-to-peer" else "From the station", Modifier.weight(1f), Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 11.sp))
             BasicText(

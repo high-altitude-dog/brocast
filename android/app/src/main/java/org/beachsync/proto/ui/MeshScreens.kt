@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -147,6 +148,30 @@ internal fun SwitchRow(title: String, detail: String, on: Boolean, onChange: (Bo
         }
         Spacer(Modifier.width(10.dp))
         SatellitesSwitch(on)
+    }
+}
+
+/**
+ * Settings › Data and sharing › Use Blossom servers (h73 §9): a real setting, sent to the engine at once. Off and greyed in Privacy mode,
+ * where the app also refuses every Blossom request.
+ */
+@Composable
+internal fun BlossomCard() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var on by remember { mutableStateOf(org.beachsync.proto.BlossomHttp.useServers(ctx)) }
+    val privacy = org.beachsync.proto.PearsEngine.privacy
+    Card {
+        Column(Modifier.alpha(if (privacy) 0.4f else 1f)) {
+            SwitchRow(
+                "Use Blossom servers",
+                if (privacy) "Off in Privacy mode: a server would see this phone's address."
+                else "A fallback when the station and listeners can't be reached. Servers see this phone's internet address and which set it fetched. Counts towards your mobile-data allowance.",
+                on && !privacy,
+            ) { if (!privacy) { on = it; org.beachsync.proto.PearsEngine.setUseBlossom(ctx, it) } }
+        }
+        org.beachsync.proto.PearsEngine.blossom?.takeIf { it.bytes > 0 }?.let { b ->
+            BasicText("Since the engine started: %.1f MB, %,d blocks from Blossom".format(Locale.UK, b.bytes / 1e6, b.blocks), style = Tokens.Text.small.style(Ink.textSecondary))
+        }
     }
 }
 
@@ -333,6 +358,8 @@ fun DataSharingScreen(back: () -> Unit, openLog: () -> Unit, openAdvanced: () ->
     Box(Modifier.fillMaxSize()) {
         Screen {
             ScreenHeader("Data and sharing", back)
+            BlossomCard()
+            if (TestFeatures.on) { LinkRow("Chat: how a station's Keet room works", { chatSheet = true }); return@Screen }   // the rest is made up (hand-off 91 §3)
             DemoBanner("Made up until the mesh engine is in the app. These settings don't change anything yet.")
             BasicText("How much data, battery, memory and storage Brocast may use to fetch music and pass it on to other listeners. None of it changes the timing.", style = Tokens.Text.body.style(Ink.textSecondary))
             SectionHead("PROFILE")

@@ -21,14 +21,21 @@ class SetBeats(val windows: List<Win?>) {
     /** Beats fall at [downbeat] + k × [period] (file samples at 48 kHz); k divisible by 4 starts a bar, and that bar is number [bar0] + k / 4. */
     class Win(val period: Double, val downbeat: Double, val bar0: Long, val confidence: Float, val realigned: Boolean = false)
 
-    /** Where [at] puts a file sample: tempo, beat 0 to 3 within the bar, how far through that beat, and the bar number from the set's start. */
-    class Pos(val bpm: Double, val beatInBar: Int, val beatFrac: Double, val bar: Long, val sinceBeatSamples: Double, val realigned: Boolean = false)
+    /**
+     * Where [at] puts a file sample: tempo, beat 0 to 3 within the bar, how far through that beat, and the bar number from the set's start. While [countBars]
+     * is on, [beats] is this bar's length (3 to 7), [odd] says that it's a single bar of another length, and [unsure] that 4 may be wrong here.
+     */
+    class Pos(val bpm: Double, val beatInBar: Int, val beatFrac: Double, val bar: Long, val sinceBeatSamples: Double, val realigned: Boolean = false,
+              val beats: Int = 4, val odd: Boolean = false, val unsure: Boolean = false)
 
-    /** A listener's correction (user, 15 Nov): from window [fromW] to [toW], bar 1 is the grid's beat [shift] (0–3). */
-    class Fix(val fromW: Int, val toW: Int, val shift: Int)
+    /** A listener's correction (user, 15 Nov): from window [fromW] to [toW], bar 1 is the grid's beat [shift] (0–3). [beats]: of a stretch in bars that long ([SetBars]). */
+    class Fix(val fromW: Int, val toW: Int, val shift: Int, val beats: Int = 4)
 
     /** This phone's corrections, kept beside the set as `<id>.barfix`; set by [LibraryStore]. */
     @Volatile var fixes: List<Fix> = emptyList()
+
+    /** The bars that aren't 4 long, or null until they're worked out; set by [LibraryStore]. */
+    @Volatile var bars: SetBars? = null
 
     /** Where [at] puts a file sample, with any listener's correction applied. */
     fun at(fileSample: Double): Pos? = at(fileSample, true)
@@ -43,17 +50,31 @@ class SetBeats(val windows: List<Win?>) {
         return a..b
     }
 
-    fun at(fileSample: Double, fixed: Boolean): Pos? {
+    /** [counted]: in bars of their own length, where [bars] has them; otherwise in 4 all the way. The beats are the same either way. */
+    fun at(fileSample: Double, fixed: Boolean, counted: Boolean = countBars): Pos? {
         if (windows.isEmpty()) return null
         val w = windowAt(floor(fileSample).toLong()).coerceIn(0L, windows.lastIndex.toLong()).toInt()
         val win = windows[w] ?: return null
         val x = (fileSample - win.downbeat) / win.period
         val k = floor(x)
-        val shift = if (fixed) fixes.lastOrNull { w in it.fromW..it.toW }?.shift ?: 0 else 0
+        val shift = if (fixed) fixes.lastOrNull { it.beats == 4 && w in it.fromW..it.toW }?.shift ?: 0 else 0
         val kl = k.toLong() - shift
         // For the first two bars after the bar start moved, so the counter can show it.
         val fresh = win.realigned && fileSample - (WINDOW_S * w + 4) * RATE < 8 * win.period
-        return Pos(60.0 * RATE / win.period, Math.floorMod(kl, 4L).toInt(), x - k, win.bar0 + Math.floorDiv(kl, 4L), (x - k) * win.period, fresh)
+        val own = if (counted) bars else null
+        val mid = win.downbeat + (k + 0.5) * win.period   // the middle of this beat: bar lines fall between those
+        val span = own?.spanAt(mid)
+        // A listener who said where bar 1 is knows better than an odd bar worked out from where the grid's bars moved.
+        if (span != null && (span.metre > 0 || !fixed || fixes.none { it.beats == 4 && it.fromW <= windowOf(span.to.toDouble()) && it.toW >= windowOf(span.from.toDouble()) })) {
+            val j = span.barAt(mid)
+            val b = ((mid - span.starts[j]) / win.period - 0.5).roundToLong().coerceIn(0L, span.beats[j] - 1L)
+            val n = span.metre
+            if (n == 0) return Pos(60.0 * RATE / win.period, b.toInt(), x - k, span.bar0 + j, (x - k) * win.period, beats = span.beats[j], odd = j == span.odd)
+            val t = j.toLong() * n + b - if (fixed) fixes.lastOrNull { it.beats == n && w in it.fromW..it.toW }?.shift ?: 0 else 0
+            return Pos(60.0 * RATE / win.period, Math.floorMod(t, n.toLong()).toInt(), x - k, span.bar0 + Math.floorDiv(t, n.toLong()), (x - k) * win.period, beats = n)
+        }
+        return Pos(60.0 * RATE / win.period, Math.floorMod(kl, 4L).toInt(), x - k, win.bar0 + Math.floorDiv(kl, 4L) + (own?.addedAt(mid) ?: 0L), (x - k) * win.period, fresh,
+            unsure = own?.unsure?.any { w in it } == true)
     }
 
     /** The grid, then the raw window results it came from (so a better [resolve] later needs no new analysis). */
@@ -65,6 +86,10 @@ class SetBeats(val windows: List<Win?>) {
     }
 
     companion object {
+        /** Whether [SetBars] are worked out (Test features), and whether screens count by them (not with Always count in 4). */
+        @Volatile var wantBars = false
+        @Volatile var countBars = false
+
         const val RATE = 48000.0
         const val WINDOW_S = 8L
         const val LENGTH_S = 16
@@ -99,7 +124,7 @@ class SetBeats(val windows: List<Win?>) {
          * A listener's corrections made on grid [old], re-expressed on grid [new] of the same file (same windows and tempo): each keeps the beat it
          * marked as bar 1, so it becomes 0 (and is dropped) where the new grid already agrees.
          */
-        fun carryFixes(fixes: List<Fix>, old: SetBeats, new: SetBeats): List<Fix> = fixes.flatMap { f ->
+        fun carryFixes(fixes: List<Fix>, old: SetBeats, new: SetBeats): List<Fix> = fixes.filter { it.beats == 4 }.flatMap { f ->
             // Window by window (the new grid may move the bar start inside the stretch), then joined into runs of the same shift.
             val per = (f.fromW..f.toW).map { w ->
                 val o = old.windows.getOrNull(w); val nw = new.windows.getOrNull(w)

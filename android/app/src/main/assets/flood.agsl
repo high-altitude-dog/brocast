@@ -1,0 +1,164 @@
+// "Time floods in" (user, 26 Dec 2026): Home's clock fills with the colour of whichever source feeds it. One look is compiled at a time: the app
+// puts its number in LOOK. The same file draws the mock-up page, so keep to plain functions, fixed loops and no out parameters.
+uniform shader content;     // the clock's words, on nothing
+uniform float2 size;        // px
+uniform float dens;         // px per dp; everything below is in dp
+uniform float t;            // s, for slow movement
+uniform float age;          // s since colour began to come in, at the chosen speed; big when none is
+uniform float power;        // how strong this one is
+uniform float fresh;        // 1 when a new source has just taken over: the old colour stays ahead of the front
+uniform float level;        // what stays, 0 to 1: higher for a more exact clock
+uniform float hold;         // 1 while nothing feeds it
+uniform float corner;       // the shape's rounding: half its size makes it a circle
+uniform float2 inlet;       // where the colour comes in, on the edge that faces the source
+uniform float2 dir;         // and which way it heads
+uniform float3 cur;
+uniform float3 prv;
+uniform float3 acc;
+uniform float3 ground;
+uniform float3 rim;
+const int LOOK = 0;
+
+const int LIQUID = 0; const int LAVA = 1; const int OIL = 2; const int DIFFUSION = 3; const int INK = 4;
+const int AURORA = 5; const int FROST = 6; const int CIRCUIT = 7; const int GRAIN = 8; const int STRANDS = 9;
+
+float h1(float n) { return fract(sin(n * 127.1) * 43758.5453); }
+float h2(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+float ns(float2 p) {
+  float2 i = floor(p); float2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h2(i), h2(i + float2(1.0, 0.0)), f.x), mix(h2(i + float2(0.0, 1.0)), h2(i + float2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(float2 p) { return ns(p) * 0.55 + ns(p * 2.1 + 7.0) * 0.3 + ns(p * 4.3 + 3.0) * 0.15; }
+float b2(float2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
+float b8(float2 a) { return (b2(a * 0.25) * 0.25 + b2(a * 0.5)) * 0.25 + b2(a); }
+// Stripes and spots all one size, as in a reaction that spreads: waves of one length crossing at odd angles. -1 to 1.
+float turing(float2 q) {
+  float s = 0.0; q += (float2(ns(q * 0.03 + 5.0), ns(q * 0.03 + 11.0)) - 0.5) * 22.0;
+  for (int i = 0; i < 6; i++) { float a = float(i) * 0.5236 + 0.3 * h1(float(i) + 2.0); s += cos(dot(q, float2(cos(a), sin(a))) * 0.62 + 6.28 * h1(float(i) + 9.0) + t * 0.25 * (h1(float(i)) - 0.5)); }
+  return clamp(s / 2.6, -1.0, 1.0);
+}
+// The crystal a place belongs to: its middle, and how near the place is to the crystal's edge.
+float3 crystal(float2 q) {
+  float2 g = floor(q / 22.0); float best = 1e6; float next = 1e6; float2 mid = q;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    float2 c = g + float2(float(x), float(y)); float2 m = (c + 0.15 + 0.7 * float2(h2(c), h2(c + 31.0))) * 22.0;
+    float d = dot(q - m, q - m);
+    if (d < best) { next = best; best = d; mid = m; } else if (d < next) { next = d; }
+  }
+  return float3(mid, sqrt(next) - sqrt(best));
+}
+// Traces on a board: each square carries a straight line or two bends. 1 on a line.
+float trace(float2 q) {
+  float2 g = floor(q / 12.0); float2 f = fract(q / 12.0) - 0.5; float k = h2(g);
+  if (k < 0.5) f.x = -f.x;
+  float d = k < 0.18 ? min(abs(f.x), abs(f.y)) : min(abs(length(f - 0.5) - 0.5), abs(length(f + 0.5) - 0.5));
+  return 1.0 - smoothstep(0.05, 0.13, d);
+}
+float3 film(float x) { return 0.5 + 0.5 * cos(6.2832 * (x + float3(0.0, 0.33, 0.67))); }
+
+half4 main(float2 xy) {
+  float2 p = xy / dens; float2 box = size / dens;
+  float2 e = abs(p - box * 0.5) - box * 0.5 + corner;
+  float sd = length(max(e, 0.0)) + min(max(e.x, e.y), 0.0) - corner;
+  if (sd > 0.5) return half4(0.0);
+
+  float2 side = float2(-dir.y, dir.x);
+  float2 q = p; float3 cell = float3(p, 9.0); float2 bent = p;
+  if (LOOK == GRAIN) q = (floor(p / 3.0) + 0.5) * 3.0;
+  if (LOOK == STRANDS) q.x = (floor(p.x / 5.0) + 0.5) * 5.0;
+  if (LOOK == FROST) { cell = crystal(p); q = cell.xy; }
+  if (LOOK == INK) bent = p + (float2(fbm(p * 0.02 + float2(t * 0.15, 0.0)), fbm(p * 0.02 + float2(9.0, -t * 0.12))) - 0.5) * 110.0;
+
+  // d: how far the colour travels to get here, by each look's own way of travelling. far: to the farthest corner.
+  float2 v = q - inlet; float al = dot(v, dir); float ac = dot(v, side);
+  float far = length(max(inlet, box - inlet)) * 1.15 + 30.0;
+  float d = length(float2(ac, al * 1.25));
+  if (LOOK == LIQUID) d += (fbm(q * 0.012 + float2(0.0, t * 0.4)) - 0.5) * 150.0;
+  if (LOOK == LAVA) d += (ns(q * 0.024 + float2(t * 0.1, t * 0.3)) - 0.5) * 190.0;
+  if (LOOK == OIL) d += (fbm(q * 0.014 + ns(q * 0.02 + t * 0.2) * 1.5) - 0.5) * 130.0;
+  if (LOOK == DIFFUSION) d += (ns(q * 0.02) - 0.5) * 60.0;
+  if (LOOK == INK) d = length(bent - inlet) + (fbm(bent * 0.03) - 0.5) * 120.0;
+  if (LOOK == AURORA) d = abs(ac) * 0.45 + al * (0.6 + 1.5 * ns(float2(ac * 0.07 + t * 0.3, 1.0)));
+  if (LOOK == FROST) d += h2(q) * 46.0;
+  if (LOOK == CIRCUIT) { float2 g = floor(p / 12.0); d = abs(ac) * 0.8 + abs(al) + h2(g) * 60.0; }
+  if (LOOK == GRAIN) d += (fbm(q * 0.02 + float2(0.0, t * 0.4)) - 0.5) * 85.0;
+  if (LOOK == STRANDS) { float c = floor(p.x / 5.0); d = abs(ac) * 0.5 + abs(al) * (0.45 + 1.5 * h1(c)) + 18.0 * h1(c * 3.7); }
+
+  float rad = (far + 90.0) * (1.0 - pow(1.0 - clamp(age / 0.95, 0.0, 1.0), 2.6)) - 20.0;
+  float on = step(0.0, age); float in0 = rad - d;
+  float slow = (LOOK == LAVA || LOOK == OIL || LOOK == INK || LOOK == AURORA || LOOK == DIFFUSION) ? 1.7 : 3.2;
+  float D = on * smoothstep(0.0, LOOK == GRAIN || LOOK == STRANDS ? 75.0 : 40.0, in0) * exp(-min(max(age - 0.7, 0.0) * slow, 20.0)) * step(age, 9.0) * power * mix(1.0, 0.74, clamp(d / far, 0.0, 1.0));
+  float w = LOOK == GRAIN || LOOK == STRANDS ? 12.0 : LOOK == INK || LOOK == AURORA ? 16.0 : 8.0;
+  float front = age > 0.0 && age < 1.05 ? exp(-min(in0 * in0 / (w * w), 20.0)) * (1.0 - smoothstep(0.6, 1.05, age)) * power : 0.0;
+
+  float3 hot = mix(acc, float3(1.0, 0.48, 0.27), hold);
+  float3 fl = mix(cur, hot, smoothstep(0.12, 0.8, d / far));
+  float L = smoothstep(0.12, 0.5, D); float words = L;
+  float pat = 0.0;
+
+  // What stays between readings: a level, whose surface moves as slowly as the look does.
+  float top = box.y * (1.0 - level);
+  float wave = sin(p.x * 0.05 + t * 1.4) * 2.5 + (fbm(float2(q.x * 0.03, t * 0.5)) - 0.5) * 14.0 + (age > 0.0 && age < 3.0 ? sin(abs(q.x - inlet.x) * 0.09 - age * 13.0) * 9.0 * exp(-age * 2.2) * power : 0.0);
+  float dep = q.y - top + wave;
+  if (LOOK == LAVA) dep += (ns(p * 0.026 + float2(0.0, t * 0.35)) - 0.5) * 92.0;
+  float K = smoothstep(-10.0, 8.0, dep);
+  float body = 0.32 + 0.4 * clamp(dep / (box.y * level + 1.0), 0.0, 1.0);
+  float3 rc = mix(fresh > 0.5 && in0 < 0.0 ? prv : cur, hot, clamp(1.0 - dep / (box.y * 0.55), 0.0, 0.85));
+  float rest = K * body; float skin = exp(-min(dep * dep / 5.0, 20.0)) * 0.75;
+
+  if (LOOK == LIQUID) {
+    float ln = abs(fract(d / 19.0 - max(age, 0.0) * 1.5) - 0.5); fl = mix(fl, fl * 0.5, smoothstep(0.36, 0.5, ln) * 0.75);
+    float still = abs(fract((dep + (fbm(p * 0.018 + float2(t * 0.06, 0.0)) - 0.5) * 60.0) / 15.0) - 0.5); rest *= 1.0 + 0.7 * smoothstep(0.38, 0.5, still);
+  }
+  if (LOOK == LAVA) {
+    L = smoothstep(0.1, 0.15, D); words = L; float wax = ns(p * 0.03 + float2(t * 0.12, t * 0.4)); fl = mix(fl * 0.66, mix(fl, float3(1.0), 0.18), smoothstep(0.0, 60.0, in0) * smoothstep(0.22, 0.62, wax));
+    rest = smoothstep(-1.2, 1.2, dep) * (0.75 + 0.6 * smoothstep(0.0, 34.0, dep)); skin = exp(-min(dep * dep / 7.0, 20.0)) * 0.6;
+  }
+  if (LOOK == OIL) {
+    float th = fbm(p * 0.013 + float2(ns(p * 0.017 + t * 0.12), ns(p * 0.017 + 7.0 - t * 0.1)) * 1.6) * 2.6 + t * 0.03;
+    fl = mix(fl, film(th + d * 0.004), 0.55) * 1.05; rc = mix(rc, film(th), 0.6); rest *= 1.15;
+  }
+  if (LOOK == DIFFUSION) {
+    pat = turing(p); L = smoothstep(-0.14, 0.14, pat + D * 2.7 - 1.35); words = smoothstep(0.2, 0.75, D);
+    rest = smoothstep(-0.16, 0.16, pat + K * 1.25 - 1.2 + 0.3 * clamp(dep / 90.0, 0.0, 1.0)) * (0.55 + body); skin = 0.0;
+  }
+  if (LOOK == INK) {
+    float wisp = fbm(bent * 0.055 + 3.0); L = smoothstep(0.03, 0.75, D) * (0.5 + 0.7 * wisp); fl *= 0.72 + 0.55 * wisp; words = L;
+    rest = smoothstep(-34.0, 30.0, dep + (wisp - 0.5) * 80.0) * body * 1.25; skin *= 0.25;
+  }
+  if (LOOK == AURORA) {
+    float c = ns(float2(p.x * 0.085 + 2.2 * ns(float2(p.x * 0.02, t * 0.35)) + p.y * 0.012, t * 0.3)); c = 0.28 + 0.95 * c * c;
+    L = clamp(smoothstep(0.02, 0.8, D) * c * 1.25, 0.0, 1.0); words = smoothstep(0.05, 0.8, D) * 0.62; fl = mix(cur, hot, clamp(p.y / box.y * -1.2 + 1.15, 0.0, 1.0));
+    rest = smoothstep(-46.0, 30.0, dep) * c * 1.1; skin = 0.0;
+  }
+  if (LOOK == FROST) {
+    float shade = 0.72 + 0.5 * h2(cell.xy + 4.0); float edge = 1.0 - smoothstep(0.4, 1.6, cell.z);
+    L = smoothstep(0.16, 0.24, D); words = L; fl = mix(fl * shade, float3(1.0), edge * 0.6);
+    rest = step(0.0, dep) * (0.45 + 0.75 * h2(cell.xy + 4.0)) + step(0.0, dep) * edge * 0.6; skin = 0.0;
+  }
+  if (LOOK == CIRCUIT) {
+    float ln = trace(p); float run = smoothstep(0.7, 1.0, sin(d * 0.09 - age * 16.0)) * on * step(0.0, in0);
+    L = clamp(D * (0.2 + 0.75 * ln + 0.5 * ln * run), 0.0, 1.0); words = D * 0.35; front *= 0.25 + 0.75 * ln;
+    rest = K * (0.22 + 1.1 * ln); skin *= 0.35;
+  }
+  if (LOOK == GRAIN) { float b = b8(p / 3.0); L = step(b * 0.96 + 0.02, D); words = D; rest = step(b + 0.02, rest); front = step(b + 0.12, front); }
+  if (LOOK == STRANDS) { float gap = step(1.3, mod(p.x, 5.0)); words = smoothstep(0.16, 0.42, D) * 0.85; L = words / 0.85 * gap; rest *= gap; }
+
+  float3 c = ground;
+  c = mix(c, rc, clamp(rest, 0.0, 1.4) * 0.36);
+  c = mix(c, rc, skin);
+  c = mix(c, clamp(fl, 0.0, 1.0), L);
+  c = mix(c, float3(1.0), clamp(front, 0.0, 1.0) * 0.92);
+
+  // The words split into colours as the front crosses them, and turn dark on bright ground.
+  float split = front * 5.0 * dens; float dark = smoothstep(0.42, 0.6, words);
+  float2 o = float2(1.7 * dens, 0.0);     // a little shade behind light words, so no pattern crowds them
+  float near = max(max(float(content.eval(xy + o).a), float(content.eval(xy - o).a)), max(float(content.eval(xy + o.yx).a), float(content.eval(xy - o.yx).a)));
+  c = mix(c, ground, 0.62 * near * (1.0 - dark));
+  half4 x0 = content.eval(xy); half4 x1 = content.eval(xy - float2(split, 0.0)); half4 x2 = content.eval(xy + float2(split, 0.0));
+  float3 ink = mix(x0.a > 0.0 ? float3(x0.rgb) / float(x0.a) : float3(1.0), float3(0.03, 0.03, 0.05), dark);
+  c = float3(mix(c.r, ink.r, float(x1.a)), mix(c.g, ink.g, float(x0.a)), mix(c.b, ink.b, float(x2.a)));
+  if (sd > -1.5) c = mix(c, mix(rim, rc, 0.7), smoothstep(-1.5, -0.7, sd));
+  float a = clamp(0.5 - sd * dens, 0.0, 1.0);
+  return half4(half3(c) * a, a);
+}
