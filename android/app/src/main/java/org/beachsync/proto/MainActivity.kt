@@ -515,7 +515,7 @@ class MainActivity : ComponentActivity(), BenchActions {
         listenFromLibrary = false
         val settings = Settings(
             url = state.url.trim(),
-            stream = !silent && (state.stream || fromLibrary),
+            stream = !silent && (fromLibrary || (state.stream && intent?.hasExtra("tickPattern") != true)),   // a tick run never streams, whatever the bench was last set to
             policy = state.policy,
             pitchHz = state.pitch.toDoubleOrNull() ?: 2000.0,
             lagMs = listenLag ?: state.lag.toDoubleOrNull() ?: 0.0,
