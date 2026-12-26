@@ -46,6 +46,9 @@ ARTIST_MAX_BYTES = 25 * 1024 * 1024
 ARTIST_SPLIT = re.compile(r"\s*(?:&|,|\+|/|\bfeat\.?|\bft\.?|\bx\b|\band\b|\bb2b\b|\bvs\.?)\s*", re.I)
 REEL_TITLE = "Test reel"   # server/make_reel.py: it repeats the other sets, so it stays out of the library
 LIBRARY_D_MS = 60000
+# The station's Blossom page (pears/tools/station-blossom-admin.js, `station.js --blossom-admin PORT`) runs in the station process, on its
+# host's 127.0.0.1 only. This page only links to it: the operator tunnels that port too. A port number, never an address.
+BLOSSOM_ADMIN_PORT = 8771
 # Station news bulletin (hand-off 49). The BBC feed URL carries a key, so it comes from station.json in the data
 # folder ("news_urls": {"bbc": "..."}) or BROCAST_NEWS_BBC_URL, never from this public file.
 NEWS_CHOICES = {"bbc": "BBC World Service", "npr": "NPR News Now", "none": "None"}
@@ -1018,6 +1021,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); } .cols { display: grid; grid-
   <a id="nav-disk">Disk<span id="nav-disk-sub"></span></a>
   <a id="nav-colour">Colour<span id="nav-colour-sub"></span></a>
   <a id="nav-news">News<span id="nav-news-sub"></span></a>
+  <a id="nav-blossom" href="http://127.0.0.1:__BLOSSOM_ADMIN_PORT__/" target="_blank" rel="noopener noreferrer">Blossom ↗<span>the station's own page (station.js --blossom-admin __BLOSSOM_ADMIN_PORT__); tunnel that port too</span></a>
   <div class="foot">Reached through the SSH tunnel only. No login: anyone with the tunnel is the operator.</div>
 </nav>
 <main>
@@ -1485,7 +1489,7 @@ refresh(true); setInterval(refresh, 2000);
 """
 
 
-def make_handler(lib: Library):
+def make_handler(lib: Library, blossom_port: int = BLOSSOM_ADMIN_PORT):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -1517,7 +1521,7 @@ def make_handler(lib: Library):
                 return
             path = urlparse(self.path).path
             if path == "/":
-                self.send(200, PAGE.encode(), "text/html; charset=utf-8")
+                self.send(200, PAGE.replace("__BLOSSOM_ADMIN_PORT__", str(blossom_port)).encode(), "text/html; charset=utf-8")
             elif path == "/api/sets":
                 r = lib.running()
                 self.reply(sets=lib.sets(), on_air=lib.on_air(), free=lib.free(), used=lib.used(), max=lib.max, reserve=lib.reserve, artists=lib.artists(),
@@ -1687,11 +1691,12 @@ def main():
     p.add_argument("--bind", default="127.0.0.1")
     p.add_argument("--reserve-gb", type=float, default=3, help="free space the shared disk must always keep")
     p.add_argument("--max-gb", type=float, default=8, help="most the library may use")
+    p.add_argument("--blossom-admin-port", type=int, default=BLOSSOM_ADMIN_PORT, help="local port of the station's Blossom page (tunnelled), for the link")
     p.add_argument("--render-dir", default="", help="the visualiser's render job (out/ and in/), read only, for the Visuals column")
     a = p.parse_args()
     lib = Library(a.library, a.reserve_gb, a.max_gb, a.render_dir)
     print(f"upload page on {a.bind}:{a.port}, library in {a.library}", flush=True)
-    ThreadingHTTPServer((a.bind, a.port), make_handler(lib)).serve_forever()
+    ThreadingHTTPServer((a.bind, a.port), make_handler(lib, a.blossom_admin_port)).serve_forever()
 
 
 if __name__ == "__main__":

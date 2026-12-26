@@ -22,10 +22,11 @@ export const DEFAULTS = Object.freeze({
   free: false, // D: "Audio is freely distributable", off until ticked
   licence: '', // D: SPDX id, required when free
   attribution: '',
+  publish: [], // D: the per-set "Publish to Blossom" checkbox, as set ids (or core keys); none ticked by default (user: only freely distributable audio)
   servers: [], // C: [{ url, on, weight 1–5, plan free|paid }], empty: the publisher adds them
   serversPerSet: 2, // C
   visuals: true, // D
-  photos: true, // D
+  photos: false, // never (user, 11 Dec): artist photos stay off Blossom whatever is ticked; their licence isn't the audio's. Fixed, not a setting
   chunkSeconds: [32, 180], // D (advanced)
   uploadMbps: 32, // E: 4 MB/s until the station measures its uplink; then half of it (decided 29 Nov)
   parallelPerServer: 2, // E
@@ -91,13 +92,14 @@ export function normaliseConfig (raw = {}) {
     free: r.free === true,
     licence: typeof r.licence === 'string' ? r.licence.trim() : '',
     attribution: typeof r.attribution === 'string' ? r.attribution.trim() : '',
+    publish: [...new Set((Array.isArray(r.publish) ? r.publish : []).filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim()))],
     servers: (Array.isArray(r.servers) ? r.servers : [])
       .map((s) => (typeof s === 'string' ? { url: s } : s))
       .filter((s) => s && typeof s.url === 'string' && s.url.trim())
       .map((s) => ({ url: s.url.trim().replace(/\/+$/, ''), on: s.on !== false, weight: Math.round(num(s.weight, 3, 1, 5)), plan: s.plan === 'paid' ? 'paid' : 'free' })),
     serversPerSet: Math.round(num(r.serversPerSet, d.serversPerSet, 1, 16)),
     visuals: r.visuals !== false,
-    photos: r.photos !== false,
+    photos: false, // fixed off (user, 11 Dec): a config file's `photos` is ignored
     chunkSeconds: [num(cs[0], d.chunkSeconds[0], 8, 600), num(cs[1], d.chunkSeconds[1], 8, 600)],
     uploadMbps: r.uploadMbps === 0 ? 0 : num(r.uploadMbps, d.uploadMbps, 0.1, 100000), // 0 = no cap
     parallelPerServer: Math.round(num(r.parallelPerServer, d.parallelPerServer, 1, 4)),
@@ -127,6 +129,7 @@ export function validateConfig (cfg) {
   const warnings = []
   if (!cfg.free) blocking.push('the audio is not marked freely distributable')
   if (!cfg.licence) blocking.push('no licence chosen')
+  if (!cfg.publish.length) blocking.push('no set ticked for Blossom')
   const seen = new Set()
   for (const s of cfg.servers) {
     let u = null
@@ -288,12 +291,12 @@ export class StationBlossom extends EventEmitter {
     const sets = new Map()
     for (const it of items) {
       const e = this.#state.sets[it.core]
-      if (!e || e.removed || this.#stale(it, e)) continue
+      if (!e || e.removed || !this.#ticked(it) || this.#stale(it, e)) continue
       const on = this.#holders(e.blobs, urls)
       if (on.length >= cfg.serversPerSet) { sets.set(it.core, { m: e.m, on }); on.forEach((u) => used.add(u)) }
     }
     const ph = new Map()
-    for (const p of cfg.photos ? photos : []) {
+    for (const p of cfg.photos && cfg.publish.length ? photos : []) {
       const e = this.#state.photos[p.core]
       if (!e || e.removed) continue
       const on = this.#holders([e.sha256], urls)
@@ -302,6 +305,9 @@ export class StationBlossom extends EventEmitter {
     return { servers: urls.filter((u) => used.has(u)), sets, photos: ph }
   }
 
+  /** The set's own "Publish to Blossom" checkbox (by id or core key). Unticked: never pushed, and no longer offered to phones. */
+  #ticked (it) { return this.#cfg.publish.includes(it.id) || this.#cfg.publish.includes(it.core) }
+
   #holders (shas, urls) { return urls.filter((u) => shas.every((s) => this.#state.blobs[s]?.[u] === 'ok')) }
 
   /** A pushed set whose visual changed since (a new render or beat fix): its chunk 0 is out of date until pushed again. */
@@ -309,7 +315,7 @@ export class StationBlossom extends EventEmitter {
 
   // ---- the buttons ----
 
-  /** Push to Blossom: photos, then each set's chunks 1…n and chunk 0 last, to every switched-on server. sets: ids or core keys. */
+  /** Push to Blossom (photos never, user 11 Dec: the photo code below stays only for a state file from before): each set's chunks 1…n and chunk 0 last, to every switched-on server. sets: ids or core keys. */
   push ({ sets } = {}) { return this.#start('push', () => this.#push({ sets, again: false })) }
 
   /** Push again: only the blobs the last check (or push) found missing. */
@@ -381,8 +387,8 @@ export class StationBlossom extends EventEmitter {
     const rt = new Map(urls.map((u) => [u, { skip: null, skipAudio: null, skipPhotos: null, fails: 0 }]))
     for (const u of urls) { const s = this.#srv(u); delete s.last }
     const { min, max } = this.#chunkBlocks(bs)
-    let items = this.#pick(cat.items || [], sets)
-    let photos = cfg.photos && !sets ? (cat.photos || []) : []
+    let items = this.#pick(cat.items || [], sets).filter((it) => this.#ticked(it)) // only sets whose own box is ticked
+    let photos = cfg.photos && !sets && items.length ? (cat.photos || []) : []
     if (again) { // only what a check or push left missing (a set that changed since is pushed in full)
       const gap = (shas) => urls.some((u) => shas.some((s) => this.#state.blobs[s]?.[u] !== 'ok'))
       items = items.filter((it) => { const e = this.#state.sets[it.core]; return !e || e.removed || this.#stale(it, e) || gap(e.blobs) })
@@ -669,7 +675,7 @@ export class StationBlossom extends EventEmitter {
         const e = this.#state.sets[it.core]
         const holders = e && !e.removed ? this.#holders(e.blobs, urls) : []
         const per = e && !e.removed ? Object.fromEntries(urls.map((u) => [hostOf(u), e.blobs.filter((h) => this.#state.blobs[h]?.[u] === 'ok').length])) : {}
-        return { id: it.id, core: it.core, pushed: !!e && !e.removed, stale: !!e && !e.removed && this.#stale(it, e), chunks: e?.blobs.length ?? null, perServer: per, holders: holders.map(hostOf), listed: L.sets.has(it.core) }
+        return { id: it.id, core: it.core, publish: this.#ticked(it), pushed: !!e && !e.removed, stale: !!e && !e.removed && this.#stale(it, e), chunks: e?.blobs.length ?? null, perServer: per, holders: holders.map(hostOf), listed: L.sets.has(it.core) }
       }),
       notInCatalog: Object.entries(this.#state.sets).filter(([k, e]) => !e.removed && !items.some((it) => it.core === k)).map(([, e]) => e.id),
       photos: { total: photos.length, pushed: livePhotos.length, listed: L.photos.size },

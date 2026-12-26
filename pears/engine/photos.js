@@ -5,6 +5,7 @@
 import fs from '#fs'
 import path from '#path'
 import { blake2b } from './builder.js'
+import { safeName } from './safe.js'
 
 const NAME = /^(.+)-(1x1|9x16|16x9)-(\d+)\.jpg$/
 export const PHOTO_MAX = 1024 * 1024 // a block this big is no photo; refused on both sides
@@ -24,6 +25,7 @@ export function readPhotos (dir, artists) {
 /** Whether [music]/artists already holds this photo, checked against the catalog's hash. */
 export function havePhoto (music, p) {
   try {
+    if (!safeName(p.f)) return false
     const f = path.join(music, 'artists', p.f)
     return fs.statSync(f).size === p.bytes && blake2b(fs.readFileSync(f)) === p.blake2b
   } catch { return false }
@@ -31,6 +33,7 @@ export function havePhoto (music, p) {
 
 /** The phone side: the block checked, then written and renamed into [music]/artists. 'built' or a reason. */
 export function writePhoto (music, p, block) {
+  if (!safeName(p.f)) return 'name'
   if (!NAME.test(p.f) || block.length !== p.bytes || p.bytes > PHOTO_MAX) return 'length'
   if (blake2b(block) !== p.blake2b) return 'mismatch'
   const f = path.join(music, 'artists', p.f)

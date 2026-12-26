@@ -59,7 +59,7 @@ if (mode === 'privacy') {
   mesh.allow = (k) => b4a.equals(k, stationKey)
   mesh.swarm.joinPeer(stationKey)
 } else {
-  mesh.swarm.join(topic(catalog.key), { server: share, client: true } // every sharer announces (policy.js announcing))
+  mesh.swarm.join(topic(catalog.key), { server: share, client: true }) // every sharer announces (policy.js announcing)
 }
 mesh.swarm.flush().then(found)
 await catalog.update({ wait: true })
@@ -68,7 +68,7 @@ const seeds = new Set(ed.seeds)
 const bs = ed.block_seconds
 log({ ev: 'catalog', items: ed.items.length, blockSeconds: bs })
 
-if (mode !== 'privacy') { mesh.sketch.add(mesh.keyPair.publicKey, 0); mesh.gossip() }
+if (mode !== 'privacy') { mesh.sketch.count(mesh.keyPair.publicKey); mesh.gossip() }
 const gossip = setInterval(() => { mesh.gossip(); log({ ev: 'sketch', estimate: mesh.sketch.estimate() }) }, 2000)
 
 // The timeline: every set in turn, looping, in blocks of bs seconds.

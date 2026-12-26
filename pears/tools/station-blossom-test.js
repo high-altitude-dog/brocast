@@ -12,7 +12,6 @@ import crypto from 'crypto'
 import Corestore from 'corestore'
 import { createStationBlossom, normaliseConfig, validateConfig, policyOf, DEFAULTS } from './station-blossom.js'
 import { ed25519FromSeed, verifyCatalogLink, stationSigner } from '../engine/nostr.js'
-import { applyPhoto } from '../engine/blobs.js'
 import { readPolicy } from '../engine/blossom.js'
 
 let passed = 0; let failed = 0
@@ -85,7 +84,7 @@ function fakeServer (host, opts = {}) {
   return { fetch, blobs, log, host, url: 'https://' + host, opts, stored: () => log.filter((e) => e.m === 'PUT' && e.status === 201) }
 }
 
-const BASE = { free: true, licence: 'CC0-1.0', attribution: 'Test station', serversPerSet: 2, chunkSeconds: [32, 64], uploadMbps: 0, parallelPerServer: 2 }
+const BASE = { free: true, licence: 'CC0-1.0', attribution: 'Test station', publish: ['s1', 's2', 's3'], serversPerSet: 2, chunkSeconds: [32, 64], uploadMbps: 0, parallelPerServer: 2 }
 let envN = 0
 /** A fresh StationBlossom over fresh fake servers. hosts: names (a → a.example.invalid). */
 function env (hosts, cfg = {}, serverOpts = {}) {
@@ -152,39 +151,35 @@ const main = env(['a', 'b', 'c'])
   ok(before.blossom?.servers.length === 0 && before.blossom.v === 1, 'before any push: blossom block with no servers listed (v 1)')
   const [r, second] = await Promise.all([e.sb.push(), e.sb.push()])
   ok(second.ok === false && /busy/.test(second.why), 'a second click while running: busy')
-  ok(r.ok === true && r.sets === 3 && r.photos === 1 && r.published === true, 'push ok: 3 sets, 1 photo, published')
+  ok(r.ok === true && r.sets === 3 && r.photos === 0 && r.published === true, 'push ok: 3 sets, no photo (photos never go to Blossom), published')
   ok(e.pubs === 1, 'publish() called once for the push')
   ok(e.dones.length === 1 && e.dones[0].op === 'push' && e.dones[0].ok, 'one done event (the busy click emits none)')
   const st = e.state()
-  const photoSha = st.photos[photos[0].core].sha256
-  ok(photoSha === sha(jpeg), 'photo sha256 = the JPEG hash')
+  ok(!st.photos[photos[0].core] && [A, B, C].every((S) => !S.blobs.has(sha(jpeg))), 'the artist photo was never uploaded (user, 11 Dec)')
   // push order, per server
-  let order = true; let photoFirst = true; let allThere = true
+  let order = true; let allThere = true
   for (const S of [A, B, C]) {
     const puts = S.stored().map((x) => x.sha)
     const at = (s) => puts.indexOf(s)
-    if (at(photoSha) < 0) photoFirst = false
     for (const it of items) {
       const bl = st.sets[it.core].blobs
       if (bl.length < 3) order = false
       if (bl.some((b) => at(b) < 0)) allThere = false
       if (!bl.slice(1).every((b) => at(b) < at(bl[0]))) order = false
-      if (bl.some((b) => at(b) < at(photoSha))) photoFirst = false
     }
-    if (puts.length !== new Set(puts).size) allThere = false
+    if (puts.length !== new Set(puts).size || puts.length !== items.reduce((a, it) => a + st.sets[it.core].blobs.length, 0)) allThere = false
   }
-  ok(allThere, 'every blob uploaded exactly once to every server')
-  ok(photoFirst, 'photos go before any chunk, on every server')
+  ok(allThere, 'every chunk uploaded exactly once to every server, and nothing else')
   ok(order, 'for every set on every server: chunks 1..n first, chunk 0 last (' + items.map((it) => st.sets[it.core].blobs.length).join('/') + ' blobs)')
   ok(A.log.filter((x) => x.m === 'HEAD').every((x) => x.auth === null), 'HEADs carry no auth')
   const kinds = new Set(A.log.filter((x) => x.m === 'PUT').map((x) => x.type))
-  ok(kinds.has('image/jpeg') && kinds.has('video/webm'), 'photo sent as image/jpeg, chunks as video/webm')
+  ok(!kinds.has('image/jpeg') && kinds.has('video/webm'), 'only video/webm sent, no image/jpeg')
   // progress
   const ev = e.events
   const last = ev[ev.length - 1]
   ok(ev.length > 0 && ev.every((p) => p.op === 'push' && typeof p.blob === 'string' && typeof p.what === 'string' && typeof p.server === 'string' && typeof p.done === 'number' && p.total > 0), 'progress events carry op, blob, what, server, done, total')
   ok(last.done === last.total && e.dones.find((d) => d.op === 'push').done === last.total, 'progress ends at done = total (' + last.total + ')')
-  ok(ev.some((p) => p.set === 's2' && /chunk/.test(p.what)) && ev.some((p) => /^photo/.test(p.what)), 'events name the set and the photo')
+  ok(ev.some((p) => p.set === 's2' && /chunk/.test(p.what)) && !ev.some((p) => /^photo/.test(p.what)), 'events name the set, never a photo')
   ok(ev.every((p) => !p.error), 'no errors on a clean push')
   // edition fields
   const f = e.fields()
@@ -197,17 +192,15 @@ const main = env(['a', 'b', 'c'])
   const rp = readPolicy({ blossom: b })
   ok(rp.station === 3 && rp.blossom === 2 && rp.k === 3 && JSON.stringify(rp.hedge) === '[120,15,30]', 'engine readPolicy reads it back unchanged')
   ok(items.every((it) => { const x = itemOf(f, it.id).blossom; return x && x.m === st.sets[it.core].blobs[0] && JSON.stringify(x.on) === '[0,1,2]' }), 'per set: m = chunk 0 hash, on = [0,1,2]')
-  const ph = f.photos[0].blossom
-  ok(ph && ph.sha256 === sha(jpeg) && typeof ph.proof === 'string' && ph.proof.length > 0 && Buffer.from(ph.proof, 'base64').toString('base64') === ph.proof, 'photo: sha256 and a base64 proof')
-  const pc = phone.get({ key: phc.key }); await pc.ready()
-  ok((await applyPhoto(pc, jpeg, Buffer.from(ph.proof, 'base64'))).ok, 'the photo proof verifies with engine applyPhoto')
+  ok(f.photos.length === 1 && !('blossom' in f.photos[0]), 'edition: the photo stays in the catalog, with no blossom field')
+  ok(normaliseConfig({ photos: true }).photos === false && DEFAULTS.photos === false, 'photos: true in a config file is ignored')
   ok(f.items.every((i) => !('visual' in i && false)) && JSON.stringify(f.items.map((i) => i.core)) === JSON.stringify(items.map((i) => i.core)), 'items keep their own fields')
   ok(st.sets[items[0].core].visual === hex(visc), 's1 pushed with its visual (inside chunk 0)')
   ok(JSON.stringify(Object.keys(f).sort()) === '["blossom","items","photos"]', 'edition tail keys: items, photos, blossom')
   // status
   const s = e.sb.status()
   ok(s.servers.every((x) => x.word === 'OK' && x.listed) && s.missing === 0 && s.sets.every((x) => x.listed && x.pushed && x.holders.length === 3), 'status: servers OK, sets listed on 3 holders')
-  ok(s.photos.listed === 1 && s.canPush.ok && s.mirror === 'off' && s.serversPerSet === 2, 'status: photo listed, can push, mirror off')
+  ok(s.photos.listed === 0 && s.photos.pushed === 0 && s.canPush.ok && s.mirror === 'off' && s.serversPerSet === 2, 'status: no photo pushed or listed, can push, mirror off')
   const due = Date.parse(s.checkDue) - Date.parse(s.lastPush)
   ok(Math.abs(due - 30 * 86400e3) < 1000, 'checkDue = last push + 30 days (a date only)')
   // nothing changing: no publish, no uploads
@@ -385,6 +378,32 @@ console.log('== stop')
   const r3 = await e2.sb.push({ sets: ['s1'] })
   ok(r3.stopped === true && e2.pubs === 0 && !('blossom' in itemOf(e2.fields(), 's1')), 'stop on the first blob: no set offered, no publish')
   ok(['a', 'b'].every((h) => !e2.srv(h).blobs.has(e2.state().sets[items[0].core].m)), '...and chunk 0 not on any server')
+}
+
+// ---- 7b. the per-set publish checkbox (user: only freely distributable audio; default off) ----
+console.log('== publish checkbox')
+{
+  ok(normaliseConfig({}).publish.length === 0 && DEFAULTS.publish.length === 0, 'default: no set ticked')
+  ok(validateConfig(normaliseConfig({ ...BASE, publish: [], servers: ['https://x.example.invalid'], serversPerSet: 1 })).blocking.some((b) => /no set ticked/.test(b)), 'nothing ticked: push blocked')
+  const none = env(['a', 'b'], { publish: [] })
+  const r0 = await none.sb.push()
+  ok(r0.ok === false && none.requests() === 0 && none.pubs === 0, 'nothing ticked: push refused, nothing sent (' + r0.why + ')')
+  const e = env(['a', 'b'], { publish: ['s2'] })
+  const r = await e.sb.push()
+  ok(r.ok && r.sets === 1 && r.photos === 0, 'only s2 ticked: one set pushed, no photo')
+  const st = e.state()
+  ok(!st.sets[items[0].core] && !st.sets[items[2].core] && st.sets[items[1].core], 'state: s1 and s3 never touched')
+  const stored = new Set([...e.srv('a').stored(), ...e.srv('b').stored()].map((x) => x.sha))
+  ok(st.sets[items[1].core].blobs.every((b) => stored.has(b)) && stored.size === st.sets[items[1].core].blobs.length, 'servers hold s2, nothing else')
+  let f = e.fields()
+  ok(itemOf(f, 's2').blossom && !('blossom' in itemOf(f, 's1')) && !('blossom' in itemOf(f, 's3')), 'edition: only s2 offered')
+  const r1 = await e.sb.push({ sets: ['s1'] })
+  ok(r1.ok && r1.sets === 0 && !e.state().sets[items[0].core], 'push of an unticked set by name: nothing pushed')
+  ok(e.sb.status().sets.find((x) => x.id === 's2').publish === true && e.sb.status().sets.find((x) => x.id === 's1').publish === false, 'status carries each set\'s box')
+  e.sb.reload({ ...e.config, publish: [] })
+  f = e.fields()
+  ok(f.items.every((i) => !i.blossom) && f.photos.every((p) => !p.blossom) && f.blossom.servers.length === 0, 'box unticked: s2 no longer offered (still on the servers until Remove)')
+  ok(e.sb.status().sets.find((x) => x.id === 's2').pushed === true, '...status still shows s2 pushed, for Remove')
 }
 
 // ---- 8. no timers left, then clean up ----

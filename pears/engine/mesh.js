@@ -6,9 +6,17 @@ import Protomux from 'protomux'
 import c from 'compact-encoding'
 import crypto from 'hypercore-crypto'
 import b4a from 'b4a'
-import { Sketch } from './sketch.js'
+import { ListenerCount, SketchLink } from './sketch.js'
+import { Gossip } from './gossip.js'
+import { Releases } from './releases.js'
+import { Orbits } from './orbits.js'
+import { PeerExchange, groupOf, pickToDrop } from './peers.js'
+import { Directory } from './directory.js'
+import { isPrivate } from './net.js'
 import { Proofs } from './proofs.js'
 import { nymOfKey, nymText } from './nym.js'
+import { DialBack } from './dialback.js'
+import { guarded, shield } from './guard.js'
 
 /** Everything a node needs, derived from its one secret seed, so one file backs it up. */
 export function keysFromSeed (seed) {
@@ -29,8 +37,7 @@ function add (w, raw) {
 
 export const hex = (b) => b4a.toString(b, 'hex')
 
-// Private, CGNAT (100.64/10) or loopback: a connection to one of these did not cross the public internet.
-export const isPrivate = (h) => /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|::1|f[cd]|fe80)/.test(h || '')
+export { isPrivate }
 const copy = (o) => JSON.parse(JSON.stringify(o))
 
 export class Mesh {
@@ -40,20 +47,37 @@ export class Mesh {
    * forceRelay: (remotePublicKey) => bool; those connections go only through relayThrough (no fast open, no punch).
    *   Step 2 test only, to prove the relay path; the default (null) relays only after a punch fails.
    * onconn: called with one record per connection attempt and per accepted connection (step 2's connection types).
+   * dialBack: false turns off dialling a peer that tried to reach this node and couldn't (dialback.js). onlog(text): its trace lines.
+   * maxConns: with more connections than this, one that was made to this node ends (peers.js pickToDrop); null: no limit (the station).
+   * peersFile: where the peer exchange keeps the listeners that worked, or null. stationsFile: the same for the list of stations.
+   * releasesFile: and for the release list. orbitsFile: and for the satellites' orbits; without it this node has no part in them.
+   * keepStore: open the store with the key stored in it, not this seed's: a station that changed its key and kept its catalog (docs/station-keys.md),
+   * and every phone (worklet.js says why).
    */
-  constructor ({ dir, seed, bootstrap, maxPeers = 64, relaySketch = true, lan = true, relayThrough = null, forceRelay = null, onconn = null }) {
+  constructor ({ dir, seed, bootstrap, maxPeers = 64, relaySketch = true, lan = true, relayThrough = null, forceRelay = null, onconn = null, dialBack = true, onlog = null, keepStore = false, maxConns = null, peersFile = null, stationsFile = null, releasesFile = null, orbitsFile = null }) {
     const k = keysFromSeed(seed)
     this.keyPair = k.keyPair
-    this.store = new Corestore(dir, { primaryKey: k.primaryKey, unsafe: true })
-    this.swarm = new Hyperswarm({ keyPair: this.keyPair, bootstrap, maxPeers, relayThrough: relayThrough || undefined })
+    this.store = keepStore ? new Corestore(dir) : new Corestore(dir, { primaryKey: k.primaryKey, unsafe: true })
+    // firewall: hyperswarm's own hook, called with the proved key of every peer whose handshake arrives (payload set), whether or not the
+    // connection then opens, and with no payload before our own dials. It never refuses here; it only tells dialback.js who knocked.
+    this.dialBack = null
+    this.swarm = new Hyperswarm({
+      keyPair: this.keyPair,
+      bootstrap,
+      maxPeers,
+      relayThrough: relayThrough || undefined,
+      firewall: (key, payload) => { if (payload) { try { this.dialBack?.knock(key) } catch {} } return false }
+    })
+    if (dialBack) this.dialBack = new DialBack({ swarm: this.swarm, refused: (k) => this.blocked.has(k) || (this.allow ? !this.allow(b4a.from(k, 'hex')) : false), log: (t) => { if (onlog) onlog(t) } })
+    this.missed = new Map() // hex key -> when a dial of ours to it last failed though the peer may be there (findMissed in worklet.js)
     this.onconn = onconn
     this.conns = [] // step 2: every attempt and accepted connection, with its path and outcome
     this.relayKey = relayThrough
     this._watchConnects(lan, relayThrough, forceRelay)
     this.allow = null // set to (remotePublicKey) => bool to refuse connections, as Privacy mode does
-    this.sketch = new Sketch()
+    this.sketch = new ListenerCount(() => this._now()) // the listener count, which ages (sketch.js)
     this.relaySketch = relaySketch
-    this.channels = new Set()
+    this.channels = new Map() // open sketch channels -> what each peer has
     // Co-listener countries (hand-off 38): this node's own Show-my-country flag, sent to every peer, and each peer's as it last said.
     // A peer that never says (an older engine) counts as not shown.
     this.showCountry = false
@@ -70,8 +94,32 @@ export class Mesh {
     // The station's signed pointer record (pointer.js), passed on in the hello as `st`, so a phone with only the station key gets the
     // catalog key from any peer. onstation(packed, fromKey) hears each peer's; the receiver checks the signature (openRecord).
     this.station = null
+    this.stationBefore = null
     this.onstation = null
     this.onhello = null
+    // The station's signed record and its heartbeat, passed on at once from phone to phone (gossip.js).
+    this.heart = new Gossip({ now: () => this._now(), onrecord: (p, k) => { try { this.onstation?.(p, k) } catch {} }, log: (t) => { if (onlog) onlog(t) } })
+    // Listeners telling each other of other listeners (peers.js). A host that looks for neighbours sets px.room and px.full.
+    this.px = this.heart.px = new PeerExchange({
+      gossip: this.heart, keyPair: this.keyPair, now: () => this._now(), file: peersFile,
+      refused: (k) => this.blocked.has(k),
+      dial: (k, done) => this.dialBack?.dialFor(k, done) ?? false,
+      found: () => this._foundOnly(),
+      log: (t) => { if (onlog) onlog(t) }
+    })
+    // The list of stations (directory.js). A host that lets the listener look calls dir.look(); all nodes answer their neighbours.
+    this.dir = this.heart.dir = new Directory({
+      gossip: this.heart, now: () => this._now(), file: stationsFile, hidden: (k) => this.blocked.has(k), dht: () => this.swarm.destroyed ? null : this.swarm.dht,
+      log: (t) => { if (onlog) onlog(t) }
+    })
+    // Word of new and withdrawn versions of the app (releases.js). A host that wants to know sets releases.onlist.
+    this.releases = this.heart.releases = new Releases({ gossip: this.heart, file: releasesFile, log: (t) => { if (onlog) onlog(t) } })
+    // Where the satellites are, for phones that hear only a few (orbits.js). A host that wants to know sets orbits.onorbits.
+    this.orbits = this.heart.orbits = orbitsFile === null ? null : new Orbits({ gossip: this.heart, file: orbitsFile, log: (t) => { if (onlog) onlog(t) } })
+    this.maxConns = maxConns
+    this.keep = () => false // (hex key) => never end this connection to make room
+    this.gave = () => 0 // (hex key) => bytes of music it has sent
+    this.dropped = 0
     this.closedWire = { rx: 0, tx: 0, packetsRx: 0, packetsTx: 0, retransmits: 0 }
     // Silent reactions (hand-off 53): six emoji, signed by the sender, passed on at most 3 hops. Each id is handled once; a sender faster than
     // one every 3 s is ignored for a minute; blocked senders are dropped. Nothing is kept per sender beyond that rate check.
@@ -114,7 +162,18 @@ export class Mesh {
       let opened = false
       conn.on('open', () => { opened = true; this._record(conn, 'client', t, before, 'open') })
       // An error after opening is a connection ending (a peer stopping), not a failure to connect.
-      conn.on('error', (err) => { if (!opened) this._record(conn, 'client', t, before, err.code || err.message) })
+      conn.on('error', (err) => {
+        if (opened) return
+        const code = err.code || err.message
+        this._record(conn, 'client', t, before, code)
+        const k = hex(publicKey)
+        if (MAY_BE_THERE.test(code)) {
+          this.missed.delete(k) // newest last
+          this.missed.set(k, Date.now())
+          if (this.missed.size > 256) this.missed.delete(this.missed.keys().next().value)
+        }
+        this.dialBack?.failed(k, code)
+      })
       return conn
     }
   }
@@ -142,12 +201,42 @@ export class Mesh {
     }
     const r = {
       peer: conn.remotePublicKey ? hex(conn.remotePublicKey).slice(0, 8) : null, side, outcome, path,
-      ms: t ? Date.now() - t : null, remote: host ? host + ':' + raw.remotePort : null, punches, relaying
+      ms: t ? Date.now() - t : null, remote: host ? host + ':' + raw.remotePort : null, punches, relaying, nat: this.natKind()
     }
+    if (side === 'client' && conn.remotePublicKey && this.dialBack?.dialling(hex(conn.remotePublicKey))) r.back = true // we're dialling back
     if (this.relayKey && conn.remotePublicKey && b4a.equals(conn.remotePublicKey, this.relayKey)) r.relay = true // the link to the relay itself
     if (outcome === 'open') conn.brocastPath = path // borrowed time trusts only non-relayed links
     this.conns.push(r)
+    if (this.conns.length > MAX_CONNS) this._trimConns()
     if (this.onconn) this.onconn(r)
+  }
+
+  /** Attempts pile up over days, and anyone can add to them by connecting: the newest half is kept, plus the open records of links still up. */
+  _trimConns () {
+    const live = new Set([...this.swarm.connections].map((c) => hex(c.remotePublicKey).slice(0, 8)))
+    const cut = this.conns.length - MAX_CONNS / 2
+    this.conns = this.conns.filter((r, i) => i >= cut || (r.outcome === 'open' && live.has(r.peer)))
+  }
+
+  /** This node's NAT in one word: open, consistent (one public port, punchable), random (a port per destination) or unknown (not sampled yet). */
+  natKind () {
+    const dht = this.swarm.dht
+    return !dht.firewalled ? 'open' : dht.randomized ? 'random' : dht.host ? 'consistent' : 'unknown'
+  }
+
+  /**
+   * Peers our dials failed to reach in the last [withinMs] though they may be there, that hyperswarm has since dropped (it stops after 4
+   * tries and forgets the peer) and that aren't connected: only a new topic look-up finds them again.
+   */
+  givenUp (withinMs = 20 * 60000) {
+    const t = Date.now()
+    const live = new Set([...this.swarm.connections].map((c) => hex(c.remotePublicKey)))
+    const out = []
+    for (const [k, at] of this.missed) {
+      if (live.has(k) || t - at > withinMs || at > t) this.missed.delete(k)
+      else if (!this.swarm.peers.has(k)) out.push(k)
+    }
+    return out
   }
 
   /** This node's own NAT as HyperDHT sees it, and the cumulative punch and relay counters. */
@@ -161,9 +250,12 @@ export class Mesh {
     if (this.allow && !this.allow(conn.remotePublicKey)) return conn.destroy()
     if (conn.remotePublicKey && this.blocked.has(hex(conn.remotePublicKey))) return conn.destroy()
     conn.on('error', () => {})
+    if (this.maxConns && !conn.isInitiator && this.swarm.connections.size > this.maxConns && this._makeRoom(conn)) return
     conn.on('close', () => add(this.closedWire, conn.rawStream))
+    shield(Protomux.from(conn))
     this.store.replicate(conn)
     this.proofs.attach(conn)
+    if (conn.remotePublicKey) this.heart.attach(conn)
     const k = conn.remotePublicKey ? hex(conn.remotePublicKey) : null
     const fc = Protomux.from(conn).createChannel({
       protocol: 'brocast/country/1',
@@ -171,30 +263,32 @@ export class Mesh {
       onclose: () => { this.flagChannels.delete(fc); if (k) this.shows.delete(k) }
     })
     if (fc) {
-      fc.flagMsg = fc.addMessage({ encoding: c.uint, onmessage: (v) => { if (k) this.shows.set(k, v === 1) } })
+      fc.flagMsg = fc.addMessage(guarded({ encoding: c.uint, onmessage: (v) => { if (k) this.shows.set(k, v === 1) } }))
       fc.open()
       this.flagChannels.add(fc)
     }
     if (k) this.connectedAt.set(k, Date.now())
     const hc = Protomux.from(conn).createChannel({
       protocol: 'brocast/hello/1',
-      onopen: () => { if (this.hello) hc.helloMsg.send(this._helloOut()) },
+      onopen: () => { hc.up = true; if (this.hello) hc.helloMsg.send(this._helloOut(hc)) },
       onclose: () => { this.helloChannels.delete(hc); if (k) { this.peerInfo.delete(k); this.connectedAt.delete(k) } }
     })
     if (hc) {
-      hc.helloMsg = hc.addMessage({
+      hc.helloMsg = hc.addMessage(guarded({
         encoding: c.json,
         onmessage: (m) => {
           if (!k || !m) return
-          this.reports?.hear(m) // reportsKey and reports: keys of beat-report cores (older peers send none)
+          this.reports?.hear(m, k) // reportsKey and reports: keys of beat-report cores (older peers send none)
+          if (m.sp && this.onstation) { try { this.onstation(m.sp, k) } catch {} } // first: it names the key st is signed by
           if (m.st && this.onstation) { try { this.onstation(m.st, k) } catch {} }
           if (this.onhello) { try { this.onhello(k, m) } catch {} } // the host's own fields (the station sighting)
           // v2: the nym comes from the key the connection proved, so it needs nothing from the hello.
           let nym = null
           try { nym = nymText(nymOfKey(conn.remotePublicKey)) } catch { nym = null }
-          this.peerInfo.set(k, { nym, verified: nym !== null, app: String(m.app || '').slice(0, 32), engine: String(m.engine || '').slice(0, 32), heldPct: Number.isFinite(m.heldPct) ? Math.max(0, Math.min(100, m.heldPct)) : null })
+          this.peerInfo.set(k, { nym, verified: nym !== null, app: String(m.app || '').slice(0, 32), engine: String(m.engine || '').slice(0, 32), heldPct: Number.isFinite(m.heldPct) ? Math.max(0, Math.min(100, m.heldPct)) : null,
+            net: m.net && typeof m.net === 'object' ? { s: m.net.s === 1, m: m.net.m === 1, c: m.net.c === 1 } : null }) // cost.js: shares what it fetches, on mobile data, shared uplink
         }
-      })
+      }))
       hc.open()
       this.helloChannels.add(hc)
     }
@@ -203,52 +297,102 @@ export class Mesh {
       try { tc.nym = nymText(nymOfKey(conn.remotePublicKey)) } catch { tc.nym = null }
       tc.lastQ = 0
       tc.conn = conn
-      tc.timeMsg = tc.addMessage({ encoding: c.json, onmessage: (m) => this._time(m, tc) })
+      tc.timeMsg = tc.addMessage(guarded({ encoding: c.json, onmessage: (m) => this._time(m, tc) }))
       tc.open()
       this.timeChannels.add(tc)
     }
     const rc = Protomux.from(conn).createChannel({ protocol: 'brocast/react/1', onclose: () => this.reactChannels.delete(rc) })
     if (rc) {
-      rc.reactMsg = rc.addMessage({ encoding: c.json, onmessage: (m) => this._reaction(m, rc) })
+      rc.reactMsg = rc.addMessage(guarded({ encoding: c.json, onmessage: (m) => this._reaction(m, rc) }))
       rc.open()
       this.reactChannels.add(rc)
     }
     if (!this.relaySketch) return
-    const ch = Protomux.from(conn).createChannel({ protocol: 'brocast/sketch/1', onclose: () => this.channels.delete(ch) })
+    // sketch/2 ages. sketch/1's counts never did, so they aren't taken: an engine older than 26 Dec 2026 and this one count without each other.
+    const link = new SketchLink()
+    const ch = Protomux.from(conn).createChannel({
+      protocol: 'brocast/sketch/2',
+      onopen: () => { this.channels.set(ch, link); this._sketchTo(ch, link) },
+      onclose: () => this.channels.delete(ch)
+    })
     if (!ch) return
-    ch.sketchMsg = ch.addMessage({ encoding: c.raw, onmessage: (b) => this.sketch.merge(b) })
+    ch.sketchMsg = ch.addMessage(guarded({ encoding: c.raw, onmessage: (b) => this.sketch.take(b, link) }))
     ch.open()
-    this.channels.add(ch)
+  }
+
+  /** Too many connections: ends one, and says whether that was the new one. Neighbours on the same Wi-Fi count only at twice the limit. */
+  _makeRoom (conn) {
+    const t = Date.now()
+    const crowded = this.swarm.connections.size > 2 * this.maxConns
+    const by = new Map()
+    const list = [...this.swarm.connections].map((x) => {
+      const k = hex(x.remotePublicKey)
+      by.set(k, x)
+      const group = groupOf(x.rawStream?.remoteHost, x.forcedRelay ? 'relayed' : x.brocastPath)
+      const at = this.connectedAt.get(k)
+      const near = !crowded && group.startsWith('lan ')
+      return { k, group, near, out: x.isInitiator, keep: this.keep(k) || near, upMs: x !== conn && at ? t - at : 0, rtt: x.rawStream?.rtt, gave: this.gave(k) }
+    })
+    if (!crowded && list.filter((x) => !x.near).length <= this.maxConns) return false
+    const k = pickToDrop(list, Math.min(4, Math.floor(this.maxConns / 4))) ?? hex(conn.remotePublicKey)
+    this.dropped++
+    by.get(k)?.destroy()
+    return k === hex(conn.remotePublicKey)
+  }
+
+  /** Found on the DHT, not connected, and hyperswarm won't dial them: it counts the connections made to this node, so others can use its limit up. */
+  _foundOnly () {
+    const s = this.swarm
+    if (s.connections.size < s.maxPeers) return []
+    const live = new Set([...s.connections].map((c) => hex(c.remotePublicKey)))
+    return [...s.peers].filter(([k, p]) => p.topics.length && !p.banned && !live.has(k)).map(([k]) => k)
   }
 
   /** This node's hello: { shuffle, proof (hex), app, engine, heldPct }. Sent to every peer now and to each new one. */
   setHello (hello) {
     this.hello = hello
-    for (const ch of this.helloChannels) ch.helloMsg.send(this._helloOut())
+    this._sendHellos()
   }
 
-  /** The hello as sent: the app's fields plus the beat-report core keys. */
-  _helloOut () {
-    const h = this.reports ? { ...this.hello, ...this.reports.announce() } : this.hello
-    return this.station ? { ...h, st: this.station } : h
+  _sendHellos () { for (const ch of this.helloChannels) if (ch.up) { try { ch.helloMsg.send(this._helloOut(ch)) } catch {} } }
+
+  /**
+   * The hello for one peer: the app's fields every time, and the station's record and the beat-report core keys only when that peer hasn't had
+   * them as they are now (they are most of its bytes, and it goes out every 10 s).
+   */
+  _helloOut (ch) {
+    const h = { ...this.hello }
+    const keys = this.reports ? this.reports.announce() : null
+    const sum = keys && JSON.stringify(keys)
+    if (keys && ch.sentKeys !== sum) { ch.sentKeys = sum; Object.assign(h, keys) }
+    if (this.station && ch.sentStation !== this.station) { ch.sentStation = this.station; Object.assign(h, { st: this.station, ...(this.stationBefore ? { sp: this.stationBefore } : {}) }) }
+    return h
   }
 
   /** The station's pointer record as packRecord gives it, sent from now on in every hello (older peers ignore it). */
-  setStation (packed) {
+  setStation (packed, before = null) {
     this.station = packed
+    this.stationBefore = before // the record of the key this station took over from (succession.js), for phones that know only that one
+    this.heart.setRecord(packed)
     this.refreshHello()
   }
 
   /** Sends the hello again (new report keys to pass on), at most about twice a second. */
   refreshHello () {
     if (!this.hello || this._helloTimer) return
-    this._helloTimer = setTimeout(() => { this._helloTimer = null; for (const ch of this.helloChannels) { try { ch.helloMsg.send(this._helloOut()) } catch {} } }, 500)
+    this._helloTimer = setTimeout(() => { this._helloTimer = null; this._sendHellos() }, 500)
   }
 
   /** The listener's blocklist (hex keys): blocked peers are cut off now and refused from then on. */
   setBlocked (keys) {
     this.blocked = new Set(keys)
     for (const conn of this.swarm.connections) if (this.blocked.has(hex(conn.remotePublicKey))) conn.destroy()
+  }
+
+  /** Where a connected peer (hex key) is: { host, path }, as this side sees it, or null. For the station's beat-report trust; never passed on. */
+  where (key) {
+    for (const conn of this.swarm.connections) if (hex(conn.remotePublicKey) === key) return { host: conn.rawStream?.remoteHost ?? null, path: conn.forcedRelay ? 'relayed' : conn.brocastPath ?? null }
+    return null
   }
 
   /** Round trip to a peer in ms, from its UDX stream, or null. */
@@ -358,10 +502,13 @@ export class Mesh {
     for (const ch of this.flagChannels) ch.flagMsg.send(this.showCountry ? 1 : 0)
   }
 
-  /** Sends this node's sketch to every peer. Merging is idempotent, so resending is harmless. */
+  /** Called every 2 s: sends each peer what it hasn't got of the listener count (nearly always nothing), and runs the peer exchange. */
   gossip () {
-    for (const ch of this.channels) ch.sketchMsg.send(this.sketch.r)
+    for (const [ch, link] of this.channels) this._sketchTo(ch, link)
+    this.px.tick()
   }
+
+  _sketchTo (ch, link) { for (const b of this.sketch.packets(link)) ch.sketchMsg.send(b) }
 
   /**
    * Bytes on the wire, every connection, both ways, including handshakes, proofs and the DHT stream framing, with UDX
@@ -375,10 +522,20 @@ export class Mesh {
 
   async close () {
     clearTimeout(this._helloTimer)
+    this.heart.close()
+    this.px.close()
+    this.dir.close()
+    this.dialBack?.close()
     await this.swarm.destroy()
     await this.store.close()
   }
 }
+
+// Connection records kept (step 2's list, read by the worklet for each peer's path).
+const MAX_CONNS = 1000
+// Dial failures where the peer may well be there: its handshake got through and the punch didn't, or its announce is on the DHT but no node
+// could pass the handshake on. Not PEER_NOT_FOUND (gone), a duplicate, or our own shutdown.
+const MAY_BE_THERE = /^(HOLEPUNCH_|REMOTE_|CANNOT_HOLEPUNCH|PEER_CONNECTION_FAILED|RELAY_ABORTED|ETIMEDOUT|SERVER_ERROR)/
 
 // Borrowed flowtime: peers asked per question, the least gap between one peer's questions, how long a question stays open.
 const TIME_ASK_PEERS = 8

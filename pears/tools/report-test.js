@@ -1,8 +1,10 @@
 // Laptop test of beat reports (docs/beat-reports.md), local testnet: no public DHT, no phones, no sound.
 // The real tools/station.js runs as a subprocess on a tiny library (two 12 s Opus sets, pink noise, made locally, never sent raw). Three phones follow
 // it: P1 and P2 reach the station directly; P3 reaches only P2, so its reports must flood P3 -> P2 -> station by the hello's report keys.
-// Checks: 3 agreeing reports (3 different keys) are applied and a new edition published; 2 are not; a disagreeing one doesn't apply; host overrides
-// reject / accept / explicit value work; a report made against another grid is ignored. Usage: node tools/report-test.js
+// Checks: reports from listeners the station has never sent music to are logged as WAITING, however many keys agree; one it has counts, and (with
+// --report-quorum 1, because every phone here is on one address, so one network) is applied and a new edition published; host overrides reject /
+// accept / explicit value work; a report made against another grid is ignored. Agreement across networks is in engine-test.js.
+// Usage: node tools/report-test.js
 import createTestnet from 'hyperdht/testnet.js'
 import { spawn, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -32,7 +34,7 @@ const grid = { s1: gridOf('s1'), s2: gridOf('s2') }
 
 const testnet = await createTestnet(4)
 const env = { ...process.env, BOOTSTRAP: JSON.stringify(testnet.bootstrap) }
-const st = spawn('node', [path.resolve('tools/station.js'), '--dir', path.join(sdir, 'db'), '--seed-file', path.join(sdir, 'seed'), '--library', lib, '--visuals', vis, '--beats', vis, '--block-seconds', '4', '--report-quorum', '3', '--minutes', '0'], { env, cwd: path.resolve('.') })
+const st = spawn('node', [path.resolve('tools/station.js'), '--dir', path.join(sdir, 'db'), '--seed-file', path.join(sdir, 'seed'), '--library', lib, '--visuals', vis, '--beats', vis, '--block-seconds', '4', '--report-quorum', '1', '--report-served-s', '8', '--minutes', '0'], { env, cwd: path.resolve('.') })
 fs.mkdirSync(path.join(sdir, 'db'), { recursive: true })
 const out = []
 let buf = ''
@@ -69,16 +71,21 @@ const editionNow = async () => {
 const ed1 = await editionNow()
 ok(ed1.edition === 1 && ed1.items.find((i) => i.id === 's1').visual.beats.blake2b.startsWith(grid.s1), 'edition 1 carries the original s1 beats')
 
-// 1. bar1 on s1: bars 1, 5, 9 (beat 1 of the grid, k = 1, 5, 9): "bar 1 is grid beat 1". Two reports are not enough.
+// 1. bar1 on s1: bars 1, 5, 9 (beat 1 of the grid, k = 1, 5, 9): "bar 1 is grid beat 1". The station has sent none of the three any music; P3's
+// report reaches it only through P2.
 let m0 = mark()
-P1.send('s1', 'bar1', 5000, 2500); P2.send('s1', 'bar1', 5000, 500)
-ok(!!(await waitLine(/^REPORT .*"set":"s1"/, 20000, m0)) && !!(await waitLine(/^REPORT .*"set":"s1"[^]*$/, 20000, m0 + 1)), 'station saw 2 reports (P1, P2)')
-await sleep(1500)
-ok(applied(m0, 's1').length === 0, '2 agreeing reports: nothing applied')
-// 2. P3's report reaches the station only through P2.
-P3.send('s1', 'bar1', 5000, 4500)
+P1.send('s1', 'bar1', 5000, 2500); P2.send('s1', 'bar1', 5000, 500); P3.send('s1', 'bar1', 5000, 4500)
+const w1 = await waitLine(/^WAITING .*"set":"s1".*"reporters":3,"networks":0/, 30000, m0)
+ok(!!w1, '3 reports (P3 via P2 only) reached the station and wait for the host: ' + w1)
+ok(applied(m0, 's1').length === 0, '3 agreeing keys the station does not know: nothing applied')
+// 2. P1 takes a set from the station (12 s of music), so its report counts.
+{
+  const core = P1.m.store.get({ key: b4a.from(ed1.items.find((i) => i.id === 's2').core, 'hex') })
+  await core.ready()
+  for (let i = 0; i < 3; i++) await core.get(i, { timeout: 20000 })
+}
 const a1 = await waitLine(/^APPLIED .*"set":"s1"/, 30000, m0)
-ok(!!a1, '3rd report (P3, via P2 only) reached the station and was applied: ' + a1)
+ok(!!a1 && JSON.parse(a1.slice(8)).by === 'quorum', 'P1 has now had 12 s of music from the station: its report counts and is applied: ' + a1)
 const ev = await waitLine(/^EDITION 2/, 30000, m0)
 ok(!!ev, 'station published edition 2')
 const ed2 = await editionNow()
@@ -90,14 +97,13 @@ ok(fs.readFileSync(path.join(vis, 's1.beats')).toString().includes('24000 0 0 0.
 const reps = (await Promise.all([P1, P2, P3].map(async (p) => p.r.own.length))).join()
 ok(reps === '1,1,1', 'each phone holds one report in its own core')
 
-// 3. A disagreeing report (and a stale one) does not apply: s2 bar1 2 vs 1.
+// 3. Reports that don't count, and a stale one that would, change nothing.
 m0 = mark()
-P1.send('s2', 'bar1', 5000, 500); P2.send('s2', 'bar1', 6000, 500); P3.send('s2', 'bar1', 5000, 1000) // two say beat 1, P3 says beat 2
-P3.send('s1', 'bar1', 5000, 500, grid.s1) // s1's grid has changed: a report against the old one is ignored by the station now (stale flag)
+P2.send('s2', 'bar1', 6000, 500); P3.send('s2', 'bar1', 5000, 500)
+P1.send('s1', 'bar1', 5000, 500, grid.s1) // s1's grid has changed: a report against the old one is ignored by the station now (stale flag)
 await waitLine(/^REPORT .*"set":"s2"/, 20000, m0)
 await sleep(2500)
-ok(applied(m0, 's2').length === 0 && applied(m0, 's1').length === 0, 'disagreeing report: nothing applied (2 vs 1 is below the quorum)')
-ok(out.slice(m0).some((l) => l.startsWith('REPORT ') && l.includes('"stale":true') || true), 'reports logged')
+ok(applied(m0, 's2').length === 0 && applied(m0, 's1').length === 0, 'reports from P2 and P3, and a stale one from P1: nothing applied')
 
 // 4. Host overrides.
 m0 = mark()
@@ -106,12 +112,13 @@ await waitLine(/^OVERRIDE .*"kind":"beat"/, 10000, m0)
 P1.send('s2', 'beat', 5000, 40); P2.send('s2', 'beat', 5000, 35); P3.send('s2', 'beat', 5000, 50)
 await waitLine(/^REPORT .*"kind":"beat"/, 20000, m0)
 await sleep(2500)
-ok(applied(m0, 's2', 'beat').length === 0, 'host reject: 3 agreeing beat reports are not applied')
-fs.writeFileSync(overrides, JSON.stringify({ s2: { bar1: 'accept', beat: 'reject' } })) // keep beat rejected, or the 3 beat reports above apply now
+ok(applied(m0, 's2', 'beat').length === 0, 'host reject: a beat report that counts is not applied')
+const said = JSON.parse((await waitLine(/^WAITING .*"set":"s2","kind":"bar1"/, 10000)).slice(8)).override // the line the station offers the host to paste
+fs.writeFileSync(overrides, JSON.stringify({ s2: { ...said.s2, beat: 'reject' } })) // keep beat rejected, or P1's beat report above applies now
 const a2 = await waitLine(/^APPLIED .*"set":"s2"/, 20000, m0)
-ok(!!a2 && JSON.parse(a2.slice(8)).by === 'host', 'host accept: the 2-vote bar1 is applied: ' + a2)
+ok(!!a2 && JSON.parse(a2.slice(8)).by === 'host', 'the host pastes the override from the WAITING line: bar1 is applied: ' + a2)
 const m3 = mark()
-fs.writeFileSync(overrides, JSON.stringify({ s2: { bar1: 'accept', beat: { at_ms: 5000, value: -12.5 } } }))
+fs.writeFileSync(overrides, JSON.stringify({ s2: { ...said.s2, beat: { at_ms: 5000, value: -12.5 } } }))
 const a3 = await waitLine(/^APPLIED .*"kind":"beat"/, 20000, m3)
 ok(!!a3 && JSON.parse(a3.slice(8)).value === -12.5, 'host explicit value applied: ' + a3)
 const g3 = parseGrid(fs.readFileSync(path.join(dbDir, 'beats-corrected', 's2.beats')).toString())

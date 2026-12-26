@@ -27,7 +27,7 @@ export const decodeRecord = (b) => JSON.parse(b4a.toString(b))
 
 export { Mesh, keysFromSeed, hex } from './mesh.js'
 export { profile, sharing, PRESETS, FLOORS } from './policy.js'
-export { Sketch } from './sketch.js'
+export { Sketch, ListenerCount } from './sketch.js'
 export { SetBuilder, buildOgg, blake2b } from './builder.js'
 export { nymProof, nymFrom, nymText, nymOfKey } from './nym.js'
 export { mixSeed, MACHINE } from './entropy.js'

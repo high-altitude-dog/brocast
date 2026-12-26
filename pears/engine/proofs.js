@@ -10,6 +10,7 @@ import Protomux from 'protomux'
 import c from 'compact-encoding'
 import b4a from 'b4a'
 import { wire } from 'hypercore/lib/messages.js'
+import { guarded } from './guard.js'
 
 export const PROTOCOL = 'brocast/proof/1'
 export const BATCH = 64
@@ -36,8 +37,8 @@ export class Proofs {
     const ch = Protomux.from(conn).createChannel({ protocol: PROTOCOL, onclose: () => this.channels.delete(ch) })
     if (!ch) return
     ch.peer = conn.remotePublicKey ? b4a.toString(conn.remotePublicKey, 'hex') : null
-    ch.reqMsg = ch.addMessage({ encoding: c.json, onmessage: (m) => this._serve(ch, m).catch(() => {}) })
-    ch.resMsg = ch.addMessage({ encoding: reply, onmessage: (m) => { const p = this.pending.get(m.id); if (p) p(m.proofs) } })
+    ch.reqMsg = ch.addMessage(guarded({ encoding: c.json, onmessage: (m) => this._serve(ch, m).catch(() => {}) }))
+    ch.resMsg = ch.addMessage(guarded({ encoding: reply, onmessage: (m) => { const p = this.pending.get(m.id); if (p) p(m.proofs) } }))
     ch.open()
     this.channels.add(ch)
   }
