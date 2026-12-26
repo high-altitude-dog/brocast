@@ -1908,3 +1908,662 @@ Below the fold, in this order: React tile with Chat (h77), Mesh card (h81), Sync
 - The separate Set list row.
 - The STOPPED pill and play row (now the dock).
 - The Sync card above the fold (its headline is now in the time card).
+
+
+## Hand-off 86: Responsive layout for phones and tablets, upright and on their side (BL-159, 11 Dec)
+
+From the user, 8 Dec:
+- Screen space is wasted at the left, right, top and bottom.
+- Tablets get rotated between portrait and landscape often.
+- Keep the UI and features organised in tiles.
+
+Backlog: **BL-159** (this design). Build is **BL-160**. Related: BL-161 (each metric once), BL-162 (shorter SYNC tile), BL-164/165 (immersive visualiser, auto-hiding dock), BL-147 (Visualisations settings panel).
+
+**Boards** (design canvas, row at y 14400): Responsive · the system, Responsive · Home on phones, Responsive · Home on tablets; row at y 16800: Responsive · Visualiser, Responsive · Satellites, Responsive · Settings.
+
+**Exports:** `design/screens/h86-system.png`, `h86-home-phones.png`, `h86-home-tablets.png`, `h86-visualiser.png`, `h86-satellites.png`, `h86-settings.png`.
+
+"Home" here is the Now playing screen (HomeV2); there is no separate Now playing screen to lay out.
+
+### h86 §1. Window classes
+Go by the **app window**, not the device, so split screen and freeform windows work. Read them from `currentWindowAdaptiveInfo().windowSizeClass` (material3-adaptive) or work them out from `LocalWindowInfo`/`BoxWithConstraints`.
+
+| Class | When | Home | Visualiser | Satellites | Settings | Navigation |
+|---|---|---|---|---|---|---|
+| Compact | width < 600 dp | 1 column | stacked dock | sky full width, lists below | one list | top bar |
+| Compact height | height < 480 dp, any width (phones on their side) | rail + 2 columns | one-row dock | sky left 470, pane right | index + detail | rail |
+| Medium | width 600–839, height ≥ 480 | top bar + 2 columns | stacked dock, 24 gutters | sky ≤ 560 tall, lists side by side | index + detail | top bar |
+| Expanded | width ≥ 840, height ≥ 480 | rail + 3 columns | one-row dock; settings as side sheet | sky left (fills height), pane 420 | index + 2 columns of groups | rail |
+
+Compact height is checked first: a 915 × 412 phone is wide, but it is laid out as compact height.
+
+### h86 §2. Spacing (dp)
+| | Compact | Compact height | Medium | Expanded |
+|---|---|---|---|---|
+| Side space | max(12, inset) | rail, then 12 | max(24, inset) | rail, then 24 |
+| Gap between tiles | 8 | 8 (12 between columns) | 12 | 12 |
+| Columns | 1 | 372 + the rest | 2 equal | 3 equal |
+| Tile width | full | ≥ 300 | 300–560 | 300–440; past 1440 dp of content the grid centres |
+| Top | status inset + 4 | status inset + 4 | status inset + 8 | status inset + 8 |
+| Bottom | nav inset + 12 | nav inset + 12 | nav inset + 16 | nav inset + 16 |
+
+Today: Home uses 14 dp sides and 6 dp gaps. Compact becomes 12 and 8.
+
+### h86 §3. Edge to edge
+1. **Draw to every edge.** Every screen paints its background behind the status bar, the gesture or button bar and the cutout. `enableEdgeToEdge` is already on in MainActivity.
+2. **Insets go on content, not on the screen.** Replace `safeDrawingPadding()` before `verticalScroll` (HomeV2, SettingsPage, Satellites) with content padding from `WindowInsets.safeDrawing`:
+   - Tiles scroll under the status bar behind a scrim: a 24 dp gradient from bg at 95 % to 0.
+   - The last tile stops at nav inset + 12 (16 on tablets).
+3. **Side space is max(gutter, inset), never gutter + inset.** A 32 dp cutout on its side gives 32 dp, not 46.
+4. **Pictures go to the edge; controls are inset.**
+   - The visualiser canvas and the 3D sky draw behind every bar and the cutout.
+   - Buttons, chips and text keep to the safe area.
+   - VisualiserScreen's not-full-screen `safeDrawingPadding()` on the AndroidView goes; that is where the black bands come from.
+5. **The rail owns the cutout side.** Its background runs under the cutout and 3-button nav. Its buttons start after the inset.
+6. **Font scale 1.3:** tiles grow taller, never wider. A column that would fall under 300 dp drops a column instead (expanded → 2, medium → 1).
+
+### h86 §4. Navigation: top bar or rail
+- **Compact and medium:** the top bar as now. Four icon buttons (Settings, Time signals, Calibration, Share), then Find.
+- **Compact height and expanded:** a `NavigationRail` on the start edge (72 dp on phones, 80 on tablets).
+  - Find goes at the top, as a 48 × 56 outlined button with the scan icon and "Find".
+  - The same four buttons follow, upright, in the same order.
+  - Rail background `#0D1014`, with a 1 dp divider on its end side.
+- The station line moves to the top of the first column.
+
+### h86 §5. Home
+Same tiles, same contents (h84, h80, h77, h81). Only where they sit changes.
+
+**Compact** (360 × 800, 412 × 915): one column, as now:
+top bar · station line · Now playing · Enter the set dock · beat counter · time and sky · glance row · last event · React · Mesh · Sync · Receiving · On air today · News.
+- On 360 × 800 the fold falls after the glance row.
+- On 412 × 915, the last event and React also come above it.
+
+**Compact height** (915 × 412):
+- Rail, then two columns.
+- **Play column, 372 dp:** station line, Now playing, dock.
+  - The beat counter folds into the dock header, which already reads `LIVE · BAR 165 · 4/4 · 124 BPM`. That way the column fits 412 dp without scrolling.
+- **Right column:** time and sky, glance row, last event, then the rest.
+- Each column scrolls on its own. A 1 dp divider sits between them.
+
+**Medium** (800 × 1280):
+- Top bar and station line across the full width.
+- Then two equal columns in **one** scroll:
+  - **Left:** Now playing, **live picture**, dock, beat counter, React, last event.
+  - **Right:** time and sky, glance row, Mesh, Sync, Receiving, On air today, News.
+
+**Expanded** (1280 × 800):
+- Rail, then three columns:
+  - **Play:** station line, Now playing, live picture (196 tall), dock, beat counter.
+  - **Time:** time and sky, Sync, last event, On air today, News.
+  - **People:** React, Mesh, Receiving.
+- **The glance row is hidden.** Its tiles jump down the page, and here everything is already in view.
+
+**Live picture** (medium and expanded only): the spare height goes to the visualiser itself.
+- **Size:**
+  - Medium: square, as wide as the column.
+  - Expanded: 196 dp tall.
+  - Radius 14, 1 dp border.
+- **Labels:** `VISUALS · <look>` bottom left in mono 10. A `⤢ Full screen` chip top right.
+- **Tapping it** opens the Visualiser, the same as the dock's caption does today.
+- **It pauses (last frame, dimmed)** in each of these cases:
+  - when scrolled off;
+  - at Screen level Reduced or lower;
+  - with Battery saver on;
+  - when the set has no visuals (the tile then hides).
+- No flashing rules apply as on the Visualiser.
+
+**Tile widths:** every Home tile must work from 300 to 560 dp.
+- Nothing has a fixed width except the time card's sky half (132).
+- The dock's roll and the beat counter's cells take the tile width.
+
+### h86 §6. Visualiser
+The picture always fills the whole window, behind the bars and the cutout. Only the back button (44 dp, at the safe inset) and the dock are inset.
+
+- **Compact and medium:** the stacked dock from h70.
+  - Gutters: 16 on compact, 24 on medium.
+  - The roll takes the full width, so its cells get wider, not taller.
+- **Compact height and expanded:** the one-row dock from h70 landscape. Roll on the left (46 % of the width), caption on the right, Settings in the roll's header.
+- **Camera re-fit:** on rotation and when the dock height changes, the camera re-fits to the space above the dock over 300 ms (instantly with Reduce motion).
+- **Expanded, Visual settings open:**
+  - The panel opens as a **380 dp side sheet** on the end side, not a bottom sheet.
+  - The picture and dock take the rest of the width, and the camera re-fits to it.
+  - The panel's contents are BL-147.
+- Hiding the system bars and auto-hiding the dock is BL-164. This hand-off only says where things sit.
+
+### h86 §7. Satellites
+- **Compact:** order is headline, then the 3D box, edge to edge (no gutters, height as now), then level chips, BY SYSTEM and IN VIEW.
+  - The level chips stay on one line (11.5 sp, 10 dp padding, no wrap).
+- **Compact height:**
+  - **Sky pane:** the left 470 dp, full height, behind the status bar and cutout. The back button and level chips sit on the picture.
+  - **Right pane** (scrolls): headline at 28 sp, BY SYSTEM, IN VIEW.
+- **Medium:**
+  - The sky box is full width, capped at **560 dp** tall. Today it is `aspectRatio(1f)`, which makes it 800 dp tall.
+  - BY SYSTEM and IN VIEW sit side by side in two columns.
+- **Expanded:**
+  - The sky box takes the width minus 420 dp, at full height.
+  - A 420 dp pane on the right holds the headline, BY SYSTEM and IN VIEW, with a 1 dp divider.
+  - Today the square box would be 1280 dp tall.
+- **On rotation,** the sky keeps its camera angle, zoom level and the selected satellite.
+
+### h86 §8. Settings
+- **Compact:** one list, as now, with 16 dp gutters.
+- **From 600 dp wide (and in compact height): index and detail.**
+  - **Index** (200 on phones, 220–240 on tablets): Listening · You · Screen · Time · Archive · Delivery · Advanced · Developer.
+    - Rows are 44 dp.
+    - The selected row gets an accent tint at 12 % and a 3 dp accent bar on its start edge.
+  - **Detail:** every group in order. Tapping an index row scrolls the detail to that group, and the index follows the scroll.
+- **When the detail is 1100 dp wide or more** (expanded), the groups flow into two columns. That way a switch is never more than about 460 dp from its label.
+  - Left column: Listening, You, Archive, Advanced.
+  - Right column: Screen, Time, Delivery, Developer.
+- **Sub-screens** (Internet time servers, Calibration and so on) open in the detail pane on wide windows, with a back arrow that returns to the group.
+
+### h86 §9. Rotation
+- **No orientation lock** on any screen.
+- **Playback never restarts or drifts.** The session lives in SessionService, not the activity, so rotation is a layout change only. Test it while the set is playing.
+- **Scroll stays anchored** to the top tile in view. Key the tiles so `LazyColumn`/`LazyVerticalStaggeredGrid` can keep the same anchor item.
+- **Open things stay open.** A bottom sheet on compact becomes a side sheet on expanded, and back again.
+- **Top bar ⇄ rail**, with the same buttons in the same order.
+
+### h86 §10. Acceptance (BL-160's test)
+Test Pixel, Galaxy and Moto, plus an emulated 10-inch tablet. Run each in portrait and landscape, at font scale 1.0 and 1.3. Pass when all of these hold:
+- No clipped or overlapping text.
+- No horizontal scroll.
+- No gap wider than the gutters in this table.
+- Playback and screen state are kept through rotation.
+- Content passes under the status bar with the scrim.
+- The visualiser and the 3D sky reach every edge.
+
+
+## Hand-off 87: Build your own Home (BL-175, 11 Dec)
+
+From the user, 11 Dec 12:07: "allow [users] to build their own screen by placing, deleting, and rearranging tiles."
+
+Builds on h86 (responsive layout). Backlog: **BL-175** (this design); the build is **BL-176**, which depends on BL-160.
+
+**Boards** (design canvas, row at y 19200): Arrange Home · phone; Arrange Home · tablet and rules.
+
+**Exports:** `design/screens/h87-arrange-phone.png`, `design/screens/h87-arrange-tablet.png`.
+
+### h87 §1. Getting into edit mode
+There are three ways in:
+- Hold any tile's **label** for 0.5 s. Labels have no other hold action. The beat-strip hold (h69) and the Stereo chip hold (h78) are not labels, so they keep their own.
+- Settings › Screen › **Arrange Home**.
+- **"Arrange this screen"**, a text button at the very bottom of Home.
+
+A haptic tick plays on entry.
+
+### h87 §2. Edit mode
+- **Edit bar** (replaces the top bar or rail header):
+  - Left: `Cancel`.
+  - Middle: `Arrange Home`.
+  - Right: `Reset`, then the accent `Done` pill.
+- **Hint line** (T3 11.5): "Drag ⠿ to move · − to remove · sizes where a tile has them. Playback carries on."
+- **Every tile:**
+  - Gets a dashed accent outline at 45 %.
+  - Gets a 30 dp strip above its content: place number (mono 10, T3), ⠿ handle, name in caps, the size control where the tile has one, and − (26 dp red-outlined circle).
+  - Keeps updating its content live, but taps on the content do nothing.
+- **The Play tile:**
+  - Now playing and Enter the set together are one tile. It shows `🔒 always on Home` instead of −.
+  - It can move, but it always stays first. In multi-column layouts it heads column 1.
+- **Small tiles** (glance size) share a row, up to three per row. Each keeps its own mini strip: place, ⠿, ⤢ (make Full), −.
+- **Below the last tile:** a dashed `+ Add a tile` button, 52 dp.
+- **Playback** is untouched. The session isn't paused or re-laid out.
+
+### h87 §3. Moving
+- **Lift** with ⠿ immediately, or by holding anywhere on the tile for 0.3 s.
+- **While lifted:**
+  - The tile rises (1.5 dp accent outline, deep shadow, tilted 1°, offset 10/−6 dp).
+  - The others slide apart.
+  - A dashed accent slot shows where it will land.
+- **Auto-scroll** near the top or bottom edge.
+- **Drop:** haptic tick, and the place numbers update.
+- **Reduce motion:** no tilt or slide; tiles swap places instantly.
+
+### h87 §4. Removing, sizes, adding
+- **−** removes the tile at once and shows a snackbar for 6 s: "Removed Sync · **Undo**".
+- **Sizes**, only where a tile has a short form:
+
+  | Tile | Sizes |
+  |---|---|
+  | Mesh, Ahead, React | Small (glance tile) · Full |
+  | Sync | Line (BL-162's one line) · Full |
+  | Live picture | Short · Tall |
+
+  The segmented control is 22 dp, with the selected option on accent.
+- **Add a tile** opens a drawer. It's a bottom sheet on compact and medium, and a 380 dp side sheet on expanded, where you can also drag a tile straight onto Home.
+  - **Header:** "Add a tile", plus "N not on Home".
+  - **Groups:**
+
+    | Group | Tiles |
+    |---|---|
+    | PLAY | Live picture, Beat counter |
+    | TIME | Time and sky, Clock diagnosis, Sync |
+    | PEOPLE | React, Mesh, On air today |
+    | LISTENING | Receiving, News on the button, Kept |
+
+  - **Each row:** a 52 × 40 thumbnail, the name, a one-line description, and either `+ Add` (accent outline pill) or `On Home` (row at 60 %).
+  - **+ Add** puts the tile at the end. TalkBack says "Added at place 9 of 9".
+  - **A tile added in an app update** gets a cyan `NEW` tag in the drawer. It joins Home by itself only for people still on the default layout.
+- **Each tile can be on Home once.** That also keeps BL-161's "each metric once".
+
+### h87 §5. Done, Cancel, Reset
+- **Done** saves and leaves edit mode.
+- **Cancel** puts back the layout from before edit mode, after asking "Discard changes?" if anything changed.
+- **Reset** asks "Put Home back the way it came?" and then shows a snackbar with Undo.
+
+### h87 §6. One list for every screen size
+- The layout is **one ordered list** of `{tileId, size}`, stored on the phone only (ScreenPrefs).
+- **Compact** shows the list top to bottom.
+- **Compact height, medium and expanded** flow it into columns in order (h86): down column 1, then column 2. Small tiles next to each other share a row.
+- No per-device layouts, so rotation never reshuffles.
+- **While the drawer is open as a side sheet,** the grid uses the space left (2 columns on a 1280 dp tablet) and goes back to 3 when the sheet closes.
+- **Notices are not tiles:** first listen, taking back music, headphones name, Find help and order news still appear above the tiles when they apply.
+
+### h87 §7. Default layout
+People who never edit see h84/h86 exactly:
+Play · Beat counter · Time and sky · Mesh (Small) · Ahead (Small) · React (Small) · Last event · React (Full)\* · Mesh (Full)\* · Sync · Receiving · On air today · News.
+
+\*The glance row and the full cards are the same tiles today. For the default only, when a tile's Small size is near the top, its Full card also shows further down. Once someone edits, each tile appears once, at the size they chose.
+
+### h87 §8. Screen readers
+- Each tile in edit mode has custom actions: **Move up, Move down, Move to top, Remove, Change size**. Nothing needs dragging.
+- The edit bar is announced as "Arrange Home. Editing. Done button."
+
+### h87 §9. Acceptance (BL-176)
+Run on a Pixel and on an emulated tablet:
+1. Enter edit mode.
+2. Move 3 tiles.
+3. Remove 2 tiles, then undo one removal.
+4. Add 2 tiles from the drawer.
+5. Resize one tile.
+6. Tap Done.
+
+It passes when:
+- The layout survives rotation and an app restart.
+- Reset restores the default.
+- TalkBack can move a tile without dragging.
+- Playback never stops at any point.
+
+
+## Hand-off 88: Immersive, full-screen visualiser (BL-164, 11 Dec)
+
+From the user, 8 Dec: the visualisation screen doesn't use the whole screen.
+
+Backlog: **BL-164** (this design). The build is **BL-165**: main does the app shell; the vis session does the page in `assets/visualiser/looks/`. Related: h70 (dock), h86 §6 (where the dock sits at each size), BL-147 (settings panel), BL-166 (defaults and wow).
+
+**Boards** (design canvas, row at y 20600): Immersive visualiser · states, and Immersive visualiser · sizes.
+
+**Exports:** `design/screens/h88-immersive-states.png`, `design/screens/h88-immersive-sizes.png`.
+
+**Supersedes h86 §6 on one point:** the camera no longer re-fits to the space above the dock. It fits the whole window (see §3).
+
+### h88 §1. Immersive by default
+- On entry, hide the status and navigation bars with `BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`. Leaving always shows them again. VisualiserScreen.kt already does both, but only when the page's Full screen setting is on.
+- The page's **Settings › Display › Full screen** switch becomes **"Show the phone's bars"**, off by default. When on, the bars stay and the controls keep clear of them.
+- A swipe in from an edge shows the bars over the picture for a moment. The picture and dock don't move.
+
+### h88 §2. The picture reaches every edge
+- **The WebView fills the window with no padding at all.** Remove both `safeDrawingPadding()` and the `displayCutout ∪ systemGestures.bottom` padding from the AndroidView.
+- **The app sends the page its safe area** with `evaluateJavascript("window.setSafeArea&&setSafeArea(t,r,b,l)")`, in CSS px:
+  - It covers the display cutout on each side, plus the bottom system-gesture zone.
+  - When "Show the phone's bars" is on, it also covers the status and nav bars.
+  - Send it on load and whenever insets change: rotation, a fold, or a window resize. Transient bars don't count as a change.
+- **The page** keeps back, the dock, sheets and pills inside that safe area, and draws the 3D picture under everything.
+
+### h88 §3. Camera
+- **Fit:** the camera fits the whole window, not the space above the dock. Hiding or showing the dock never moves the picture.
+- **Dock gradient:** while shown, the dock keeps its gradient (h70: rgba(4,6,11) 0 → .88 at 22 % → .96), so the bottom of the cloud stays readable under it.
+- **Re-fit triggers:** only when the window size changes (rotation, split screen), or when Visual settings opens or closes as a side sheet on expanded screens (h86). The re-fit takes 300 ms, or is instant with Reduce motion.
+
+### h88 §4. Controls auto-hide
+**The controls** are:
+- the back button (44 dp, top-left inside the safe area, a 55 % dark disc with ‹);
+- the h70 dock;
+- the Live Seam pull-down handle, when entered from the seam.
+
+**Hiding:** 3 s after the last touch while a set is playing, the controls fade out over 400 ms. With Reduce motion they go at once.
+
+**The controls stay shown in any of these cases:**
+- while a finger is down;
+- while Visual settings or any sheet or menu is open;
+- during the first-time gesture helper;
+- when paused, between sets, or showing "Waiting for flowtime" or "No visual";
+- whenever TalkBack or Switch Access is on;
+- for 3 s after any change of set.
+
+**Bringing them back:**
+- a single tap anywhere (wait 250 ms so a double tap can still recentre);
+- any key or D-pad press;
+- a swipe up from the bottom edge.
+
+Drags, pinches, two-finger pans and the 8 s glide-back **don't** bring them back.
+
+**Page and app talk to each other:** the page calls `Brocast.chrome(visible)` whenever the controls show or hide, so the app can hide and show the native back button and seam handle in step. When TalkBack is on, the app calls `setAutoHide(false)`.
+
+### h88 §5. Warnings while hidden
+- **Shape:** a pill at the top centre, inside the safe area. It's 82 % dark, with a 1 dp border in the warning colour and a dot.
+- **Timing:** it shows for 4 s, one at a time, and doesn't bring the controls back.
+- **Which warnings:**
+
+  | Warning | Colour |
+  |---|---|
+  | "You're N ms out · resyncing" (over 5 ms) | amber |
+  | "Clock lost · holding" | amber |
+  | "Set ends in 1 min" | neutral |
+  | "Downloads stalled" | amber |
+
+### h88 §6. Screen on
+- Keep the screen on (`FLAG_KEEP_SCREEN_ON`) while the visualiser is in front and a set is playing.
+- Clear it after 2 min paused, and when leaving.
+
+### h88 §7. Sizes
+- **Phone portrait and tablet portrait:** the stacked dock, with gutters of 16 and 24 dp.
+- **Phone landscape and tablet landscape:** the one-row dock (h86).
+- In every size, the hidden state is the picture alone, edge to edge, including the cutout side.
+
+### h88 §8. Acceptance (BL-165, as in the backlog)
+Run on the Pixel and an emulated tablet, in portrait and landscape. It passes when:
+- The canvas fills the screen with no bars and no letterboxing.
+- The dock hides after 3 s and returns on a tap.
+- A double tap still recentres.
+- Warnings appear while hidden.
+- The bars come back on leaving.
+- The frame rate stays at or above the BL-061 baseline.
+
+
+### h89 · Hand-off 89: Visual quality on every screen (BL-177, 11 Dec)
+
+From the user, 11 Dec: optimise the visualisations for every screen type, so people with high-quality, high-DPI screens get the very best visualisation experience.
+
+Backlog:
+- **BL-177:** this design.
+- **BL-178:** page build (vis, `visualiser/looks`).
+- **BL-179:** app build (main).
+
+Related: BL-165 (immersive), BL-166 (wow defaults: judge them at High or Ultra, then check Saver), BL-061 (frame rate baseline).
+
+**Board:** Visualiser · quality on every screen (canvas y 22400).
+**Export:** `design/screens/h89-visual-quality.png`.
+
+### h89 · What the code does today (`visualiser/looks/main.js`, `look-nodes.js`, `post.js`, read 11 Dec)
+- **Resolution:** `resize()` caps the render scale at **1.5 × devicePixelRatio** ("research §5"). On a 3× screen (Pixel Pro, Galaxy S Ultra, most flagship tablets) that's half the pixels on each side, so a quarter of the pixels, stretched.
+- **Anti-aliasing:** `WebGLRenderer({ antialias: false })`, and the scene render target has no MSAA samples, so lines and points stair-step.
+- **Point size:** `gl_PointSize = uSize`, about 2 render px and not scaled by the render scale. The sharper the screen, the smaller the nodes.
+- **Adapting:** the fine scale only steps down once frames pass 32 ms (about 31 fps), and only steps up below 18.5 ms. Nothing aims for 90 or 120 Hz.
+- **Wasted work:** `preserveDrawingBuffer: true` is always on, which costs a full-frame copy every frame. It's only needed for captures.
+
+### h89 · 1. Quality tiers
+| Tier | Render scale | Anti-aliasing | Bloom | Frame target | Colour |
+|---|---|---|---|---|---|
+| **Ultra** | the screen's own DPR (cap 3) | 4× MSAA (`samples: 4` on the scene target) | full chain, half-float | the display's rate (90/120) | Display P3 where allowed |
+| **High** | up to 2× | 2× MSAA | full chain | the display's rate, at least 60 | Display P3 where allowed |
+| **Standard** (today's look) | up to 1.5× | none | full chain | 60 | sRGB |
+| **Saver** | 1× | none | half size, 2 levels (skip 1/16) | 30 | sRGB |
+
+Within a tier, the existing fine scale still steps by 15 %, with a floor of 0.7 of the tier's scale.
+
+### h89 · 2. Measure the screen (app → page, BL-179)
+**Send on load and on change:** `window.setDisplay({...})` with:
+
+| Field | Source |
+|---|---|
+| `dpr`, `wPx`, `hPx` | the physical size |
+| `refresh` | the current rate |
+| `refreshMax` | the highest refresh rate among the supported modes |
+| `wideColor` | `Display.isWideColorGamut` |
+| `hdr` | `Display.getHdrCapabilities` (reported, not used yet) |
+| `lowRam` | `ActivityManager.isLowRamDevice` |
+| `batterySaver` | Battery saver on or off |
+| `thermal` | `PowerManager.currentThermalStatus`, plus `getThermalHeadroom` where available |
+
+**The page adds** the GPU, from `WEBGL_debug_renderer_info`.
+
+**Refresh rate:** while the visualiser is in front, set the window's `preferredDisplayModeId` to the highest-refresh mode at the current resolution. Restore it on leaving.
+
+### h89 · 3. Start tier
+- **The first time the visualiser opens on a device** (and again after each app update), run a silent **3 s benchmark**:
+  - Draw the current scene at Ultra, then High, then Standard, behind the first-frame cover. Music is unaffected.
+  - Pick the highest tier whose 95th-percentile frame time is under **80 % of the frame budget** (budget = 1000 / target fps).
+  - Cache the result per device and app version.
+- **Why? › Test again** re-runs it.
+
+### h89 · 4. Adapting
+- **Step down a tier:** if the 95th-percentile frame time stays over budget for 2 s.
+- **Step up a tier:** after 15 s comfortably under 60 % of the budget, try one tier up.
+- **Limit:** at most one tier change per 15 s.
+- **Timing:** tier and resolution changes wait for the next bar 1, or the next cut on a drop, and cross-fade over 200 ms. They never happen during a drop.
+
+**Heat and battery always win:**
+- Thermal *moderate*: cap at High.
+- Thermal *severe* or worse: Saver.
+- Battery saver: Saver, 30 fps.
+- Low-RAM device: High at most.
+
+### h89 · 5. Same size in millimetres on every screen
+- Set every size in **CSS px** × the render scale:
+  - point size (`gl_PointSize = uSize * uDpr`);
+  - line width (draw lines as quads, not GL lines);
+  - label text;
+  - bloom radius and the roll's cells.
+- Nodes then look the same physical size on a 1.5× Moto and a 3× flagship. Ultra is simply sharper.
+
+### h89 · 6. Wide colour
+- **When to use it:** when `wideColor` is true and the WebView supports `drawingBufferColorSpace`. Set it to `'display-p3'` on Ultra and High.
+- **Colours:** re-specify the 7 instrument colours and the station colour in P3, so the saturated greens, magentas and cyans no longer clip to sRGB.
+- **Out of scope:** HDR output waits for WebGL support.
+
+### h89 · 7. Cheaper for the same picture
+- `preserveDrawingBuffer` only while capturing (`window.__capturing`).
+- Half-float bloom targets only on Ultra and High.
+- Skip the 1/16 bloom level on Saver.
+
+### h89 · 8. Setting
+In Visual settings, under LOOK (the panel itself is BL-147), add **Quality**, a 4-way segmented control:
+
+| Option | Behaviour |
+|---|---|
+| **Auto** (default) | as above |
+| **Best looking** | starts at Ultra; steps down only for heat, or when under 45 fps |
+| **Balanced** | High at most |
+| **Battery saver** | Saver |
+
+Under the control, a mono 11 line shows what is running: `Now: Ultra · 1344 × 2992 · 120 fps · 4× MSAA · P3`. A **Why?** link opens one line per reason it isn't higher, for example:
+- "Phone is warm (moderate): kept at High"
+- "Battery saver on"
+- "Frames under 90 for 2 s: stepped down at bar 1"
+
+### h89 · 9. Acceptance (BL-178 + BL-179)
+Run on Pixel, Galaxy, Moto and an emulated 10-inch tablet (2560 × 1600). The `perf=1` overlay and `frameLog` show the start tier and the steady tier.
+
+It passes when:
+- **Sharpness:** on any 3× phone that holds Ultra, a 1:1 screenshot crop shows no stair-stepping on lines.
+- **Frame rate:** 95 % of frames meet the target over a 10-minute set.
+- **Size:** nodes measure the same physical size (±10 %) on all phones.
+- **Heat:** a 20-minute run shows no stutter from heat. Step-downs happen at bar 1, never mid-phrase.
+- **Battery:** drain per hour is reported next to Standard.
+
+
+### h90 · Hand-off 90: "Time and sky" becomes Local time + Time sources (BL-184, 26 Dec)
+
+Request: user via main, 26 Dec 01:16 (design/feedback.md, "Time sources split").
+
+**Boards** (design canvas, y 24000): Time sources · states, and Time sources · on Home and rules.
+**Exports:** design/screens/h90-time-sources-states.png, design/screens/h90-time-sources-home.png.
+
+This replaces the h84 "Time and sky" tile on Home:
+
+| Old (h84 "Time and sky") | New home |
+|---|---|
+| Local time, GMT line, "you'd hear it within" | **Local time** tile |
+| Source chip | "fed by" chip on Local time |
+| Sky, "N of M in use", "would give ±X" | Satellites subtile of **Time sources** |
+
+### h90 · Local time (h87 sizes: Full, Line)
+**Content:**
+- Label `LOCAL TIME · GMT−7`.
+- Flowtime as HH:mm:ss, 44 sp mono.
+- GMT line, 11.5 mono T3.
+- A **fed-by chip**: `● fed by satellites ±0.9 ms`, 10.5 mono, in the state colour.
+- "you'd hear it within ±X", 11 sp T2.
+
+**What the in-charge source shares with Local time** (colour is never the only signal):
+1. **Edge colour:** Local time gets a 3 dp left edge in the state colour, matching the subtile's 1.5 dp border.
+2. **A tag:** the subtile shows `↑ TIME` (mono 9, state colour) where its › would be.
+3. **One pulse per second:** the seconds digits glow and the subtile's dot glows with them, 300 ms ease-out.
+
+**No time yet:** the phone clock, in T3 with seconds in T4. A dashed chip reads "phone clock · not synced", plus "music waits for a time source". No edge, no pulse.
+
+**Line size:** a single row, `00:23:02  GMT−7  ● satellites ±0.9 ms`.
+
+### h90 · Time sources (one size; pinned in h87: can move, can't be removed, so the satellites stay on Home)
+**Header:** `TIME SOURCES` on the left; `flowtime ±0.9 ms ›` on the right, which opens Time signals.
+
+**Body:** two equal columns with an 8 dp gap.
+- **Left:** the Satellites subtile, full height.
+- **Right:** Internet, Nearby and Hold, stacked with 6 dp gaps.
+
+The 1 + 3 layout holds from 300 to 560 dp. In tablet columns of 400 dp or more, the sky grows to 140 dp.
+
+**Each subtile** (radius 12, padding 8/10, bg #0E1217, 1 dp LINE border). The whole subtile is the tap target.
+1. Name, 10 sp caps T3, then › or `↑ TIME`.
+2. Dot plus the state word, 13.5 sp bold.
+3. ±ms: that source's own `errAt(now)`, mono 12 T1. Leave it blank when there's no fit.
+4. One detail line, 10.5 sp.
+
+**States.** Colour belongs to the state, not the source:
+
+| State | Look | Meaning |
+|---|---|---|
+| IN CHARGE | lime, 1.5 dp lime border, lime tint 7 % | sets flowtime now |
+| TAKING OVER | cyan; cyan border at 55 %; a 20 dp ring round the dot fills over 10 s | the challenger |
+| READY | T2 | has a fit |
+| SEARCHING | T3, three dots | no fit yet |
+| OFF | T4, dashed border | off, no network, or nothing to hold |
+| Hold in charge | amber, border and tint | flowtime runs on the last fit |
+
+**Satellites subtile:**
+- **Sky:** 106 dp, or 120 dp when Satellites are in charge, with the satellites in use ringed in lime.
+- **While searching:** a slow sweep, one turn per 4 s.
+- **Fading:** dots fade over 30 s as satellites drop.
+- **Caption:** "4 of 9 in use · 3D fix". A second caption carries "taking over in 6 s" (cyan), "lead lost · starts again" (T3) or "a window helps" (amber).
+
+**Countdown:**
+- **Who counts down:** the GPS or NTP source that isn't in charge and whose error is below 0.8 × the chosen source's.
+- **Running:** the ring fills over 10 s, the caption reads "taking over in N s", and at the switch both tiles swap over 300 ms.
+- **Reset:** a single tick that isn't 20 % better drains the ring in 300 ms, sets the word back to READY, and shows "lead lost · starts again" for 3 s.
+- **Code needs:** a FlowTime getter for the challenger and `challengerSince` (BL-173 needs the same one).
+
+**Nearby:**
+- READY ("· spare") while a Brocast phone on this Wi-Fi answers but this phone has its own fit.
+- IN CHARGE only when there's no GPS or NTP fit.
+- Never TAKING OVER.
+
+**Hold:**
+- Lit amber when `mode()` is HOLD. The detail line reads "from satellites · 12 min": the chosen source and the age since `lastInputBoot`.
+- Below that, a 126 × 20 amber line plots the error since the last fit (±0.9 → ±2.1).
+- A third line is reserved for the learned hold model, e.g. "learned drift 0.4 ppm" (BL-181).
+
+**Taps:**
+- Satellites → Satellites screen.
+- Internet, Nearby, Hold → Time signals, scrolled to the Flowtime adjudication tile (BL-173), with that source picked.
+- Local time and the header → Time signals.
+
+**Default order** (h87): Beat counter → Local time → Time sources. On a 360 × 800 phone, Time sources starts at the fold.
+
+**Reduce motion:** no pulse or sweep, and the ring moves in 1 s steps.
+
+**Screen reader:** "Satellites, in charge, plus or minus 0.9 milliseconds, 4 of 9 in use. Opens Satellites." The countdown is announced at its start and at the switch only.
+
+## First five minutes (26 Dec)
+Hand-off 91 (BL-180). Full copy, states and rules: design/handoff-91.md. This section wins over "First listen", the "A station" sheet in "Find a station", and the first-run cards.
+
+**Order of things:** music first, questions later. No Android question and no card before the first sound when there's internet.
+
+| Step | Screen | Main action |
+|---|---|---|
+| Code read by any camera | Joining, through `brocast://station` or the join page | Listen |
+| Opened with no station | Welcome (instead of Home) | Scan a code |
+| Station known, nothing playing yet | Joining: Music · Time · Sound | Listen, from the first moment |
+| First sound, once per phone | You're in step (6 s) | Carry on |
+| After that | Home (h84, h87, h90 order) with one card slot under the station line | the card's |
+
+**Ring:** 13 + 21 phones and one place for "you": dashed and empty (Welcome, join page), outside and off the beat (Joining), filled with a white outline (in step). 124 BPM opacity pulse 1 → 0.62; still with reduce motion.
+
+**Rows:** Music, Time, Sound. A ring while busy, an accent tick when done, an amber ! when something is missing; that row opens with its fix. Problems don't block Listen unless there's no music or no time at all.
+
+**Station name:** the three words, worked out from the key, before any connection. Never the key's characters.
+
+**Card slot:** one at a time, two at most in the first session, Not now = 7 days, twice = never. Order: Listen to both → satellites → bring someone in → notifications → country (day 2).
+
+**Permissions:** our own sheet first, then Android's question. After Android stops asking, the button opens Brocast's page in Android settings. Approximate location gets a message, never a silent switch-off.
+
+**Home tiles:** no sample data. A tile with nothing real to show isn't on Home; Time sources is always there.
+
+## Immersive visualiser: answers to the as-built notes (26 Dec)
+- **Bottom-edge swipe:** dropped. A tap, a key, or a swipe that starts above Android's gesture area brings the controls back.
+- **Paused:** dropped from h88 §4 and §6. Screen on while a set is on air, released 2 minutes after: good as built.
+- **Back button:** the native 44 dp button stays at the top left. The page's header starts 56 dp in from the safe area's left edge, vertically centred on the button.
+
+## Visuals menu (26 Dec)
+Hand-off 92 (BL-147). Values, copy and the old-to-new map: design/handoff-92.md. This section wins over "Visualiser bottom dock" for the settings sheet, and over h88 §3 for where the picture sits while the sheet is open on a phone.
+
+**Style for art-led screens (user, 26 Dec: "more Italian"):** few elements, large type, generous space, one gesture per page. No boxes inside boxes, no chips.
+
+**Sheet:** 404 px on phones, right-hand panel (360 or 400 px) on wide screens. Top row: Scenes · Screen · Tune. The dock hides while it's open and the picture slides up without shrinking.
+
+| Page | Holds |
+|---|---|
+| Scenes | Scene names at 44 px (Auto, Drift, Club, Chase, Stars, Lab, Mine) · the pad (calm to wild, far to close) · five beat effects |
+| Screen | What's shown, on a small drawing of the phone · Comfort: No flashing, bars, movement, quality |
+| Tune | Every other setting, one line each. Tapping a value leaves only that control on screen |
+
+**Finger on the pad:** everything else fades out in 200 ms. **Auto:** the scene follows the set's sections on flowtime, the same on every phone.
+
+**Accent:** the station colour, sent by the app. Instrument colours are fixed.
+
+## Internet time (26 Dec)
+Hand-off 93 (BL-125). Copy, states and the engine ask: design/handoff-93.md. Replaces the servers tile on Time signals and the Internet time servers page.
+
+**Unit:** places, not servers. "36 places agree", "to within ±6 ms, 2 min ago".
+
+**Dial:** your phone in the middle; direction = bearing, distance = round trip (√ scale, rings at 25, 100, 250 ms). Filled = used, ring = a little off or too slow (on the rim), amber × = disagreed, tick = no answer.
+
+**Buttons:** Ask again (one round, answers replayed in order) · All places. No "Pick a fresh set" on the tile: every place is asked every round.
+
+**Page:** Places · Choose · Add. Groups with large counts; a row opens to show its servers as counted or spare.
+
+## Goosebumps (26 Dec)
+Hand-off 94 (BL-167). Record format: design/handoff-94.md §4.
+
+**Button:** 44 dp circle, 56 dp touch area, right edge, centre 264 dp above the bottom upright, 45 % up on its side. Off by default (Visuals › Screen › What's shown). Only on Auto with music playing.
+
+**Tap:** fills with the station colour, hairs for 0.9 s, one tick; filled for 3 s, tap again to take it back. No count, no score, no prompt.
+
+**Kept on the phone:** one CSV row per tap, and one per stretch the button was on screen. Shared only by Save a copy or a ticked line in Run a test.
+
+## A station's new name (26 Dec)
+Hand-off 95 (BL-205). Copy: design/handoff-95.md. Never "key", "moved" or "successor" on screen.
+
+**Card slot order:** a new name comes before every h91 card and doesn't count towards their limit.
+
+**States:** has a new name (while playing, with Change over now) → same station, new name (old and new words side by side) → "was …" under the station line for 7 days. Old code: says the new name before Join, makes no safety claim. Gone quiet: grey, after 24 h, only if the phone never had a next key.
+
+## Flowtime adjudication (26 Dec)
+Hand-off 96 (BL-173). Words and the look-ahead rule: design/handoff-96.md. First tile on Time signals; Home's Internet, Nearby and Hold subtiles open it.
+
+**One line per source:** its width is that source's ±, on a linear scale, centred on one vertical line. The shortest sets the time. Ticks at 0.8 of the leading line: another has to fit between them for 10 s.
+
+**Look ahead:** tap a source to silence it, drag from now to 6 h. The label says "What if". It never changes FlowTime.
+
+**The word "nearest"** goes from the clock sheet and Time sources: every place is asked every round.
+
+## One thing at a time (26 Dec)
+Hand-off 97 (BL-213). Use for every new message, without waiting for a hand-off.
+
+**Order:** what it's about (small) → what happened (large, six words at most) → what it means for you (what still works comes first) → one thing to do, at most one way out.
+
+**Card:** 14 / 27 / 14, pills. Grey: nothing has stopped. Accent: good news. Amber: not working, and you can fix it. **Page:** 15 / 48 / 15, buttons full width at the bottom.
+
+**Never:** a sheet over playing music, two filled buttons, "error", the name of a part of the system.
+
+**Test results:** ✓ in T1, ▲ amber, ✕ red (tokens.json `result`). **Set lanes:** tokens.json `setLane`, fixed.

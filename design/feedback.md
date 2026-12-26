@@ -805,3 +805,243 @@ User report: many Home-screen tile/box outlines don't follow the station colour 
 
 ## Visualisations settings panel (8 Dec) — DESIGN REQUEST
 User asks for a better design of the Visualisations settings panel (the visualiser page's Settings: Display > Full screen, Stems / Visuals 2.0, Effects toggles; host is ui/VisualiserScreen.kt, page in visualiser/). Please propose layout, grouping, copy and station-colour use consistent with Home.
+
+## Time sources split (user 26 Dec 2026)
+
+Replace Home's "Time and sky" tile with two tiles:
+
+1. **Local time:** HH:mm:ss + zone, fed by flowtime. Shares a visual effect with the source subtile feeding it (colour or motion, plus a visible "fed by" link; never colour alone). No time yet: the phone clock, dimmed, with "phone clock · not synced".
+2. **Time sources:** four tappable subtiles, **Satellites · Internet · Nearby · Hold**. Each: big state word (IN CHARGE / TAKING OVER / READY / SEARCHING / OFF) + small ±ms. Hold lights up when flowtime runs on its last fit, labelled e.g. "from satellites · 12 min". A challenger shows a live countdown "taking over in 6 s" with a filling ring; it resets if it stops being 20% better for 10 s. Tap: Satellites → Satellites screen; Internet, Nearby, Hold → Time signals at the Flowtime adjudication tile (BL-173).
+   - **Keep the live sky (user):** satellites must stay visible on Home at all times. Keep the h84 sky picture in the Satellites subtile, or improve it (e.g. it grows or animates when Satellites is in charge, dots fade as sats drop). Your call how, as long as it's always there.
+3. **Default Home order:** Beat counter → Local time → Time sources. Both are tiles in the h87 catalogue; sizes are yours. Four subtiles must fit 360 dp (2×2 is fine).
+
+Engineering notes: Nearby only sets flowtime when there's no GPS or NTP fit. Code adds the challenger + countdown getter (also wanted by BL-173). Fields: docs/adjudication.md. Hold may later become a learned model (the hold audit in the test bench measures its error at each good GPS fix), so give Hold a subtile that can carry more than a label.
+
+## Immersive visualiser (h88, BL-165; app shell built 26 Dec)
+- **Swipe up from the bottom edge to bring the controls back (§4):** with the bars hidden, Android takes a swipe from the very edge to show the bars and the app isn't told about it. Only a swipe starting above the system-gesture zone reaches the page; a tap and keys work everywhere. Please drop the edge swipe or accept "swipe up above the edge".
+- **"Paused" (§4, §6):** the visualiser has no pause; it follows the set on air. The screen is kept on while a set is on air and cleared 2 minutes after none is.
+- **Back button (§4):** the native 44 dp button sits at the top left of the safe area, where the page's header text is now; the header needs to move or indent.
+
+## Start a station (h72, BL-025; built 26 Dec, compiled, not run)
+Built: pick files, your sets, name and colour, review, the 24 words, going on air, a plain Your station, restore. Differences, please decide or adjust:
+- **Play all day (screen 3):** no switch. The engine always repeats the order, so it's a line of text.
+- **FLAC, WAV, M4A:** the row says "Only MP3 and Opus files here", with no pointer to More options, which doesn't exist. The converter could take these files if you want them in.
+- **Not built:** silence trim, artist country and photo, replace or remove artwork, news button, "beats…" as a status (each phone finds the beats itself).
+- **New states with no design:** waiting for exact time; another phone published first (add my sets to that order); others can't reach this phone (mobile data or Privacy mode); listening to another station, so yours isn't on air from here; the phone can no longer open the station's key.
+- **Your station (h59):** only real figures: who holds each set, as far as this phone is connected. No totals for listening, sharing or "from you".
+- **Tuning in:** Publish makes this phone listen to its own station, since it's only on air from here while tuned in. Review says so.
+
+## Update notice (BL-201; built 26 Dec, compiled, not run) — DESIGN REQUEST, not urgent
+When a version has a fault, phones that have it are told over the mesh. A plain sheet stands in: "Please update Brocast", the reason, what is off until then, "Get version 0.7", "Not now". It comes once per app start and the music goes on. Settings › Developer has a row with this version and the newest one. Please design both, and say where the row belongs.
+
+## Your name, for real (BL-031; built 26 Dec, compiled, not run)
+The hand-off 24 wizard works on real data now, opened from Settings › Your name with Test features on. Differences, please decide or adjust:
+- **Shuffle is gone.** A name comes from the key alone (user, 28 Nov), so another name is another key. In the wizard the button is "Another" and mixes again before anything is used. On a phone that has a name, "Make a new name" shows hand-off 35's warning first.
+- **New, undesigned:** the Your name page, "Use my 24 words", "Welcome back", the words of a station typed there by mistake, and the dark-photo step ("Cover the lens…").
+- **Left out:** Wi-Fi, Bluetooth and satellite rows, "Send details" on a fault, X25519 and the storage key in the mixing picture (neither comes from this seed on a phone).
+- **Before there is a name** Home shows `NO NAME YET` instead of the made-up Amber Fig Heron.
+- "Brocast on a computer" still opens a page marked demo.
+
+## Seen from here (BL-029, hand-off 73 §6; built 26 Dec, compiled, not run)
+On Swarm, with Test features on: the count line and its sheet, the station's on-air line, flags of countries heard of outside the ring, LINKED and HEARD in the countries card. Differences:
+- **Heard about: the last 40 min, not 5.** A listener says it's there only every half hour, so 5 minutes would leave most out.
+- **"through a listener", not "through 3 listeners".** A heartbeat doesn't carry how many hands it went through.
+- **Flags heard of show `+N`**, not "via N listeners": the phone doesn't know that either.
+- **Station away now means 6 min without a heartbeat** (for everyone, not only Test features), as in §6. Before, a phone that wasn't connected to the station itself said "away" after 10 s, which would have been wrong on most phones of a large mesh. So the unplug demo takes up to 6 min to say "From listeners".
+- **Home's line** keeps `≈ 37 listening` without "seen from here": there's no room. Is that all right?
+- Mesh details (hand-off 68) isn't built, so its Station part isn't either.
+
+For hand-off 93 (time round, BL-208): `NtpClient.lastSnapshot.hosts` has every server asked, with one of: counted, outvoted, spare, too slow, not stratum 1, silent. `fresh` is false when the answer used is from an earlier round. `wallMs` is the round's end and `asked` how many were asked.
+
+## Bars of 3 to 7 (BL-018, hand-off 73 §1; built 26 Dec, compiled, not run)
+With Test features on: n cells on the beat counter, the metre tag, `ODD BAR · n`, `4/4?`, Settings › Screen › Always count in 4, and the fourth reason under "What's off?". The dots on Time signals and the bar lines on the Live seam follow. Differences:
+- **Cells keep today's size** (34 dp tall, beat 1 at 1.35×), not 44 px and 1.45×: the card was made shorter on 29 Nov.
+- **`count in 4` shows only where the bar isn't 4**, not all the time the setting is on. Otherwise it would always be there.
+- **Going back to 4 shows `4/4`** in the accent for one bar.
+- **The fourth reason records nothing yet**, like the tempo and no-beat ones: there's no report for it. The words after it now say that only bar 1 reports work so far.
+- **An odd bar is only found where the bars move at a drop or a break** in the low end. Elsewhere the counter shows `BAR ↻`, as now.
+- **More than 7** isn't worked out, so it stays in 4.
+- **A correction of bar 1 in a stretch that isn't in 4** stays on that phone. The station's list has no place for it.
+
+## The first five minutes (BL-186, 188, 189, 193, hand-off 91; built 26 Dec, compiled, not run)
+With Test features on: Welcome, the new scan screen, Joining and "You're in step". A station's code opened from any camera app works for everyone; without Test features it opens the old sheet in Find. Differences:
+- **Nothing is fetched before Listen.** Opening a code mustn't switch station (§1), and the phone can only be on one, so until then Music says "Comes when you tap Listen". Time and Sound are real from the start.
+- **Music starts with 5 s in hand, not the first minute**, so the row says "Getting the music".
+- **The station's own name isn't shown**: a station's list doesn't carry one yet. The three words stay.
+- **"This Wi-Fi may be keeping phones apart"**, not "blocks": the phone can't tell that from a station that's switched off.
+- **"Turn Wi-Fi off"** opens Android's internet panel; an app can't switch to mobile data itself.
+- **"Tell me when it's on" is left out**: nothing on the phone watches for a station while Brocast is closed.
+- **Tap to cancel** goes back to the station before, if there was one.
+- **Switching while music plays:** it plays on until the new station is ready, then stops for a few seconds. The phone holds a minute of the old station, so without a new start you'd hear that first.
+- **Find opens on the camera; closing it shows the list.** "On the mesh" stays, since stations are listed there now (BL-198).
+- **Screen sleep (§7) only with Test features on**, until a run with the screen off has been measured.
+- **No sample data (§3).** For everyone: Home, the old Now playing and Swarm say "not connected yet" instead of demo figures. With Test features on, also: Settings shows only a plain Data and sharing row, that page keeps Blossom and the chat sheet, and Buffer loses its made-up timeline drawing. What's left out needs a design with real figures, or can go. "Brocast on a computer" keeps its demo mark.
+- **The first-listen card on Home stays** until the one card slot (BL-190).
+
+## One card at a time, and a station's new name (BL-190, 191, 192, 206; hand-offs 91 §5 and 95; built 26 Dec, compiled, not run)
+With Test features on, on the new Home. Differences:
+- **A card left unanswered for 5 minutes gives way** if another is waiting, and doesn't come back in that run. Without this the first card would block the rest for good.
+- **"First session" is the first run of music.** The two-card limit doesn't count the station's own cards, nor "Now within 1 ms", which is the answer to the satellites card.
+- **The storage and "Taking back your music" cards stay** outside the slot: they're about something under way.
+- **Where your music is kept** and **the headphones' name** no longer show on Home. Both are still in Settings and Calibration.
+- **Bring someone in** says "Their phone's camera can read this once they have Brocast". "Works before they have Brocast" becomes true with the join page (BL-187). Until then the way in is Send the app itself.
+- **Send the app itself** hands over this phone's own installer (84 MB). An Android phone asks its owner to allow installs from that source.
+- **Settings › You** has I hear an echo and Bring someone in, under Tips.
+- **Under the station line** for seven days: "Opal Banana Scallop · was Sand Coconut Crane". The line itself shows the listener's own name, so the old name alone would look like theirs.
+- **After a change, "you know it's the real one"** shows only if this phone knew the new name at least 10 min before.
+- **An old code** is found from this phone's own list at once, or from the station after Listen. Then "Not this one" goes back to the station before.
+- **The Keet chat (your question):** the link is in each station's own signed list, so it's there after the change if the station is started with the same `--chat`. No line needed on the card.
+
+## Internet time by place (BL-207, hand-off 93; built 26 Dec, compiled, not run)
+With Test features on: the tile on Time signals in place of the NTP servers section, and the page behind All places and Settings › Time › Places. Differences:
+- **Asking takes about 18 s, not a second and a half.** The servers are asked 150 ms apart on purpose, 106 of them. While that runs the headline counts up ("33 answers") and the old dots go faint. The 1.7 s ring then replays the round.
+- **"Only 3 answers", not "Only 3 agree".** Under four answers nothing is compared, so they can't be said to agree. Those places say "answered, too few to compare".
+- **"It asks again in N minutes"** gives the real time to the next round, which follows the listener's setting.
+- **If there's no majority** (rare) the headline is "They don't agree", and the line "The middle ones are used, ±X ms".
+- **A server that isn't a primary clock** after all gets the amber × and "not a primary clock, left out".
+- **Servers you added aren't on the dial:** the app doesn't know where they are. They're in the list under Places.
+- **"Keeps good time"** is really checked: its time against this phone's, within both of their ±. If it's off, it says by how much and isn't added.
+- **Choose, while every place is in use:** a tap on a place starts a choice with that place in it.
+- **Pick 12 for me** uses answers from the last day, so it works after a choice of a few.
+- **Home has no "6 servers"** to change. Settings' "last round" line has it, and says "36 places" now.
+- **Settings said a round is "8 small packets, about 1 KB".** Out of date since 7 Dec: it now gives the real figure, about 16 KB for 106 servers. This shows for everyone.
+- **City spellings** are fixed in the server list itself.
+
+## Local time and Time sources on Home (BL-184, hand-off 90; built 26 Dec, compiled, not run)
+With Test features on, these two take Time and sky's place, in the default layout and in one the listener arranged. Off: Time and sky as before. Differences:
+- **Nearby · spare has no ±.** A phone with its own fit never asks the others for the time, so there's nothing to show. It says who is there: "Amber Fig Heron · spare", or "3 phones · spare".
+- **Satellites are SEARCHING once their reports stop,** even though the old fit is still there. READY means live.
+- **A satellite time the clock check refused** (it disagrees with the internet) reads OFF, "disagrees with the internet · not used", in amber. Not on the board.
+- **Internet in charge** says "36 places · nearest 31 ms" (hand-off 93 §6).
+- **Taps on Internet, Nearby and Hold** open Time signals with that source's own sheet, until the Flowtime adjudication tile exists (BL-173). Nearby has no sheet yet: Flowtime's opens.
+- **The getter you both need** is there: `FlowTime.challenger` and `challengerSince`.
+- **Learned drift line** isn't shown: BL-181 has no such figure to give yet.
+
+## Goosebumps and Your moments (BL-168, BL-209, hand-off 94; built 26 Dec, compiled, not run)
+Behind Test features. Built as designed, except:
+- **The circle is the app's,** over the visualiser page, not in it. It looks and sits the same; the visualiser needed no change. It hides while the page's settings sheet is up.
+- **Only with the music playing on this phone.** The visualiser also draws with nothing playing; then there's no circle.
+- **The switch** is in today's visual settings, under Display, and in Settings › Screen (there's no Visuals group in Settings). Your moments is under it in both.
+- **`track_id`** is the track's number in the set. **`output`** is the kind only: a Bluetooth name is often its owner's. The CSV has one more column, `to_ms`, for `seen` rows.
+- **A `seen` stretch** also ends when the settings sheet opens, so each one has a single set of settings.
+- **Tap a moment:** it plays from 8 bars before to 8 bars after, then round again, until you go back. The design gave no end.
+- **The picture is the camera's own path,** not where a hand had moved it: the row says when the camera was last moved, not where to.
+- **A moment from a set that isn't on the phone** has an empty frame: "The picture needs this set on the phone".
+- **Run a test's line** isn't there: Run a test (h79) isn't built.
+- **No flashing** switched on later also holds for old moments.
+
+## 2026-12-26: Run a test built (hand-off 79; BL-088, BL-089), never run
+
+Behind Test features, from the test bench and Settings › Developer (there is no "Test features" group in Settings). Code: `TestPlan.kt`, `TestRun.kt`, `ui/RunATest.kt`. Where it differs:
+
+- **Clock trust starts from nothing.** An open app already has its time, so the test forgets it first and puts back whatever it doesn't find again. That's only safe with nothing playing, so while music plays there's a red row, "Music · Stop", that Start anyway can't pass.
+- **First listen counts from Play,** not from opening the app, since the app is already open. It takes up to 2 min, not 5: a minute to wait for a sound, then a minute of listening for gaps. Its button reads "Go · music in 10 s".
+- **Location while in background is amber, not red.** A run started on screen keeps its satellites when the screen goes off, so it shouldn't block the test. The same for battery optimisation.
+- **A test that you stopped goes straight to its result,** with the questions under it. The others ask first.
+- **Event log** shows only on the test that ran last: the app keeps one run's log.
+- **Folders** are named to the second, `20261205-234600-clock_trust`. Deleting has a 5 s Undo.
+- **"Share Your moments too"** (h94 §5) is a tick on the result and on Saved, off by default. "Goosebumps button on for this test" isn't built.
+- **Green isn't in `tokens.json`,** so PASS and fine rows use the station colour. Tell me if there should be a token for it.
+- Screens and permissions: with the test on one page, there's only the app leaving the screen, the screen going off, the network and the battery to log (`ux.csv`).
+
+## 2026-12-26: the player on the lock screen, in the shade and in quick settings built (hand-offs 03, 04 and 71; BL-020), never run
+
+Behind Test features. Code: `PlayerFace.kt`, `LockPlayer.kt`, `SessionService.kt`. Title, artist, album words, the state tile with its redraw rule, the artist's flag, the station's colour, Use satellites, and a tap that opens Brocast. Differences:
+
+- **From Android 13 the main button shows Android's pause picture, not a square.** The system draws it from the player's state, and there's no stop picture to ask for. It does stop. On Android 12 it's our square.
+- **No Play after Stop.** Stop takes the player away, as now. Android ends a stopped app's service after about a minute, so a Play button there would soon be dead.
+- **No satellites button until Location is allowed,** instead of one that opens the app: Android doesn't let a lock-screen button open an app by itself.
+- **Titles are the set's,** with the artist under it. The app has no track names yet.
+- **Borrowed time** has its own tile (amber, BORROWED), after the badge. Rejoining and Silent aren't told apart by the app yet.
+- **The card "It kept playing · Want the controls in your notifications?" (h91 §5) may not be needed.** From Android 13 a music player's notice shows without that permission. If the phone test confirms it, the card could go, and with it one of Android's questions.
+
+## 2026-12-26: Enter the set dock, the rest of hand-off 80 (BL-090), never run
+
+Behind Test features; with them off, the older part-built dock stays. Code: `DockPlan.kt` (rules), `EntryFade.kt` (coming in on the bar), `ui/EnterTheSet.kt`. All six states, the 4-lane 32-bar roll, the mark for the bar this phone comes in on, the ring, the spinners and the LOUD strip. Differences and choices:
+
+- **KICK shows the kick only.** Folding all drums in would fill the breakdowns: in three real sets the kick plays in 6 to 28% of a breakdown's bars, hats in up to 47%. The kick's gap is what tells a listener that a drop is coming. Noise has no lane.
+- **A cell is lit** when a layer comes within 12 dB of its own loud level in that bar.
+- **The window moves on by 4 bars** at every fourth bar, sliding over one beat (a plain step with No flashing). The playhead stays 16 to 20 bars in.
+- **"comes in on bar 166 · in 1.4 s"** allows for how long the last start took, so it's usually a bar or two on, not always the next.
+- **Playing, second line:** the part of the set (DROP, BREAKDOWN …). There's no track list to name a track from.
+- **No ± chip,** by the user's decision of 8 Dec; the amber reason stays.
+- **Waiting for the clock** also shows past ±100 ms. Play still works there if pressed, so nobody is locked out.
+- **The older dock said "comes in on the next bar", but nothing made it so.** With Test features on it's now true.
+- The lanes' colours were read off the picture, since `enter-the-set.html` isn't there and `tokens.json` has no lane colours. Please add them.
+
+
+## Compact Mesh card, as built (h81, BL-091, 26 Dec)
+
+Behind Test features; Now playing's older card stays without it. Code: `MeshFace.kt` (rules), `ui/MeshMap.kt`. All four states of the board, the news line and TalkBack are there. Different from the board:
+
+- **"Passed on 38 MB today"**, without a number of blocks: the engine counts bytes, not blocks.
+- **"Station offline" only when no listener hears it either** (h73 §6). A station that says it's stopping reads "Station off for now · back about 12:44".
+- **Rates under 0.1 MB/s are in kB/s,** so a slow trickle isn't shown as 0.0.
+- **Flags keep their places while the same peers are connected.** Sorting by round trip every second made them jump. Whoever sends the current block is always on the map.
+- **No country known:** a plain disc, with a small square on it for the station.
+- **The foot shows only when there's no news line.**
+
+
+## Who sets the time, as built (h96, BL-214, 26 Dec)
+
+Behind Test features, in Time signals; Home's Internet, Nearby and Hold subtiles open it. Code: `Adjudication.kt` (rules), `ui/WhoSetsTime.kt`. Different from the board:
+
+- **The older cards** (source picture, Clock diagnosis, Sky, Safety check) stay below the tile.
+- **Hold has two more sentences,** for when another source still answers but isn't better yet. A challenger's sentence also covers the internet.
+- **More states:** "satellites off · 12 min ago", "not asked", "not connected". A source that's already quiet can't be silenced and counts as quiet.
+- **Look ahead is hidden** while one source is taking over, as on the board.
+- **"Asking N servers for the time…"** on the clock sheet: several servers share a place, so the count is of servers.
+- **The wording of §6 also went into the server list** ("All N servers. One that doesn't answer…").
+
+## One thing at a time, as built (h97, BL-215, 26 Dec)
+
+All twelve messages use `MessageCard`, `MessagePage` and `TypeWordsPage` in `ui/OneThing.kt`. The cards on Home, the version row and the station states are on for everyone; Your name's rows need Test features. Different from the boards:
+
+- **A mistyped word offers one or two words.** Of about 5,900 made-up slips of one letter, 88% have one answer, 6% have two and 1% more; 4% pass as another word, and the check on all 24 catches those. With none: "Word 7 isn't one of the words. Look at it again."
+- **Words of the wrong kind:** on Your name, a station's words offer "Restore the station"; on the station's page, a listener's words say where to use them.
+- **Keep N GB** asks again only once the station needs half as much again. "Not now" on a fault lasts a day; on a full phone, until there has been space.
+- **Two more station pages** in the same shape: "Waiting to be online", and "Nothing went out" with the reason and Try again.
+- **"You aren't counted as a listener"** is the third cause of "Nobody can reach this phone"; its button is Open Settings.
+- **No name yet:** "You get one when you first listen to a station", with Make it now.
+- **Version row with no news at all:** "Nothing heard about other versions yet".
+- **Swarm has a fifth word, "Blossom servers",** shown only once something came from there. Without it, "Most of your music came from …" could be wrong. With no half: "Your music came from several places, the most from other listeners."
+- Done from Part 3: results as ✓ ▲ ✕ in the `result` colours, lanes from `setLane`, dots that light as answers land, the turned-picture line, the unsupported-file words. The notifications card waits for the phone test.
+
+## Brocast while the phone is locked, as built (user's request, BL-217, 26 Dec)
+
+The user asked Claude Code to design this one too. `docs/locked.md` describes it and `docs/images/locked.png` shows the design. Behind Test features, not yet seen on a phone. Please review the look and send changes as a hand-off. What to know first:
+
+- **Limits from the sound:** nothing may be drawn every frame. Seconds change once a second, the beat dots once a beat, the ring every 12 to 75 s; a touch may move something for half a second. After a gap in the sound with the page up, all movement stops, so the page has to work still.
+- **One dial, four faces,** with four figures under it that always show and turn the dial.
+- **"Make it quiet" is dark and "Hear it" bright,** so the page has a filled button only when the phone is quiet. Holding it for 0.9 s stops the music, and a red fill shows the hold. Red is otherwise kept for danger: is that right here?
+- **Nothing private:** no names of people, no station code, no position.
+- **New sizes, not in the tokens:** headline 29 (23 and 20 for long titles), clock 46, the dial's figure at 22.5% of the dial.
+- **Home has a new card,** "You made it quiet · No sound from this phone", with Hear it.
+
+## 2026-12-26: the 32-bar roll of hand-off 80 is taken out (user)
+
+The user: "worse than the previous one, and is inaccurate". It lit a whole bar for a single sound in it, and left out snare, hats and noise. The seven-lane live strip (`ui/LiveSeam.kt`), with each sound at its own time, is back in the dock as it was. Any new design must keep that detail and be shown to the user first.
+
+- "Waiting for the clock" now goes by the clock's own ± only. A phone whose speaker was never measured (Moto g32, ±300 ms assumed) had shown it for ever. The chip now reads "speaker not measured" and opens the calibration page.
+- Still to settle: the caption says "in step with everyone" even when the speaker was never measured.
+
+### 2026-12-26 · Speaker test: hand-off 9's Two-phone test, built for 2 to 8 phones (user, 26 Dec)
+
+Built from `screens/handshake-test`, with these changes. Shown with Test features on.
+
+- **No code to swap, no QR.** The phones find each other on the same Wi-Fi and send the timings themselves. Steps are now Choose, Phones here (or Joined), Taking turns, Result.
+- **Roles:** `Start here` (one phone) and `Join` (all the others) instead of `Measure this phone` and `Help another`, because every phone gets its own answer and its own Save.
+- **Time:** the test no longer needs satellites or internet time within ±1 ms. The phones compare clocks with each other; the limit is ±6 ms, and the ± shown includes it.
+- **Result** adds one line of time with a dot for each phone, and a row for each. The phone everyone is measured against is the one with the surest known delay; if none is known, the screen says the phones are only in step with each other.
+- The source chip reads `SPEAKER TEST`, not `HANDSHAKE`.
+- **Not built:** the version for phones with no shared Wi-Fi (the 6-digit code).
+
+## 2026-12-26: Time floods in (user's idea, built behind Test features)
+
+Mock-up, drawn by the app's own effect: https://claude.ai/artifact/LaDaUXJ5A8zTDbmpK1sBvi. The user chose it, wants every look kept and chosen in Settings, Liquid first, and the same on the lock page.
+
+- **Local time** fills with the colour of the source in charge when that source gives a reading, from the side the sources tile is on, wherever the tiles are. The level that stays shows how exact the clock is. While it's on, the "fed by" pill is plain text and the seconds don't glow.
+- **Time sources** is laid out anew: Internet, Nearby and Hold in one row, Satellites as a strip beneath with its sky at the right. "TIME" with its arrow is gone from the three small boxes for want of room.
+- **Colours** for the sources, from the tokens: Internet `gnssGalileo`, Nearby `gnssBeidou`, Hold `warn`, Satellites `accent` (Lime). They deserve tokens of their own.
+- **New page,** Settings, Screen, Clock colours: a trial clock, the four sources to tap, ten looks and Off, four speeds, a switch for the lock page. Plain layout from existing parts, for Desktop to restyle.
+- **Not yet seen on a phone.** Text in the three narrow boxes may need trimming.
