@@ -244,8 +244,9 @@ private class Here(val apps: Set<String>, val taking: List<PostPlan.Screen>)
 
 private fun here(ctx: Context): Here {
     val pm = ctx.packageManager; val names = PostTarget.entries.flatMap { it.packages }.toSet()
-    val apps = names.filter { runCatching { pm.getApplicationInfo(it, 0).enabled }.getOrDefault(false) }.toSet()
-    val taking = apps.flatMap { a -> runCatching { pm.queryIntentActivities(Intent(Intent.ACTION_SEND).setType("image/jpeg").setPackage(a), PackageManager.MATCH_DEFAULT_ONLY) }.getOrDefault(emptyList()) }
+    // Samsung puts an app that hasn't been opened for a while to sleep, as "disabled until used". It's here all the same, and opening it wakes it.
+    val apps = names.filter { runCatching { pm.getApplicationInfo(it, 0).enabled || pm.getApplicationEnabledSetting(it) == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED }.getOrDefault(false) }.toSet()
+    val taking = apps.flatMap { a -> runCatching { pm.queryIntentActivities(Intent(Intent.ACTION_SEND).setType("image/jpeg").setPackage(a), PackageManager.MATCH_DEFAULT_ONLY or PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS) }.getOrDefault(emptyList()) }
     return Here(apps, taking.mapNotNull { it.activityInfo }.filter { it.exported }.map { PostPlan.Screen(it.packageName, it.name) })
 }
 
