@@ -286,9 +286,20 @@ object OwnStation {
         if (!t.renameTo(f)) throw java.io.IOException("can't be kept")
     }
 
+    /** Where the faces in [b] are, found on this phone by Android's own detector (not a Google service), or null. */
+    private fun faces(b: Bitmap): Pair<Float, Float>? = runCatching {
+        val k = minOf(1f, 640f / maxOf(b.width, b.height)); val w = (b.width * k).toInt() / 2 * 2; val h = (b.height * k).toInt()
+        if (w < 64 || h < 64) return@runCatching null
+        val small = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
+        android.graphics.Canvas(small).drawBitmap(b, null, android.graphics.Rect(0, 0, w, h), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+        val seen = arrayOfNulls<android.media.FaceDetector.Face>(5); val n = android.media.FaceDetector(w, h, 5).findFaces(small, seen); small.recycle()
+        val good = seen.take(n).filterNotNull().filter { it.confidence() >= 0.5f }.map { f -> val p = android.graphics.PointF(); f.getMidPoint(p); Triple(p.x, p.y + 0.4f * f.eyesDistance(), f.eyesDistance()) }
+        if (good.isEmpty()) null else good.sumOf { it.third.toDouble() }.let { all -> (good.sumOf { (it.first * it.third).toDouble() } / all / w).toFloat().coerceIn(0f, 1f) to (good.sumOf { (it.second * it.third).toDouble() } / all / h).toFloat().coerceIn(0f, 1f) }
+    }.getOrNull()
+
     private fun keepPicture(c: Context, no: Int, b: Bitmap, fromFile: Boolean) {
         write(pictureFile(c, no), part(b, intArrayOf(0, 0, b.width, b.height), b.width, b.height), 90)
-        val (x, y) = OwnStationPlan.lookAt(b.width, b.height)
+        val (x, y) = faces(b) ?: OwnStationPlan.lookAt(b.width, b.height)
         showPicture(c, no, b, Pic(System.currentTimeMillis(), b.width, b.height, x, y, fromFile))
     }
 

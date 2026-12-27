@@ -105,7 +105,7 @@ private fun PictureFrame(no: Int, title: String, artist: String, add: () -> Unit
     Box(
         Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(shape).background(Ink.surface).then(if (shown == null) Modifier.border(1.5.dp, Ink.accent.copy(alpha = 0.5f), shape) else Modifier)
             .clickable(role = Role.Button, onClickLabel = if (own == null) "add a photo" else "choose what stays in view", onClick = if (own == null) add else place)
-            .semantics(mergeDescendants = true) { contentDescription = if (own != null) "This set’s photo" else if (theirs != null) "The station’s picture, until this set has a photo" else "No photo yet" },
+            .semantics(mergeDescendants = true) { contentDescription = if (own != null) (if (no == 0) "The station’s picture" else "This set’s photo") else if (theirs != null) "The station’s picture, until this set has a photo" else "No photo yet" },
     ) {
         if (shown != null && pic != null) {
             Cropped(shown, pic.x, pic.y, Modifier.fillMaxSize())
@@ -117,7 +117,7 @@ private fun PictureFrame(no: Int, title: String, artist: String, add: () -> Unit
         } else Column(Modifier.align(Alignment.Center).padding(16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
             PhotoMark(Ink.accent, 34)
             BasicText("Add a photo", style = Tokens.Text.bodyStrong.style(Ink.accent).copy(fontSize = 18.sp))
-            BasicText("Listeners see it while this set plays", style = Tokens.Text.small.style(Ink.textSecondary))
+            BasicText(if (no == 0) "Listeners see it when a set has none" else "Listeners see it while this set plays", style = Tokens.Text.small.style(Ink.textSecondary))
         }
     }
 }
@@ -185,8 +185,8 @@ internal fun PlacePage(no: Int, another: () -> Unit, done: () -> Unit) {
     val b = ownPicture(no, pic)
     var x by remember(pic.rev) { mutableFloatStateOf(pic.x) }; var y by remember(pic.rev) { mutableFloatStateOf(pic.y) }
     val me = OwnStation.sets.firstOrNull { it.no == no }
-    // The rest of the same artist's sets, as far as they have no photo that was picked for them.
-    val alike = if (me == null || me.artist.isBlank()) emptyList() else OwnStation.sets.filter { it.no != no && it.artist.equals(me.artist, true) && it.step != Step.FAILED && (it.pic == null || it.pic.fromFile) }
+    // The rest of the same artist's sets, as far as they have none.
+    val alike = if (me == null || me.artist.isBlank()) emptyList() else OwnStation.sets.filter { it.no != no && it.artist.equals(me.artist, true) && it.step != Step.FAILED && it.pic == null }
     var also by remember(no) { mutableStateOf(true) }
     BackHandler(onBack = done)
     Frame(if (NewLook.on) "What stays in view" else "Back", done, {
@@ -196,10 +196,10 @@ internal fun PlacePage(no: Int, another: () -> Unit, done: () -> Unit) {
         if (!NewLook.on) BasicText("What stays in view", style = Tokens.Text.screenTitle.style().copy(fontSize = 26.sp))
         BasicText("Put the ring on what matters. Phones cut the photo to fit their screen, around that point.", style = Tokens.Text.body.style(Ink.textSecondary))
         if (NewLook.on) Spacer(Modifier.height(14.dp))
-        Box(Modifier.fillMaxWidth().heightIn(max = 380.dp), Alignment.Center) {
+        Box(Modifier.fillMaxWidth().heightIn(max = 320.dp), Alignment.Center) {
             val ratio = pic.w / pic.h.toFloat()
             Canvas(
-                Modifier.heightIn(max = 380.dp).aspectRatio(ratio, matchHeightConstraintsFirst = ratio < 0.95f).clip(RoundedCornerShape(14.dp)).background(Ink.surface).pointerInput(pic.rev) {
+                Modifier.heightIn(max = 320.dp).aspectRatio(ratio, matchHeightConstraintsFirst = ratio < 0.95f).clip(RoundedCornerShape(14.dp)).background(Ink.surface).pointerInput(pic.rev) {
                     fun at(p: Offset) { x = (p.x / size.width).coerceIn(0f, 1f); y = (p.y / size.height).coerceIn(0f, 1f) }
                     awaitEachGesture { val d = awaitFirstDown(); d.consume(); at(d.position); drag(d.id) { it.consume(); at(it.position) } }
                 }.semantics {

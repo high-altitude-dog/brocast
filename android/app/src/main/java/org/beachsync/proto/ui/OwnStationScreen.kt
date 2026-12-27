@@ -408,6 +408,7 @@ private fun Line(f: Float) = Box(Modifier.fillMaxWidth().height(4.dp).background
 
 // ---- 3 Name and colour ----
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun NamePage(back: () -> Unit, startMs: Long?, setStart: (Long?) -> Unit, next: () -> Unit) {
     val ctx = LocalContext.current
@@ -423,10 +424,13 @@ private fun NamePage(back: () -> Unit, startMs: Long?, setStart: (Long?) -> Unit
         StationCard("on air about 10 min after you publish")
         BasicText("NAME", style = Tokens.Text.cardLabel.style())
         Field(OwnStation.name, "Your station's name", "Station name", { OwnStation.about(name = it) })
-        for (i in ideas) if (!i.equals(OwnStation.name, true)) BasicText(i, Modifier.border(Tokens.Stroke.control.dp, Ink.grid, CircleShape).clickable(role = Role.Button) { OwnStation.about(name = i) }.heightIn(min = 44.dp).padding(horizontal = 16.dp, vertical = 11.dp), Tokens.Text.body.style())
+        val others = ideas.filter { !it.equals(OwnStation.name, true) }
+        if (others.isNotEmpty()) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { for (i in others) BasicText(i, Modifier.border(Tokens.Stroke.control.dp, Ink.grid, CircleShape).clickable(role = Role.Button) { OwnStation.about(name = i) }.heightIn(min = 44.dp).padding(horizontal = 16.dp, vertical = 11.dp), Tokens.Text.body.style()) }
+        BasicText("A LINE ABOUT IT", style = Tokens.Text.cardLabel.style()); Field(OwnStation.line, "What it’s like, in one line", "A line about it", { OwnStation.about(line = it) })
         BasicText("PICTURE", style = Tokens.Text.cardLabel.style())
         StationPictureRow { picture = true }
-        val art = OwnStation.suggested
+        // What was chosen stays among them, whatever a new picture suggests.
+        val art = OwnStation.suggested.let { a -> val c = OwnStation.colour; if (a.isEmpty() || c == null || a.any { it.equals(c, true) }) a else listOf(c) + a }
         BasicText(if (art.isEmpty() || all) "COLOUR" else "COLOUR · FROM YOUR ARTWORK", style = Tokens.Text.cardLabel.style())
         val shown = if (all || art.isEmpty()) StationColour.PALETTE.values.map { "#%06X".format(it and 0xFFFFFF) } else art
         for (row in shown.chunked(6)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -440,7 +444,7 @@ private fun NamePage(back: () -> Unit, startMs: Long?, setStart: (Long?) -> Unit
         if (!all && art.isNotEmpty()) BasicText("More colours", Modifier.heightIn(min = 44.dp).clickable(role = Role.Button) { all = true }.wrapContentHeight(), Tokens.Text.body.style(Ink.accent))
         Card {
             BasicText("Plays all day", style = Tokens.Text.bodyStrong.style())
-            if (total > 0) BasicText(if (total < 86400) "${setLasts(total)} repeats about ${"%.1f".format(Locale.UK, 86400.0 / total)} times a day" else "${setLasts(total)}, then from the start again", style = Tokens.Text.small.style(Ink.textSecondary))
+            if (total > 0) BasicText(if (total < 86400) "${setLasts(total)} comes round ${OwnStationPlan.timesADay(total.toLong())}" else "${setLasts(total)}, then from the start again", style = Tokens.Text.small.style(Ink.textSecondary))
             Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Button) {
                 pickStart(ctx, startMs) { setStart(it) }
             }, verticalAlignment = Alignment.CenterVertically) {
@@ -449,11 +453,8 @@ private fun NamePage(back: () -> Unit, startMs: Long?, setStart: (Long?) -> Unit
             }
             if (startMs != null) BasicText("As soon as ready instead", Modifier.heightIn(min = 44.dp).clickable(role = Role.Button) { setStart(null) }.wrapContentHeight(), Tokens.Text.body.style(Ink.accent))
         }
-        run {
-            BasicText("A LINE ABOUT IT", style = Tokens.Text.cardLabel.style()); Field(OwnStation.line, "What it’s like, in one line", "A line about it", { OwnStation.about(line = it) })
-            BasicText("TAGS", style = Tokens.Text.cardLabel.style()); Field(tagText, "house, sunset (up to 5)", "Tags", { v -> tagText = v.take(100); OwnStation.about(tags = v.split(',').map { it.trim() }.filter { it.isNotEmpty() }.map { it.take(16) }.distinct()) })
-        }
-        BasicText("The name, line and tags are public: anyone looking for stations sees them.", style = Tokens.Text.small.style(Ink.muted))
+        BasicText("TAGS", style = Tokens.Text.cardLabel.style()); Field(tagText, "house, sunset (up to 5)", "Tags", { v -> tagText = v.take(100); OwnStation.about(tags = v.split(',').map { it.trim() }.filter { it.isNotEmpty() }.map { it.take(16) }.distinct()) })
+        BasicText("All of this is public, with your photos and the names of your sets: anyone looking for stations can see it.", style = Tokens.Text.small.style(Ink.muted))
     }
 }
 
