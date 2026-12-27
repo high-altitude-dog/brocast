@@ -70,7 +70,7 @@ object SharedLibrary {
     /** Writes and deletes a small non-audio file by path, and leaves a .nomedia so the sets stay out of music players. */
     private fun usable(d: File): Boolean = try {
         (d.isDirectory || d.mkdirs()) && File(d, "probe.json").let { it.writeText("{}"); it.delete() }.also { if (it) File(d, ".nomedia").createNewFile() }
-    } catch (e: Exception) { Log.w("BeachSync", "Library folder ${d.path} not usable: $e"); false }
+    } catch (e: Exception) { Log.w("Brocast", "Library folder ${d.path} not usable: $e"); false }
 
     private fun docsDir(): File? = File(DOCS_PATH).takeIf { usable(it) }
 
@@ -164,7 +164,7 @@ object SharedLibrary {
             // An old shared folder gives its media back to other apps once the sets have left it.
             if (from.path != to.path) File(from, ".nomedia").takeIf { from.listFiles()?.none { ours(it.name) } == true }?.delete()
         }
-        Log.i("BeachSync", "Library move to ${to.path}: ${n[0]} moved, ${n[1]} copied, ${n[2]} bytes, ${System.currentTimeMillis() - t0} ms")
+        Log.i("Brocast", "Library move to ${to.path}: ${n[0]} moved, ${n[1]} copied, ${n[2]} bytes, ${System.currentTimeMillis() - t0} ms")
     }
 
     private fun walk(from: File, to: File, n: LongArray, top: Boolean = false) {
@@ -181,7 +181,7 @@ object SharedLibrary {
                 val temp = File(to, "${f.name}.moving")
                 f.inputStream().use { i -> temp.outputStream().use { o -> i.copyTo(o) } }
                 if (temp.length() == len && temp.renameTo(d)) { f.delete(); n[1]++; n[2] += len } else temp.delete()
-            } catch (e: Exception) { Log.w("BeachSync", "Library move ${f.name}: $e") }
+            } catch (e: Exception) { Log.w("Brocast", "Library move ${f.name}: $e") }
         }
     }
 
@@ -201,7 +201,7 @@ object SharedLibrary {
         val rootPath = STORAGE + rootId.removePrefix("primary:").trim('/')
         val libId = if (dir.path == rootPath) rootId else rootId.trimEnd('/') + "/" + dir.path.removePrefix(rootPath).trim('/')
         val doc = DocumentsContract.buildDocumentUriUsingTree(tree, libId)
-        try { collect(ctx, tree, libId, dir, todo, top = true) } catch (e: Exception) { Log.w("BeachSync", "Take back: $e"); return }
+        try { collect(ctx, tree, libId, dir, todo, top = true) } catch (e: Exception) { Log.w("Brocast", "Take back: $e"); return }
         if (todo.isEmpty()) return
         var done = 0; var bytes = 0L; var failed = 0
         for ((uri, file, size) in todo) {
@@ -213,9 +213,9 @@ object SharedLibrary {
                 DocumentsContract.deleteDocument(ctx.contentResolver, uri)
                 if (!temp.renameTo(file)) { failed++; continue }
                 bytes += size; done++
-            } catch (e: Exception) { failed++; Log.w("BeachSync", "Take back ${file.name}: $e") }
+            } catch (e: Exception) { failed++; Log.w("Brocast", "Take back ${file.name}: $e") }
         }
-        Log.i("BeachSync", "Taken back from ${doc.lastPathSegment}: $done of ${todo.size} files, $failed failed, $bytes bytes, ${System.currentTimeMillis() - t0} ms")
+        Log.i("Brocast", "Taken back from ${doc.lastPathSegment}: $done of ${todo.size} files, $failed failed, $bytes bytes, ${System.currentTimeMillis() - t0} ms")
     }
 
     /** The files under a picked folder that can't be read by path (or are missing there): the old install's. */
@@ -232,7 +232,7 @@ object SharedLibrary {
             val readable = f.canRead() && try { f.inputStream().use { it.read() }; true } catch (e: Exception) { false }
             if (name.endsWith(".taking") || name.endsWith(".part")) {
                 // An earlier install's half-done work can't be resumed or overwritten by path (EACCES every rescan): drop it, the work starts again.
-                if (!readable) try { DocumentsContract.deleteDocument(ctx.contentResolver, DocumentsContract.buildDocumentUriUsingTree(tree, r[0] as String)); Log.i("BeachSync", "Take back: dropped $name") } catch (e: Exception) { Log.w("BeachSync", "Take back: drop $name: $e") }
+                if (!readable) try { DocumentsContract.deleteDocument(ctx.contentResolver, DocumentsContract.buildDocumentUriUsingTree(tree, r[0] as String)); Log.i("Brocast", "Take back: dropped $name") } catch (e: Exception) { Log.w("Brocast", "Take back: drop $name: $e") }
                 continue
             }
             if (!readable) out.add(Triple(DocumentsContract.buildDocumentUriUsingTree(tree, r[0] as String), f, r[3] as Long))

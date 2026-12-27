@@ -83,7 +83,7 @@ private fun Sets(back: () -> Unit, choose: () -> Unit, next: () -> Unit) {
             if (ready < good.size) Canvas(Modifier.fillMaxWidth().height(3.dp).semantics { contentDescription = "${(f * 100).toInt()} % ready" }) {
                 drawLine(track, Offset(0f, center.y), Offset(size.width, center.y), size.height, StrokeCap.Round); if (f > 0) drawLine(accent, Offset(0f, center.y), Offset(size.width * f, center.y), size.height, StrokeCap.Round)
             }
-            LookText("Tap a set for its photo and names. Drag them into the order they play in." + if (ready < good.size && usable) " You can name the station while the rest get ready." else "", Modifier.padding(top = 10.dp, bottom = 6.dp))
+            LookText("Tap a set for its photo and names. Drag them into the order they play in." + if (ready == good.size) "" else if (org.beachsync.proto.SessionService.alive) " Getting them ready is slow while music plays, so that it doesn’t stutter. Stop it and this goes much faster." else " Keep Brocast open until they’re ready.", Modifier.padding(top = 10.dp, bottom = 6.dp))
         } else if (sets.isEmpty()) LookText("Nothing here yet. Pick some music files.")
         when (OwnStation.paused) {
             "BATTERY" -> LookText("Paused: the battery is under 20 %. Plug in and it carries on. Sets that are ready stay ready.", Modifier.padding(vertical = 8.dp), Ink.warn)

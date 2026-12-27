@@ -1,4 +1,4 @@
-# Beach Sync prototype: the two-phone sync test guide
+# Brocast: the two-phone sync test guide
 
 This measures how far apart two phones play the same sound. The answer is a gap in milliseconds; a positive gap means phone B is later. Each test measures one of two things:
 
@@ -101,7 +101,7 @@ Aim for peaks somewhere between a third and three-quarters of the meter, never t
 
 ## 5. Run the tests
 
-On **both** phones, open **Beach Sync proto** and set:
+On **both** phones, open **Brocast** and set:
 
 - **Stream server:** `http://<address>:8080`
 - **Mode** and **Time source:** as each test below says

@@ -65,16 +65,21 @@ class Resample(inRate: Int, outRate: Int) {
     }
 
     private fun run(most: Long): FloatArray {
-        var at = 0
+        var at = 0; val held = held
         val room = minOf(most, max(0L, (heldFrames - taps + 1).toLong()) * up / down + 1).toInt()
         val out = FloatArray(2 * max(0, room))
         var n = 0
         while (at + taps <= heldFrames && n < room) {
             val h = table[phase]
-            var l = 0f; var r = 0f
-            var i = 2 * at
-            for (k in 0 until taps) { l += h[k] * held[i]; r += h[k] * held[i + 1]; i += 2 }
-            out[2 * n] = l; out[2 * n + 1] = r
+            // Two by two (there is always an even number): the sums don't wait for each other, which is most of the time a phone spends here.
+            var l = 0f; var r = 0f; var l2 = 0f; var r2 = 0f
+            var i = 2 * at; var k = 0
+            while (k < taps) {
+                val a = h[k]; val b = h[k + 1]
+                l += a * held[i]; r += a * held[i + 1]; l2 += b * held[i + 2]; r2 += b * held[i + 3]
+                i += 4; k += 2
+            }
+            out[2 * n] = l + l2; out[2 * n + 1] = r + r2
             n++
             phase += down
             at += phase / up

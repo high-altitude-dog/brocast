@@ -323,7 +323,7 @@ function oneSecond (buf, k) {
   return buf.subarray(from, at)
 }
 
-/** Diagnostics for adb (logcat tag BeachSync, 'Mesh:'); added 15 Nov when a phone on store Wi-Fi never reached the station. */
+/** Diagnostics for adb (logcat tag Brocast, 'Mesh:'); added 15 Nov when a phone on store Wi-Fi never reached the station. */
 const trace = (text) => emit(EV.warning, { code: 'TRACE', text })
 faults.onfault = (text) => { if (faults.n <= 20) trace('a message was dropped: ' + text) }
 

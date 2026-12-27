@@ -5,7 +5,7 @@
 <p align="center"><b>Every phone, the same beat, the same instant.</b><br>
 A phone-only silent disco and 24-hour radio: Android phones play the same music in sync from a shared clock, and pass it to each other over a peer-to-peer mesh.</p>
 
-<p align="center"><sub>Status: working prototype on real phones, APKs on <a href="https://github.com/high-altitude-dog/brocast/releases/latest">Releases</a>; screens shown are the current designs.</sub></p>
+<p align="center"><sub>Status: works on real phones, in testing, APKs on <a href="https://github.com/high-altitude-dog/brocast/releases/latest">Releases</a>; screens shown are the current designs.</sub></p>
 
 <p align="center">
 <a href="https://high-altitude-dog.github.io/brocast/"><b>▶ Open the interactive tour</b></a> ·
@@ -158,11 +158,11 @@ Items marked * are designed (see the tour) but not yet built in the app.
 | `tools/` | Small shell helpers: install, ship, beat files, tunnel |
 | `simtest/` | Desktop tests of the app's timing code |
 | `design/` | Screen designs and hand-offs |
-| `docs/` | Design notes, the [test guide](docs/prototype-test-guide.md) (measuring sync on real hardware) and the [interactive tour](https://high-altitude-dog.github.io/brocast/) |
+| `docs/` | Design notes, the [test guide](docs/test-guide.md) (measuring sync on real hardware) and the [interactive tour](https://high-altitude-dog.github.io/brocast/) |
 
 ## Status
 
-Working prototype, tested on real phones. Designs move ahead of the build; the tour shows the current designs. Bug reports and ideas are welcome as issues.
+Works, and is tested, on real phones. Designs move ahead of the build; the tour shows the current designs. Bug reports and ideas are welcome as issues.
 
 ## Licence
 

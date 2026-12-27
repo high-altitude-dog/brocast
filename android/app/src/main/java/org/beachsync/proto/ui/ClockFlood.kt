@@ -100,7 +100,7 @@ object FloodShaders {
         RuntimeShader(s.replace("const int LOOK = 0;", "const int LOOK = ${look.ordinal};"))
     } catch (e: Exception) {
         failed = true
-        android.util.Log.w("BeachSync", "the clock flood can't be drawn here: ${e.message?.take(300)}")
+        android.util.Log.w("Brocast", "the clock flood can't be drawn here: ${e.message?.take(300)}")
         null
     }
 }

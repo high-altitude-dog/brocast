@@ -1,6 +1,8 @@
-# Beach Sync prototype
+# Brocast
 
-Beach Sync is a 24-hour radio station and silent discos on many beaches, on one system. It is no longer simply a streaming app: it plays pre-downloaded sets and tracks in sync with flowtime, with the files meant to reach phones over a Pears mesh of local-network, phone-to-phone and internet peers (not built yet; today they come from a server). Every listener hears the same audio at exactly the same instant, on Android phones with no local hardware. Teddington NPL time is the master timekeeper, reached through each phone's GPS, and everything else is non-geographic. The target is millions of listeners with no per-listener traffic cost to the host. This repo is the first prototype: it tests how closely two phones agree. The full design is in `docs/design.md`, a snapshot of the living design doc (<https://claude.ai/artifact/1qiZnSEZMoea8ch2Uhe8MV>). The snapshot has no diagrams.
+**The name is Brocast.** Never "Beach Sync", "beachsync" or "prototype" for anything new: a file, a branch, a tag, a text, a log (user, 7 and 27 Dec 2026). What still has the old name because changing it costs something: the app's id `org.beachsync.proto` (a new id is a new app: the music in Documents/Brocast stays, but each phone's own name key, a station made on it, the settings, the layout and the measured delays need a hand-over from the old app first; R10), two scripts and the branch.
+
+Brocast is a 24-hour radio station and silent discos on many beaches, on one system. It is no longer simply a streaming app: it plays pre-downloaded sets and tracks in sync with flowtime, with the files meant to reach phones over a Pears mesh of local-network, phone-to-phone and internet peers. Every listener hears the same audio at exactly the same instant, on Android phones with no local hardware. Teddington NPL time is the master timekeeper, reached through each phone's GPS, and everything else is non-geographic. The target is millions of listeners with no per-listener traffic cost to the host. The full design is in `docs/design.md`, a snapshot of the living design doc (<https://claude.ai/artifact/1qiZnSEZMoea8ch2Uhe8MV>). The snapshot has no diagrams.
 
 ## The one rule
 
@@ -131,7 +133,7 @@ To keep tokens low:
 | `docs/test-features.md` | What to do with each piece behind Test features, so there's one app, not two (question 38) |
 | `docs/iphone-route.md` | Which way to an iPhone app: what is known, and the two-week trial that would decide it (question 41) |
 | `docs/speaker-path.md` | What moves a phone's sound path (the Pixel's 20 ms, 26 Dec 2026), what the app notices, and the fix waiting for a decision |
-| `docs/prototype-test-guide.md` | The human test guide, from build to results |
+| `docs/test-guide.md` | The human test guide, from build to results |
 
 ## Status
 
@@ -167,7 +169,7 @@ Don't change timing behaviour to make a build pass.
 - **An APK for GitHub or anyone else: `./gradlew assembleRelease -Ppublic`, then `tools/release-scan.py <apk>`.** Without `-Ppublic` the APK holds the web player's address and the news feed's key from `local.properties`, and anyone can read them out (the releases of 2 and 8 Dec 2026 did). The builds for the user's own phones go without it. Then `tools/publish-release.sh NOTES.md`, which checks all of it and publishes with `--publish`: tag `v` and the app's version name (three numbers), one APK, `code` in `android/version.properties` one higher. Obtainium needs that shape (`tools/obtainium-check.py`): it orders releases by the number in the tag, so dated tags stay marked as pre-releases.
 - The build stops on `NewApi`: a call newer than Android 12 crashed the Moto twice (26 Dec 2026) and the compiler says nothing.
 - Build with `cd android && ./gradlew assembleDebug`. The APK lands at `app/build/outputs/apk/debug/app-debug.apk`.
-- For tests over mobile data, the server runs as the `brocast-test` and `brocast-admin` containers on a test VM (`http://<server-ip>:8765`). That VM also runs other services, so keep the limits in `docs/prototype-test-guide.md`, stop `brocast-test` between tests, never publish the upload page's port, and change nothing else there. This repo is public, so the server's address, login and key names stay out of it.
+- For tests over mobile data, the server runs as the `brocast-test` and `brocast-admin` containers on a test VM (`http://<server-ip>:8765`). That VM also runs other services, so keep the limits in `docs/test-guide.md`, stop `brocast-test` between tests, never publish the upload page's port, and change nothing else there. This repo is public, so the server's address, login and key names stay out of it.
 
 ## The test rig
 
@@ -185,7 +187,7 @@ Don't change timing behaviour to make a build pass.
 
 1. Build the app and fix any build errors.
 2. Help install it on both phones with `adb`.
-3. Walk through the tests in `docs/prototype-test-guide.md` §5, then run the measure script.
+3. Walk through the tests in `docs/test-guide.md` §5, then run the measure script.
 4. Read the phones' logs (`adb pull /sdcard/Android/data/org.beachsync.proto/files/`) with the measure output, and explain the gaps:
    - The mean is a steady offset.
    - The standard deviation is jitter.

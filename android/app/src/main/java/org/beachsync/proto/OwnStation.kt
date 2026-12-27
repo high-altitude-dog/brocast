@@ -108,13 +108,17 @@ object OwnStation {
     var editionNo by mutableStateOf(0)
         private set
 
-    private const val TAG = "BeachSync"
+    private const val TAG = "Brocast"
     private const val MIN_BATTERY = 20
     private const val PIC_SIDE = 1920
     private const val KEEP_FREE = 500_000_000L   // as the engine's own floor (space.js)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var app: Context? = null
-    private var worker: Thread? = null
+    private val workers = ArrayList<Thread>()
+    /** How many sets are made at once while nothing plays; while something does, one, and gently ([SetMaker]). */
+    private const val AT_ONCE = 2
+    /** Something sounds on this phone, or a test runs: that comes first. */
+    private fun playing() = SessionService.alive || TestRun.running
     private var job: Job? = null
     private val adding = HashSet<Int>()
     private var nextNo = 1               // never used twice: the engine knows a set by it
@@ -458,15 +462,22 @@ object OwnStation {
 
     @Synchronized
     private fun work() {
-        if (worker != null || sets.none { it.step == Step.WAITING }) return
-        worker = Thread({
-            while (true) {
-                val s = synchronized(this) { sets.firstOrNull { it.step == Step.WAITING } ?: run { worker = null; paused = null; null } } ?: return@Thread
-                try { prepare(s) }
-                catch (e: SetMakerError) { if (of(s.no) != null) { Log.i(TAG, "own station: ${s.fileName}: ${e.message}"); fail(s.no, e.code) } }
-                catch (e: Exception) { Log.w(TAG, "own station: ${s.fileName}", e); fail(s.no, if (e.message?.contains("ENOSPC") == true) "SPACE" else "READ") }
-            }
-        }, "own-station").apply { isDaemon = true; start() }
+        while (workers.size < (if (playing()) 1 else AT_ONCE) && workers.size < sets.count { it.step == Step.WAITING }) {
+            val first = workers.isEmpty()
+            val t = Thread({
+                while (true) {
+                    // Taken in one go with looking for it: two never make the same one. The second stops once music plays.
+                    val s = synchronized(this) {
+                        (if (first || !playing()) sets.firstOrNull { it.step == Step.WAITING } else null)?.also { w -> change(w.no, keep = false) { it.copy(step = Step.READING, pct = 0) } }
+                            ?: run { workers.remove(Thread.currentThread()); if (workers.isEmpty()) paused = null; null }
+                    } ?: return@Thread
+                    try { prepare(s) }
+                    catch (e: SetMakerError) { if (of(s.no) != null) { Log.i(TAG, "own station: ${s.fileName}: ${e.message}"); fail(s.no, e.code) } }
+                    catch (e: Exception) { Log.w(TAG, "own station: ${s.fileName}", e); fail(s.no, if (e.message?.contains("ENOSPC") == true) "SPACE" else "READ") }
+                }
+            }, "own-station").apply { isDaemon = true }
+            workers.add(t); t.start()
+        }
     }
 
     private fun fail(no: Int, code: String) { app?.let { made(it, no).delete() }; change(no) { it.copy(step = Step.FAILED, why = code, pct = 0, made = false) } }
@@ -475,7 +486,6 @@ object OwnStation {
         val c = app ?: return
         val uri = Uri.parse(s.uri)
         val out = made(c, s.no)
-        change(s.no, keep = false) { it.copy(step = Step.READING, pct = 0) }
         val f = SetMaker.read(c, uri, s.fileName)
         val ext = s.fileName.substringAfterLast('.', "").lowercase()
         val opus = f.mime.contains("opus") || (f.mime.contains("ogg") && ext != "oga")
@@ -495,8 +505,10 @@ object OwnStation {
             if (t - looked > 3000) { waitForPowerAndRoom(c, s.no); looked = android.os.SystemClock.uptimeMillis() }
             of(s.no) != null
         }
-        if (asItIs) SetMaker.copy(c, uri, out, go) else SetMaker.convert(c, uri, out, go) { p -> change(s.no, keep = false) { it.copy(pct = p) } }
+        val from = android.os.SystemClock.uptimeMillis()
+        if (asItIs) SetMaker.copy(c, uri, out, go) else SetMaker.convert(c, uri, out, go, ::playing) { p -> change(s.no, keep = false) { it.copy(pct = p) } }
         if (of(s.no) == null) { out.delete(); return }
+        Log.i(TAG, "own station: set ${s.no}, ${f.seconds} s of $format, made in ${(android.os.SystemClock.uptimeMillis() - from) / 1000} s")
         change(s.no) { it.copy(step = Step.STORING, made = true, pct = 0, why = null) }
         hand(s.no)
     }

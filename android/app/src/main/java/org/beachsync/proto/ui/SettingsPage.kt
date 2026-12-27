@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.dp
 
 /** Only the LISTENING section for now: the design's other sections have nothing behind them yet. */
 @Composable
-fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, openCalibration: () -> Unit, openSatellites: () -> Unit, openSync: () -> Unit, openBeat: () -> Unit, openStereo: () -> Unit, openData: () -> Unit, openIdentity: (IdentityAt) -> Unit, openKept: () -> Unit, openWhereFrom: () -> Unit, openTestCard: () -> Unit = {}, openRealign: () -> Unit = {}, openDeveloper: () -> Unit = {}, openBassEq: () -> Unit = {}, openMoments: () -> Unit = {}, openTests: () -> Unit = {}, openFlood: () -> Unit = {}, openNews: () -> Unit = {}) {
+fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, openCalibration: () -> Unit, openSatellites: () -> Unit, openSync: () -> Unit, openBeat: () -> Unit, openStereo: () -> Unit, openData: () -> Unit, openIdentity: (IdentityAt) -> Unit, openKept: () -> Unit, openWhereFrom: () -> Unit, openTestCard: () -> Unit = {}, openRealign: () -> Unit = {}, openDeveloper: () -> Unit = {}, openBassEq: () -> Unit = {}, openMoments: () -> Unit = {}, openTests: () -> Unit = {}, openFlood: () -> Unit = {}, openOwn: () -> Unit = {}, openNews: () -> Unit = {}) {
     if (DefinitionsNav.open) { DefinitionsScreen { DefinitionsNav.open = false }; return }
     if (NtpServersNav.open) { if (org.beachsync.proto.ui.look.NewLook.on) org.beachsync.proto.ui.look.LookInternetTime(state) { NtpServersNav.open = false } else if (TestFeatures.on) InternetTimePage { NtpServersNav.open = false } else NtpServersScreen { NtpServersNav.open = false }; return }   // BL-103: Internet time servers
     if (LeavesPhone.open) { LeavesPhonePage(state) { LeavesPhone.open = false }; return }
@@ -100,6 +100,11 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
                 val made = org.beachsync.proto.PearsEngine.view?.nym?.ifEmpty { null } ?: org.beachsync.proto.Identity.nym
                 NavRow("Your name", made?.let { n -> n.lowercase().split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } } + " · made from your key" } ?: "You get one when you first listen to a station") { openIdentity(IdentityAt.NAME) }
                 if (TestFeatures.on && made != null) NavRow("Back up your name", if (org.beachsync.proto.Identity.backedUp) "24 words · you wrote them down" else "24 words on paper bring it back on another phone") { openIdentity(IdentityAt.BACKUP) }
+                if (TestFeatures.on && !org.beachsync.proto.ReleaseNews.off(org.beachsync.proto.ReleaseNews.OWN_STATION)) {
+                    androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { org.beachsync.proto.OwnStation.load(ctx) } }
+                    val own = org.beachsync.proto.OwnStation
+                    NavRow("Your station", if (own.published) own.name.ifBlank { "Restored from its words" } else if (own.sets.isNotEmpty()) "A draft, not published yet" else "Make one from your own music and photos", openOwn)
+                }
                 NavRow("Brocast on a computer", "Run a seeder that keeps sets online") { openIdentity(IdentityAt.COMPUTER) }
             }
             Card {

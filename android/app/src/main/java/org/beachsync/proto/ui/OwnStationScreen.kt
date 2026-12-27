@@ -287,7 +287,7 @@ private fun SetsPage(back: () -> Unit, choose: () -> Unit, next: () -> Unit) {
             if (sets.isEmpty()) Go("Choose files", true, choose)
             else Go(if (usable) (if (OwnStation.published) "Next: name and colour" else "Next: name your station") else "Next, when one set is ready", usable, next)
         }) {
-            Heading("Your sets", "Tap one for its photo and names. Drag to set the order they play in.")
+            Heading("Your sets", "Tap one for its photo and names. Drag to change the order.")
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 BasicText("${good.size} ${if (good.size == 1) "file" else "files"} · ${setLasts(good.sumOf { it.seconds })}", Modifier.weight(1f), Tokens.Text.body.style(Ink.textSecondary))
                 BasicText("+ Add more", Modifier.heightIn(min = 44.dp).clickable(role = Role.Button, onClick = choose).wrapContentHeight(), Tokens.Text.bodyStrong.style(Ink.accent))
@@ -300,7 +300,7 @@ private fun SetsPage(back: () -> Unit, choose: () -> Unit, next: () -> Unit) {
                         if (OwnStation.spaceFree > 0) BasicText("~${setRoom(OwnStation.spaceNeed)} of ${setRoom(OwnStation.spaceFree)} free", style = Tokens.Text.valueSmall.style(Ink.textSecondary).copy(fontSize = 12.sp))
                     }
                     Line(good.sumOf { if (it.step == Step.READY) 100 else if (it.made) 80 + it.pct / 5 else (it.pct * 4) / 5 } / (100f * good.size))
-                    BasicText(if (PearsEngine.running) "Keeps going while you name the station. Pauses below 20% battery unless plugged in." else "The last part is done when you publish. Pauses below 20% battery unless plugged in.", style = Tokens.Text.small.style(Ink.muted))
+                    BasicText(if (PearsEngine.running) (if (org.beachsync.proto.SessionService.alive) "Slow while music plays, so that it doesn’t stutter: stop it and this goes much faster. " else "Keep Brocast open. Go on meanwhile: photos, names. ") + "Pauses below 20% battery unless plugged in." else "The last part is done when you publish. Pauses below 20% battery unless plugged in.", style = Tokens.Text.small.style(Ink.muted))
                 }
             }
             when (OwnStation.paused) {

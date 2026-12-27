@@ -32,7 +32,7 @@
         </intent>
     </queries>
 
-    <!-- usesCleartextTraffic: the prototype server speaks plain http on your own network -->
+    <!-- usesCleartextTraffic: the test server speaks plain http on your own network -->
     <!-- BrocastApp starts the hold audit (HoldAudit.kt) with the process. -->
     <application
         android:name=".BrocastApp"

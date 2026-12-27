@@ -57,7 +57,7 @@ object Entropy {
                 KeyProperties.SECURITY_LEVEL_SOFTWARE -> "software"
                 else -> "Keystore"
             }
-        } catch (e: Exception) { Log.i("BeachSync", "Identity: no ${if (strong) "StrongBox" else "Keystore"} key: ${e.javaClass.simpleName}") } finally {
+        } catch (e: Exception) { Log.i("Brocast", "Identity: no ${if (strong) "StrongBox" else "Keystore"} key: ${e.javaClass.simpleName}") } finally {
             runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(ONCE) }
         }
         return null
@@ -168,7 +168,7 @@ class Gatherer(ctx: Context) {
         if (picture == null) cam.off = "not used" else cam.noise.add(picture)
         cam.done = true
         if (playing || app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { mic.off = if (playing) "not used: music is playing" else "not used"; mic.done = true; return }
-        handler.post { runCatching { hearRoom(mic.noise) }.onFailure { Log.w("BeachSync", "Identity: no microphone: ${it.javaClass.simpleName}") }; mic.done = true }
+        handler.post { runCatching { hearRoom(mic.noise) }.onFailure { Log.w("Brocast", "Identity: no microphone: ${it.javaClass.simpleName}") }; mic.done = true }
     }
 
     @SuppressLint("MissingPermission")

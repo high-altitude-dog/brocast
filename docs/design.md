@@ -1,4 +1,4 @@
-# Beach Sync App Design
+# Brocast app design
 
 Nov 1, 2026 · @Alex
 
@@ -313,7 +313,7 @@ n = (t_{flow,\,ear} - D - t_{stream\,start}) \times 48\,000
 4. Add headphone lag (see Clocks and terms) plus the person's nudge to get the ear time. Turn that into flowtime, then into stream sample n, less any gap being held.
 5. Compare n with where playback actually is:
    - under 20 ms off: nudge the playback rate, up to 0.1%, which is inaudible. The nudge is proportional to the gap, plus an integral part that learns how fast this phone's audio clock runs, so the gap settles at zero rather than at an offset
-   - the tracking period is 3 s. In the prototype's simulation it settles at about 2.5 µs, or about 7 µs rms with ±200 µs of jitter in Android's output time stamps, half the jitter of a 1 s period
+   - the tracking period is 3 s. In simulation it settles at about 2.5 µs, or about 7 µs rms with ±200 µs of jitter in Android's output time stamps, half the jitter of a 1 s period
    - no dead band: a 0.1 ms dead band left each phone parked about 0.1 ms off
    - over 20 ms off (start, after a dropout, after a headphone change): jump to n with a short fade
 6. If the samples for n have not arrived, play silence for that buffer and keep counting. Never wait and never play late.

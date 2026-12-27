@@ -261,7 +261,7 @@ object PearsEngine {
         } ?: return
         if (rejoinedAt != 0L && now - rejoinedAt < REJOIN_GAP_MS) return
         rejoinedAt = now
-        Log.i("BeachSync", "Mesh: rejoin ($why: $reason)")
+        Log.i("Brocast", "Mesh: rejoin ($why: $reason)")
         log("Mesh: rejoin ($why: $reason)", "", Kind.MESH)
         halt()
         begin()
@@ -295,7 +295,7 @@ object PearsEngine {
         dead = null; subscribed = false; startSentAt = 0L; helloless = true
         begunAt = android.os.SystemClock.uptimeMillis(); lastAliveAt = begunAt
         sharing = !metered(ctx)
-        Log.i("BeachSync", "Mesh: start station=${key.take(8)} relay=${ctx.getSharedPreferences("proto", Context.MODE_PRIVATE).getString("relay", "")?.take(8)} sharing=$sharing")
+        Log.i("Brocast", "Mesh: start station=${key.take(8)} relay=${ctx.getSharedPreferences("proto", Context.MODE_PRIVATE).getString("relay", "")?.take(8)} sharing=$sharing")
         if (fresh) {
             startBoot = android.os.SystemClock.elapsedRealtime(); startWallMs = System.currentTimeMillis()
             listFor = ""; stages.fill(null); stationSeen = false; stationGoneAt = null; offlineSinceMs = null
@@ -377,16 +377,16 @@ object PearsEngine {
         val text = String(body)
         when (ev) {
             EV_STATUS -> JSONObject(text).let { s -> lastAliveAt = android.os.SystemClock.uptimeMillis(); status = s; pushClockOffset(); pushDue(); app?.let(StopNews::carry); blossom = BlossomView.of(s.optJSONObject("blossom")); askTime(s); view = MeshView.of(s, sharing, counted, moments(s)); library?.meshProgress(s); app?.let { a -> view?.let { v -> KeptLedger.update(a, v, library); org.beachsync.proto.ui.StationQuiet.tick(a, key, v) } } }
-            EV_CATALOG -> { Log.i("BeachSync", "Mesh: catalog edition ${JSONObject(text).opt("edition")}"); chat = chatLink(JSONObject(text).optString("chat")); stationBlossom = StationBlossom.of(JSONObject(text).optJSONObject("blossom")); JSONObject(text).optJSONObject("library")?.let { l ->
+            EV_CATALOG -> { Log.i("Brocast", "Mesh: catalog edition ${JSONObject(text).opt("edition")}"); chat = chatLink(JSONObject(text).optString("chat")); stationBlossom = StationBlossom.of(JSONObject(text).optJSONObject("blossom")); JSONObject(text).optJSONObject("library")?.let { l ->
                 // A station's malformed list must not take the app down: the catalog is kept on the phone, so it would do so again at every open.
-                runCatching { library?.fromMesh(l.toString()); listFor = key }.onFailure { log("The station's set list couldn't be read", it.toString(), Kind.ERROR); Log.w("BeachSync", "Mesh: library list refused: $it") }
+                runCatching { library?.fromMesh(l.toString()); listFor = key }.onFailure { log("The station's set list couldn't be read", it.toString(), Kind.ERROR); Log.w("Brocast", "Mesh: library list refused: $it") }
             } }
             EV_MINE -> OwnStation.take(JSONObject(text))
             EV_RELEASE -> app?.let { ReleaseNews.take(it, JSONObject(text)) }
             EV_ORBITS -> app?.let { OrbitStore.take(it, android.util.Base64.decode(JSONObject(text).getString("body"), android.util.Base64.DEFAULT)) }
             EV_STATIONS -> if (finding) StationList.take(JSONObject(text))
             EV_BUILT -> library?.meshBuilt()
-            EV_VISUAL -> JSONObject(text).optString("setId").let { Log.i("BeachSync", "Mesh: visual for $it built"); library?.visualArrived(it) }
+            EV_VISUAL -> JSONObject(text).optString("setId").let { Log.i("Brocast", "Mesh: visual for $it built"); library?.visualArrived(it) }
             EV_PHOTO -> library?.photosArrived()
             EV_SUCCESSOR -> JSONObject(text).let { j ->
                 val from = j.optString("from"); val to = j.optString("to")
@@ -397,13 +397,13 @@ object PearsEngine {
             }
             EV_REACTION -> ReactLog.heard(app, JSONObject(text))
             EV_WARNING -> {
-                Log.w("BeachSync", "Mesh: $text")
+                Log.w("Brocast", "Mesh: $text")
                 // Conn trace lines (peer, path, outcome) and edition sources go to the events CSV as well as logcat.
                 val tr = if (text.contains("\"code\":\"TRACE\"")) runCatching { JSONObject(text).optString("text") }.getOrDefault("") else ""
                 if (tr.startsWith("conn ") || tr.startsWith("edition ") || tr.startsWith("dial-back")) log("Mesh: " + tr, "", Kind.MESH)
             }
             EV_FATAL -> {
-                error = JSONObject(text).optString("text").lineSequence().firstOrNull() ?: "engine stopped"; Log.e("BeachSync", "Mesh: $text")
+                error = JSONObject(text).optString("text").lineSequence().firstOrNull() ?: "engine stopped"; Log.e("Brocast", "Mesh: $text")
                 dead = "fatal: $error"   // the watchdog restarts it
                 log("Mesh engine stopped: $error", "Bare worklet sent a fatal event; mesh blocks stop until it restarts. Engine text: ${text.take(400)}", Kind.ERROR)
             }
@@ -498,7 +498,7 @@ object PearsEngine {
     private fun call(cmd: Int, body: JSONObject, ok: (JSONObject) -> Unit) {
         rpc?.request(cmd, body.toString().toByteArray()) { res ->
             res.fold({ ok(if (it.isEmpty()) JSONObject() else JSONObject(String(it))) }, {
-                error = "command $cmd: ${it.message}"; Log.w("BeachSync", "Mesh: $error")
+                error = "command $cmd: ${it.message}"; Log.w("Brocast", "Mesh: $error")
                 if (cmd == CMD_HELLO || cmd == CMD_START || cmd == CMD_SUBSCRIBE || cmd == CMD_MINE) dead = error   // the engine never got going: the watchdog restarts it
             })
         }
@@ -629,7 +629,7 @@ object PearsEngine {
         scope.launch { io.data.collect { rp.feed(it) } }
         val store = File(ctx.filesDir, "mesh-store")
         val say = { cmd: Int, body: JSONObject, then: () -> Unit ->
-            rp.request(cmd, body.toString().toByteArray()) { r -> r.fold({ then() }, { Log.w("BeachSync", "Mesh: looking for stations: ${it.message}") }) }
+            rp.request(cmd, body.toString().toByteArray()) { r -> r.fold({ then() }, { Log.w("Brocast", "Mesh: looking for stations: ${it.message}") }) }
         }
         say(CMD_HELLO, JSONObject().put("api", JSONArray().put(1))) { say(CMD_FIND, JSONObject().put("on", true).put("dirs", JSONObject().put("store", store.path)).apply { clockOffsetMs()?.let { put("clockOffsetMs", it) } }) {} }
     }
@@ -756,7 +756,7 @@ object PearsEngine {
     private fun netChanged(why: String) {
         val r = rpc ?: return
         if (worklet == null) return
-        Log.i("BeachSync", "Mesh: network: $why")
+        Log.i("Brocast", "Mesh: network: $why")
         log("network: $why", kind = Kind.MESH)
         r.request(CMD_NETWORK, JSONObject().put("why", why).toString().toByteArray()) { }
     }

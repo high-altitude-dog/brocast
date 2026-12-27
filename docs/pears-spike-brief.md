@@ -10,7 +10,7 @@ Written 7 Nov 2026 by the main session. Read this file, then your memory index (
 
 ## Goal
 
-Prove that Pears can carry Beach Sync's library: Opus sets fetched by public key from peers rather than from the server, then played in sync with flowtime. Then put the real values behind the four demo items: nym, listener count, Swarm and Buffer (`DemoMesh`, in `android/app/.../ui/NowPlaying.kt` and `DemoScreens.kt`).
+Prove that Pears can carry Brocast's library: Opus sets fetched by public key from peers rather than from the server, then played in sync with flowtime. Then put the real values behind the four demo items: nym, listener count, Swarm and Buffer (`DemoMesh`, in `android/app/.../ui/NowPlaying.kt` and `DemoScreens.kt`).
 
 This should become the "unplug demo": take the server offline and phones keep getting the library from each other.
 

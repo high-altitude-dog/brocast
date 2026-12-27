@@ -29,10 +29,10 @@ object OrbitStore {
     @Synchronized
     fun take(ctx: Context, body: ByteArray) {
         loaded = true
-        val o = Orbits.read(body) ?: return Log.w("BeachSync", "Satellite orbits not understood (${body.size} bytes)").let { }
+        val o = Orbits.read(body) ?: return Log.w("Brocast", "Satellite orbits not understood (${body.size} bytes)").let { }
         now = o
         runCatching { val f = file(ctx); val t = File(f.path + ".tmp"); t.writeBytes(body); t.renameTo(f) }
-        Log.i("BeachSync", "Satellite orbits: ${o.size} satellites")
+        Log.i("Brocast", "Satellite orbits: ${o.size} satellites")
     }
 }
 

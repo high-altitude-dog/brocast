@@ -19,7 +19,7 @@ object Logs {
                 val dir = ctx.getExternalFilesDir(null) ?: ctx.filesDir
                 val go = LogPlan.toClear(dir.listFiles().orEmpty().filter { it.isFile }.map { LogFile(it.name, it.length(), it.lastModified()) }, System.currentTimeMillis())
                 for (n in go) { if (MainActivity.session != null) return@thread; File(dir, n).delete() }   // music has started: the rest another time
-                if (go.isNotEmpty()) Log.i("BeachSync", "Logs: ${go.size} old files cleared")
+                if (go.isNotEmpty()) Log.i("Brocast", "Logs: ${go.size} old files cleared")
             }
         }
     }

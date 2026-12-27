@@ -58,7 +58,7 @@ object ReleaseNews {
         news = now
         if (was?.withdrawn == null && now.withdrawn != null) putAwayMs = 0L
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("code", BuildConfig.VERSION_CODE).putString("news", j.toString()).putLong("notNow", putAwayMs).apply()
-        Log.i("BeachSync", "Release list ${now.n}: newest ${now.newest ?: "is this one"}${if (now.withdrawn != null) ", this version withdrawn" else ""}${if (now.off.isNotEmpty()) ", off: ${now.off}" else ""}")
+        Log.i("Brocast", "Release list ${now.n}: newest ${now.newest ?: "is this one"}${if (now.withdrawn != null) ", this version withdrawn" else ""}${if (now.off.isNotEmpty()) ", off: ${now.off}" else ""}")
     }
 
     private fun read(j: JSONObject): News {

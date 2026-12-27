@@ -75,7 +75,9 @@ private fun ScanScreen(finish: (String?) -> Unit) {
     var torch by remember { mutableStateOf(false) }
     var canLight by remember { mutableStateOf(false) }
     var said by remember { mutableStateOf<Pair<String, String>?>(null) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it; denied = !it }
+    // Android shows its question again after Back, and says no at once, without showing it, only when the answer was no for good: then its settings are the only way (BL-247).
+    var askedAt by remember { mutableLongStateOf(0L) }; var tapped by remember { mutableStateOf(false) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it; denied = !it; if (!it && tapped && android.os.SystemClock.uptimeMillis() - askedAt < 400) openAppSettings(ctx) }
     LaunchedEffect(Unit) { if (!granted) { JoinFlow.question(); ask.launch(Manifest.permission.CAMERA) } }
     // Allowed in Android's settings meanwhile.
     LaunchedEffect(denied) { while (denied && !granted) { kotlinx.coroutines.delay(500); if (has()) granted = true } }
@@ -93,10 +95,7 @@ private fun ScanScreen(finish: (String?) -> Unit) {
             if (!granted && denied) Card {
                 BasicText("Use your phone's own camera", style = Tokens.Text.bodyStrong.style())
                 BasicText("Open the Camera app, point it at the code and tap the link. Or let Brocast use the camera.", style = Tokens.Text.body.style(Ink.textSecondary))
-                // Once Android stops showing its question, only its settings can allow it.
-                SmallPill("Allow the camera", true) {
-                    if ((ctx as? android.app.Activity)?.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) == true) ask.launch(Manifest.permission.CAMERA) else openAppSettings(ctx)
-                }
+                SmallPill("Allow the camera", true) { tapped = true; askedAt = android.os.SystemClock.uptimeMillis(); ask.launch(Manifest.permission.CAMERA) }
             }
             said?.let { (a, b) -> Card(borderColor = Ink.warn) { BasicText(a, style = Tokens.Text.bodyStrong.style()); BasicText(b, style = Tokens.Text.small.style(Ink.textSecondary)) } }
                 ?: if (granted) BasicText("Point at a Brocast code", Modifier.align(Alignment.CenterHorizontally).background(Ink.bg.copy(alpha = 0.8f), androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 10.dp), Tokens.Text.body.style()) else Unit

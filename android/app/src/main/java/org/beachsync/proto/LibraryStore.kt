@@ -63,10 +63,10 @@ class LibraryStore private constructor(ctx: Context) : Thread("library") {
         Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
             // Take back first: once an earlier install's files are this install's own, the move can replace or skip them.
-            try { if (takeBack) SharedLibrary.takeBack(app, dir) { done, all -> status = "Taking back your music: $done of $all files" } } catch (e: Exception) { Log.w("BeachSync", "Take back: $e") }
-            try { if (toMove.isNotEmpty()) SharedLibrary.migrate(toMove, dir) } catch (e: Exception) { Log.w("BeachSync", "Library move: $e") }
+            try { if (takeBack) SharedLibrary.takeBack(app, dir) { done, all -> status = "Taking back your music: $done of $all files" } } catch (e: Exception) { Log.w("Brocast", "Take back: $e") }
+            try { if (toMove.isNotEmpty()) SharedLibrary.migrate(toMove, dir) } catch (e: Exception) { Log.w("Brocast", "Library move: $e") }
             SharedLibrary.noteDir(app)
-            try { if (listFile.exists()) { read(listFile.readText()); summarise(null) } } catch (e: Exception) { Log.w("BeachSync", "Library file: $e") }
+            try { if (listFile.exists()) { read(listFile.readText()); summarise(null) } } catch (e: Exception) { Log.w("Brocast", "Library file: $e") }
             moved.countDown()
         }, "library-move").start()
     }
@@ -126,7 +126,7 @@ class LibraryStore private constructor(ctx: Context) : Thread("library") {
 
     // What is already on the phone shows at once, with no network. After the fields above, which would otherwise start empty again
     // (15 Nov: the artists and photos vanished whenever the server was off).
-    init { if (toMove.isEmpty() && !takeBack && listFile.exists()) try { read(listFile.readText()); summarise(null) } catch (e: Exception) { Log.w("BeachSync", "Library file: $e") } }
+    init { if (toMove.isEmpty() && !takeBack && listFile.exists()) try { read(listFile.readText()); summarise(null) } catch (e: Exception) { Log.w("Brocast", "Library file: $e") } }
     private val artistDir = File(dir, "artists").apply { mkdirs() }
     private fun artistFile(aid: String, crop: String) = artists[aid]?.let { File(artistDir, "$aid-$crop-${it.second}.jpg") }
 
@@ -275,7 +275,7 @@ class LibraryStore private constructor(ctx: Context) : Thread("library") {
         moved.await()
         while (going) {
             if (meshKey.isNotEmpty()) { try { sleep(RETRY_MS) } catch (_: InterruptedException) { }; continue }   // PearsEngine fetches instead
-            val done = try { refresh(); try { refreshBarFixes() } catch (e: Exception) { Log.w("BeachSync", "bar fixes: $e") }; sync() } catch (e: Exception) { Log.w("BeachSync", "Library: $e"); summarise(if (e is java.net.ConnectException || e is java.net.UnknownHostException || e is java.net.SocketTimeoutException || e is java.net.NoRouteToHostException) "waiting for a station" else e.message); false }
+            val done = try { refresh(); try { refreshBarFixes() } catch (e: Exception) { Log.w("Brocast", "bar fixes: $e") }; sync() } catch (e: Exception) { Log.w("Brocast", "Library: $e"); summarise(if (e is java.net.ConnectException || e is java.net.UnknownHostException || e is java.net.SocketTimeoutException || e is java.net.NoRouteToHostException) "waiting for a station" else e.message); false }
             try { sleep(if (done) REFRESH_MS else RETRY_MS) } catch (_: InterruptedException) { }
         }
     }

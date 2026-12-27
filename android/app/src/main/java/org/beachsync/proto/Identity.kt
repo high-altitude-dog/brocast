@@ -30,7 +30,7 @@ object Identity {
     /** The name for a screen that has room for one line. */
     val shown get() = PearsEngine.view?.nym?.ifEmpty { null } ?: nym ?: "NO NAME YET"
 
-    private const val TAG = "BeachSync"
+    private const val TAG = "Brocast"
     private const val KIND = "listener"
     private fun plain(ctx: Context) = File(ctx.filesDir, "mesh-identity.seed")   // as versions before BL-031 kept it, and where the Keystore fails
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("identity", Context.MODE_PRIVATE)

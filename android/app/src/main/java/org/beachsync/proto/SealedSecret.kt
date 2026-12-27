@@ -64,7 +64,7 @@ open class SealedSecret(private val name: String) {
         val iv = b.copyOfRange(66, 66 + b[1])
         val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, wrapper(), GCMParameterSpec(128, iv)); updateAAD(key.toByteArray()) }
         String(c.doFinal(b, 66 + iv.size, b.size - 66 - iv.size)) to key
-    }.onFailure { Log.w("BeachSync", "$name: the secret can't be opened: ${it.javaClass.simpleName}") }.getOrNull()
+    }.onFailure { Log.w("Brocast", "$name: the secret can't be opened: ${it.javaClass.simpleName}") }.getOrNull()
 
     fun forget(ctx: Context) { file(ctx).delete() }
 

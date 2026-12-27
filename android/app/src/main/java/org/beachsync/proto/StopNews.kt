@@ -73,7 +73,7 @@ object StopNews {
         looked = true
         thread(name = "stops", priority = Thread.MIN_PRIORITY) {
             Process.setThreadPriority(Process.THREAD_PRIORITY_LOWEST)
-            runCatching { fromAndroid(ctx) }.onFailure { Log.w("BeachSync", "Stops: Android's record can't be read: ${it.javaClass.simpleName}") }
+            runCatching { fromAndroid(ctx) }.onFailure { Log.w("Brocast", "Stops: Android's record can't be read: ${it.javaClass.simpleName}") }
             StopPlan.tooMany(list(ctx)).forEach { File(dir(ctx), it.name).delete() }
             android.os.Handler(ctx.mainLooper).post { tell(ctx) }
         }

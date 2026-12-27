@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""beachsync_server: the prototype's stream server.
+"""beachsync_server: Brocast's stream server.
 
 Serves a live, time-stamped PCM stream in 1-second segments, exactly as the design says:
 segment n holds samples n*48000 .. n*48000+47999 and its stamp is start_utc + n seconds,
@@ -440,7 +440,7 @@ def make_handler(stream, fixes: BarFixes | None = None):
 
 
 def main():
-    p = argparse.ArgumentParser(description="Prototype stream server for the beach sync tests.")
+    p = argparse.ArgumentParser(description="Brocast's stream server, for the sync tests.")
     src = p.add_mutually_exclusive_group(required=True)
     src.add_argument("--clicks", action="store_true", help="built-in click track: one click per second")
     src.add_argument("--clicks-split", action="store_true",
