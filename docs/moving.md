@@ -42,3 +42,23 @@ Try, in this order: a listener with music, a listener with a station of their ow
 - **Google Play must sign with our own release key** (choose "use your own key" when the app is made there). With a key of Google's making, no phone could move from the GitHub edition to the Play one, nor update from one to the other.
 - Commands with `org.beachsync.proto/.AdbStart` become `<new id>/org.beachsync.proto.AdbStart`, and logs are in the new id's folder: `measure/`, `tools/`, `docs/`.
 - Obtainium sees a new app: say so in the release notes, and keep the old id's last release up with this in it.
+
+## The files' folders, on the same day (BL-254)
+
+230 files lie in three folders today. Their folders have to match their package names, so both change once, with the id: `git mv`, `package` and `import` lines, nothing else. Proof that nothing changed: the tests, and the same `classes.dex` apart from the names.
+
+| Folder | What goes there |
+|---|---|
+| (top) | The way from the time to the ear, and nothing else: Flow, Nudge, Renderer, Playout, Session, StreamClient, OpusDecoder, OpusBlock, LibraryPlan, LibraryStore, FetchPlan, Woofer, SpeakerGuard. It moves last and alone |
+| `time/` | Satellites, internet, nearby, hold: GpsTime, Ntp…, Peer…, Hold…, Orbit…, Tel…, Adjudication, ClockRound |
+| `sound/` | Calibration, the earcup and speaker tests, outputs, bass |
+| `beats/` | Beat…, Set…, DockPlan |
+| `mesh/` | PearsEngine, Rpc, stations and people, names and secrets, privacy, party |
+| `station/` | A station of one's own: OwnStation…, SetMaker, Handover, CoHostPlan, PosterPlan |
+| `away/` | With the screen off or elsewhere: SessionService, Lock…, Car…, Listening |
+| `sky/` | Moon, Sun, Tides, SkyDay, SatFacts |
+| `app/` | Starting, moving, logs, stop reports, messages, cards, looks, tests |
+| `ui/`, `ui/look/` | The same subjects again, under each look |
+
+`simtest/SimTest.kt` line 4 lists files by path. So do `visualiser/tools/beats/build.sh` (BeatGrid, SetBeats) and `web/tools/vectors/run.sh` (Flow, Renderer, NtpClient, CsvLog, OpusBlock, LibraryPlan): tell those sessions first.
+
