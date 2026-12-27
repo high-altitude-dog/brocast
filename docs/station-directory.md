@@ -43,7 +43,7 @@ The whole listing is at most 360 bytes, because the record has to fit in one DHT
 
 **Known limit.** Each DHT node returns at most 20 keys for a topic, so someone announcing many keys can crowd real stations out of that look-up. Stations then still reach phones through neighbours. When there are more than about 100 real stations, add topics: `directoryTopic(shard)` has room for it, and older apps keep working if stations also stay on topic 0.
 
-**Bad names.** Nobody approves listings, so nothing stops an offensive one. `Directory` can leave keys out (`hidden`), but no screen offers it yet.
+**Bad names.** Nobody approves listings, so nothing stops an offensive one. A listener can hide a station from their own lists (question 18, 27 Dec: `HidePlan.kt`); the engine then neither lists it nor passes it on (`hidden`).
 
 ## On the wire
 
