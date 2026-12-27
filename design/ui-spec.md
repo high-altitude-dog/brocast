@@ -2400,7 +2400,7 @@ This replaces the h84 "Time and sky" tile on Home:
 
 ### h90 · Local time (h87 sizes: Full, Line)
 **Content:**
-- Label `LOCAL TIME · GMT−7`.
+- Label `LOCAL TIME · LONDON`: the phone's city, not its offset (user, 7 Dec; BL-144). Without a city: `GMT−7`.
 - Flowtime as HH:mm:ss, 44 sp mono.
 - GMT line, 11.5 mono T3.
 - A **fed-by chip**: `● fed by satellites ±0.9 ms`, 10.5 mono, in the state colour.
@@ -2567,3 +2567,25 @@ Hand-off 97 (BL-213). Use for every new message, without waiting for a hand-off.
 **Never:** a sheet over playing music, two filled buttons, "error", the name of a part of the system.
 
 **Test results:** ✓ in T1, ▲ amber, ✕ red (tokens.json `result`). **Set lanes:** tokens.json `setLane`, fixed.
+
+## New headphones (26 Dec)
+Hand-off 98 (BL-126). Words, timing and file format: design/handoff-98.md.
+
+**Card:** Home's slot, grey. "New headphones", the device's name at 27, a pencil drawing at the right that turns once in 12 s and can be dragged. Set them right · Not now. Never for a car. After the test: "In step now", with how late they were.
+
+**Drawings:** twelve kinds, never a copy of a product, in design/assets/bluetooth. Lines in the station's colour, eight a second while turning. devices.json picks one by name, or by the kind Bluetooth reports.
+
+**An output that was never measured** isn't "in step with everyone": the caption is "on time · headphones not set".
+
+## One look (26 Dec)
+Hand-offs 99 to 104 (BL-235). The user wants the look of h92 to h98 on every screen. Try it: design/new-look.html.
+
+**The switch:** Settings › New look. Off gives today's screens back exactly. Both live side by side until the user says otherwise; this section describes the new ones, everything above it the old ones.
+
+**Rules:** one thing first, at 40 or more; words, not capitals, codes or chips; space instead of boxes; every figure kept, at the end of its line, in mono; drawings from measured data only; one filled button; technical detail folds open in place; still unless time, music or a finger moves it.
+
+**Sizes, colours, parts:** tokens.json `look`, h99 §3 and §4.
+
+**Home:** station line, the set, Play, the live strip (its place always reserved), four words, one message slot, the clock, the sources, three figures, lines. Play and Stop never move: messages go below the player.
+
+**Nothing is lost:** a figure on an old screen that a new one doesn't show goes in Technical detail.

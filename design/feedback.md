@@ -1045,3 +1045,61 @@ Mock-up, drawn by the app's own effect: https://claude.ai/artifact/LaDaUXJ5A8zTD
 - **Colours** for the sources, from the tokens: Internet `gnssGalileo`, Nearby `gnssBeidou`, Hold `warn`, Satellites `accent` (Lime). They deserve tokens of their own.
 - **New page,** Settings, Screen, Clock colours: a trial clock, the four sources to tap, ten looks and Off, four speeds, a switch for the lock page. Plain layout from existing parts, for Desktop to restyle.
 - **Not yet seen on a phone.** Text in the three narrow boxes may need trimming.
+
+## 2026-12-26: where to put things before a test (user's request, drawn in code)
+
+The user: "The feature also needs graphics to show users how to position phones / headphones / external devices prior to testing", and labels for the phones. Six line drawings in the style of hand-off 9's earcup sketch, for Desktop to restyle: phones together, headphones, earbuds, wired headphones, portable speaker, car.
+
+- **They move:** the one that clicks turns lime, its sound spreads, and the one that listens glows. Still with reduced motion, No flashing or music playing.
+- **Two phones** lie side by side, a hand apart. **Three to eight** lie in a star, bottom edges to the middle, so all hear each other well. The gaps needn't match: each pair's sound goes both ways, so the distance drops out.
+- **Each phone has its name** beside it once it has joined; before that "This phone", "Phone 2" and so on.
+- **Where:** the speaker test's first two steps, the earcup test's first step and its "try again" card (with chips to correct the kind of headphones), and a new page, Calibration, How to place things.
+- **The number of phones is chosen first** (user): chips 2 to 8 on the speaker test's first page; every phone's picture then shows that many, in the same order, with names. Phones still to come are dashed outlines, "to join". If one never comes: "Test with 2 only".
+- **The speaker test's sound** (user's ideas): short clicks at four pitches in turn, a click every 0.1 s, after a "Warming up" spell of practice clicks over a faint rustle. Two rounds, and a third only if they don't agree.
+- **The headphone test** has the same rustle and six practice clicks a leg.
+- **Calibration results are in whole microseconds** (user): "18,490 µs earlier ±2,167 µs", on the speaker test, the headphone test and the Calibration page. Longer than the drawn "18 ms", so leave room.
+
+## 2026-12-26: "Party here", a tile and a page for people in the same place (user's idea; built, Test features)
+
+The user: "a new tile that actually has UI/UX for a geo-local party (i.e. phones and users are actually in the same location, on the same beach or town square)". Built from existing parts and running on three phones, so it can be redrawn. Nobody has designed it yet.
+
+- **Tile, Full** (above Mesh; also in the drawer, group People; Small says HERE and the number): a small circle of people seen from above, a chip (NOBODY YET, 2 NEARBY, WAITING, 3 HERE), a headline ("2 of 3 playing") and one line ("Within 10,963 µs of each other"). It stands still.
+- **Page:** the circle, larger. You're nearest, ringed in the station colour; each person is a disc in their name's colour with the animal's initial, the animal below. Phones that heard each other in a speaker test are joined by lines. The discs jump on the beat (each second with no music) at the same instant on every phone, from flowtime. Still with reduced motion or No flashing.
+- **Who's here:** name, model, output, and the measured gap: "clock 2,805 µs behind yours, ±1,626".
+- **Joining:** "Start a party here" or "Join them"; finishing a speaker test together joins by itself, as those phones are certainly in one place.
+- **Then:** Measure the speakers together, Bring someone in, Leave the party.
+- **A clock that can't be right** gets a card: "Sand Coconut Crane's time looks wrong. It's 27,205 µs ahead of everyone else here."
+- **Limits:** it finds phones on the same Wi-Fi or hotspot only. A beach without one needs Bluetooth, not built.
+- **Every name colour is now a real one** (`NAMED` in `ui/DemoScreens.kt`, all 64 words): Lilac, Cream and Sand used to come out green. Yours to correct.
+
+## 26 Dec: "Brocast stopped by itself" (built, not designed)
+
+- **Card on Home**, after a new version's fault and before a full phone: when, "Brocast stopped by itself" (or "stopped answering"), "This phone wrote down what happened. Nobody else has it unless you send it.", See the report, Not now.
+- **Page:** the same words, the whole report in a box, Send the report (the phone's share sheet), Delete it, older reports as rows. After two stops within 15 s of starting it opens before Home, in case Home is the cause.
+- **Settings:** "When Brocast stopped", only while there's a report.
+
+## 26 Dec: "What leaves this phone" (built, not designed)
+
+- **Settings › Listening › What leaves this phone.** Three groups of rows: who sees your internet address, what you share, what stays here. Each row: who, how it stands now (from the settings), one or two plain sentences. The words are checked against the code (`PrivacyPlan.kt`), so please ask before changing a claim.
+- **A card that appears pushes the player down.** On the Moto the "together" card came while a tap was on its way to Stop: the tap missed and the music played on. Could a new card go below the player while music plays, or wait until it stops?
+
+## 26 Dec 2026, 17:46: cards on Home, and two small wordings
+
+- **Every card on Home was drawn over the station's name and hid it**, on every phone, since the one card arrived (h91/h97). Fixed in code: the name stays, the card goes below it with the usual gap, upright and on its side. The two News boxes had the same fault. The player now sits one line lower while a card shows.
+- **Internet time › Add** said "No answer from it." for a misspelt name. New line for that case only: "Can't find that name. Check the spelling, or your connection." Change the words if you like.
+- **On its side (h86):** Home, Time signals and the card read well on the Galaxy and the Moto, the Moto also at text size 1.3. Turning five times while playing: no gap, no jump.
+- **Offline:** INTERNET "off, no internet", NEARBY "no Brocast phone on this Wi-Fi", HOLD in charge with its age. It all fits.
+
+## 26 Dec 2026, 18:06: Satellites, and "I hear an echo"
+
+- **Satellites on its side** drew three captions through each other and 3D/Flat over the title. Now as h86 §7: the title has the top left; 3D/Flat and the captions sit along the bottom left on a dark ground; zoom bottom right. The flat map fits its box.
+- **Satellites with nothing heard** said "Your phone's GPS clock is accurate to about ±20 µs… more satellites aren't needed", worked out from zeros, and with an old fix blamed "the link". Now the three rows say "not yet", and the box says "No satellite time yet." or "Holding the last satellite time: about ±7.9 ms.", with how old it is and what helps.
+- **LIMIT** beside a long name was squeezed to an upright bar; the name wraps now.
+- **I hear an echo**, speaker already measured: "You measured it. If something has changed since, measure it again; it takes a minute." and "Measure again".
+
+## 26 Dec 2026, 19:24: a helmet for the External Device Drawings (the user's request)
+
+- **Add a helmet, for headphone helmet inserts** (the flat speakers that slide into a ski helmet's ear pads). The user wants this helmet with goggles as the basis for the drawing: <https://media-www.sportchek.ca/product/div-01-hardgoods/dpt-24-alpine-skiing/sdpt-20-ski-helmets/334422374/smith-rodeo-mips-men-s-ski-snowboard-helmet-2023-24-c0178f09-f23e-402c-b459-5b06d543d1ce-jpgrendition.jpg>
+- **What it shows** (the link opened from here at 19:24): a matt black helmet from the left, small vents at the front and top, mirrored goggles with a wide strap round the back, soft ear pads below the strap, chin strap with a buckle. The inserts sit inside the ear pads.
+- **From main, not the user:** leave the maker's name off the strap and shell, and keep the photo itself out of this public repo.
+- **From the code:** Bluetooth calls helmet inserts "headphones", so the app can't pick this picture by itself; the listener would choose it, as with cups and buds. For the calibration test the ear pad goes over the phone's mic.

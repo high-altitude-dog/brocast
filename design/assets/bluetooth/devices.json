@@ -1,0 +1,320 @@
+{
+ "about": "Brocast hand-off 98 (BL-126). Which pencil drawing a Bluetooth output gets. First match wins, ignoring case, after the name is cleaned (handoff-98.md §4). No match: go by the kind Bluetooth reports. noCard: these get a drawing on Sound, Calibration and How to place things, but never the New headphones card.",
+ "kinds": {
+  "BT_HEADPHONES": "over-ear",
+  "BT_EARBUDS": "stem-buds",
+  "BT_SPEAKER": "box-speaker",
+  "BT_CAR": "car",
+  "OTHER": "none"
+ },
+ "noCard": [
+  "car",
+  "pickup"
+ ],
+ "hold": {
+  "over-ear": "hold-cup",
+  "on-ear": "hold-cup",
+  "stem-buds": "hold-bud",
+  "round-buds": "hold-bud",
+  "hook-buds": "hold-bud",
+  "open-band": "hold-bud",
+  "neckband": "hold-bud",
+  "*-speaker": "hold-speaker"
+ },
+ "rules": [
+  {
+   "match": "\\btruck\\b|pick-?up|silverado|sierra|\\bf-?[123]50\\b|\\bram\\b|tundra|tacoma|hilux|ridgeline|navara|amarok",
+   "drawing": "pickup",
+   "names": [
+    "My Truck",
+    "Silverado",
+    "F-150",
+    "RAM 1500",
+    "Tacoma",
+    "Hilux"
+   ]
+  },
+  {
+   "match": "car ?kit|hands-?free|carplay|android auto|\\bcar\\b|uconnect|\\bsync ?[34]?$|car multimedia|\\bmmi\\b|toyota|honda|mazda|subaru|hyundai|\\bkia\\b|\\bbmw\\b|\\bvw\\b|volkswagen|volvo|\\bfiat\\b|renault|peugeot|\\bnissan\\b|\\bford\\b|\\baudi\\b|skoda|\\bseat\\b|mercedes|mb bluetooth|tesla",
+   "drawing": "car",
+   "names": [
+    "Car Kit",
+    "My Car",
+    "CAR MULTIMEDIA",
+    "Uconnect",
+    "SYNC",
+    "TOYOTA Corolla",
+    "HandsFreeLink Honda",
+    "BMW 12345",
+    "VW BT 1234",
+    "MB Bluetooth"
+   ]
+  },
+  {
+   "match": "powerbeats ?(pro|fit)|endurance (peak|race)|openfit|opendots|openego|aerofit|aeroclip|aeroslim|soundgear|ultra open|freeclip|freearc|gofree|oladance|sport x\\d|ear ?\\(?open|clip ?buds|earcuff",
+   "drawing": "hook-buds",
+   "names": [
+    "Powerbeats Pro",
+    "Powerbeats Pro 2",
+    "Powerbeats Fit",
+    "JBL Endurance Peak 3",
+    "JBL Endurance Race",
+    "OpenFit by Shokz",
+    "OpenFit 2",
+    "OpenDots ONE",
+    "soundcore AeroFit",
+    "soundcore AeroClip",
+    "soundcore Sport X20",
+    "JBL Soundgear Sense",
+    "Bose Ultra Open Earbuds",
+    "HUAWEI FreeClip",
+    "HUAWEI FreeArc",
+    "Ear (open)"
+   ]
+  },
+  {
+   "match": "openrun|openmove|openswim|aeropex|aftershokz|float run|xtrainerz",
+   "drawing": "open-band",
+   "names": [
+    "OpenRun by Shokz",
+    "OpenRun Pro 2 by Shokz",
+    "OpenMove by Shokz",
+    "OpenSwim Pro by Shokz",
+    "Aeropex by AfterShokz",
+    "Float Run"
+   ]
+  },
+  {
+   "match": "beats ?(flex|x\\b)|powerbeats|\\bwi-|lg tone|hbs-|bullets wireless|rockerz (2|1)|tune ?(1|2)\\d5 ?bt|level u|neckband",
+   "drawing": "neckband",
+   "names": [
+    "Beats Flex",
+    "BeatsX",
+    "Powerbeats",
+    "WI-1000XM2",
+    "WI-C100",
+    "LG TONE Free HBS-FN7",
+    "OnePlus Bullets Wireless Z2",
+    "boAt Rockerz 255",
+    "JBL TUNE125BT",
+    "Samsung Level U2"
+   ]
+  },
+  {
+   "match": "partybox|party ?box|hyperboom|srs-x[pv]|gtk-|ult tower|xboom|\\brave\\b|mx-(t|st)|tufton|s1 pro|megasound",
+   "drawing": "big-speaker",
+   "names": [
+    "JBL PartyBox 110",
+    "JBL PartyBox Encore",
+    "HYPERBOOM",
+    "SRS-XP500",
+    "SRS-XV800",
+    "GTK-XB72",
+    "ULT TOWER 10",
+    "LG XBOOM XL7",
+    "soundcore Rave Neo",
+    "Tufton",
+    "Bose S1 Pro"
+   ]
+  },
+  {
+   "match": "jbl clip|beosound a1|echo (dot|pop)|\\bmicro\\b|roll 2",
+   "drawing": "round-speaker",
+   "names": [
+    "JBL Clip 4",
+    "JBL Clip 5",
+    "Beosound A1 2nd Gen",
+    "Echo Dot",
+    "Echo Pop",
+    "Bose SoundLink Micro"
+   ]
+  },
+  {
+   "match": "boom ?\\d?$|megaboom|wonderboom|jbl pulse|jbl grip|srs-xb1|srs-xe|xb100|revolve|\\bmove\\b|\\bflare\\b|beosound explore|stormbox|^echo",
+   "drawing": "can-speaker",
+   "names": [
+    "BOOM 3",
+    "BOOM 4",
+    "MEGABOOM 3",
+    "WONDERBOOM 3",
+    "JBL Pulse 5",
+    "SRS-XB13",
+    "SRS-XB100",
+    "SRS-XE200",
+    "Bose Revolve+ SoundLink",
+    "Sonos Move",
+    "soundcore Flare 2",
+    "Beosound Explore",
+    "Tribit StormBox"
+   ]
+  },
+  {
+   "match": "jbl (flip|charge|xtreme|boombox)|srs-xb[2-4]|ult field|beats pill|\\broam\\b|motion boom",
+   "drawing": "tube-speaker",
+   "names": [
+    "JBL Flip 5",
+    "JBL Flip 6",
+    "JBL Flip 7",
+    "JBL Charge 5",
+    "JBL Charge 6",
+    "JBL Xtreme 4",
+    "JBL Boombox 3",
+    "SRS-XB23",
+    "SRS-XB33",
+    "SRS-XB43",
+    "ULT FIELD 1",
+    "Beats Pill",
+    "Sonos Roam"
+   ]
+  },
+  {
+   "match": "emberton|willen|middleton|kilburn|stockwell|acton|stanmore|woburn|soundlink|jbl go|xsound|soundcore ?[23]?$|motion ?(\\+|x|\\d)|soundbar|ht-|nest audio|speaker",
+   "drawing": "box-speaker",
+   "names": [
+    "EMBERTON",
+    "EMBERTON II",
+    "WILLEN",
+    "MIDDLETON",
+    "KILBURN II",
+    "ACTON III",
+    "STANMORE III",
+    "Bose Mini II SoundLink",
+    "Bose SoundLink Flex",
+    "Bose SoundLink Max",
+    "JBL Go 3",
+    "JBL Go 4",
+    "XSound Go",
+    "soundcore 2",
+    "Soundcore 3",
+    "soundcore motion+"
+   ]
+  },
+  {
+   "match": "solo ?(\\d|pro|buds)?|tune ?5\\d\\d|jbl e4|wh-ch5|major|porta ?pro|elite 45h|evolve2? ?(40|65|50)|hd 250|cassette|\\briff\\b|zone wireless|y500",
+   "drawing": "on-ear",
+   "names": [
+    "Beats Solo3",
+    "Beats Solo Pro",
+    "Beats Solo 4",
+    "JBL TUNE510BT",
+    "JBL TUNE520BT",
+    "WH-CH510",
+    "WH-CH520",
+    "MAJOR IV",
+    "MAJOR V",
+    "Porta Pro Wireless",
+    "Jabra Elite 45h",
+    "Jabra Evolve2 65",
+    "Zone Wireless 2"
+   ]
+  },
+  {
+   "match": "airpods max|\\bwh-|wh\\d{4}|yy2954|quietcomfort (3|4|headphones|ultra headphones)|qc ?(3|4)5|qc (headphones|ultra headphones)|\\bnc 700|beats studio ?(3|pro)|momentum [2-5](?! true)|\\bhd ?\\d|hdb|accentum(?! true)|tune ?[67]\\d\\d|live ?([4-7]\\d\\d)|tour one|quantum|life q|space (one|q)|q[23]\\d|monitor|beoplay h|px[5-8]|\\bath-(m|s|wb)|aonic 50|crusher|hesh|ah-a8|bathys|w8\\d\\dnb|w830|stax|headphone|sonos ace|ontrac|sonoflow|wave (pro|life)|barracuda|over-?ear",
+   "drawing": "over-ear",
+   "names": [
+    "WH-1000XM3",
+    "WH-1000XM4",
+    "WH-1000XM5",
+    "LE_WH-1000XM5",
+    "WH-1000XM6",
+    "YY2954",
+    "WH-CH720N",
+    "WH-XB910N",
+    "AirPods Max",
+    "Bose QC35 II",
+    "Bose QC45",
+    "Bose QC Headphones",
+    "Bose QC Ultra Headphones",
+    "Bose NC 700 Headphones",
+    "Beats Studio3",
+    "Beats Studio Pro",
+    "MOMENTUM 4",
+    "HD 450BT",
+    "HDB 630",
+    "ACCENTUM Wireless",
+    "JBL TUNE760NC",
+    "JBL TUNE770NC",
+    "JBL Live 660NC",
+    "JBL Tour One M2",
+    "Soundcore Life Q30",
+    "soundcore Space One",
+    "soundcore Q20i",
+    "MONITOR III",
+    "Beoplay H95",
+    "Px7 S2",
+    "Px8",
+    "ATH-M50xBT2",
+    "AONIC 50",
+    "Crusher Evo",
+    "EAH-A800",
+    "Bathys",
+    "EDIFIER W820NB",
+    "Nothing Headphone (1)",
+    "CMF Headphone Pro",
+    "Sonos Ace",
+    "SonoFlow",
+    "EarFun Wave Pro"
+   ]
+  },
+  {
+   "match": "buds2|buds ?fe|buds live|buds\\+|galaxy buds \\(|galaxy buds$|wf-|linkbuds|pixel buds|quietcomfort (ultra )?earbuds|qc (ultra )?earbuds|bose qc earbuds|studio buds|fit pro|true wireless|\\bcx\\b|elite (3|4|5|7|8|10|65t|75t|85t)|wave buds|vibe buds|echo buds|liberty 3|sleep a|space a|az\\d|\\bt6\\b|dime|sesh|beoplay eq|pi[78]",
+   "drawing": "round-buds",
+   "names": [
+    "Galaxy Buds2",
+    "Galaxy Buds2 Pro",
+    "Galaxy Buds FE",
+    "Galaxy Buds Live",
+    "Galaxy Buds+",
+    "WF-1000XM4",
+    "WF-1000XM5",
+    "WF-1000XM6",
+    "WF-C700N",
+    "LinkBuds S",
+    "Pixel Buds Pro",
+    "Pixel Buds Pro 2",
+    "Bose QC Earbuds",
+    "Bose QC Ultra Earbuds",
+    "Beats Studio Buds +",
+    "Beats Fit Pro",
+    "MOMENTUM True Wireless 4",
+    "Jabra Elite 75t",
+    "Jabra Elite 8 Active",
+    "JBL Wave Buds",
+    "soundcore Liberty 3 Pro",
+    "soundcore Space A40",
+    "EAH-AZ100",
+    "TOZO-T6",
+    "Dime 2"
+   ]
+  },
+  {
+   "match": "airpods|buds ?[3-9]|\\bear\\b|\\bbuds\\b|buds|freebuds|enco|earbuds|air pro|live beam|tune ?(beam|flex|2\\d\\d(nc)? ?tws)|wave beam|live pro|liberty 4|\\bp\\d\\d ?i|qcy|air ?\\d|motif|beoplay ex|pods",
+   "drawing": "stem-buds",
+   "names": [
+    "AirPods",
+    "AirPods Pro",
+    "AirPods Pro 3",
+    "Galaxy Buds3",
+    "Galaxy Buds3 Pro",
+    "Nothing Ear",
+    "Nothing Ear (a)",
+    "CMF Buds Pro 2",
+    "Redmi Buds 6",
+    "Xiaomi Buds 5",
+    "OnePlus Buds Pro 3",
+    "OPPO Enco X3",
+    "realme Buds Air6",
+    "HUAWEI FreeBuds Pro 4",
+    "HONOR Earbuds X6",
+    "JBL Live Beam 3",
+    "JBL TUNE BEAM",
+    "JBL Tune 230NC TWS",
+    "soundcore Liberty 4 NC",
+    "soundcore P40i",
+    "EarFun Air Pro 4",
+    "MOTIF II A.N.C.",
+    "Beoplay EX"
+   ]
+  }
+ ]
+}
