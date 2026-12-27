@@ -529,6 +529,7 @@ object HoldAudit {
 class BrocastApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        if (Moved.shut(this) || MoveIn.due(this)) return   // moving to or from another app id: nothing starts here
         StopNews.watch(this)
         try { HoldAudit.init(this) } catch (_: Exception) { }
     }
@@ -537,6 +538,7 @@ class BrocastApp : Application() {
 /** Manifest receiver for the actions exempt from Android 8's implicit-broadcast limits: BOOT_COMPLETED, TIME_SET, TIMEZONE_CHANGED. */
 class HoldAuditReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
+        if (Moved.shut(c) || MoveIn.due(c)) return
         HoldAudit.init(c)
         HoldAudit.onManifestBroadcast(i.action)
     }

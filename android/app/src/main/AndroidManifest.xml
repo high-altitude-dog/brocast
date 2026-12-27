@@ -32,6 +32,8 @@
         </intent>
         <!-- Android Auto says here whether the phone is on a car's screen (CarLink.kt). -->
         <provider android:authorities="androidx.car.app.connection" />
+        <!-- The app id Brocast had before (docs/moving.md): the new one looks for it on its first start. -->
+        <package android:name="${moveFrom}" />
     </queries>
 
     <!-- usesCleartextTraffic: the test server speaks plain http on your own network -->
@@ -112,6 +114,16 @@
             android:targetActivity=".MainActivity"
             android:permission="android.permission.DUMP"
             android:exported="true" />
+        <!-- Moving to another app id (docs/moving.md). Any app may ask; MoveOut answers only one signed with this one's key. -->
+        <activity
+            android:name=".MoveActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode" />
+        <provider
+            android:name=".MoveOut"
+            android:authorities="${applicationId}.move"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
         <!-- Send the app itself (hand-off 91 §5): this app's own installer, readable only by the app picked in the share sheet. -->
         <provider
             android:name=".AppFile"

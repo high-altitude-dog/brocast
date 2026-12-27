@@ -91,6 +91,7 @@ class WarmJobService : JobService() {
         val bm = ctx.getSystemService(android.os.BatteryManager::class.java)
         val lowBattery = bm != null && bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) in 1..19 && bm.isCharging.not()
         val skip = when {
+            Moved.shut(ctx) || MoveIn.due(ctx) -> "moving"
             lowBattery -> "low battery"
             SessionService.alive -> "a run is on"
             !satellitesOn -> "satellites off"

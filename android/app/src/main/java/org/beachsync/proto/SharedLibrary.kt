@@ -108,6 +108,22 @@ object SharedLibrary {
     private val ID_FILE = Regex("[0-9a-f]{32}\\..+")
     private fun ours(name: String) = name == "library.json" || name == "artists" || name == ".building" || ID_FILE.matches(name)
 
+    /** The sets and what belongs to them in this start's folder, whole files only: what moves to a new app id (MoveOut.kt). */
+    fun sets(ctx: Context): List<Pair<String, File>> {
+        val d = dir(ctx)
+        return d.listFiles().orEmpty().filter { ours(it.name) && it.name != ".building" }.flatMap { top -> top.walkTopDown().filter { it.isFile }.toList() }
+            .filter { f -> listOf(".part", ".taking", ".moving").none { f.name.endsWith(it) } }.map { it.relativeTo(d).path to it }
+    }
+
+    /** After a move from another app id: a folder that was picked there, or All files access, doesn't count here. [inApp]: the sets were in the app's own folder, and are again. */
+    fun movedIn(ctx: Context, inApp: Boolean) {
+        prefs(ctx).edit().putString(KEY_CHOICE, if (inApp) APP else DOCS).putBoolean(KEY_DOCS_OURS, !inApp).remove(KEY_TREE).remove(KEY_PATH).remove(KEY_LAST)
+            .remove("refusedLocation").remove("refusedNotices").remove("btNameRefused").remove("btNameAsked").commit()   // Android asks about each app anew, so Brocast may too
+        val cards = ctx.getSharedPreferences("cards", Context.MODE_PRIVATE)
+        cards.edit().putString("notes", cards.getString("notes", "")!!.split(';').filter { n -> n.substringBefore('=') !in listOf("SATELLITES", "KEPT_PLAYING") }.joinToString(";")).commit()
+        forget()
+    }
+
     /** Whether a picked folder can be used by path: it maps to a path, and a small non-audio file can be made in it and deleted. */
     fun pickable(tree: Uri): Boolean = pathFromTree(tree)?.let { usable(File(it)) } == true
 

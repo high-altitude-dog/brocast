@@ -1,7 +1,7 @@
 // Desktop tests of the app's pure timing code: NTP parsing, the GPS and NTP fits, and the playout loop.
 // Needs the Kotlin compiler (kotlinc) and the Android SDK's android.jar. From the app folder:
 //   P=android/app/src/main/java/org/beachsync/proto; J=$ANDROID_HOME/platforms/android-35/android.jar
-//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/CoHostPlan.kt $P/CarPlan.kt $P/HidePlan.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/JumboPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
+//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/CoHostPlan.kt $P/CarPlan.kt $P/HidePlan.kt $P/MovePlan.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/JumboPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
 //   java -cp /tmp/simtest:$J:<kotlinc folder>/lib/kotlin-stdlib.jar SimTestKt   (kotlinc 2.4.20 is at ~/kotlinc-2.4.20/kotlinc, 5 Dec 2026)
 import org.beachsync.proto.*
 import kotlin.math.abs
@@ -2257,6 +2257,26 @@ fun testPlayerFace() {
     at(82, 6.0, "b"); at(83, 6.0, "b"); check("player: another state is drawn at once, and once", n == 3)
 }
 
+/** Brocast under a new app id (BL-252): what goes along, and the words. */
+fun testMove() {
+    println("Moving to another app id")
+    val f = MovePlan.Root.FILES; fun go(p: String) = MovePlan.goes(f, p)
+    check(listOf("identity.key", "own-station.key", "own-station.key.before", "identity.key.tmp", "mesh-identity.seed", "mesh-identity.tmp").none(::go), "no secret goes as a file")
+    check(!go("mesh-store/CORESTORE") && !go("mesh-store/db/LOCK") && go("mesh-store/db/000012.sst") && go("mesh-store/db/CURRENT"), "the mesh store goes, without what ties it to its place")
+    check(go("own-station/set-3.opus") && go("own-station/pic-3.jpg") && go("mesh-store.mine/0a/state.json") && go("mesh-store.station.json") && go("hold.bin"), "the station made here goes with its pictures")
+    check(listOf("../databases/x", "a/../../x", "/etc/hosts", "a//b", "", "a/./b", "a\\b").none { p -> MovePlan.Root.entries.any { MovePlan.goes(it, p) } }, "nothing outside its own folders")
+    check(MovePlan.goes(MovePlan.Root.PREFS, "proto.xml") && MovePlan.goes(MovePlan.Root.PREFS, "hold.xml") && !MovePlan.goes(MovePlan.Root.PREFS, "move.xml") && !MovePlan.goes(MovePlan.Root.PREFS, "proto.xml.bak"), "settings go, and not how far the move is")
+    check(MovePlan.goes(MovePlan.Root.KEPT, "goosebumps.csv") && MovePlan.goes(MovePlan.Root.KEPT, "sessions/1/a.csv") && !MovePlan.goes(MovePlan.Root.KEPT, "run-1-status.csv"), "moments and saved tests go, logs stay")
+    check(MovePlan.size(2_140_000_000L) == "2.1 GB" && MovePlan.size(61_400_000L) == "61 MB" && MovePlan.size(3) == "1 MB", "sizes")
+    val pages = listOf(true, false).flatMap { s -> listOf(MovePlan.offer(s, 12, 2_100_000_000L), MovePlan.offer(s, 1, 5_000_000L), MovePlan.offer(s, 0, 0L), MovePlan.fresh(s)) } + MovePlan.UPDATE + MovePlan.NO_ANSWER + MovePlan.COPYING + MovePlan.PLACING + MovePlan.GOING +
+        listOf(MovePlan.music(0, 0), MovePlan.music(3, 12), MovePlan.music(12, 12), MovePlan.gone(3, true), MovePlan.gone(0, true), MovePlan.gone(0, false)) + MovePlan.Cant.entries.flatMap { listOf(MovePlan.cant(it, 400_000_000L), MovePlan.cant(it, 400_000_000L, true)) }
+    check(pages.all { it.happened.split(' ').size <= 6 && it.happened.length <= 28 }, "each says what happened in six words at most")
+    val texts = pages.flatMap { listOfNotNull(it.happened, it.means, it.first, it.second, it.note) }
+    check(texts.none { t -> Regex("(?i)\\b(mesh|keys?|error|app id|package|migrat\\w*|sync\\w*|prototype|beach ?sync)\\b").containsMatchIn(t) }, "in the listener's words")
+    check(MovePlan.music(3, 12).means.startsWith("3 of 12 files") && MovePlan.music(12, 12).means.startsWith("All 12 files"), "how far the music is")
+    check(MovePlan.gone(3, true).second == null && MovePlan.gone(0, true).second == "Remove this one", "the old one isn't to be removed while it still has music")
+}
+
 /** Stations a listener has hidden (question 18). */
 fun testHide() {
     println("Hidden stations")
@@ -3255,7 +3275,7 @@ fun main() {
     testMessages()
     testLockFace()
     testPlayerFace()
-    testCar(); testHide()
+    testCar(); testHide(); testMove()
     testDock()
     testMeshFace()
     testRunATest()

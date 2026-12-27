@@ -297,6 +297,7 @@ object PearsEngine {
     private fun begin(fresh: Boolean = true) {
         val ctx = app ?: return
         val lib = library ?: return
+        if (Moved.shut(ctx)) return   // the name and the station are the new app's now (MovePlan.kt)
         endFinder()   // it has the list's file open
         error = null
         dead = null; subscribed = false; startSentAt = 0L; helloless = true
@@ -631,6 +632,7 @@ object PearsEngine {
     fun find(ctx: Context, on: Boolean) {
         ReleaseNews.load(ctx)
         if (on && ReleaseNews.off(ReleaseNews.FIND)) return
+        if (Moved.shut(ctx)) return
         HiddenStations.load(ctx)
         finding = on
         if (!on) StationList.clear()

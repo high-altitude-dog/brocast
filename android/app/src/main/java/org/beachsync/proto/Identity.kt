@@ -34,6 +34,11 @@ object Identity {
     private const val KIND = "listener"
     private fun plain(ctx: Context) = File(ctx.filesDir, "mesh-identity.seed")   // as versions before BL-031 kept it, and where the Keystore fails
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("identity", Context.MODE_PRIVATE)
+
+    // A move to a new app id (MoveOut.kt, MoveIn.kt) from or to a phone whose Keystore doesn't work. The next start seals it if it can.
+    fun unsealed(ctx: Context): String? = runCatching { plain(ctx).readBytes() }.getOrNull()?.takeIf { it.size == 32 }?.let { Entropy.hex(it) }
+    fun keepUnsealed(ctx: Context, secret: String) { plain(ctx).writeBytes(ByteArray(32) { secret.substring(it * 2, it * 2 + 2).toInt(16).toByte() }) }
+    fun forgetUnsealed(ctx: Context) { plain(ctx).delete() }
     private fun json(vararg p: Pair<String, Any>) = JSONObject().apply { p.forEach { put(it.first, it.second) } }
 
     /** What the screens show, from the files, without the secret. Cheap. */

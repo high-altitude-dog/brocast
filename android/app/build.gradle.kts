@@ -12,7 +12,11 @@ android {
     compileSdk = 36   // bare-kit-kotlin needs it
 
     defaultConfig {
-        applicationId = "org.beachsync.proto"
+        // The id is due to change (R10). -PappId=… builds under another one, which offers to take over from -PmoveFrom=… on its first start (docs/moving.md).
+        applicationId = (findProperty("appId") as String?) ?: "org.beachsync.proto"
+        val moveFrom = (findProperty("moveFrom") as String?) ?: "org.beachsync.proto"
+        manifestPlaceholders["moveFrom"] = moveFrom
+        buildConfigField("String", "MOVE_FROM", "\"$moveFrom\"")
         minSdk = 31          // Android 12: full-tracking GNSS requests without fallbacks
         targetSdk = 36       // Play wants it for new apps; passed on two phones, 26 Dec 2026
         // Goes up with every release (version.properties, tools/sign-release.sh): without that, an old APK installs over a newer one.

@@ -348,6 +348,7 @@ class MainActivity : ComponentActivity(), BenchActions {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Moved.shut(this) || MoveIn.due(this)) { elsewhere = true; startActivity(Intent(this, MoveActivity::class.java)); finish(); return }   // before anything reads a setting
         org.beachsync.proto.Party.setUp(applicationContext, ::partyCard)
         registerReceiver(screenOff, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
         onRunStopped = runStopped
@@ -549,7 +550,9 @@ class MainActivity : ComponentActivity(), BenchActions {
     }
     private var leftAt = 0L
 
+    private var elsewhere = false
     override fun onDestroy() {
+        if (elsewhere) { super.onDestroy(); return }
         runCatching { unregisterReceiver(screenOff) }
         window.decorView.removeCallbacks(newsTicker)
         if (onRunStopped === runStopped) onRunStopped = null

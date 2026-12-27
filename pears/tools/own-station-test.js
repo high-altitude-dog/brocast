@@ -13,6 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { buildOgg } from '../engine/builder.js'
 import { simulator } from './sim-lib.js'
+import DeviceFile from 'device-file'
 
 const ok = (what, w) => { console.log((what ? 'PASS ' : 'FAIL ') + w); if (!what) process.exitCode = 1 }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -103,7 +104,20 @@ await mine(again, 'rebase').catch(() => {})
 const fourth = await Promise.race([mine(again, 'publish'), sleep(30000).then(() => null)])
 ok(fourth?.edition === 4 && !!await until(() => d.edition() === 4, 30000), 'and goes on publishing its station')
 
-for (const p of [b, c, d, again]) await p.stop()
+// E. The phone's Brocast moves to another app id (MoveIn.kt, docs/moving.md): the store is copied file by file, all but CORESTORE, and the old one never opens again.
+await again.stop()
+const moved = path.join(work, 'phone-moved'); const from = path.join(work, 'phone-a')
+fs.cpSync(from, moved, { recursive: true, filter: (f) => path.basename(f) !== 'LOCK' })
+ok(!await DeviceFile.validate(path.join(moved, 'store', 'CORESTORE'), {}), 'a copied store is refused with the file that ties it to its place')
+fs.rmSync(path.join(moved, 'store', 'CORESTORE')); fs.rmSync(from, { recursive: true })
+const next = phone('moved', key, { mine: { secret }, seed: again.seed }); await next.ready
+ok(!!await until(() => next.edition() >= 4 && next.built(one), 30000), 'and opens without it, at ' + el())
+await mine(next, 'rebase').catch(() => {})
+await mine(next, 'about', { about: { name: 'Pier Ten' } })
+const fifth = await Promise.race([mine(next, 'publish'), sleep(30000).then(() => null)])
+ok(fifth?.edition === 5 && !!await until(() => d.edition() === 5, 30000) && d.warnings.every((w) => !/fatal|CATALOG/i.test(w)), 'the station goes on from there, and its listeners notice nothing')
+
+for (const p of [b, c, d, next]) await p.stop()
 await testnet.destroy()
 console.log(process.exitCode ? 'FAILED' : 'ALL PASSED', el())
 end(process.exitCode ?? 0)

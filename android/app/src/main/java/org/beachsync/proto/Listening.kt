@@ -17,6 +17,7 @@ internal object Listening {
     /** [key]: another of this phone's stations, or null for the one in use. Null when it has started, or was playing already; else why it can't. */
     fun play(ctx: Context, key: String?): CarPlan.Cant? {
         val app = ctx.applicationContext
+        if (Moved.shut(app) || MoveIn.due(app)) return CarPlan.Cant.PHONE
         val relay = if (key == null || key == Saved.station(app)) null else StationHistory.load(app).firstOrNull { it.key == key }?.relay
         val screen = MainActivity.bassHook
         return try { if (screen != null) screen.playFromAway(key, relay) else start(app, key, relay) }
