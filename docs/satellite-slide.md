@@ -31,4 +31,4 @@ The chip stamps its reports from the hardware counter, which runs on through sle
 
 - Right: Android gives the hours asleep (`elapsedRealtime - uptimeMillis`), so the satellites' error can grow with them, on every phone, without the internet.
 - Wrong: compare with the internet and the phones nearby, as question 35 proposes.
-- Either way each run should log the hours asleep, which it doesn't today.
+- Since 27 Dec each run logs the seconds asleep since the phone started (`asleep_s`, last in `run-…-status.csv`), so ordinary listening will show whether the slide follows sleep.

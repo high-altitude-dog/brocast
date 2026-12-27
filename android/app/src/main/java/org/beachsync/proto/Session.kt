@@ -304,7 +304,7 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
             play.state, renderer.posErrUs, (renderer.ratio - 1) * 1e6, renderer.jumps,
             play.underruns, renderer.missingFrames, play.aheadMs, play.stampDevUs,
             st?.serverMinusFlowMs, nudge.gapAt(boot), nudge.state.rateAt(boot) * 1e6,
-            st?.buffered, st?.fetchMs,
+            st?.buffered, st?.fetchMs, (SystemClock.elapsedRealtime() - SystemClock.uptimeMillis()) / 1000,
         )
     }
 
@@ -416,7 +416,7 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
         const val STATUS_HEADER = "boot_ns,flow_utc_ns,source,err_ns,gps_err_ns,ntp_err_ns,gold,sats_used,sats_seen," +
             "gps_scatter_ns,boot_clock_ppm,gps_age_ms,ntp_minus_gps_us,ntp_rtt_ms,ntp_bound_ms," +
             "state,pos_err_us,nudge_ppm,jumps,underruns,missing_frames,ahead_ms,stamp_jitter_us,server_minus_flow_ms," +
-            "held_gap_ns,gap_rate_ppm,buffered_s,fetch_ms"
+            "held_gap_ns,gap_rate_ppm,buffered_s,fetch_ms,asleep_s"   // asleep_s: since the phone started (docs/satellite-slide.md)
 
         private fun fmtMs(ms: Double) = fmtDuration(ms * 1e6)
         private fun quote(t: String) = "\"" + t.replace("\"", "\"\"") + "\""
