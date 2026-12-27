@@ -15,6 +15,11 @@ A phone-only silent disco and 24-hour radio: Android phones play the same music 
 <a href="#repository">Tech</a>
 </p>
 
+<p align="center">
+<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22org.beachsync.proto%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fhigh-altitude-dog%2Fbrocast%22%2C%22author%22%3A%22high-altitude-dog%22%2C%22name%22%3A%22Brocast%22%7D"><img src="docs/readme/badge_obtainium.png" height="48" alt="Get it on Obtainium"></a><br>
+<sub>or <a href="https://github.com/high-altitude-dog/brocast/releases/latest">download the APK</a> · Android 12 or later, arm64 · <a href="#install-and-build">how to install</a></sub>
+</p>
+
 <p align="center"><a href="https://high-altitude-dog.github.io/brocast/"><img src="docs/readme/hero.gif" width="718" alt="Brocast screens cycling: listening, finding a station, the shared clock and sky, reactions, speaker channels, the web player"></a></p>
 
 Brocast is an Android app that plays the same music at the same instant on every phone. All phones follow a shared clock, called flowtime, taken from GPS satellites or from NTP. Use it as a 24-hour radio or as a silent disco with no limit on size or distance. The first channel is electronic dance music sets.
@@ -171,10 +176,23 @@ The app's IP-to-country table (`android/app/src/main/assets/countries-v4.bin`, b
 
 You need an Android phone running Android 12 or later, with an arm64 processor.
 
-1. On the phone, open <https://github.com/high-altitude-dog/brocast/releases/latest> and download the `.apk` asset.
-2. When asked, allow "install unknown apps" for your browser, then install the file.
-3. Updates install over the previous version and keep the sets already on the phone.
-4. Open Brocast, tap **Find**, then **Scan a code**, and scan a station's QR code. The station's sets, visuals and artist photos arrive over the Pears mesh.
+**With [Obtainium](https://obtainium.imranr.dev), which also keeps Brocast up to date:**
+
+1. On the phone, tap [Get it on Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22org.beachsync.proto%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fhigh-altitude-dog%2Fbrocast%22%2C%22author%22%3A%22high-altitude-dog%22%2C%22name%22%3A%22Brocast%22%7D) and confirm. Or add `https://github.com/high-altitude-dog/brocast` in Obtainium yourself. The normal settings are right: each release has one APK, and its number is the app's own version.
+2. Tap **Install**. The first time, Android asks you to allow Obtainium to install apps.
+3. Later updates can install by themselves, if you let Obtainium update in the background.
+
+**By hand:** open <https://github.com/high-altitude-dog/brocast/releases/latest> on the phone, download the `.apk` file, and allow "install unknown apps" for your browser when asked. You can switch to Obtainium later without removing anything.
+
+Updates install over the version you have and keep its sets and settings.
+
+To check that an APK is ours, compare its signing certificate's SHA-256, for example with AppVerifier (package `org.beachsync.proto`):
+
+```
+C9:5C:69:F5:09:C2:86:3D:98:2F:3A:73:C1:FE:61:CA:BE:A9:07:54:E2:A6:CD:4B:3F:55:E8:79:0D:6F:35:35
+```
+
+Then open Brocast, tap **Find**, then **Scan a code**, and scan a station's QR code. The station's sets, visuals and artist photos arrive over the Pears mesh.
 
 On Wi-Fi that blocks device-to-device traffic (many guest and public networks), the phone can only reach the station if the QR carries a relay key.
 

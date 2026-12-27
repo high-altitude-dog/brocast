@@ -68,7 +68,13 @@ COUNTDOWN_S = 10
 HOLD_WORDS = r"\bHOLD(ING)?\b"
 
 PKG = "org.beachsync.proto"
-EXPECTED_VERSION = os.environ.get("SAT_EXPECTED_VERSION", "0.1")    # BL-082: versionName every phone must have
+def app_version():
+    """The version name in android/version.properties: what a phone with the latest build has."""
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "android", "version.properties"), encoding="utf-8") as f:
+        return re.search(r"^name=(\S+)", f.read(), re.M).group(1)
+
+
+EXPECTED_VERSION = os.environ.get("SAT_EXPECTED_VERSION") or app_version()    # BL-082: versionName every phone must have
 EVIDENCE_TAGS = r"GnssLocationProvider|GnssHAL|LocationManagerService|BrocastGPS"
 GNSS_DROP_S = 30                            # satellites in use and seen both 0 this long after a fix: 'GNSS dropped after a fix'
 NO_SATS_ALERT_S = 60                       # BL-082: no satellite seen this long after launch is an ALERT

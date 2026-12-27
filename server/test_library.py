@@ -137,7 +137,8 @@ def main():
             check(call(STREAM, "GET", "/on_air.opus") == (200, whole), "the whole compressed file downloads")
             status, listed = call(STREAM, "GET", "/library.json")
             items = json.loads(listed)["editions"][-1]["items"] if status == 200 else []
-            check(any(i["id"] == b["id"] and i["sha256"] and i["seconds"] >= 3 for i in items), "the library lists it, with its hash")
+            check(any(i["id"] == a["id"] and i["sha256"] and i["seconds"] >= 3 for i in items), "the library lists the first set, with its hash")
+            check(all(i["id"] != b["id"] for i in items), "and a later one waits until the order is published by hand")
             check(call(STREAM, "GET", f"/file/{b['id']}.opus") == (200, whole), "and phones can download it once")
             check(call(STREAM, "GET", "/file/../meta.opus")[0] in (400, 404), "a bad file id is refused")
             check(api("DELETE", "/api/sets/" + b["id"])[0] == 400, "a set on air can't be deleted")

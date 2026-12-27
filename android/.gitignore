@@ -6,3 +6,4 @@ app/build/
 app/src/main/assets/engine.bundle
 app/src/main/addons/
 app/src/main/libcxx/
+.kotlin/
