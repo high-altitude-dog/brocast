@@ -274,7 +274,7 @@ private fun BlockMap(s: BlockSources, seconds: Int, gs: List<SourceGroup>, colou
                     val code = src?.takeIf { !it.station && it.blossom == null }?.country?.takeIf { it.length == 2 }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (code != null && Flags.run { init(androidx.compose.ui.platform.LocalContext.current); get(code) } != null) { FlagRect(code, 19.dp, 14.dp); Spacer(Modifier.width(6.dp)) }
-                        BasicText(name, style = Tokens.Text.bodyStrong.style(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        BasicText(name, style = Tokens.Text.bodyStrong.style(), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     val at = startNs?.let { "plays " + HMS.format(Date(it / 1_000_000L + p * 1000L)) } ?: "+%d:%02d:%02d".format(p / 3600, p / 60 % 60, p % 60)
                     val ms = s.msOf(b)?.let { if (it >= 1020) "≥ 1 s" else "$it ms" }
@@ -307,7 +307,7 @@ private fun LegendRow(g: SourceGroup, total: Int, lit: String?, onTap: () -> Uni
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (g.flag != null && Flags.run { init(androidx.compose.ui.platform.LocalContext.current); get(g.flag) } != null) { FlagRect(g.flag, 19.dp, 14.dp, Modifier.alpha(a)); Spacer(Modifier.width(6.dp)) }
-                BasicText(g.name, style = Tokens.Text.body.style(Ink.text.copy(alpha = a)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BasicText(g.name, style = Tokens.Text.body.style(Ink.text.copy(alpha = a)), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             BasicText(g.sub, style = Tokens.Text.small.style(Ink.textSecondary.copy(alpha = a)))
         }

@@ -1,4 +1,5 @@
-// The colour-fruit-animal nym (docs/nym.md). It comes from the listener's own Ed25519 signature over a fixed message and
+// The nyms (docs/nym.md): colour, fruit, animal for a station (nymOfKey), doing word, colour, dog breed for a person (nymOfPerson).
+// First v1, which nothing shows any more. It comes from the listener's own Ed25519 signature over a fixed message and
 // the shuffle counter. Ed25519 signatures are deterministic (RFC 8032), so the same key and counter always give the same
 // nym. Peers verify the proof against the listener's public key, so nobody can show a nym for someone else's key.
 // The signature is hashed with BLAKE2b (the stack's own hash) so each word is picked uniformly. No SHA-256.
@@ -33,6 +34,15 @@ const CONTEXT_V2 = b4a.from('brocast/nym/v2')
 export function nymOfKey (publicKey) {
   const h = crypto.hash([CONTEXT_V2, publicKey])
   return [words.colours[h[0] & 63], words.fruits[h[1] & 63], words.animals[h[2]]]
+}
+
+/**
+ * A person's nym (27 Dec 2026): a doing word, a colour and a dog breed. nymOfKey is for stations. Both come from the same hash, so a key's two names share
+ * their colour. Test vector: key 00 01 … 1f gives LIFTING OPAL KEESHOND.
+ */
+export function nymOfPerson (publicKey) {
+  const h = crypto.hash([CONTEXT_V2, publicKey])
+  return [words.doings[h[3]], words.colours[h[0] & 63], words.breeds[h[4] & 63]]
 }
 
 /** As shown on screen: `AMBER FIG HERON`. */

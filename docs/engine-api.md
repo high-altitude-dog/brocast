@@ -29,7 +29,7 @@
 |---|---|---|---|
 | `hello` | `{ api: [1], host: { app, native: {...} } }` | `{ api: 1, engine: { version, wire, storage, native } }` | Within 5 s of boot, or the health gate fails. |
 | `makeSeed` | `{ sources: [{ name, bytes }] }` | `{ seed, report }` | **Built as command `mine` (15), op `new`** (`docs/keys.md`, "As built"). First run only, before `start`. Mixes the host's entropy sources with the engine's own OS draw (`docs/keys.md`). The host stores the seed, encrypted with a Keystore key. `report` is `{ used: [{ name, bytes }], dropped: [{ name, why }] }`, for the wizard, never values. Each sensor is its own source (`docs/keys.md`). |
-| `start` | `{ seed, nymShuffle, stationKey, dirs: { store, music }, profile, phone }` | `{ publicKey }` | `seed` is 32 bytes in hex. The host owns it and the engine never writes it to disk. `dirs.store` is per storage version (`store-v1/`). |
+| `start` | `{ seed, stationKey, dirs: { store, music }, profile, phone }` | `{ publicKey }` | `seed` is 32 bytes in hex. The host owns it and the engine never writes it to disk. `dirs.store` is per storage version (`store-v1/`). |
 | `setPhone` | `{ metered, charging, batteryPct, thermal, dataSaver, playing, privacy, screen }` | `{}` | Sent on every change. `privacy: true` is acknowledged only after uploads, announces and listener connections have stopped. |
 | `setProfile` | `{ name: light\|balanced\|generous\|auto, overrides }` | `{ effective }` | `overrides` uses the policy fields from design §6. |
 | `tick` | `{ g, flowtimeNs }` | none (notify) | Once a second: the playhead in timeline seconds. The engine schedules from it. |
@@ -37,7 +37,7 @@
 | `blockInfo` | `{ g }` | see §6 | Provenance for one block, on tap. |
 | `keep` | `{ setId, keep }` | `{}` | A kept set is never cleared from the store. |
 | `sketch` | `{}` | `{ registers, sharers }` | Raw registers (base64, 1024 bytes each), for the heatmap. |
-| `shuffleNym` | `{ nymShuffle }` | `{ nym }` | The host stores the counter. The engine signs a new proof and sends the counter and proof in its hello to peers, who verify them before showing the nym. |
+| `shuffleNym` | | | **Never built, and not needed since 25 Nov:** a nym comes from the public key alone (`docs/nym.md`). |
 | `prefs` | `{ showCountry }` | `{}` | Live settings. `blocked`: hex keys of listeners to refuse and stations the listener has hidden, which are neither listed nor passed on (also before `start`, with `find`, which takes it too). `showCountry` (hand-off 38) goes to every peer at once on the `brocast/country/1` channel; peers look up this phone's country only while it's on. `start` takes it too, with `countryTable`, the path of the IPv4 table (`pears/tools/country-table.js`, from DB-IP Lite, CC BY 4.0). Each peer's status then carries `country`: an ISO code, `hidden` (not allowed) or `unknown` (relayed, or not in the table). |
 | `subscribe` | `{ hz: 0\|1\|4, arrivals: bool }` | `{}` | The status rate follows what's on screen: 4 on Buffer or Swarm, 1 elsewhere, 0 with the screen off (state changes only). |
 | `suspend` / `resume` | `{}` | `{}` | Suspend stops the swarm and lets the radio sleep. The engine also suspends itself at the high watermark (design §6). |
@@ -48,6 +48,8 @@ Reserved for later: `publishHeadsetResult` (design §7).
 **Storage (BL-195, 26 Dec, `pears/engine/space.js`).** `start` and `prefs` take `storageLimitBytes`: how much of this station's library the phone may hold (default 8 GB). Below 500 MB free nothing more is kept, whatever the limit; the block being played is still fetched and then dropped. Nothing already on the phone is deleted.
 
 **A co-host (question 20, 27 Dec, `pears/engine/handover.js`, `docs/phone-station.md`).** `mine` takes `give` `{ secret, about: { n, l, t, c } }`, answered with `{ link, ms }`, `giveStop`, `take` `{ link }`, `digits` `{ digits }`, answered with `{ sent }`, and `takeStop`. Event 117 says how it goes: `{ from: "give", state: "digits"|"done"|"ended", digits, nym, left, why }` and `{ from: "take", state: "reaching"|"ask"|"have"|"ended", me, key, about, left, secret, why }`. **`have` holds the station's secret: never log this event.**
+
+**Names (27 Dec, `docs/nym.md`, "People and stations").** Every `nym` is worked out by the engine that shows it, never sent. A person's (doing word, colour, breed): `me.nym`, peers that are listeners, the sources in `<id>.src`, event 117's `nym` and `me`, a room message, a reaction, a time answer, and `mine`'s `new`, `key` and `secret` with `kind: "listener"`. A station's (colour, fruit, animal): `mine` without that, `stations`, `successor`, and peers that are the station or a keeper.
 
 **On a hotspot (question 15, 27 Dec, `docs/source-cost.md`).** With `share: false`, `start` takes `near`: the networks of the Wi-Fi this phone is on or gives, `["192.168.43.0/24"]`. It then shares with phones there and nobody else; the status says `sharesNear: true`. Ignored in Privacy mode.
 
@@ -84,7 +86,7 @@ Reserved for later: `publishHeadsetResult` (design §7).
 {
   at: { flowtimeNs, uptimeSec },
   engine: { version, api, wire, storage },
-  me: { publicKey, nym: [colour, fruit, animal], nymShuffle },   // computed by the engine (docs/nym.md)
+  me: { publicKey, nym, was, showCountry, country },   // nym: a person's, "LIFTING OPAL KEESHOND"; was: the same key's name before 27 Dec 2026, "OPAL BANANA SCALLOP" (docs/nym.md)
   profile: { chosen, effective, reason },              // reason e.g. "battery 18%", shown as MESH · LIGHT · battery 18%
   network: { kind: wifi|metered|none, lan: bool },
   sharing: { state: sharing|waiting|paused|off|privacy, why },   // why: not on Wi-Fi | not charging | playing | battery low | mobile cap reached
@@ -95,7 +97,7 @@ Reserved for later: `publishHeadsetResult` (design §7).
     from: { local, hairpin, listener, station, crowded, slow, relayed, billed, metered },   // built (BL-045): bytes of music and visuals since the start by kind of source, cheapest first (docs/source-cost.md)
     exchange: { known, tried, dials, linked, dropped },   // built (BL-041): listeners heard of from others, those connected to before, dials to them and how many opened, connections ended for want of room
     stations: [{ key, via, rttMs, toYouBps }],
-    peers: [{ key, nym, role: listener|seeder|station-seed, link: one of the kinds in `from`, via: lan|direct|holepunched|relayed, rttMs, toYouBps, fromYouBps, engine, wire, sinceSec }]  // busiest 16
+    peers: [{ key, nym, was, role: listener|seeder|station-seed, link: one of the kinds in `from`, via: lan|direct|holepunched|relayed, rttMs, toYouBps, fromYouBps, engine, wire, sinceSec }]  // busiest 16. nym: a person's, or a station's for the station and a keeper, which have was: null
   },
   buffer: { aheadSec, setId },     // built (BL-044): music here from the playhead on without a gap, and the set the first missing block is in (null: all here). null before the running order is known
   space: { state: ok|full|limit, freeBytes, floorBytes, needBytes, limitBytes, heldBack },   // full: under the 500 MB floor; limit: heldBack sets don't fit the station's limit

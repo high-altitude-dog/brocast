@@ -80,11 +80,11 @@ internal fun LookParty(state: BenchState, back: () -> Unit, measure: (Int) -> Un
         if (!p.joined) { Gap(18.dp); LookButton(if (p.guests.isEmpty()) "Start a party here" else "Join them") { Party.join() } }
         if (p.joined || p.guests.isNotEmpty()) {
             LookGroup(if (p.joined && n > 1) "Who's here, and their clocks beside yours" else "Who's here")
-            if (p.joined) LookRow(v?.nym?.takeIf { it.isNotEmpty() }?.let(::nymCase) ?: "This phone", p.mine?.let(::phoneSaid), word = "you", wordTint = Ink.accent, lead = { Face(v?.nym, v?.ownCountry) })
+            if (p.joined) LookRow(v?.nym?.takeIf { it.isNotEmpty() }?.let(::nymCase) ?: "This phone", p.mine?.let(::phoneSaid), word = "you", wordTint = Ink.accent, nameLines = 3, lead = { Face(v?.nym, v?.ownCountry) })
             p.guests.forEach { g ->
                 val gap = g.gap; val name = g.nym?.let(::nymCase) ?: "Someone"
                 val by = gap?.let { if (abs(it.ms) < 0.0005) "level" else fmtMicros(abs(it.ms)) + if (it.ms > 0) " ahead" else " behind" }
-                LookRow(name, phoneSaid(g.card) + (gap?.let { ". Known to ±${fmtMicros(it.pmMs)}" } ?: ""), figure = by, word = if (by == null) "comparing" else null, wordTint = Ink.muted, lead = { Face(g.nym) })
+                LookRow(name, phoneSaid(g.card) + (gap?.let { ". Known to ±${fmtMicros(it.pmMs)}" } ?: ""), figure = by, word = if (by == null) "comparing" else null, wordTint = Ink.muted, nameLines = 3, lead = { Face(g.nym) })
             }
         }
         if (p.joined) {
@@ -158,7 +158,7 @@ internal fun LookSwarm(whereFrom: () -> Unit, back: () -> Unit) {
             val list = peers.sortedWith(compareByDescending<MeshPeer> { it.toYouKbps + it.fromYouKbps }.thenBy { it.key })
             for (p in if (all) list else list.take(8)) key(p.key) {
                 val rate = p.toYouKbps + p.fromYouKbps; val name = p.nym?.let(::nymCase) ?: "Checking their name"
-                LookRow(name, linkSaid(p.path, p.rttMs) + (p.countryCode?.let { " · ${countryName(it)}" } ?: ""), figure = if (rate > 0) speed(rate) else null, word = if (rate > 0) null else "resting", wordTint = Ink.muted, lead = { Face(p.nym, p.countryCode) }) { open = p.key }
+                LookRow(name, linkSaid(p.path, p.rttMs) + (p.countryCode?.let { " · ${countryName(it)}" } ?: ""), figure = if (rate > 0) speed(rate) else null, word = if (rate > 0) null else "resting", wordTint = Ink.muted, nameLines = 3, lead = { Face(p.nym, p.countryCode) }) { open = p.key }
             }
             if (!all && list.size > 8) LookRow("${list.size - 8} more", dim = true) { all = true }
         }
@@ -321,6 +321,7 @@ private fun OneListener(p: MeshPeer, leftAt: Long?, only: Boolean, back: () -> U
         if (p.station) Box(Modifier.size(72.dp).background(Ink.text, RoundedCornerShape(16.dp))) else Face(if (gone) null else p.nym, p.countryCode, 84.dp)
         Gap(14.dp)
         FitTitle(p.nym?.let(::nymCase) ?: if (p.station) "The station" else "Checking their name", 42f, small = 34f)
+        nymBefore(p.was)?.let { BasicText(it, Modifier.padding(top = 4.dp), whatStyle) }
         Gap(8.dp)
         LookText(when {
             gone -> "They left ${ago((now - leftAt!!) / 1000)} ago."

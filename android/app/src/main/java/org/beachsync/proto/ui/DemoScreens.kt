@@ -81,8 +81,8 @@ private fun DrawScope.label(text: String, x: Float, y: Float, size: Float, color
 }
 
 /**
- * A node's label (hand-off 69): 9.5 px, centred, at most 2 lines of 80 dp, broken between words, never cut inside a word (if a line still
- * doesn't fit, the last word ends with …). A key not yet checked shows its first four hex in mono and grey.
+ * A node's label (hand-off 69): 9.5 px, centred, lines of 80 dp, broken between words and never cut: a name of three long words takes three
+ * lines, and large text is made smaller where a word wouldn't fit. A key not yet checked shows its first four hex in mono and grey.
  */
 private fun DrawScope.nodeLabel(text: String, x: Float, y: Float, color: Color, mono: Boolean) {
     drawIntoCanvas { c ->
@@ -91,6 +91,7 @@ private fun DrawScope.nodeLabel(text: String, x: Float, y: Float, color: Color, 
             typeface = if (mono) android.graphics.Typeface.MONOSPACE else android.graphics.Typeface.SANS_SERIF
         }
         val max = 80.dp.toPx()
+        text.split(' ').maxOf { p.measureText(it) }.let { if (it > max) p.textSize *= max / it }
         val lines = ArrayList<String>()
         var cur = ""
         for (w in text.split(' ').filter { it.isNotEmpty() }) {
@@ -98,16 +99,9 @@ private fun DrawScope.nodeLabel(text: String, x: Float, y: Float, color: Color, 
             if (cur.isNotEmpty() && p.measureText(t) > max) { lines.add(cur); cur = w } else cur = t
         }
         if (cur.isNotEmpty()) lines.add(cur)
-        var shown = lines.take(2).toMutableList()
-        if (lines.size > 2) shown[1] = shown[1] + " " + lines.drop(2).joinToString(" ")
-        if (shown.isNotEmpty() && p.measureText(shown.last()) > max) {
-            var l = shown.last().dropLast(1)
-            while (l.isNotEmpty() && p.measureText("$l…") > max) l = l.dropLast(1)
-            shown[shown.lastIndex] = "$l…"
-        }
         // Hand-off 71: a 3 dp background-colour halo so link lines can pass behind the nym (paint-order: stroke).
         val halo = Paint(p).apply { style = Paint.Style.STROKE; strokeWidth = 6.dp.toPx(); strokeJoin = Paint.Join.ROUND; this.color = Ink.bg.toArgb() }
-        shown.forEachIndexed { i, l -> c.nativeCanvas.drawText(l, x, y + i * 11.5f.sp.toPx(), halo); c.nativeCanvas.drawText(l, x, y + i * 11.5f.sp.toPx(), p) }
+        lines.forEachIndexed { i, l -> c.nativeCanvas.drawText(l, x, y + i * 11.5f.sp.toPx(), halo); c.nativeCanvas.drawText(l, x, y + i * 11.5f.sp.toPx(), p) }
     }
 }
 
@@ -439,7 +433,7 @@ private fun LiveSwarm(back: () -> Unit) {
                 Row(Modifier.fillMaxWidth().clickable(enabled = p.full != null, role = Role.Button) { openKey = p.full?.key }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     p.full?.let { NymAvatar(it.nym, 32.dp); Spacer(Modifier.width(10.dp)) }
                     Column(Modifier.weight(1f)) {
-                        BasicText(p.full?.nym?.let { nymCase(it) } ?: p.key, style = if (p.full?.nym != null) Tokens.Text.bodyStrong.style() else Tokens.Text.valueSmall.style(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        BasicText(p.full?.nym?.let { nymCase(it) } ?: p.key, style = if (p.full?.nym != null) Tokens.Text.bodyStrong.style() else Tokens.Text.valueSmall.style(), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         BasicText((if (p.full?.nym != null) "${p.key.take(4)} · " else "") + pathWords(p.path), style = Tokens.Text.small.style(if (p.lan) Ink.accent else Ink.textSecondary))
                     }
                     if (live != null) CountryCell(p.country, Modifier.width(112.dp))
@@ -481,6 +475,9 @@ private fun CameFromCard(live: org.beachsync.proto.MeshView) {
 /** "GREY RASPBERRY LAPWING" as "Grey Raspberry Lapwing". */
 internal fun nymCase(nym: String) = nym.lowercase().split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
 
+/** The name a key had before people got their own kind (docs/nym.md): only on this phone's name page and on one listener's. */
+internal fun nymBefore(was: String?) = was?.let { "Before: ${nymCase(it)}" }
+
 /** Every colour word a nym can have (pears/engine/nym-words.json), light enough for dark letters on a dark page. */
 private val NAMED = mapOf(
     "amber" to 0xFFE3B341, "aqua" to 0xFF4FD8D8, "ash" to 0xFFA9ADB0, "azure" to 0xFF4A9DF5, "beige" to 0xFFD9C9A3, "blush" to 0xFFF2A7B0, "brass" to 0xFFC2A14A,
@@ -495,11 +492,11 @@ private val NAMED = mapOf(
     "violet" to 0xFF9A6EF5,
 )
 
-/** The nym's colour word as a colour; grey without a nym. */
+/** The nym's colour word as a colour, wherever it stands: first in a station's, second in a person's. Grey without a nym. */
 internal fun nymColour(nym: String?): Color =
-    nym?.lowercase()?.substringBefore(' ')?.takeIf { it.isNotEmpty() }?.let { w -> NAMED[w]?.let { Color(it) } ?: Color.hsv((w.hashCode() and 0x7fffffff) % 360f, 0.55f, 0.9f) } ?: Ink.muted
+    nym?.lowercase()?.takeIf { it.isNotEmpty() }?.let { w -> w.split(' ').firstNotNullOfOrNull { NAMED[it] }?.let { Color(it) } ?: Color.hsv((w.hashCode() and 0x7fffffff) % 360f, 0.55f, 0.9f) } ?: Ink.muted
 
-/** A round avatar in the nym's colour word, with the animal's initial; grey with "?" when there's no nym. */
+/** A round avatar in the nym's colour word, with the animal's or breed's initial; grey with "?" when there's no nym. */
 @Composable
 internal fun NymAvatar(nym: String?, size: androidx.compose.ui.unit.Dp) {
     val words = nym?.lowercase()?.split(' ').orEmpty()
@@ -522,7 +519,8 @@ private fun PeerSheet(p: org.beachsync.proto.MeshPeer, leftAtMs: Long?, receiveO
             if (p.station) Box(Modifier.size(52.dp).background(Ink.text, RoundedCornerShape(10.dp))) else NymAvatar(if (gone) null else p.nym, 52.dp)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                BasicText(if (p.station) "Station" else p.nym?.let { nymCase(it) } ?: "key ${p.key.take(4)}·${p.key.substring(4, 8)}…", style = Tokens.Text.screenTitle.style(dim).copy(fontSize = 19.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BasicText(if (p.station) "Station" else p.nym?.let { nymCase(it) } ?: "key ${p.key.take(4)}·${p.key.substring(4, 8)}…", style = Tokens.Text.screenTitle.style(dim).copy(fontSize = 19.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                nymBefore(p.was)?.let { BasicText(it, style = Tokens.Text.small.style(Ink.textSecondary)) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     when {
                         p.station -> BasicText("✓ station key", style = Tokens.Text.small.style(Ink.accent))

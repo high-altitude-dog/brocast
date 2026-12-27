@@ -55,7 +55,7 @@ val DEFINITIONS: List<Definition> = listOf(
     Definition("Mesh and relay", "Phones passing music and time to each other directly (mesh). A relay forwards that traffic when two phones cannot reach each other, without being able to read it."),
     Definition("Nudge", "A tiny change of playback speed, at most 0.1%, that closes a timing gap without an audible jump. You can also nudge your own headphone delay by ear."),
     Definition("NTP", "Network Time Protocol: asking servers on the internet what time it is, then allowing for how long the answer took."),
-    Definition("Nym", "The nickname-like name other listeners see for you, made from your key rather than from your real name."),
+    Definition("Nym", "The nickname-like name other listeners see for you, made from your key rather than from your real name: something you do, a colour and a dog breed. A station's is a colour, a fruit and an animal."),
     Definition("Output latency (lag)", "How long sound takes to reach your ear after the phone sends it. Bluetooth headphones add the most."),
     Definition("Pears and Hyperswarm", "Pears is the peer-to-peer toolkit Brocast uses; Hyperswarm is the part that lets listeners find each other without a central server."),
     Definition("Privacy mode", "Turns satellites off so Brocast uses internet time instead. Your position is not used either way."),

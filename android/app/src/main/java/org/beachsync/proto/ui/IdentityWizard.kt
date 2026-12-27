@@ -540,7 +540,7 @@ private fun NamePage(state: BenchState?, actions: BenchActions?, make: () -> Uni
         if (NewLook.on) LookName(state, actions, write, restore, { if (nym == null) make() else warn = true }, close)
         else if (nym == null) MessagePage(null, "No name yet", "You get one when you first listen to a station.", close, 60f, "Your name",
             first = Act("Make it now", go = make), second = Act("Use my 24 words", Look.WORD, go = restore))
-        else MessagePage(null, nameLines(nym), "This is how other listeners see you. It comes from a key on this phone, so nobody else can use it.", close, 60f, "Your name", rows = {
+        else MessagePage(null, nameLines(nym), "This is how other listeners see you. It comes from a key on this phone, so nobody else can use it.", close, 60f, "Your name", middle = { nymBefore(Identity.was)?.let { BasicText(it, style = Tokens.Text.small.style(Ink.textSecondary)) } }, rows = {
             PlainRow("Write down the 24 words", if (Identity.backedUp) "done" else "not yet", if (Identity.backedUp) Ink.muted else Ink.warn, write)
             PlainRow("Use my 24 words", go = restore)
             PlainRow("Make a new name") { warn = true }

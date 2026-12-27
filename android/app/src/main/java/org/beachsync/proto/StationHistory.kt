@@ -35,6 +35,9 @@ object StationHistory {
     /** The nym of a station key, in capitals, or null if it can't be worked out. */
     fun nym(ctx: Context, key: String): String? = words(ctx)?.let { nymOfHexKey(key, it) }
 
+    /** A person's, from their key: this phone's own name before the engine has said it. */
+    fun person(ctx: Context, key: String): String? = words(ctx)?.let { nymOfHexKey(key, it, ::nymOfPerson) }
+
     /** Parses the file's text; bad lines are skipped. */
     fun parse(text: String, nymOf: (String) -> String?): List<StationEntry> = text.lines().mapNotNull { line ->
         val m = LINK.find(line) ?: return@mapNotNull null

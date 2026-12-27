@@ -60,6 +60,7 @@ internal fun LookName(state: BenchState?, actions: BenchActions?, write: () -> U
     }
     LookPage(null, close, foot = { LookButton("Make a new name", Btn.TEXT, onClick = make) }) {
         LookText("Your name"); Gap(6.dp); Three(nym)
+        nymBefore(Identity.was)?.let { BasicText(it, Modifier.padding(top = 8.dp), whatStyle) }
         Row(Modifier.padding(vertical = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Face(nym, null, 46.dp); LookText("Made from this phone’s own key. Nobody else can be you.", Modifier.weight(1f)) }
         LookRow("The 24 words", "They bring this name back on another phone", word = if (Identity.backedUp) "on paper" else "not yet", wordTint = if (Identity.backedUp) Ink.muted else Ink.warn, onClick = write)
         if (state != null && actions != null) {

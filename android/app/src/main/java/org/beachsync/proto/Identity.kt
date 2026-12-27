@@ -24,6 +24,9 @@ object Identity {
         private set
     var nym by mutableStateOf<String?>(null)
         private set
+    /** The name this phone's key had before people got their own kind of name (27 Dec 2026, docs/nym.md): colour, fruit, animal. */
+    private var old by mutableStateOf<String?>(null)
+    val was get() = PearsEngine.view?.was ?: old
     /** The listener said that they wrote the 24 words of this identity down. */
     var backedUp by mutableStateOf(false)
         private set
@@ -46,7 +49,8 @@ object Identity {
 
     private fun show(ctx: Context, k: String, name: String?) {
         key = k
-        nym = name ?: StationHistory.nym(ctx, k)
+        nym = name ?: StationHistory.person(ctx, k)
+        old = StationHistory.nym(ctx, k)
         backedUp = prefs(ctx).getString("backedUp", null) == k
     }
 
@@ -63,7 +67,7 @@ object Identity {
         // It's there but doesn't open. That may pass, so only at the third app start in a row is it given up: until then this phone goes by a name for the day.
         if (lost && !counted) { counted = true; prefs(ctx).edit().putInt("unopened", prefs(ctx).getInt("unopened", 0) + 1).apply() }
         val wait = lost && prefs(ctx).getInt("unopened", 0) < 3
-        ask(if (b != null) "key" else "new", if (b != null) json("secret" to Entropy.hex(b)) else json("sources" to Entropy.machine())) { j ->
+        ask(if (b != null) "key" else "new", if (b != null) json("secret" to Entropy.hex(b), "kind" to KIND) else json("sources" to Entropy.machine(), "kind" to KIND)) { j ->
             // The wizard may have kept one of its own by the time the engine answers: then that is the one.
             val now = if (lost) null else IdentitySecret.load(ctx)
             if (now == null && !wait) runCatching { keep(ctx, j) }.onFailure { Log.w(TAG, "Identity: not kept: ${it.javaClass.simpleName}") }
@@ -92,7 +96,7 @@ object Identity {
     /** Mixes a new identity from [sources], for the wizard. [before] is what it mixed last, so that another go has all of that too. Throws Rpc.RpcException. */
     suspend fun mix(ctx: Context, sources: JSONArray, before: Made? = null): Made = withContext(Dispatchers.IO) {
         if (before != null) { val m = Entropy.machine(); for (i in 0 until m.length()) sources.put(m.get(i)); sources.put(Entropy.source("last-mix", before.secret)) }
-        val j = PearsEngine.mine(ctx, "new", json("sources" to sources))
+        val j = PearsEngine.mine(ctx, "new", json("sources" to sources, "kind" to KIND))
         val r = j.optJSONObject("report") ?: JSONObject()
         fun list(name: String) = r.optJSONArray(name)?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
         Made(j.getString("secret"), j.getString("key"), j.getString("nym"), list("used").map { it.getString("name") to it.getInt("bytes") }, list("dropped").map { it.getString("name") })

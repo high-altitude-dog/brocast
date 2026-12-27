@@ -15,6 +15,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { buildOgg } from '../engine/builder.js'
 import { again, asked, endOf, facts, line, news, room, stationOf } from '../keeper/plan.js'
+import { nymOfKey, nymText } from '../engine/nym.js'
 import { simulator } from './sim-lib.js'
 
 const ok = (what, w) => { console.log((what ? 'PASS ' : 'FAIL ') + w); if (!what) process.exitCode = 1 }
@@ -81,7 +82,7 @@ const hash = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).diges
 const held = (id) => path.join(dir, key.slice(0, 16), 'music', id + '.opus')
 ok([one, two].every((id) => hash(held(id)) === hash(path.join(a.dir, 'music', id + '.opus'))), 'the same files as on the phone they came from')
 const full = await until(() => a.status?.swarm.peers.find((p) => p.app === 'keeper' && p.heldPct === 100), 25000)
-ok(!!full, 'the station’s phone sees somebody who has every set, at ' + el())
+ok(!!full && full.nym === nymText(nymOfKey(Buffer.from(full.key, 'hex'))) && full.was === null, 'the station’s phone sees somebody who has every set, by a station’s kind of name, at ' + el())
 ok(a.status.listeners.estimate === 1, 'and still counts one listener, itself: ' + a.status.listeners.estimate)
 
 // B.

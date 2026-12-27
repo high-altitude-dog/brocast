@@ -14,7 +14,7 @@ import { PeerExchange, groupOf, pickToDrop } from './peers.js'
 import { Directory } from './directory.js'
 import { isPrivate } from './net.js'
 import { Proofs } from './proofs.js'
-import { nymOfKey, nymText } from './nym.js'
+import { nymOfPerson, nymText } from './nym.js'
 import { DialBack } from './dialback.js'
 import { guarded, shield } from './guard.js'
 import { Room } from './room.js'
@@ -285,10 +285,7 @@ export class Mesh {
           if (m.sp && this.onstation) { try { this.onstation(m.sp, k) } catch {} } // first: it names the key st is signed by
           if (m.st && this.onstation) { try { this.onstation(m.st, k) } catch {} }
           if (this.onhello) { try { this.onhello(k, m) } catch {} } // the host's own fields (the station sighting)
-          // v2: the nym comes from the key the connection proved, so it needs nothing from the hello.
-          let nym = null
-          try { nym = nymText(nymOfKey(conn.remotePublicKey)) } catch { nym = null }
-          this.peerInfo.set(k, { nym, verified: nym !== null, app: String(m.app || '').slice(0, 32), engine: String(m.engine || '').slice(0, 32), heldPct: Number.isFinite(m.heldPct) ? Math.max(0, Math.min(100, m.heldPct)) : null,
+          this.peerInfo.set(k, { app: String(m.app || '').slice(0, 32), engine: String(m.engine || '').slice(0, 32), heldPct: Number.isFinite(m.heldPct) ? Math.max(0, Math.min(100, m.heldPct)) : null,
             net: m.net && typeof m.net === 'object' ? { s: m.net.s === 1, m: m.net.m === 1, c: m.net.c === 1 } : null }) // cost.js: shares what it fetches, on mobile data, shared uplink
         }
       }))
@@ -297,7 +294,7 @@ export class Mesh {
     }
     const tc = Protomux.from(conn).createChannel({ protocol: 'brocast/time/1', onclose: () => this.timeChannels.delete(tc) })
     if (tc) {
-      try { tc.nym = nymText(nymOfKey(conn.remotePublicKey)) } catch { tc.nym = null }
+      tc.nym = nymText(nymOfPerson(conn.remotePublicKey)) // only a listener's phone answers
       tc.lastQ = 0
       tc.conn = conn
       tc.timeMsg = tc.addMessage(guarded({ encoding: c.json, onmessage: (m) => this._time(m, tc) }))

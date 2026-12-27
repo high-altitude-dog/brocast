@@ -1,5 +1,7 @@
 # Nym: spec
 
+What holds now: "v2" for how a name is made, and "People and stations" for which kind it is. The rest is how it came about.
+
 7 Nov 2026. Each listener's colour-fruit-animal name, for example `AMBER FIG HERON`. It's built in `pears/engine/nym.js`, with the word lists in `pears/engine/nym-words.json` (version 1).
 
 ## Derivation (user, 7 Nov: favour Ed25519 and X25519 over SHA-256)
@@ -47,3 +49,29 @@ Test vector: key 00 01 … 1f gives `OPAL BANANA SCALLOP`. Code: `pears/engine/n
 ## Naming (user, 28 Nov 2026)
 
 Call it the **derived nym** from now on: it is derived from the public key (v2), never sent, and has no shuffle; a different derived nym needs a different key. Users may later be allowed to add a **nickname** of their own. A nickname would be self-chosen and unverified, so the UI must keep it visibly distinct from the derived nym.
+
+## People and stations (user, 27 Dec 2026)
+
+A **person** (a listener's phone) is called by a doing word, a colour and a dog breed, such as `DANCING AMBER BEAGLE`. A **station** keeps its colour, fruit and animal. Both come from the same hash of the public key, so one key's two names share their colour:
+
+    h = BLAKE2b-256( utf8("brocast/nym/v2") ‖ publicKey[32] )
+    person  = doings[h[3]], colours[h[0] & 63], breeds[h[4] & 63]       (nymOfPerson)
+    station = colours[h[0] & 63], fruits[h[1] & 63], animals[h[2]]      (nymOfKey, unchanged)
+
+Test vector: key 00 01 … 1f gives `LIFTING OPAL KEESHOND` as a person and `OPAL BANANA SCALLOP` as a station. Code: `pears/engine/nym.js`, and `Nym.kt` for a station's code and for this phone's own name before the engine has started. The lists are `doings` and `breeds` in `nym-words.json`.
+
+**Which is which.** A person: this phone, listeners in the swarm, and whoever sends a reaction, a message in the room, the time, or takes a station as a co-host. A station: anything in the directory, a sticker, a link, the station's next key, the listener's own station, and in the swarm the station itself and a keeper (it says `keeper` in its hello). A phone that runs a station is the station in the swarm and a person in Party here.
+
+**The old name** isn't dropped: a phone's own name page and the page of one listener say `Before: Opal Banana Scallop`. The engine gives it as `was`.
+
+**Older versions.** Nyms are never sent, so each phone shows the names its own version works out: an older one shows everybody's old name. Between the two, a co-host's name differs on the two screens; both should have the same version for that.
+
+**Count:** 256 × 64 × 64 = 1,048,576 names, as many as before. The key stays the identity, as under Collisions.
+
+**The two lists' rules**, on top of the word rules above:
+
+- a doing word is a present participle, and a breed one word;
+- no breed named after a people or a place;
+- nothing rude or unkind in any pairing;
+- no word that is a term in Brocast, such as rushing or dragging, or that reads like something the app says about a person, such as listening, playing or searching.
+- **the order is fixed once a version with it is out:** a word moved or changed renames people.

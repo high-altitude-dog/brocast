@@ -171,7 +171,7 @@ internal fun LocalTimeTile(boot: Long, hearNs: Double, line: Boolean, gaps: Soun
         else if (synced) Row(Modifier.heightIn(min = 26.dp).background(tint.copy(alpha = 0.08f), pill).border(1.dp, tint.copy(alpha = 0.7f), pill).padding(start = 8.dp, end = 11.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
             Dot(tint, pulse); BasicText("fed by ${fedBy(mode!!)} $err", style = Tokens.Text.valueSmall.style(tint).copy(fontSize = 10.5.sp), maxLines = 1)
         } else Box(Modifier.heightIn(min = 26.dp).dashedEdge(Ink.faint, 13f).padding(horizontal = 11.dp), Alignment.CenterStart) { BasicText("phone clock · not synced", style = Tokens.Text.valueSmall.style(Ink.muted).copy(fontSize = 10.5.sp), maxLines = 1) }
-        BasicText(note, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 11.sp, shadow = lift), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BasicText(note, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 11.sp, shadow = lift), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
     val room = LocalRoom.current
     if (room != null) {
@@ -192,7 +192,7 @@ internal fun LocalTimeTile(boot: Long, hearNs: Double, line: Boolean, gaps: Soun
                         Column(Modifier.padding(top = 18.dp), Arrangement.spacedBy(6.dp)) {
                             BasicText(if (synced) GMT.format(now) else "phone clock · may be off by seconds", style = Tokens.Text.valueSmall.style(Ink.textSecondary).copy(fontSize = 15.sp, shadow = lift), maxLines = 1)
                             if (synced) BasicText("fed by ${fedBy(mode!!)} $err", style = Tokens.Text.valueSmall.style(Ink.text).copy(fontSize = 15.sp, shadow = lift), maxLines = 1)
-                            BasicText(note, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 14.sp, shadow = lift), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            BasicText(note, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 14.sp, shadow = lift), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -283,7 +283,7 @@ internal fun TimeSourcesTile(state: BenchState, boot: Long, openSignals: () -> U
             for (t in tiles.drop(1)) {   // each opens Flowtime adjudication, first on Time signals (hand-off 96)
                 val holding = t.kind == SourceKind.HOLD && t.word == SourceWord.IN_CHARGE
                 Subtile(t, pulse, ring, Modifier.weight(1f).fillMaxHeight(), openSignals, narrow = true) {
-                    BasicText(t.detail, style = Tokens.Text.small.style(if (t.word == SourceWord.TAKING_OVER) Ink.cyan else if (holding) Ink.warn else Ink.muted).copy(fontSize = 10.5.sp, lineHeight = 13.5.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    BasicText(t.detail, style = Tokens.Text.small.style(if (t.word == SourceWord.TAKING_OVER) Ink.cyan else if (holding) Ink.warn else Ink.muted).copy(fontSize = 10.5.sp, lineHeight = 13.5.sp), maxLines = 3, overflow = TextOverflow.Ellipsis)
                     if (holding && chosen != null) FlowTime.fit()?.let { HoldLine(it, FlowTime.lastInputBoot(chosen), now) }
                 }
             }

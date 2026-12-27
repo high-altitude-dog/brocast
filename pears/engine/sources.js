@@ -3,7 +3,7 @@
 // Receiving box.
 //
 // File: 'BSRC', u8 version (1), u32 LE header length, the header as JSON
-//   { blocks, blockSeconds, sources: [{ key, nym, country, route, station }] }
+//   { blocks, blockSeconds, people: true (its listeners have people's nyms, docs/nym.md), sources: [{ key, nym, country, route, station }] }
 // then `blocks` bytes of source (0 = not from a peer: already on the phone or not yet here; n = sources[n - 1];
 // 255 = one of the sources past the 254th), then `blocks` bytes of fetch time in 4 ms steps (0 = unknown, 255 = 1 s or more).
 import fs from '#fs'
@@ -13,7 +13,8 @@ const MAGIC = 'BSRC'
 const MAX = 254
 
 export class SourceLog {
-  constructor (file, blocks, blockSeconds) {
+  /** [nameOf](source): a source's nym from its key, for a log from before people's new nyms (27 Dec 2026). */
+  constructor (file, blocks, blockSeconds, nameOf) {
     this.file = file
     this.blocks = blocks
     this.blockSeconds = blockSeconds
@@ -22,11 +23,11 @@ export class SourceLog {
     this.from = b4a.alloc(blocks)
     this.ms = b4a.alloc(blocks)
     this.dirty = false
-    this.load()
+    this.load(nameOf)
   }
 
   /** Picks up an earlier run's log, so a set fetched over two sessions keeps all its sources. */
-  load () {
+  load (nameOf) {
     let buf
     try { buf = fs.readFileSync(this.file) } catch { return }
     try {
@@ -37,6 +38,7 @@ export class SourceLog {
       const at = 9 + n
       if (buf.length < at + 2 * this.blocks) return
       this.sources = head.sources
+      if (nameOf && !head.people) for (const s of this.sources) { const nym = s.nym && nameOf(s); if (nym && nym !== s.nym) { s.nym = nym; this.dirty = true } }
       this.sources.forEach((s, i) => this.index.set(s.key, i + 1))
       this.from = b4a.from(buf.subarray(at, at + this.blocks))
       this.ms = b4a.from(buf.subarray(at + this.blocks, at + 2 * this.blocks))
@@ -63,7 +65,7 @@ export class SourceLog {
   flush () {
     if (!this.dirty) return
     this.dirty = false
-    const head = b4a.from(JSON.stringify({ blocks: this.blocks, blockSeconds: this.blockSeconds, sources: this.sources }))
+    const head = b4a.from(JSON.stringify({ blocks: this.blocks, blockSeconds: this.blockSeconds, people: true, sources: this.sources }))
     const pre = b4a.alloc(9)
     pre.set(b4a.from(MAGIC), 0)
     pre[4] = 1

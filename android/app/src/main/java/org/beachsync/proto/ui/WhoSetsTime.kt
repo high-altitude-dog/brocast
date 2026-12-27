@@ -136,7 +136,7 @@ internal fun JumboCourt(state: BenchState, open: () -> Unit) {
                     .clearAndSetSemantics { contentDescription = courtTalk(r, c) + if (!may) "" else if (off) " Tap to hear from it again." else " Tap to see what happens without it." }, Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
                     val k = hue.getValue(r.source); Canvas(Modifier.size(10.dp)) { if (r.answering) drawCircle(k) else drawCircle(k, size.minDimension / 2 - 0.75.dp.toPx(), style = Stroke(1.5.dp.toPx())) }
                     BasicText(when (r.source) { Source.GPS -> "Satellites"; Source.NTP -> "Internet"; Source.PEER -> "Nearby" }, style = Tokens.Text.bodyStrong.style(if (r.lead) Ink.text else Ink.textSecondary).copy(fontSize = 16.sp, shadow = LIFT), maxLines = 1)
-                    BasicText(if (low) "" else r.state, Modifier.weight(1f), Tokens.Text.small.style(Ink.muted).copy(fontSize = 13.sp, shadow = LIFT), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    BasicText(if (low) "" else r.state, Modifier.weight(1f), Tokens.Text.small.style(Ink.muted).copy(fontSize = 13.sp, shadow = LIFT), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     r.errNs?.let { BasicText(pmWords(it), style = Tokens.Text.valueSmall.style(if (r.amber) Ink.warn else if (r.lead) Ink.text else Ink.muted).copy(fontSize = 15.sp, shadow = LIFT), maxLines = 1) }
                 }
             }
@@ -195,7 +195,7 @@ private fun SourceLine(r: CourtRow, c: Court, still: Boolean, tap: (() -> Unit)?
                 // The words cover the thin middle line, so it never runs through them.
                 val name = when (r.source) { Source.GPS -> "Satellites"; Source.NTP -> "Internet"; Source.PEER -> "Nearby" }
                 BasicText(name, Modifier.padding(start = 4.dp).background(ground).padding(start = 5.dp, end = 9.dp), Tokens.Text.body.style(if (r.lead) Ink.text else Ink.textSecondary).copy(fontSize = 17.sp), maxLines = 1)
-                BasicText(r.state, Modifier.weight(1f, fill = false).background(ground).padding(end = 5.dp), Tokens.Text.body.style(Ink.muted).copy(fontSize = 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BasicText(r.state, Modifier.weight(1f, fill = false).background(ground).padding(end = 5.dp), Tokens.Text.body.style(Ink.muted).copy(fontSize = 13.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             r.errNs?.let { BasicText(pmWords(it), style = Tokens.Text.valueSmall.style(if (r.amber) Ink.warn else if (r.lead) Ink.text else Ink.muted).copy(fontSize = 14.5.sp), maxLines = 1) }
         }

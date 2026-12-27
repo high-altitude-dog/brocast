@@ -1,35 +1,43 @@
 package org.beachsync.proto
 
 /**
- * A station's nym, worked out from its public key alone (nym v2, the same as pears/engine/nym.js):
- * h = BLAKE2b-256("brocast/nym/v2" + the 32 key bytes); colour = colours[h[0] & 63], fruit = fruits[h[1] & 63], animal = animals[h[2]].
+ * Nyms, worked out from a public key alone (nym v2, the same as pears/engine/nym.js): h = BLAKE2b-256("brocast/nym/v2" + the 32 key bytes).
+ * A station's: colour = colours[h[0] & 63], fruit = fruits[h[1] & 63], animal = animals[h[2]]. A person's: doing = doings[h[3]], the same colour, breed = breeds[h[4] & 63].
  * Plain Kotlin, no Android, so the desktop test can run it.
  */
-class NymWords(val colours: List<String>, val fruits: List<String>, val animals: List<String>) {
+class NymWords(val colours: List<String>, val fruits: List<String>, val animals: List<String>, val doings: List<String>, val breeds: List<String>) {
     companion object {
-        /** Reads nym-words.json: three lists of quoted words under "colours", "fruits" and "animals". */
+        /** Reads nym-words.json: lists of quoted words, each under its name. */
         fun parse(json: String): NymWords {
             fun list(name: String): List<String> {
                 val body = Regex("\"$name\"\\s*:\\s*\\[(.*?)]", RegexOption.DOT_MATCHES_ALL).find(json)?.groupValues?.get(1) ?: return emptyList()
                 return Regex("\"([^\"]*)\"").findAll(body).map { it.groupValues[1] }.toList()
             }
-            return NymWords(list("colours"), list("fruits"), list("animals"))
+            return NymWords(list("colours"), list("fruits"), list("animals"), list("doings"), list("breeds"))
         }
     }
 }
 
-/** The nym in capitals with spaces, e.g. "OPAL BANANA SCALLOP"; null if the key isn't 32 bytes or the word lists are short. */
+private fun hashOf(key: ByteArray) = Blake2b.digest256("brocast/nym/v2".toByteArray(Charsets.UTF_8) + key).map { it.toInt() and 0xff }
+
+/** A station's nym in capitals with spaces, e.g. "OPAL BANANA SCALLOP"; null if the key isn't 32 bytes or the word lists are short. */
 fun nymOfKey(key: ByteArray, words: NymWords): String? {
     if (key.size != 32 || words.colours.size < 64 || words.fruits.size < 64 || words.animals.size < 256) return null
-    val h = Blake2b.digest256("brocast/nym/v2".toByteArray(Charsets.UTF_8) + key)
-    fun b(i: Int) = h[i].toInt() and 0xff
-    return "${words.colours[b(0) and 63]} ${words.fruits[b(1) and 63]} ${words.animals[b(2)]}".uppercase()
+    val h = hashOf(key)
+    return "${words.colours[h[0] and 63]} ${words.fruits[h[1] and 63]} ${words.animals[h[2]]}".uppercase()
 }
 
-/** The nym of a 64-hex key, or null if the key is malformed. */
-fun nymOfHexKey(hex: String, words: NymWords): String? {
+/** A person's nym, e.g. "LIFTING OPAL KEESHOND"; null as above. */
+fun nymOfPerson(key: ByteArray, words: NymWords): String? {
+    if (key.size != 32 || words.colours.size < 64 || words.doings.size < 256 || words.breeds.size < 64) return null
+    val h = hashOf(key)
+    return "${words.doings[h[3]]} ${words.colours[h[0] and 63]} ${words.breeds[h[4] and 63]}".uppercase()
+}
+
+/** The nym of a 64-hex key, a station's unless [of] says otherwise, or null if the key is malformed. */
+fun nymOfHexKey(hex: String, words: NymWords, of: (ByteArray, NymWords) -> String? = ::nymOfKey): String? {
     if (!Regex("[0-9a-fA-F]{64}").matches(hex)) return null
-    return nymOfKey(ByteArray(32) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }, words)
+    return of(ByteArray(32) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }, words)
 }
 
 /** BLAKE2b (RFC 7693), unkeyed, 32-byte digest. Whole message in memory; fine for 46 bytes. */

@@ -144,7 +144,7 @@ private fun Who(name: String, nym: String?, c: PartyCard?, gap: PartyGap?, heard
         NymAvatar(nym, 34.dp)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            BasicText(name, style = Tokens.Text.bodyStrong.style(if (heard == null) Ink.accent else Ink.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicText(name, style = Tokens.Text.bodyStrong.style(if (heard == null) Ink.accent else Ink.text), maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (c != null) BasicText(listOfNotNull(c.model, c.out.words, if (c.playing) "playing" else null, if (heard == true) "heard here" else null).joinToString(" · "), style = Tokens.Text.small.style(Ink.textSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (c != null) BasicText(guestWords(c, gap, heard == null), style = Tokens.Text.small.style(if (c.measured) Ink.textSecondary else Ink.warn), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }

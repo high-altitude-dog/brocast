@@ -462,8 +462,9 @@ private fun SyncBadge(s: Session?, boot: Long, lagUncNs: Double, downloadPct: In
             Spacer(Modifier.weight(1f))
             BasicText(b.figure, Modifier.clickable(enabled = b.figure.isNotEmpty(), role = Role.Button) { ClockSheet.open = true }.padding(vertical = 12.dp), style = Tokens.Text.value.style(), maxLines = 1)   // hand-off 75: the ± opens How the clock is set
             Spacer(Modifier.width(10.dp))
-            BasicText(b.detail, style = Tokens.Text.small.style(Ink.textSecondary), maxLines = 1)
+            if (b.detail.length <= 16) BasicText(b.detail, style = Tokens.Text.small.style(Ink.textSecondary), maxLines = 1)
         }
+        if (b.detail.length > 16) BasicText(b.detail, style = Tokens.Text.small.style(Ink.textSecondary).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center))   // whose time is borrowed: a name is too long for the pill
         val from = s?.tighteningFromNs() ?: Double.NaN
         val fit = FlowTime.fit()
         if (!from.isNaN() && fit != null) TighteningLine(from, fit.errAt(boot))
@@ -618,7 +619,7 @@ private fun SourceGlyph(gps: org.beachsync.proto.GpsTime?, boot: Long) {
                 }
             }
         }
-        BasicText(words, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 10.sp), maxLines = 1)
+        BasicText(words, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 10.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center), maxLines = 2)
     }
 }
 

@@ -88,7 +88,7 @@ internal fun LookWhere(lib: LibraryStore?, setId: String, swarm: () -> Unit, ano
         val start = remember(setId, lib) { nextStartNs(lib, setId, utc) }
         OneSquare(s, at?.let { it * step }, seconds, step, whole, start)
         for (g in if (all || gs.size <= 7) gs else gs.take(6)) {
-            LookRow(g.name, g.sub.replace(" · ", ", ").replaceFirstChar { it.uppercase() }, figure = "${percent(g.blocks.toLong(), sent.toLong())} %", dim = lit != null && lit != g.id,
+            LookRow(g.name, g.sub.replace(" · ", ", ").replaceFirstChar { it.uppercase() }, figure = "${percent(g.blocks.toLong(), sent.toLong())} %", dim = lit != null && lit != g.id, nameLines = 3,
                 lead = { Canvas(Modifier.size(18.dp)) { tile(g, Offset.Zero, size.width, NOT_HERE) } }, end = g.flag?.let { f -> { FlagRect(f, 20.dp, 15.dp) } }) { lit = if (lit == g.id) null else g.id }
         }
         if (!all && gs.size > 7) LookRow("${gs.size - 6} more", dim = true) { all = true }

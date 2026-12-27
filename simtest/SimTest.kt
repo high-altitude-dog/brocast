@@ -187,6 +187,16 @@ fun testNym() {
     check(nymOfKey(ByteArray(32) { it.toByte() }, words) == "OPAL BANANA SCALLOP", "key 00 01 .. 1f is OPAL BANANA SCALLOP")
 }
 
+fun testPeopleNym() {
+    println("People's nyms")
+    val words = NymWords.parse(java.io.File("pears/engine/nym-words.json").readText()); val key = ByteArray(32) { it.toByte() }
+    check(words.doings.toSet().size == 256 && words.breeds.toSet().size == 64 && (words.doings + words.breeds).all { Regex("[a-z]{2,10}").matches(it) }, "256 doing words and 64 breeds, each one word of 2 to 10 letters")
+    val all = words.colours + words.fruits + words.animals + words.doings + words.breeds
+    check(all.size == all.toSet().size, "no word is in two lists, so the colour is found wherever it stands")
+    check(nymOfPerson(key, words) == "LIFTING OPAL KEESHOND", "key 00 01 .. 1f is LIFTING OPAL KEESHOND, a person")
+    check(nymOfHexKey(key.joinToString("") { "%02x".format(it) }, words, ::nymOfPerson) == "LIFTING OPAL KEESHOND" && nymOfHexKey("12", words, ::nymOfPerson) == null, "from hex too")
+}
+
 fun testNtp() {
     println("NTP reply parsing")
     val nonce = ByteArray(8) { (it * 37 + 5).toByte() }
@@ -3298,7 +3308,7 @@ fun main() {
     testFetchPlan()
     testTickPattern()
     testSoloGate()
-    testNym(); testBenchReset(); testSun(); testMoon(); testTides(); testSkyDay(); testOrbits()
+    testNym(); testPeopleNym(); testBenchReset(); testSun(); testMoon(); testTides(); testSkyDay(); testOrbits()
     testNtp(); testNtpRound(); testIqrMinWidth(); testGps(); testStampGuard(); testStampLink(); testRttCap(); testNtpRank(); testNtpExplore(); testNtpHostList(); testGpsWeighting(); testGpsEstimate(); testNtpFit(); testPlayout(); testTickTiming(); testChannel(); testChannelSwitch(); testWoofer(); testBassEq(); testLowMid(); testMorePresets(); testSpeakerGuard(); testEvents(); testClockCheck(); testLibraryNow(); testNotOnAir(); testBeatGrid(); testNudge()
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures > 0) kotlin.system.exitProcess(1)

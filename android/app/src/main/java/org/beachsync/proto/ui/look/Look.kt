@@ -201,10 +201,12 @@ internal fun LookPage(title: String?, back: () -> Unit, lead: String? = null, fo
  * figure goes under the name. [talk]: said instead of the parts in their order.
  */
 @Composable
-internal fun LookRow(name: String, what: String? = null, figure: String? = null, word: String? = null, min: Dp = LS.row.dp, dim: Boolean = false, wordTint: Color? = null, whatTint: Color? = null, lead: (@Composable () -> Unit)? = null, end: (@Composable () -> Unit)? = null, talk: String? = null, whatLines: Int = 3, onClick: (() -> Unit)? = null) {
+internal fun LookRow(name: String, what: String? = null, figure: String? = null, word: String? = null, min: Dp = LS.row.dp, dim: Boolean = false, wordTint: Color? = null, whatTint: Color? = null, lead: (@Composable () -> Unit)? = null, end: (@Composable () -> Unit)? = null, talk: String? = null, whatLines: Int = 3, nameLines: Int = 2, onClick: (() -> Unit)? = null) {
     val under = bigText()
     @Composable fun tail(m: Modifier = Modifier) {
         if (figure != null) BasicText(figure, m, monoStyle, maxLines = if (under) 3 else 1, softWrap = under)
+        // A person's or a station's name may be 32 letters long: it wraps, so it's never cut and the line keeps its own name.
+        else if (word != null && !under && word.length > 24) BasicText(word, m.widthIn(max = 180.dp), endStyle.copy(color = wordTint ?: Ink.text, textAlign = androidx.compose.ui.text.style.TextAlign.End), maxLines = 3)
         else if (word != null) BasicText(word, m, endStyle.copy(color = wordTint ?: Ink.text), maxLines = if (under) 3 else 1, softWrap = under)
     }
     Row(
@@ -214,7 +216,7 @@ internal fun LookRow(name: String, what: String? = null, figure: String? = null,
     ) {
         lead?.invoke()
         Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
-            BasicText(name, style = nameStyle.copy(color = if (dim) Ink.textSecondary else Ink.text), maxLines = if (under) 3 else 2, overflow = TextOverflow.Ellipsis)
+            BasicText(name, style = nameStyle.copy(color = if (dim) Ink.textSecondary else Ink.text), maxLines = if (under) 3 else nameLines, overflow = TextOverflow.Ellipsis)
             if (what != null) BasicText(what, style = whatStyle.copy(color = whatTint ?: whatStyle.color, lineHeight = 18.sp), maxLines = if (under) 6 else whatLines, overflow = TextOverflow.Ellipsis)
             if (under) tail()
         }

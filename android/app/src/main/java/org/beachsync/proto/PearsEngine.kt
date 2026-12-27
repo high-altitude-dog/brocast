@@ -44,6 +44,8 @@ class MeshPeer(
     // Swarm listener details (hand-off 46): their nym once its signature checks out, versions and holding from their hello, round trip, when they connected.
     val txBytes: Long = 0L, val nym: String? = null, val verified: Boolean = false, val app: String? = null, val engineVersion: String? = null,
     val heldPct: Int? = null, val rttMs: Int? = null, val connectedAtMs: Long? = null,
+    /** What a person was called before 27 Dec 2026 (docs/nym.md); null for a station or a keeper. */
+    val was: String? = null,
 ) {
     val countryCode get() = country?.takeIf { it.length == 2 }
 }
@@ -86,7 +88,9 @@ class MeshView(val nym: String, val listeners: Int, val peers: List<MeshPeer>, v
     /** Others can find this phone by the station or its set list now (engine/policy.js announcing). */
     val announcing: Boolean = false,
     /** Bytes of music and visuals since the engine started, by its kinds of source (engine/cost.js). */
-    val from: Map<String, Long> = emptyMap(), val near: Boolean = false) {
+    val from: Map<String, Long> = emptyMap(), val near: Boolean = false,
+    /** What this phone was called before 27 Dec 2026 (docs/nym.md). */
+    val was: String? = null) {
     val stations get() = peers.filter { it.station }
     val listenerPeers get() = peers.filter { !it.station }
     /** Other listeners: the estimate counts this phone too unless it's switched out of the count. */
@@ -108,7 +112,8 @@ class MeshView(val nym: String, val listeners: Int, val peers: List<MeshPeer>, v
                     p.optLong("txBytes"), p.optString("nym").takeIf { !p.isNull("nym") && it.isNotEmpty() }, p.optBoolean("verified"),
                     p.optString("app").takeIf { !p.isNull("app") && it.isNotEmpty() }, p.optString("engineVersion").takeIf { !p.isNull("engineVersion") && it.isNotEmpty() },
                     if (p.isNull("heldPct") || !p.has("heldPct")) null else p.optInt("heldPct"), if (p.isNull("rttMs") || !p.has("rttMs")) null else p.optInt("rttMs"),
-                    if (p.isNull("connectedAt") || !p.has("connectedAt")) null else p.optLong("connectedAt"))
+                    if (p.isNull("connectedAt") || !p.has("connectedAt")) null else p.optLong("connectedAt"),
+                    p.optString("was").takeIf { !p.isNull("was") && it.isNotEmpty() })
             }
             val today = s.optJSONObject("ledger")?.optJSONObject("today")
             return MeshView(
@@ -126,6 +131,7 @@ class MeshView(val nym: String, val listeners: Int, val peers: List<MeshPeer>, v
                 s.optJSONObject("station")?.optBoolean("next") == true,
                 s.optJSONObject("announce")?.let { it.optBoolean("station") || it.optBoolean("catalog") } == true,
                 sw?.optJSONObject("from")?.let { f -> f.keys().asSequence().associateWith { f.optLong(it) } }.orEmpty(), near,
+                s.optJSONObject("me")?.optString("was")?.takeIf { it.isNotEmpty() },
             )
         }
     }

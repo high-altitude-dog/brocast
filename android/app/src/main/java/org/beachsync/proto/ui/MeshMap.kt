@@ -135,7 +135,7 @@ internal fun MeshCardCompact(
             Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
                 figures.forEach { (value, label) ->
                     Column {
-                        BasicText(value, style = if (value.startsWith("↓")) Tokens.Text.valueSmall.style(Ink.text).copy(fontSize = 16.sp) else BOLD, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        BasicText(value, style = if (value.startsWith("↓")) Tokens.Text.valueSmall.style(Ink.text).copy(fontSize = 16.sp) else BOLD, maxLines = if (value == who.first) 2 else 1, overflow = TextOverflow.Ellipsis)
                         BasicText(label, style = LABEL, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }

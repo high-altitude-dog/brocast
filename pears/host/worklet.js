@@ -25,9 +25,11 @@ import { SetBuilder, serialOf, split } from '../engine/builder.js'
 import { hedge, steer, holds, nextHeld } from '../engine/hedge.js'
 import { KINDS, RANK, CROWD_FROM, Pace, kindOf, verdict, mayPay, dueIn, lot, word } from '../engine/cost.js'
 import { SourceLog } from '../engine/sources.js'
-import { nymOfKey, nymText } from '../engine/nym.js'
-/** Anyone's nym from their key (v2), for a peer whose hello hasn't arrived yet. */
-const keyNym = (k) => { try { return nymText(nymOfKey(b4a.from(String(k), 'hex'))) } catch { return null } }
+import { nymOfKey, nymOfPerson, nymText } from '../engine/nym.js'
+/** The nym of a key (hex), or null: a station's, and a person's (docs/nym.md, "People and stations"). Which of the two a peer is: nameOf. */
+const nymBy = (of) => (k) => { try { return nymText(of(b4a.from(String(k), 'hex'))) } catch { return null } }
+const stationNym = nymBy(nymOfKey)
+const personNym = nymBy(nymOfPerson)
 import { PACKETS, blocks as fileBlocks } from '../engine/blocks.js'
 import { haveVisual, writeVisual } from '../engine/visuals.js'
 import { havePhoto, writePhoto } from '../engine/photos.js'
@@ -261,11 +263,11 @@ rpc = new RPC(Bare.IPC, async (req) => {
 
 /**
  * The listener's own station. The app keeps the secret (32 bytes, hex) and gives it with open. new, key, words and secret need no engine running, and are
- * for the listener's own identity too (docs/keys.md): kind 'listener'.
+ * for the listener's own identity too (docs/keys.md): kind 'listener', which also gives it a person's nym.
  * An error's code says what is wrong (publisher.js); the app has the words for the listener.
  */
 async function mine (b) {
-  const about = (secret) => { const k = keysFromSeed(b4a.from(secret, 'hex')).keyPair.publicKey; return { secret, key: hex(k), nym: nymText(nymOfKey(k)) } }
+  const about = (secret) => { const key = hex(keysFromSeed(b4a.from(secret, 'hex')).keyPair.publicKey); return { secret, key, nym: b.kind === 'listener' ? personNym(key) : stationNym(key) } }
   if (b.op === 'new') { // docs/keys.md. The report has the sources' names and sizes, never their values.
     const { seed, report } = mixSeed((b.sources ?? []).map((s) => ({ name: String(s.name), bytes: b4a.from(String(s.hex), 'hex') })))
     return { ...about(hex(seed)), report }
@@ -405,7 +407,7 @@ class Run {
     // The nym, derived from this phone's public key (never sent), and the listener count: this phone joins the
     // gossiped sketch unless counting is off (Privacy mode), and passes on what it hears either way.
     const pk = this.mesh.keyPair.publicKey
-    this.nym = nymText(nymOfKey(pk))
+    this.nym = personNym(hex(pk))
     // Blossom (h73 §9): the last source, after this phone, nearby and internet listeners and the station. Off in Privacy mode and with
     // "Use Blossom servers" off; HTTPS goes through the app (hostFetch), and every block is checked as a mesh block is.
     this.bf = new BlossomFetcher({ fetch: hostFetch, phoneKey: pk, log: trace })
@@ -434,12 +436,12 @@ class Run {
     // Silent reactions (hand-off 53): the last minute's, summed per emoji; the newest few with their sender's short key, for Swarm's pulses.
     this.reactions = []
     // Each one also goes to the app's own log (ReactLog.kt): how many phones it was sent to, or how it came.
-    this.mesh.onreaction = (k, e, mine, how) => { emit(EV.reaction, { what: mine ? 'sent' : 'seen', e, nym: mine ? null : keyNym(k), ...how }); this.reactions.push({ k: k.slice(0, 8), e, at: Date.now(), mine }); if (this.reactions.length > 5000) this.reactions.splice(0, 1000) }
+    this.mesh.onreaction = (k, e, mine, how) => { emit(EV.reaction, { what: mine ? 'sent' : 'seen', e, nym: mine ? null : personNym(k), ...how }); this.reactions.push({ k: k.slice(0, 8), e, at: Date.now(), mine }); if (this.reactions.length > 5000) this.reactions.splice(0, 1000) }
     // Borrowed flowtime: questions and answers go straight to the app; answers carry the peer's address, path and UDP time port.
     this.mesh.ontimerequest = (token) => emit(EV.timeRequest, { token })
     this.mesh.ontimeanswer = (a) => emit(EV.timeAnswer, a)
     // From whom: the key the connection proved, and the nym worked out from it (never sent).
-    this.mesh.room.onmessage = (b, k, h) => { const key = b4a.toString(k, 'hex'); emit(EV.room, { b: b4a.toString(b, 'base64'), k: key, nym: keyNym(key), h }) }
+    this.mesh.room.onmessage = (b, k, h) => { const key = b4a.toString(k, 'hex'); emit(EV.room, { b: b4a.toString(b, 'base64'), k: key, nym: personNym(key), h }) }
     // A refused reaction is traced (at most once a minute per reason and sender), so a wrong phone clock shows in logcat.
     this.dropTraced = new Map()
     this.mesh.ondrop = (reason, k, skew, e) => {
@@ -524,12 +526,12 @@ class Run {
     this.mesh.swarm.on('connection', (conn) => { if (this.isStation(hex(conn.remotePublicKey))) this.sawStation() })
     const told = (from) => (m) => { emit(EV.handover, { from, ...m }); trace('handover, ' + from + ': ' + m.state + (m.why ? ', ' + m.why : '')) } // never the digits or the key
     const me = this.mesh.keyPair.publicKey
-    this.giver = new Giver({ me: hex(me), nymOf: keyNym, told: told('give') })
+    this.giver = new Giver({ me: hex(me), nymOf: personNym, told: told('give') })
     this.taker = new Taker({
       connect: (k) => { this.mesh.swarm.joinPeer(b4a.from(k, 'hex')); for (const conn of this.mesh.swarm.connections) this.taker.attach(conn) },
       leave: (k) => { if (!this.isStation(k)) this.mesh.swarm.leavePeer(b4a.from(k, 'hex')) },
       keyOf: (secret) => hex(keysFromSeed(b4a.from(secret, 'hex')).keyPair.publicKey),
-      told: (m) => told('take')(m.state === 'reaching' ? { ...m, me: keyNym(hex(me)) } : m)
+      told: (m) => told('take')(m.state === 'reaching' ? { ...m, me: this.nym } : m)
     })
     this.mesh.swarm.on('connection', (conn) => { if (!conn.destroying) { this.giver.attach(conn); this.taker.attach(conn) } })
     this.watchdog = setInterval(() => this.watch(), 5000)
@@ -795,7 +797,7 @@ class Run {
     this.tellMoved(packed.key)
   }
 
-  tellMoved (to) { emit(EV.successor, { from: hex(this.stationKey), to, nym: nymText(nymOfKey(b4a.from(to, 'hex'))), foretold: this.succession.foretold(hex(this.stationKey)) }) }
+  tellMoved (to) { emit(EV.successor, { from: hex(this.stationKey), to, nym: stationNym(to), foretold: this.succession.foretold(hex(this.stationKey)) }) }
 
   /** One DHT lookup of the record (refreshing it on the nodes that have it). If the DHT has none or an older one, this phone puts back its own copy, signature and all. */
   async lookup () {
@@ -864,6 +866,12 @@ class Run {
    * (engine/publisher.js) goes about under that phone's own key.
    */
   isStation (k) { return k === hex(this.stationKey) || !!this.seeds?.has(k) }
+
+  /** Whether peer [k] is a listener's phone: not the station, and not a computer that keeps one on air (keeper/keep.js says so in its hello). */
+  isPerson (k) { return !this.isStation(k) && this.mesh.peerInfo.get(k)?.app !== 'keeper' }
+
+  /** What the swarm calls peer [k], from its key alone. What only a person's phone sends (reactions, the room, the time, the handover) is always a person's. */
+  nameOf (k) { return this.isPerson(k) ? personNym(k) : stationNym(k) }
 
   /** The connections to other listeners. */
   neighbours () { return [...this.mesh.swarm.connections].filter((c) => !this.isStation(hex(c.remotePublicKey))) }
@@ -1209,7 +1217,7 @@ class Run {
       const s = { n, it, blocks: it.blocks, core, got: 0, have: new Uint8Array(it.blocks), cleared: 0, progressAt: now() }
       s.builder = new SetBuilder({ music: this.dirs.music, id: it.id, blocks: it.blocks, serial: serialOf(core.key), sha: it.blake2b, packets: PACKETS * (it.block_seconds ?? this.bs) })
       // Where it came from (hand-off 58): the first verified copy of each block names its sender; the time is from when it was asked for.
-      s.src = new SourceLog(this.dirs.music + '/' + it.id + '.src', it.blocks, it.block_seconds ?? this.bs)
+      s.src = new SourceLog(this.dirs.music + '/' + it.id + '.src', it.blocks, it.block_seconds ?? this.bs, (s) => s.station ? stationNym(s.key) : personNym(s.key))
       core.on('download', (index, bytes, from) => {
         this.peer(from).rx += bytes
         const k = hex(from.remotePublicKey)
@@ -1339,7 +1347,7 @@ class Run {
     let country = 'unknown'
     if (!this.mesh.shows.get(k)) country = 'hidden'
     else if (route !== 'relayed' && this.countries) country = this.countries.lookup(isPrivate(host) ? this.mesh.swarm.dht.host : host) ?? 'unknown'
-    return { nym: this.mesh.peerInfo.get(k)?.nym ?? null, country, route, station: this.seeds?.has(k) ?? false }
+    return { nym: this.nameOf(k), country, route, station: this.seeds?.has(k) ?? false }
   }
 
   peer (conn) {
@@ -1580,11 +1588,11 @@ class Run {
 
   sendStatus () { emit(EV.status, this.snapshot()) }
 
-  /** Swarm listener details (hand-off 46): their checked nym, versions and holding from their hello, round trip, and when they connected. */
+  /** Swarm listener details (hand-off 46): their nym (and what it was before 27 Dec 2026), versions and holding from their hello, round trip, and when they connected. */
   details (k) {
     const i = this.mesh.peerInfo.get(k)
     const rtt = this.mesh.rttMs(k)
-    return { nym: i?.nym ?? keyNym(k), verified: true, app: i?.app ?? null, engineVersion: i?.engine ?? null, heldPct: i?.heldPct ?? null, rttMs: Number.isFinite(rtt) ? Math.round(rtt) : null, connectedAt: this.mesh.connectedAt.get(k) ?? null, link: this.kind(k) }
+    return { nym: this.nameOf(k), was: this.isPerson(k) ? stationNym(k) : null, verified: true, app: i?.app ?? null, engineVersion: i?.engine ?? null, heldPct: i?.heldPct ?? null, rttMs: Number.isFinite(rtt) ? Math.round(rtt) : null, connectedAt: this.mesh.connectedAt.get(k) ?? null, link: this.kind(k) }
   }
 
   /** The last minute's reactions per emoji, and the last 5 s individually (short key, emoji, how long ago in ms). */
@@ -1633,7 +1641,7 @@ class Run {
     return {
       at: { uptimeSec: Math.round(now() / 1000) },
       engine: { version: ENGINE.version, api: 1, wire: ENGINE.wire, storage: ENGINE.storage },
-      me: { publicKey: hex(this.mesh.keyPair.publicKey), nym: this.nym, showCountry: this.mesh.showCountry, country: this.ownCountry() },
+      me: { publicKey: hex(this.mesh.keyPair.publicKey), nym: this.nym, was: stationNym(hex(this.mesh.keyPair.publicKey)), showCountry: this.mesh.showCountry, country: this.ownCountry() },
       countries: this.countries ? { source: 'DB-IP ' + this.countries.source, heard: this.mesh.showCountry && !this.privacy ? others.at : {} } : null,
       reactions: this.reactionSummary(),
       listeners: { estimate: this.mesh.sketch.estimate(), heardOf: others.n },

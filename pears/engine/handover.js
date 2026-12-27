@@ -1,7 +1,7 @@
 // A station's key given to a co-host's phone (question 20, 27 Dec 2026; docs/phone-station.md).
 //
 // The code on the giver's screen holds no key. It says which phone to connect to, and a word that is good once. When a phone with that word is there, the
-// giver's screen shows four digits and that phone's three-word name; the digits are typed on the other phone, checked here, and only then does the key cross,
+// giver's screen shows four digits and that phone's three-word name (a person's: engine/nym.js nymOfPerson); the digits are typed on the other phone, checked here, and only then does the key cross,
 // over the connection between the two, which nobody in between can read (Noise, also through a relay). Three wrong tries end it, whoever made them, so
 // somebody with a photograph of the code has 3 chances in 10,000, and the giver sees a name that isn't their friend's.
 // The giver's phone is known by its key, from the code, so nobody can stand in for it. What this can't help against: a co-host who scans somebody else's

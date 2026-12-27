@@ -12,7 +12,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import b4a from 'b4a'
 import { keysFromSeed, hex } from '../engine/mesh.js'
-import { nymOfKey, nymText } from '../engine/nym.js'
+import { nymOfPerson, nymText } from '../engine/nym.js'
 import { Giver, Taker, fourDigits, handoverLink, handoverOf } from '../engine/handover.js'
 import { simulator } from './sim-lib.js'
 
@@ -125,7 +125,7 @@ const { link, ms } = await mine(a, 'give', { secret, about: { n: 'Pier Nine' } }
 await mine(b, 'take', { link })
 if (!await until(() => news(b).at(-1)?.state === 'ask', 40000)) early('the two phones are not connected 40 s after the scan: ' + JSON.stringify(news(b)))
 const shown = news(a).at(-1)
-ok(ms === 120000 && shown.state === 'digits' && shown.from === 'give' && shown.nym === nymText(nymOfKey(keysFromSeed(b4a.from(seed, 'hex')).keyPair.publicKey)) && news(b)[0].me === shown.nym, 'both screens name the new phone alike, at ' + el())
+ok(ms === 120000 && shown.state === 'digits' && shown.from === 'give' && shown.nym === nymText(nymOfPerson(keysFromSeed(b4a.from(seed, 'hex')).keyPair.publicKey)) && news(b)[0].me === shown.nym, 'both screens name the new phone alike, at ' + el())
 const typed = String((Number(shown.digits) + 1) % 10000).padStart(4, '0')
 await mine(b, 'digits', { digits: typed }); await until(() => news(b).at(-1).left === 2, 5000)
 await mine(b, 'digits', { digits: shown.digits })

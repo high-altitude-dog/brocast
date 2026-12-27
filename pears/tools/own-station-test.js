@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { buildOgg } from '../engine/builder.js'
+import { nymOfKey, nymOfPerson, nymText } from '../engine/nym.js'
 import { simulator } from './sim-lib.js'
 import DeviceFile from 'device-file'
 
@@ -48,12 +49,15 @@ const refused = async (f) => { try { await f(); return null } catch (e) { return
 const maker = phone('key', null, { idle: true }); await maker.ready
 const { secret, key, nym } = await mine(maker, 'new', { sources: [{ name: 'host-csprng', hex: crypto.randomBytes(32).toString('hex') }] })
 const { words } = await mine(maker, 'words', { secret })
-ok(/^[0-9a-f]{64}$/.test(key) && words.length === 24 && (await mine(maker, 'secret', { words: words.join(' ') })).key === key, 'a station’s key is made, ' + nym + ', and comes back from its 24 words')
+ok(nym === nymText(nymOfKey(Buffer.from(key, 'hex'))) && /^[0-9a-f]{64}$/.test(key) && words.length === 24 && (await mine(maker, 'secret', { words: words.join(' ') })).key === key, 'a station’s key is made, ' + nym + ', and comes back from its 24 words')
+// Names (docs/nym.md): worked out with Python's hashlib too, from key 00 01 … 1f.
+const at = Buffer.from(Array.from({ length: 32 }, (_, i) => i))
+ok(nymText(nymOfPerson(at)) === 'LIFTING OPAL KEESHOND' && nymText(nymOfKey(at)) === 'OPAL BANANA SCALLOP', 'a person’s name and a station’s, from one key')
 // The listener's own identity goes the same way (BL-031), and its words aren't taken for a station's.
-const me = await mine(maker, 'new', { sources: [{ name: 'host-csprng', hex: crypto.randomBytes(64).toString('hex') }, { name: 'sensor-light', hex: '00'.repeat(40) }, { name: 'touch-jitter', hex: '0102ff' }] })
+const me = await mine(maker, 'new', { kind: 'listener', sources: [{ name: 'host-csprng', hex: crypto.randomBytes(64).toString('hex') }, { name: 'sensor-light', hex: '00'.repeat(40) }, { name: 'touch-jitter', hex: '0102ff' }] })
 ok(me.report.used.map((x) => x.name).join() === 'engine-os,host-csprng,touch-jitter' && me.report.dropped[0].name === 'sensor-light' && !JSON.stringify(me.report).includes('0102ff'), 'a listener’s key is mixed from what the phone gives; a source that says one thing only is dropped')
 const mineWords = (await mine(maker, 'words', { secret: me.secret, kind: 'listener' })).words.join(' ')
-ok((await mine(maker, 'secret', { words: mineWords, kind: 'listener' })).key === me.key && (await mine(maker, 'key', { secret: me.secret })).nym === me.nym && await refused(() => mine(maker, 'secret', { words: mineWords })) === 'WORDS_OTHER', 'its 24 words bring it back, and are not a station’s')
+ok((await mine(maker, 'secret', { words: mineWords, kind: 'listener' })).key === me.key && (await mine(maker, 'key', { secret: me.secret, kind: 'listener' })).nym === me.nym && me.nym === nymText(nymOfPerson(Buffer.from(me.key, 'hex'))) && await refused(() => mine(maker, 'secret', { words: mineWords })) === 'WORDS_OTHER', 'its 24 words bring it back, and are not a station’s')
 await maker.stop()
 const a = phone('a', key, { mine: { secret } }); await a.ready
 await mine(a, 'about', { about: { name: 'Pier Nine', line: 'By the sea', tags: ['house'], color: '#C77DFF' } })
@@ -70,6 +74,11 @@ const b = phone('b', key); await b.ready
 const [one, two] = drafted.order
 if (!await until(() => b.built(one) || b.built(two), 60000)) early('phone b: no first set in 60 s')
 ok(!!await until(() => b.built(one) && b.built(two), 20000) && same(a, b, one) && same(a, b, two), 'a listener with only the station’s key has both sets, the same as on the phone they came from, at ' + el())
+const seen = (p, k) => p.status?.swarm.peers.find((x) => x.key === k)
+const [ka, kb] = [a, b].map((p) => p.status.me.publicKey)
+ok(b.status.me.nym === nymText(nymOfPerson(Buffer.from(kb, 'hex'))) && b.status.me.was === nymText(nymOfKey(Buffer.from(kb, 'hex'))), 'a listener has a person’s name, and what it was before')
+ok(!!await until(() => seen(a, kb)?.nym === b.status.me.nym && seen(a, kb).was === b.status.me.was, 5000), 'the other phone calls it the same')
+ok(!!await until(() => seen(b, ka)?.role === 'station-seed' && seen(b, ka).nym === nymText(nymOfKey(Buffer.from(ka, 'hex'))) && seen(b, ka).was === null, 5000), 'and the phone the station runs on goes by a station’s name in the swarm')
 ok(drafted.photo === '3' && drafted.sets.map((s) => s.photo).join() === '7,', 'the app is told which pictures the engine has')
 ok(!!await until(() => shows(b, one, own) && shows(b, two, cover), 20000), 'and their pictures: a set its own, and one without the station’s, at ' + el())
 ok(!!await until(() => shows(a, one, own), 10000), 'on the phone they came from too')

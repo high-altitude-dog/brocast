@@ -532,9 +532,9 @@ internal fun JumboSwarm(state: BenchState, l: Listening, open: () -> Unit) {
     val peers = shown.mapNotNull { k -> n.peers.firstOrNull { it.key == k } }; val orbits = peers.map { JumboPlan.orbit(it.path) }; val spots = remember(orbits) { JumboPlan.places(orbits) }; val used = orbits.distinct().sorted()
     val figures = n.figures
     Jumbo(if (NewLook.on) "Swarm" else "Mesh", if (peers.isEmpty()) "No one yet" else if (n.peers.size == 1) "1 connected" else "${n.peers.size} connected", if (peers.isEmpty()) figures.firstOrNull()?.second.orEmpty() else listenerWords(v).replace("≈ ", "about ") + " listening".takeIf { v.others > 0 }.orEmpty(), open, "open Swarm", foot = {
-        if (peers.isNotEmpty() && LocalBeside.current) Column { BasicText(n.who.first, style = Tokens.Text.bodyStrong.style().copy(fontSize = 16.sp, shadow = LIFT), maxLines = 1, overflow = TextOverflow.Ellipsis); FootText(LookPlan.plain(n.who.second), lines = 1); BasicText(figures.first().first, style = figure(14f, Ink.textSecondary), maxLines = 1) }
+        if (peers.isNotEmpty() && LocalBeside.current) Column { BasicText(n.who.first, style = Tokens.Text.bodyStrong.style().copy(fontSize = 16.sp, shadow = LIFT), maxLines = 2, overflow = TextOverflow.Ellipsis); FootText(LookPlan.plain(n.who.second), lines = 1); BasicText(figures.first().first, style = figure(14f, Ink.textSecondary), maxLines = 1) }
         else if (peers.isNotEmpty()) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.Bottom) {
-            Column(Modifier.weight(1f)) { BasicText(n.who.first, style = Tokens.Text.bodyStrong.style().copy(fontSize = 17.sp, shadow = LIFT), maxLines = 1, overflow = TextOverflow.Ellipsis); FootText(LookPlan.plain(n.who.second), lines = 2) }
+            Column(Modifier.weight(1f)) { BasicText(n.who.first, style = Tokens.Text.bodyStrong.style().copy(fontSize = 17.sp, shadow = LIFT), maxLines = 2, overflow = TextOverflow.Ellipsis); FootText(LookPlan.plain(n.who.second), lines = 2) }
             Column(horizontalAlignment = Alignment.End) { BasicText(figures.first().first, style = figure(17f), maxLines = 1); FootText(LookPlan.plain(figures.first().second), lines = 1) }
         }
         n.news?.let { FootText(LookPlan.plain(it.text), if (it.amber) Ink.warn else Ink.accent) }
