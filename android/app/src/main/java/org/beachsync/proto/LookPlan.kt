@@ -17,19 +17,21 @@ enum class LookKind(val label: String) { MUSIC("The music"), TIME("The time"), P
 /** A piece of Home below the player. The player, the message and "Arrange this screen" aren't pieces: they're always there. [sizes]: the first is what it gets when added. */
 enum class LookPiece(val label: String, val what: String, val kind: LookKind, val sizes: List<LookSize>) {
     CLOCK("Local time", "The time the music runs on", LookKind.TIME, listOf(LookSize.FULL, LookSize.LINE, LookSize.JUMBO)),
-    SOURCES("Time sources", "Who sets the time, and the sky", LookKind.TIME, listOf(LookSize.FULL)),   // can move, can't go: the satellites stay on Home
-    CONNECTED("Swarm", "Who you get the music from", LookKind.PEOPLE, listOf(LookSize.FULL, LookSize.LINE, LookSize.SMALL)),
-    AHEAD("Ahead", "How much music is already here", LookKind.MUSIC, listOf(LookSize.LINE, LookSize.SMALL)),
-    REACTIONS("React", "Send one, and see what everyone sends", LookKind.PEOPLE, listOf(LookSize.FULL, LookSize.LINE, LookSize.SMALL)),
-    PARTY("Party here", "The people with Brocast in the same place as you", LookKind.PEOPLE, listOf(LookSize.FULL, LookSize.LINE, LookSize.SMALL)),
-    ONAIR("On air today", "How many sets, and where they're from", LookKind.PEOPLE, listOf(LookSize.FULL, LookSize.LINE)),
-    ARRIVING("Arriving", "What is coming in, piece by piece, and how fast", LookKind.MUSIC, listOf(LookSize.FULL, LookSize.LINE)),
-    NEWS("News", "Play the latest bulletin over the music", LookKind.MUSIC, listOf(LookSize.FULL, LookSize.LINE)),
-    EVENT("Last event", "The latest thing the app noticed", LookKind.TIME, listOf(LookSize.LINE)),
+    SOURCES("Time sources", "Who sets the time, and the sky", LookKind.TIME, listOf(LookSize.FULL, LookSize.JUMBO)),   // can move, can't go: the satellites stay on Home
+    CONNECTED("Swarm", "Who you get the music from", LookKind.PEOPLE, listOf(LookSize.FULL, LookSize.LINE, LookSize.SMALL, LookSize.JUMBO)),
+    AHEAD("Ahead", "How much music is already here", LookKind.MUSIC, listOf(LookSize.LINE, LookSize.SMALL, LookSize.JUMBO)),
+    REACTIONS("React", "Send one, and see what everyone sends", LookKind.PEOPLE, listOf(LookSize.FULL, LookSize.LINE, LookSize.SMALL, LookSize.JUMBO)),
+    PARTY("Party here", "The people with Brocast in the same place as you", LookKind.PEOPLE, listOf(LookSize.FULL, LookSize.LINE, LookSize.SMALL, LookSize.JUMBO)),
+    ONAIR("On air today", "How many sets, and where they're from", LookKind.PEOPLE, listOf(LookSize.FULL, LookSize.LINE, LookSize.JUMBO)),
+    ARRIVING("Arriving", "What is coming in, piece by piece, and how fast", LookKind.MUSIC, listOf(LookSize.FULL, LookSize.LINE, LookSize.JUMBO)),
+    NEWS("News", "Play the latest bulletin over the music", LookKind.MUSIC, listOf(LookSize.FULL, LookSize.LINE, LookSize.JUMBO)),
+    EVENT("Last event", "The latest thing the app noticed", LookKind.TIME, listOf(LookSize.LINE, LookSize.JUMBO)),
     LIVE("Live picture", "The visualiser, in a tile", LookKind.MUSIC, listOf(LookSize.FULL, LookSize.TALL)),
-    BEAT("Beat", "Bar, beat and tempo, while music plays", LookKind.MUSIC, listOf(LookSize.FULL, LookSize.LINE)),
+    BEAT("Beat", "Bar, beat and tempo, while music plays", LookKind.MUSIC, listOf(LookSize.FULL, LookSize.LINE, LookSize.JUMBO)),
     SKY("Satellites in 3D", "The Earth and what flies over you, on a screen of its own", LookKind.TIME, listOf(LookSize.JUMBO)),
-    SYNC("Sync", "How close you are to the others, and why", LookKind.TIME, listOf(LookSize.FULL, LookSize.LINE));
+    PLACES("Internet time", "The world from where you are, and who your time comes from", LookKind.TIME, listOf(LookSize.JUMBO)),
+    COURT("Who sets the time", "How far each source could be out, now and in six hours", LookKind.TIME, listOf(LookSize.JUMBO)),
+    SYNC("Sync", "How close you are to the others, and why", LookKind.TIME, listOf(LookSize.FULL, LookSize.LINE, LookSize.JUMBO));
 
     val removable get() = this != SOURCES
 }

@@ -134,7 +134,7 @@ private fun ecefToScene(lat: Double, lon: Double, lat0: Double, lon0: Double): D
     return doubleArrayOf(-sin(l0) * x + cos(l0) * y, -sin(f0) * cos(l0) * x - sin(f0) * sin(l0) * y + cos(f0) * z, cos(f0) * cos(l0) * x + cos(f0) * sin(l0) * y + sin(f0) * z)
 }
 
-private object LandDots {
+internal object LandDots {
     @Volatile private var raw: ShortArray? = null
     fun get(ctx: Context): ShortArray = raw ?: runCatching {
         val b = ctx.assets.open("land-dots.bin").use { it.readBytes() }
@@ -609,7 +609,7 @@ internal fun Sky3D(sats: List<Sat>, position: Pair<Double, Double>?, picked: Str
                 val m = measurer.measure(text, TextStyle(color = Ink.text, fontSize = 10.sp))
                 val pw = m.size.width + 12.dp.toPx(); val ph = m.size.height + 6.dp.toPx()
                 val x0 = (if (label == picked) at.x - 18.dp.toPx() - pw else at.x + 18.dp.toPx()).coerceIn(4f, size.width - pw - 4f)
-                val y0 = (at.y - ph / 2).coerceIn(4f, size.height - ph - 4f)
+                val y0 = (at.y - ph / 2).coerceIn(if (fill && words) (clearTop + 88.dp).toPx() else 4f, size.height - ph - 4f)   // below the title, where there is one
                 drawRoundRect(Color(0xE6101418), Offset(x0, y0), androidx.compose.ui.geometry.Size(pw, ph), CornerRadius(ph / 2))
                 drawRoundRect(Ink.accent, Offset(x0, y0), androidx.compose.ui.geometry.Size(pw, ph), CornerRadius(ph / 2), style = Stroke(1.dp.toPx()))
                 drawText(m, topLeft = Offset(x0 + 6.dp.toPx(), y0 + 3.dp.toPx()))
@@ -622,6 +622,8 @@ internal fun Sky3D(sats: List<Sat>, position: Pair<Double, Double>?, picked: Str
             hintT?.let { t -> drawHint(t, measurer) }
             if (stillCard) drawRect(Color.Black.copy(alpha = 0.35f))
         }
+        // On a whole screen the title stands on the sky: a little shade, so a satellite passing behind it doesn't cross the words.
+        if (fill && words) Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(clearTop + 84.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color(0xF005070A), 0.7f to Color(0xC805070A), 1f to Color.Transparent)))
         if (stillCard) GestureHelperCard("◯◯", listOf("Drag to rotate", "Pinch to zoom · slide two fingers to tilt"), Modifier.align(Alignment.Center)) { stillCard = false; hintEndedAt = now }
         // Controls stay in the box, all 44 dp.
         // Filling a pane, the page's title has the top left corner, so these go to the bottom with the captions.

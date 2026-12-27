@@ -1,7 +1,7 @@
 // Desktop tests of the app's pure timing code: NTP parsing, the GPS and NTP fits, and the playout loop.
 // Needs the Kotlin compiler (kotlinc) and the Android SDK's android.jar. From the app folder:
 //   P=android/app/src/main/java/org/beachsync/proto; J=$ANDROID_HOME/platforms/android-35/android.jar
-//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
+//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/JumboPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
 //   java -cp /tmp/simtest:$J:<kotlinc folder>/lib/kotlin-stdlib.jar SimTestKt   (kotlinc 2.4.20 is at ~/kotlinc-2.4.20/kotlinc, 5 Dec 2026)
 import org.beachsync.proto.*
 import kotlin.math.abs
@@ -2606,6 +2606,58 @@ fun testNoise() {
     check(lowBits(byteArrayOf(0x71, 0x42, 0x33, 0x04), 2, 10).toList() == listOf(0b01101100.toByte()) && lowBits(byteArrayOf(0x71, 9, 0x42, 9), 4, 10, 2).toList() == listOf(0x12.toByte()), "only the lowest bits are kept")
 }
 
+fun testJumbo() {
+    println("Jumbo tiles")
+    val p = JumboPlan
+    fun near(a: Double, b: Double, e: Double = 1e-6) = Math.abs(a - b) < e
+    check(p.reach(1e3) == 0f && p.reach(1e4) == 0f && near(p.reach(1e6).toDouble(), 0.4) && p.reach(1e9) == 1f && p.reach(1e12) == 1f && p.reach(Double.NaN) == 1f && p.reach(0.0) == 0f, "an error stands a fifth further out for every ten times")
+    check((1..90).all { p.reach(Math.pow(10.0, it / 10.0)) <= p.reach(Math.pow(10.0, (it + 1) / 10.0)) }, "a larger error is never nearer to the middle")
+    check(near(p.metres(1e6), 0.343) && p.far(p.metres(4.04e6)) == "1.4 m" && p.far(p.metres(0.9e6)) == "31 cm" && p.far(p.metres(1e3)) == "less than 1 cm" && p.far(12.3) == "12 m" && p.far(0.999) == "1.0 m", "an error as a distance: 4 ms is 1.4 m")
+    for (x in listOf(0.03, 0.4, 1.6, 7.2, 55.0, 900.0)) { val s = p.step(x); check(x / s in 2.5..12.0 && listOf(1.0, 2.0, 5.0, 10.0).any { m -> near(s / Math.pow(10.0, Math.floor(Math.log10(s) + 1e-9)), m, 1e-6) }, "rings for $x m are 1, 2 or 5 of something, and neither few nor many") }
+    // The line-up.
+    check(p.lines(listOf(30f, 30f, 30f, 90f, 10f), 5f, 100f) == listOf(0 until 3, 3 until 4, 4 until 5) || p.lines(listOf(30f, 30f, 30f, 90f, 10f), 5f, 100f) == listOf(0 until 3, 3 until 5), "names go on one line until it's full")
+    check(p.lines(emptyList(), 5f, 100f).isEmpty() && p.fit(emptyList(), 5f, 20f, 100f, 100f) == 0f, "nobody on, no lines")
+    val rnd = java.util.Random(27)
+    check((0 until 400).all {
+        val w = List(1 + rnd.nextInt(60)) { 20f + rnd.nextInt(260) }; val across = 250f + rnd.nextInt(700); val high = 150f + rnd.nextInt(900); val s = p.fit(w, 15f, 31f, across, high, 2.4f); val rows = p.lines(w.map { it * s }, 15f * s, across)
+        s > 0f && rows.size * 31f * s <= high + 0.5f && rows.flatMap { it.toList() } == w.indices.toList() && rows.all { r -> r.sumOf { (w[it] * s).toDouble() } + 15f * s * (r.last - r.first) <= across + 0.5 }
+    }, "however many names, all of them fit, each once and in order")
+    check(p.weight(3600, 3600.0) == 1f && p.weight(60, 3600.0) == 0.8f && p.weight(90000, 3600.0) == 1.3f && p.weight(5, 0.0) == 1f, "a longer set stands larger, within reason")
+    // The day as a ring.
+    val ring = p.ring(listOf(100L, 200L, 100L), 1, 50)
+    check(near(ring.sumOf { it.sweep }, 1.0) && near(ring[1].from, -0.125) && near(ring[2].from, 0.375) && near(ring[0].from, 0.625), "the set at the ear passes the top, and the others follow clockwise")
+    check(p.ring(emptyList(), 0, 0).isEmpty() && p.ring(listOf(5L), 3, 0).isEmpty(), "no ring without an order")
+    // Pictures in a wall.
+    for ((n, w, h) in listOf(Triple(160, 370f, 560f), Triple(160, 400f, 230f), Triple(30, 370f, 560f), Triple(1, 100f, 300f), Triple(7, 400f, 230f), Triple(200, 370f, 100f))) { val (c, r) = p.wall(n, w, h); check(c * r >= n && c * (r - 1) < n, "$n pictures: $c by $r, all there and no empty row") ; if (n > 6) check(((w / c) / (h / r)) in 0.5f..2f, "$n pictures are nearly square") }
+    // The swarm.
+    for (o in listOf(listOf(0), listOf(0, 0, 1, 2, 2, 2), List(14) { it % 3 }, List(14) { 1 }, listOf(2, 0))) {
+        val at = p.places(o); check(at.size == o.size && at.all { (x, y) -> Math.hypot(x.toDouble(), y.toDouble()) in 0.4..1.001 }, "everyone stands on a circle, clear of the middle")
+        check(at.indices.all { a -> at.indices.all { b -> a == b || Math.hypot((at[a].first - at[b].first).toDouble(), (at[a].second - at[b].second).toDouble()) > 0.24 } }, "nobody stands in front of another (${o.size})")
+    }
+    check(p.orbit("lan") == 0 && p.orbit("direct") == 1 && p.orbit("punched") == 1 && p.orbit("relayed") == 2 && p.orbit(null) == 2, "the same Wi-Fi is nearest")
+    check(p.halves(listOf(1, 2, 3, 4, 5)) == (listOf(1, 3, 5) to listOf(2, 4)) && p.halves(listOf(1)) == (listOf(1) to emptyList<Int>()), "on its side the first two are next to each other")
+    check(p.ago(5) == "just now" && p.ago(125) == "2 min ago" && p.ago(7300) == "2 h ago" && p.ago(90000) == "yesterday" && p.ago(400000) == "4 days ago", "how long ago, in words")
+    // Home with a screen for every tile, the player among them: one stop each, there and back.
+    for ((room, rest) in listOf(780 to 700, 330 to 250)) {
+        val t = List(11) { FitTile(listOf(700), listOf(0f), 0, true, true) } + FitTile(listOf(48), listOf(0f), 0, false, false); val w = FitPlan.windows(t, room, rest, 0, 8)
+        check(w.map { it.from } == (0..10).toList() && FitPlan.screens(w) == w.indices.toList() && w.indices.drop(1).all { FitPlan.back(w, it) == it - 1 } && w.last().to == t.size, "eleven full screens are eleven stops, and what's at the foot stands on the last")
+    }
+    // A ring's name never stands on a phone.
+    for (o in listOf(listOf(0), listOf(0, 0), listOf(0, 0, 1), listOf(0, 1, 1, 1, 2), List(14) { it % 3 })) {
+        val at = JumboPlan.places(o); val used = o.distinct().sorted()
+        val near = used.minOf { r -> val (x, y) = JumboPlan.gap(at, JumboPlan.radius(used, r)); at.minOf { (u, v) -> kotlin.math.hypot(u - x, v - y) } }
+        check(near > 0.2f, "a ring's name keeps clear of ${o.size} phones (%.2f)".format(near))
+    }
+    check(JumboPlan.gap(emptyList(), 0.8f).let { it.second < -0.79f }, "with nobody there it stands at the top")
+    check(JumboPlan.rows(listOf("hats", "kick", "bass", "vocals")) == listOf(3, 0, 1, 2) && JumboPlan.rows(listOf("low", "middle", "high")) == listOf(0, 1, 2) && JumboPlan.rows(listOf("x", "kick")) == listOf(1, 0), "low sounds stand low, and one it doesn't know stands on top")
+    // The world from where you stand.
+    val pole = JumboPlan.world(51.48, 0.0, 90.0, 0.0); val sydney = JumboPlan.world(51.48, 0.0, -33.87, 151.21); val back = JumboPlan.world(51.48, 0.0, -51.48, 180.0)
+    check(kotlin.math.abs(pole.first) < 1e-4 && kotlin.math.abs(pole.second + (90 - 51.48) / 180) < 1e-4, "from Greenwich the north pole is straight up, 38.52 degrees off")
+    check(kotlin.math.abs(kotlin.math.hypot(sydney.first, sydney.second) * 20015 - 16990) < 60, "Sydney is 17,000 km from Greenwich")
+    check(JumboPlan.world(51.48, 0.0, 51.48, 0.0) == (0f to 0f) && kotlin.math.abs(kotlin.math.hypot(back.first, back.second) - 1f) < 1e-3, "here is the middle, the other side of the Earth the rim")
+    check(JumboPlan.way(0, 100_000_000L, 20) == 0f && JumboPlan.way(1_000_000_000L, 100_000_000L, 20) == 1f && kotlin.math.abs(JumboPlan.way(1_500_000_000L, 100_000_000L, 20) - 0.5f) < 1e-4 && JumboPlan.way(2_100_000_000L, 100_000_000L, 20) < 0 && JumboPlan.way(5, -1, 20) < 0, "an answer of 100 ms takes 2 s there and back, then rests")
+}
+
 fun testPoster() {
     println("the poster for your own station")
     val p = Poster("Quiet Test", "By the sea", "Kits Beach", "Sat 2 Jan", "20:00", true, true, "rust · grape · mole", "brocast://station/" + "a".repeat(64))
@@ -2930,7 +2982,7 @@ fun testLookPlan() {
     println("The new look: Home's order, sizes and words (h99, h100)")
     val home = LookPlan.HOME
     check(LookPlan.groups(home).map { it.size } == listOf(1, 1, 1, 3, 6), "the Clean Home: the beat, the clock, the sources, three figures in a row, then one line for each other thing")
-    check(LookPiece.entries.all { p -> p == LookPiece.LIVE || p == LookPiece.SKY || home.any { it.piece == p } } && LookPlan.tidy(home) == home, "nothing the old Home showed on a phone is missing")
+    check(LookPiece.entries.all { p -> p == LookPiece.LIVE || p == LookPiece.SKY || p == LookPiece.PLACES || p == LookPiece.COURT || home.any { it.piece == p } } && LookPlan.tidy(home) == home, "nothing the old Home showed on a phone is missing")
     check(LookPlan.read(LookPlan.store(home)) == home && LookPlan.store(home) == "HOME" && LookPlan.read(LookPlan.store(home.reversed())) == home.reversed(), "a layout reads back as it was stored; the one it comes with stays the one it comes with")
     check(LookPlan.read("BEAT:FULL,CLOCK:FULL,SOURCES:FULL,CONNECTED:SMALL,AHEAD:SMALL,REACTIONS:SMALL,PARTY:LINE,ONAIR:LINE,ARRIVING:LINE,NEWS:LINE,EVENT:LINE") == home, "the short Home of 26 Dec, saved as it came, becomes the full one")
     check(LookPlan.read(null) == null && LookPlan.read("") == null && LookPlan.read("NOPE:FULL,?") == null, "nothing readable: no layout")
@@ -2943,7 +2995,7 @@ fun testLookPlan() {
     // A piece can be there as a figure and as itself, never twice as the same.
     val twice = LookPlan.tidy(listOf(LookItem(LookPiece.CONNECTED, LookSize.SMALL), LookItem(LookPiece.CONNECTED, LookSize.FULL), LookItem(LookPiece.CONNECTED, LookSize.LINE), LookItem(LookPiece.SOURCES)))
     check(twice.map { it.size } == listOf(LookSize.SMALL, LookSize.FULL, LookSize.FULL), "a figure and the thing itself, once each")
-    check(LookPlan.sizes(twice[1], twice - twice[1]) == listOf(LookSize.FULL, LookSize.LINE) && LookPlan.sizes(LookItem(LookPiece.PARTY), emptyList()).size == 3, "the sizes on offer never make a second one of a kind")
+    check(LookPlan.sizes(twice[1], twice - twice[1]) == listOf(LookSize.FULL, LookSize.LINE, LookSize.JUMBO) && LookPlan.sizes(LookItem(LookPiece.PARTY), emptyList()).size == 4, "the sizes on offer never make a second one of a kind")
     check(LookPlan.missing(home).none { m -> m.piece in listOf(LookPiece.CLOCK, LookPiece.SOURCES, LookPiece.NEWS) } && LookPlan.missing(home).any { it.name == "Live picture" }, "what can still be added to Home as it comes")
     // A set's name, without what its file carried along.
     check(setName("Ben Böhmer - Live At The Roundhouse, London [4K] [@anjunadeep]", "Ben Böhmer") == "Live At The Roundhouse, London", "the tags and the artist go")
@@ -3145,7 +3197,7 @@ fun main() {
     testMeshAir()
     testNoise()
     testOwnStation()
-    testPoster()
+    testJumbo(); testPoster()
     testNtpShare()
     testNtpSites()
     testLibrary()

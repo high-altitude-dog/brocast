@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -131,7 +132,7 @@ internal fun LookReact(state: BenchState, back: () -> Unit) {
 
 /** What others send, rising where the caller is, from the next bar on: everyone's land together. Nothing with No flashing or Show reactions off. */
 @Composable
-internal fun ReactFloats(v: MeshView, lib: LibraryStore?, modifier: Modifier) {
+internal fun ReactFloats(v: MeshView, lib: LibraryStore?, modifier: Modifier, size: Dp = 24.dp, rise: Dp = 44.dp, life: Int = 1200) {
     if (!ReactPrefs.show || calm()) return
     val floats = remember { mutableStateListOf<Triple<Int, Long, Float>>() }   // which, when it shows (uptime ms), and where across, 0 to 1
     val seen = remember { HashSet<String>() }
@@ -149,9 +150,9 @@ internal fun ReactFloats(v: MeshView, lib: LibraryStore?, modifier: Modifier) {
     }
     if (floats.isEmpty()) return
     var now by remember { mutableLongStateOf(android.os.SystemClock.uptimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { withFrameNanos { }; now = android.os.SystemClock.uptimeMillis(); floats.removeAll { now - it.second > 1200 }; delay(30) } }
+    LaunchedEffect(Unit) { while (true) { withFrameNanos { }; now = android.os.SystemClock.uptimeMillis(); floats.removeAll { now - it.second > life }; delay(30) } }
     BoxWithConstraints(modifier) {
-        for ((e, at, x) in floats) { val t = (now - at) / 1200f; if (t >= 0f) ReactGlyph(e, 24.dp, Modifier.offset(x = (maxWidth - 28.dp) * x, y = (-44 * t).dp).alpha((1f - t).coerceIn(0f, 1f))) }
+        for ((e, at, x) in floats) { val t = (now - at) / life.toFloat(); if (t >= 0f) ReactGlyph(e, size, Modifier.offset(x = (maxWidth - size - 4.dp) * x, y = -rise * t).alpha((1f - t).coerceIn(0f, 1f))) }
     }
 }
 

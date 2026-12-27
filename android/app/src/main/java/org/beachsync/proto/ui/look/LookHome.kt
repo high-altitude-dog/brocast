@@ -131,7 +131,7 @@ internal fun LookHome(state: BenchState, actions: BenchActions, nav: LookNav) {
     val seam = rememberSeam(l.lib, true, plain = true)
     val keet = rememberKeetChat()
     var arranging by remember { mutableStateOf(false) }
-    val snap = rememberSnapState(); remember { SnapPrefs.load(ctx) }
+    val snap = rememberSnapState(); val snapRight = rememberSnapState(); remember { SnapPrefs.load(ctx) }
     var sound by remember { mutableStateOf(false) }; val chUi = rememberChannelUi(); val haptic = LocalHapticFeedback.current
     LaunchedEffect(HomeEditRequest.pending) { if (HomeEditRequest.pending) { HomeEditRequest.pending = false; arranging = true } }
     val listen = { if (l.s == null) { state.stream = true; actions.listen() } else actions.startOrStop() }
@@ -144,9 +144,9 @@ internal fun LookHome(state: BenchState, actions: BenchActions, nav: LookNav) {
     @Composable fun player() = Player(state, l, seam, dock, keet, nav, listen, l.s != null && LookItem(LookPiece.BEAT) in LookLayout.items, l.mesh != null && LookItem(LookPiece.REACTIONS) in LookLayout.items) { sound = true }
     @Composable fun below(groups: List<List<LookItem>>) { for (g in groups) key(g.first().piece, g.first().small) {
         // Holding a piece by its name opens Arrange Home, as before; the beat's own hold marks bar 1.
-        Box(if (g.first().piece == LookPiece.BEAT) Modifier else Modifier.holdLabelToEdit { haptic.performHapticFeedback(HapticFeedbackType.LongPress); arranging = true }, propagateMinConstraints = true) { Pieces(g, state, l, dock, nav) }
+        Box(if (g.first().piece == LookPiece.BEAT) Modifier else Modifier.holdLabelToEdit { haptic.performHapticFeedback(HapticFeedbackType.LongPress); arranging = true }, propagateMinConstraints = true) { Pieces(g, state, l, dock, nav, seam.nodes) }
     } }
-    if (arranging) { LookArrange(::player, { Pieces(listOf(it), state, l, dock, nav) }) { arranging = false }; return }
+    if (arranging) { LookArrange(::player, { if (it.size == LookSize.JUMBO) JumboSmall { Pieces(listOf(it), state, l, dock, nav, seam.nodes) } else Pieces(listOf(it), state, l, dock, nav, seam.nodes) }) { arranging = false }; return }
     @Composable fun slot() = MessageSlot(state, actions, l, nav)
     @Composable fun arrange() = Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Word("Arrange this screen", Ink.muted) { arranging = true }; Word("Settings", Ink.muted, nav.settings) }
 
@@ -157,7 +157,19 @@ internal fun LookHome(state: BenchState, actions: BenchActions, nav: LookNav) {
             val wc = rememberWindowClass()
             val shape = homeShape(wc, maxWidth - pad.calculateLeftPadding(LayoutDirection.Ltr) - pad.calculateRightPadding(LayoutDirection.Ltr), 24.dp)
             val top = i.calculateTopPadding(); val bottom = 30.dp + i.calculateBottomPadding()
-            if (shape == HomeShape.ONE) Column(Modifier.widthIn(max = 600.dp).fillMaxSize().align(Alignment.TopCenter).padding(top = top)) {
+            // Half the screen each on its side, when a piece is made for the screen: the player's stack on the left, the other half of the pieces on the right, each swiped by itself (user, 27 Dec 2026).
+            if (side && SnapPrefs.on && LookLayout.items.any { it.size == LookSize.JUMBO }) {
+                val (on, off) = org.beachsync.proto.JumboPlan.halves(rest); val from = pad.calculateLeftPadding(LayoutDirection.Ltr); val to = pad.calculateRightPadding(LayoutDirection.Ltr); val down = 14.dp + i.calculateBottomPadding()
+                fun stack(gs: List<List<LookItem>>, out: ArrayList<HomeUnit>) { for (g in gs) { val f = g.first(); out.add(if (f.size == LookSize.JUMBO) HomeUnit("CLEAN-${f.piece.name}", listOf("JUMBO"), listOf(0f), listOf(360), full = true) { below(listOf(g)) } else HomeUnit("CLEAN-" + g.joinToString("+") { it.piece.name }, listOf(f.size.name), listOf(0f), listOf(200)) { below(listOf(g)) }) } }
+                Row(Modifier.fillMaxSize()) {
+                    // The player and its line stand with the first of the two; the right half begins with the first piece.
+                    val left = ArrayList<HomeUnit>(); left.add(HomeUnit("CLEAN-PLAY", listOf(""), listOf(0f), listOf(300), main = true) { Column { station(false); player() } }); left.add(HomeUnit("CLEAN-SLOT", listOf(""), listOf(0f), listOf(0), top = false) { Column { slot() } }); stack(off, left)
+                    val right = ArrayList<HomeUnit>(); stack(on, right); right.add(HomeUnit("CLEAN-FOOT", listOf(""), listOf(0f), listOf(44), top = false) { arrange() })
+                    SnapHome(snap, left, PaddingValues(start = from, end = 16.dp, top = top, bottom = down), 20.dp, { PlayLine(seam, l.lib, l.playing?.first, l.silentS, l.s, dock, l.locked, listen, { l.playing?.first?.let { nav.aSet(it.id) } }, nav.visualsFromHome, nav.setList) }, Modifier.weight(1f))
+                    SnapHome(snapRight, right, PaddingValues(start = 16.dp, end = to, top = top, bottom = down), 20.dp, null, Modifier.weight(1f))
+                }
+            }
+            else if (shape == HomeShape.ONE) Column(Modifier.widthIn(max = 600.dp).fillMaxSize().align(Alignment.TopCenter).padding(top = top)) {
                 Box(Modifier.padding(pad)) { station(!side) }
                 if (SnapPrefs.on) {
                     val units = ArrayList<HomeUnit>()
@@ -364,7 +376,7 @@ private fun MessageSlot(state: BenchState, actions: BenchActions, l: Listening, 
 
 /** A run of figures, a run of lines, or one card or block. */
 @Composable
-private fun Pieces(g: List<LookItem>, state: BenchState, l: Listening, v: DockView, nav: LookNav) {
+private fun Pieces(g: List<LookItem>, state: BenchState, l: Listening, v: DockView, nav: LookNav, sounds: SeamNodes?) {
     val first = g.first()
     when (first.size) {
         LookSize.SMALL -> Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.spacedBy(8.dp)) { for (i in g) Figure(i.piece, l, nav, Modifier.weight(1f)) }
@@ -373,7 +385,23 @@ private fun Pieces(g: List<LookItem>, state: BenchState, l: Listening, v: DockVi
             if (lines.isNotEmpty()) Column(Modifier.fillMaxWidth().drawBehind { drawLine(Ink.track, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }.padding(top = 6.dp)) { for (i in lines) Line(i.piece, state, l, v, nav) }
         }
         LookSize.TALL -> LivePictureTile(square = true, nav.visualsFromHome)
-        LookSize.JUMBO -> if (first.piece == LookPiece.SKY) SkyTile(state, nav.satellites) else if (LocalRoom.current == null) ClockCard(l, nav.signals)
+        LookSize.JUMBO -> if (first.piece != LookPiece.CLOCK) when (first.piece) {
+            LookPiece.SKY -> SkyTile(state, nav.satellites)
+            LookPiece.PLACES -> JumboPlaces(state) { NtpServersNav.open = true }
+            LookPiece.COURT -> JumboCourt(state, nav.signals)
+            LookPiece.SOURCES -> JumboSources(state, l.boot, nav.signals, nav.satellites)
+            LookPiece.CONNECTED -> JumboSwarm(state, l, nav.swarm)
+            LookPiece.AHEAD -> JumboAhead(l, nav.ahead)
+            LookPiece.REACTIONS -> JumboReact(l, nav.react)
+            LookPiece.PARTY -> JumboParty(state, nav.party)
+            LookPiece.ONAIR -> JumboLineUp(l, nav.setList)
+            LookPiece.ARRIVING -> JumboArriving(l, nav.ahead)
+            LookPiece.NEWS -> JumboNews(nav.news)
+            LookPiece.EVENT -> JumboEvents(state, l, nav.log)
+            LookPiece.BEAT -> JumboBeat(state, l, sounds, nav.beat)
+            LookPiece.SYNC -> JumboSync(state, l, nav.signals, nav.calibration)
+            else -> {}
+        } else if (LocalRoom.current == null) ClockCard(l, nav.signals)
             else LocalTimeTile(l.boot, l.hearNs, line = false, l.s?.gaps, lib = l.lib, from = l.playing?.first?.id?.let { l.lib?.artistOf(it)?.second?.firstOrNull() }, open = nav.signals)
         LookSize.FULL -> when (first.piece) {
             LookPiece.CLOCK -> ClockCard(l, nav.signals)

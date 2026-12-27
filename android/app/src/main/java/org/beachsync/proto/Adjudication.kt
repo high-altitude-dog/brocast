@@ -70,7 +70,7 @@ private fun ago(ns: Long) = if (ns < MIN_NS) "just now" else spanWords(ns) + " a
 class Ahead(val leader: Source, val changedAt: Long?, val gpsErr: Double?, val ntpErr: Double?) { fun err(s: Source) = if (s == Source.GPS) gpsErr else ntpErr }
 
 /** A source's ± [t] from now: growing if it's quiet, as it is now if it goes on answering. */
-private fun errThen(b: Bench, s: Source, quiet: Set<Source>, t: Long): Double? {
+fun errThen(b: Bench, s: Source, quiet: Set<Source>, t: Long): Double? {
     val w = b.of(s); val f = w.fit ?: return null
     if (!b.asked(s)) return null
     return f.errAt(b.boot + if (s in quiet || !w.live) t else 0L)

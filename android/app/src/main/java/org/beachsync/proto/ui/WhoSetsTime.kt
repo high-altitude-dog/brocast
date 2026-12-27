@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -44,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import androidx.compose.ui.text.drawText
+import kotlin.math.roundToInt
 import org.beachsync.proto.*
 
 /*
@@ -105,6 +108,73 @@ internal fun AdjudicationTile(state: BenchState, title: String = "Flowtime adjud
             BasicText(if (c.whatIf) "Nothing has changed on your phone." else "Tap a source to silence it. Drag to look ahead.", style = Tokens.Text.small.style(Ink.muted).copy(fontSize = 12.5.sp))
         }
         Spacer(Modifier.height(2.dp))
+    }
+}
+
+/**
+ * Who sets the time, on a whole screen: how far each source could be wrong from now until six hours ahead, the lowest line in charge. A finger drawn across looks ahead, and a tap on a source silences it,
+ * on a copy: nothing here changes the time.
+ */
+@Composable
+internal fun JumboCourt(state: BenchState, open: () -> Unit) {
+    val ctx = LocalContext.current; val sats by rememberUpdatedState(state.satellitesOn(ctx)); var live by remember { mutableStateOf(benchNow(state, sats)) }
+    LaunchedEffect(Unit) { while (true) { live = benchNow(state, sats); delay(if (live.challenger != null) 200 else 1000) } }
+    var held by remember { mutableStateOf<Bench?>(null) }; var quiet by remember { mutableStateOf(emptySet<Source>()) }; var knob by remember { mutableFloatStateOf(0f) }
+    fun back() { held = null; quiet = emptySet(); knob = 0f }
+    fun ahead(q: Set<Source>, k: Float) { if (q.isEmpty() && aheadAt(k) == 0L) back() else { if (held == null) held = live; quiet = q; knob = k } }
+    val b = held ?: live; val c = court(b, quiet, aheadAt(knob)); val go by rememberUpdatedState<(Float) -> Unit> { ahead(quiet, it) }; val can by rememberUpdatedState(c.ahead)
+    val own = listOf(Source.GPS, Source.NTP); val hue = mapOf(Source.GPS to sourceColour(SourceKind.SATELLITES), Source.NTP to sourceColour(SourceKind.INTERNET), Source.PEER to sourceColour(SourceKind.NEARBY))
+    val n = 72; val lines = remember(b, quiet) { own.associateWith { s -> List(n + 1) { errThen(b, s, quiet, aheadAt(it / n.toFloat())) } } }; val quietly = remember(b, quiet) { own.associateWith { s -> List(n + 1) { errThen(b, s, quiet + s, aheadAt(it / n.toFloat())) } } }
+    val end = remember(b, quiet) { if (c.ahead) lookAhead(b, quiet, AHEAD_NS) else null }; val turn = end?.changedAt?.let(::knobAt)
+    val text = androidx.compose.ui.text.rememberTextMeasurer(); val accent = Ink.accent; val warn = Ink.warn; val muted = Ink.muted
+    Jumbo(if (c.whatIf) "What if, tap for now" else "Who sets the time", c.title, c.under, if (c.whatIf) ::back else open, if (c.whatIf) "go back to now" else "open Time signals", talk = "Who sets the time. ${c.title}, ${c.under}", foot = {
+        val low = LocalBeside.current
+        Column {
+            for (r in c.rows) {
+                val may = c.ahead && if (r.source == Source.PEER) b.nearby.isNotEmpty() else b.of(r.source).let { it.live && it.fit != null } && b.asked(r.source); val off = r.source in quiet
+                Row(Modifier.fillMaxWidth().heightIn(min = if (low) 34.dp else 44.dp).then(if (may) Modifier.clickable(role = Role.Button) { ahead(if (off) quiet - r.source else quiet + r.source, knob) } else Modifier)
+                    .clearAndSetSemantics { contentDescription = courtTalk(r, c) + if (!may) "" else if (off) " Tap to hear from it again." else " Tap to see what happens without it." }, Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
+                    val k = hue.getValue(r.source); Canvas(Modifier.size(10.dp)) { if (r.answering) drawCircle(k) else drawCircle(k, size.minDimension / 2 - 0.75.dp.toPx(), style = Stroke(1.5.dp.toPx())) }
+                    BasicText(when (r.source) { Source.GPS -> "Satellites"; Source.NTP -> "Internet"; Source.PEER -> "Nearby" }, style = Tokens.Text.bodyStrong.style(if (r.lead) Ink.text else Ink.textSecondary).copy(fontSize = 16.sp, shadow = LIFT), maxLines = 1)
+                    BasicText(if (low) "" else r.state, Modifier.weight(1f), Tokens.Text.small.style(Ink.muted).copy(fontSize = 13.sp, shadow = LIFT), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    r.errNs?.let { BasicText(pmWords(it), style = Tokens.Text.valueSmall.style(if (r.amber) Ink.warn else if (r.lead) Ink.text else Ink.muted).copy(fontSize = 15.sp, shadow = LIFT), maxLines = 1) }
+                }
+            }
+        }
+        FootText(if (c.whatIf) c.why else if (c.ahead) "Draw a finger across to look ahead. Tap a source to silence it." else c.why, lines = if (low) 2 else 3)
+    }) { cl ->
+        Canvas(Modifier.fillMaxSize().semantics {
+            contentDescription = "Look ahead"; stateDescription = aheadTalk(aheadAt(knob)); progressBarRangeInfo = ProgressBarRangeInfo(knob, 0f..1f); setProgress { go(it.coerceIn(0f, 1f)); true }
+        }.pointerInput(cl.start, cl.end) {
+            fun put(x: Float) { if (can) go(((x - cl.start.toPx()) / (size.width - cl.start.toPx() - cl.end.toPx())).coerceIn(0f, 1f).let { if (it < 0.03f) 0f else it }) }
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false); val slid = awaitHorizontalTouchSlopOrCancellation(down.id) { ch, _ -> ch.consume() }
+                if (slid == null) { val up = currentEvent.changes.firstOrNull { it.id == down.id }; if (up != null && !up.pressed && !up.isConsumed && up.position.y > cl.top.toPx() && up.position.y < size.height - cl.bottom.toPx()) put(up.position.x); return@awaitEachGesture }
+                put(slid.position.x); drag(slid.id) { it.consume(); put(it.position.x) }
+            }
+        }) {
+            val left = cl.start.toPx(); val right = size.width - cl.end.toPx(); val top = cl.top.toPx() + 14.dp.toPx(); val foot = size.height - cl.bottom.toPx() - 30.dp.toPx(); val wide = right - left; val high = (foot - top).coerceAtLeast(20f)
+            fun y(ns: Double) = foot - high * JumboPlan.reach(ns)
+            val small = Tokens.Text.valueSmall.style(muted).copy(fontSize = 10.5.sp, shadow = LIFT)
+            for ((ns, w) in listOf(1e5 to "0.1 ms", 1e6 to "1 ms", 1e7 to "10 ms", 1e8 to "100 ms")) {
+                val out = ns == 1e8; drawLine((if (out) warn else Color.White).copy(alpha = if (out) 0.55f else 0.09f), Offset(left, y(ns)), Offset(right, y(ns)), 1.dp.toPx(), pathEffect = if (out) androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 5.dp.toPx())) else null)
+                val m = text.measure(if (out) "100 ms, too far out to stay in step" else w, if (out) small.copy(color = warn) else small); drawText(m, topLeft = Offset(right - m.size.width, y(ns) - m.size.height - 2.dp.toPx()))
+            }
+            fun path(v: List<Double?>, from: Int = 0, to: Int = n) = androidx.compose.ui.graphics.Path().apply { var on = false; for (i in from..to) { val e = v[i]; if (e == null) on = false else { val x = left + wide * i / n; if (on) lineTo(x, y(e)) else { moveTo(x, y(e)); on = true } } } }
+            // The ground under whoever is in charge, in its colour, changing hands where it would.
+            val first = b.chosen?.takeIf { it != Source.PEER }; val split = ((turn ?: 1f) * n).roundToInt().coerceIn(0, n)
+            fun ground(s: Source?, from: Int, to: Int) { val v = lines[s ?: return] ?: return; if (to <= from || v[from] == null || v[to] == null) return; val p = path(v, from, to); p.lineTo(left + wide * to / n, foot); p.lineTo(left + wide * from / n, foot); p.close(); drawPath(p, Brush.verticalGradient(listOf(hue.getValue(s).copy(alpha = 0.50f), hue.getValue(s).copy(alpha = 0.05f)), y(v.filterNotNull().max()), foot)) }
+            if (first != null) { ground(first, 0, split); if (turn != null) ground(end?.leader, split, n) }
+            for (s in own) {
+                val k = hue.getValue(s); if (s !in quiet && b.of(s).live) quietly[s]?.let { drawPath(path(it), k.copy(alpha = 0.45f), style = Stroke(1.3.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 5.dp.toPx())))) }
+                lines[s]?.let { drawPath(path(it), k, style = Stroke(3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)) }
+            }
+            if (turn != null && end != null) { val x = left + wide * turn; drawLine(Color.White.copy(alpha = 0.35f), Offset(x, top), Offset(x, foot), 1.dp.toPx()); val m = text.measure("after ${spanWords(end.changedAt!!)}", small.copy(color = Color.White)); drawText(m, topLeft = Offset((x + 6.dp.toPx()).coerceAtMost(right - m.size.width), top)) }
+            // Where the finger is.
+            val x = left + wide * knob; drawLine(Color.White, Offset(x, top), Offset(x, foot), 1.6.dp.toPx()); drawCircle(Color.White, 8.dp.toPx(), Offset(x, foot))
+            for (s in own) errThen(b, s, quiet, aheadAt(knob))?.let { e -> drawCircle(GROUND, 7.dp.toPx(), Offset(x, y(e))); drawCircle(hue.getValue(s), 5.dp.toPx(), Offset(x, y(e))) }
+            for ((w, f) in MARKS) { val m = text.measure(w, small); drawText(m, topLeft = Offset((left + wide * f - m.size.width / 2).coerceIn(left, right - m.size.width), foot + 11.dp.toPx())) }
+        }
     }
 }
 

@@ -129,6 +129,8 @@ internal fun ArrangeHome(
             }
         }
     }
+    // Back goes one step back, and never out of Brocast with the changes lost.
+    androidx.activity.compose.BackHandler { if (ask != null) ask = null else if (drawer) drawer = false else if (changed) ask = Ask.DISCARD else onCancel() }
     fun lift(uid: Long) { if (draft.firstOrNull { it.uid == uid }?.tile == HomeTile.PLAY) return; lifted = uid; delta = 0f; haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
     fun dragBy(dy: Float) { val u = lifted ?: return; delta += dy; settle(u) }
     fun drop() { if (lifted != null) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); lifted = null; delta = 0f }
@@ -160,7 +162,7 @@ internal fun ArrangeHome(
     val drawn = remember { androidx.compose.runtime.mutableStateMapOf<Long, Int>() }
     fun add(t: HomeTile) {
         if (draft.any { it.tile == t }) return
-        draft.add(HomeItem(t, t.defaultSize))
+        draft.add(HomeItem(t, if (AppLook.jumbo) t.sizeIn(HomePreset.JUMBO) else t.defaultSize))
         say("Added ${t.label} at place ${draft.size} of ${draft.size}", null)
     }
     fun resetNow() {

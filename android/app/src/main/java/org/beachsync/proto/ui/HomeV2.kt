@@ -148,7 +148,8 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
     remember { HomeLayoutPrefs.load(ctx0) }
     val styles = HomeLayoutPrefs.items()
     val cleanPlay = styles.any { it.tile == HomeTile.PLAY && it.size == TileSize.LARGE }   // Desktop's player shows the lanes for everyone, also while this phone is silent
-    val seam = rememberSeam(lib, s != null || cleanPlay, plain = cleanPlay)
+    val score = styles.any { it.tile == HomeTile.BEAT && it.size == TileSize.JUMBO }   // the full-screen Beat draws every sound, also while this phone is silent
+    val seam = rememberSeam(lib, s != null || cleanPlay || score, plain = cleanPlay || score)
     var soundOpen by remember { mutableStateOf(false) }
     var shareOpen by remember { mutableStateOf(false) }
     var qrLink by remember { mutableStateOf<String?>(null) }
@@ -173,7 +174,9 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
     remember { SnapPrefs.load(ctx) }
     LaunchedEffect(HomeEditRequest.pending) { if (HomeEditRequest.pending) { HomeEditRequest.pending = false; editing = true } }
     val haptic = LocalHapticFeedback.current
-    val edited = HomeLayoutPrefs.edited || AppLook.compact
+    val edited = HomeLayoutPrefs.edited || AppLook.compact || AppLook.jumbo
+    // On its side Home is two stacks of whole tiles when any of them is made for the screen: the right one has a place of its own.
+    val snapRight = rememberSnapState()
     // The same facts for the tiles in Desktop's style.
     val l = Listening(boot, utcNow, lib, s, playing, silentS, dueMissing, lockedByDownload, ahead, everythingHere, hearNs, lagUncNs, cal, out, mesh)
     val aheadMore = if (everythingHere) "${(lib?.editions?.flatMap { it.items }?.distinctBy { it.id }?.filter { lib.file(it.id).exists() }?.sumOf { it.seconds } ?: 0L) / 3600} h kept" else if (dueMissing) "arriving" else "downloading"
@@ -202,7 +205,26 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
     }
     // One tile at its own size. useSize: the stored sizes count (an edited layout, or edit mode); the default keeps h86's picture rule.
     val renderOne: @Composable (HomeItem, Boolean, Boolean) -> Unit = { item, oneColumn, useSize ->
-        when (item.tile) {
+        if (item.size == TileSize.JUMBO && item.tile != HomeTile.LOCAL && item.tile != HomeTile.SKY) when (item.tile) {
+            HomeTile.PLAY -> JumboPlay(l, seam, rememberDock(seam, lib, playing, s, lockedByDownload, dueMissing, hearNs, cal, out.kind.label.lowercase(), mesh), listen, openArtist, openVisual, openCalibration, {
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { ChannelChip(chUi, state.channel, out.kind == org.beachsync.proto.OutputKind.HEADPHONES, compact = true); KeptBadge(openKept); SetListChip(lib, openSetList) }
+                ChannelHint(chUi)
+            }, LocalJumboTop.current)
+            HomeTile.BEAT -> JumboBeat(state, l, seam.nodes, look.beat)
+            HomeTile.SOURCES -> JumboSources(state, boot, openSignals, openSatellites)
+            HomeTile.SYNC -> JumboSync(state, l, openSignals, openCalibration)
+            HomeTile.REACT -> JumboReact(l, look.react)
+            HomeTile.MESH -> JumboSwarm(state, l, openSwarm)
+            HomeTile.PARTY -> JumboParty(state, openParty)
+            HomeTile.AHEAD -> JumboAhead(l, openBuffer)
+            HomeTile.ONAIR -> JumboLineUp(l, openSetList)
+            HomeTile.RECEIVING -> JumboArriving(l, openBuffer)
+            HomeTile.NEWS -> JumboNews(look.news)
+            HomeTile.PLACES -> JumboPlaces(state) { NtpServersNav.open = true }
+            HomeTile.COURT -> JumboCourt(state, openSignals)
+            HomeTile.EVENT -> JumboEvents(state, l, openLog)
+            else -> {}
+        } else when (item.tile) {
             HomeTile.STATION -> Column(verticalArrangement = Arrangement.spacedBy(wc.gap)) {   // a column: the card goes below the name, not over it
                 StationLineV2(state.stationKey.trim().lowercase(), mesh, openSwarm, openBench)
                 if (TestFeatures.on) HomeCards.recent(state.stationKey.trim().lowercase())?.let { WasLine(it) }
@@ -273,7 +295,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
     // A glance run in a row, or one tile; null content is skipped before the wrapper so it adds no gap.
     val renderGroup: @Composable (List<HomeItem>, Boolean) -> Unit = { g, oneColumn ->
         val first = g.first()
-        val empty = (!TestFeatures.on && (first.tile == HomeTile.PARTY || first.tile == HomeTile.SKY || first.tile == HomeTile.PLACES || first.tile == HomeTile.COURT)) || (first.tile == HomeTile.ONAIR && first.size == TileSize.FULL && !ScreenPrefs.showOnAirToday) || (!first.small && (first.tile == HomeTile.REACT || (first.tile == HomeTile.MESH && first.size != TileSize.LINE)) && mesh == null)
+        val empty = (!TestFeatures.on && (first.tile == HomeTile.PARTY || first.tile == HomeTile.SKY || first.tile == HomeTile.PLACES || first.tile == HomeTile.COURT)) || (first.tile == HomeTile.ONAIR && first.size == TileSize.FULL && !ScreenPrefs.showOnAirToday) || (!first.small && (first.tile == HomeTile.REACT || (first.tile == HomeTile.MESH && first.size != TileSize.LINE)) && first.size != TileSize.JUMBO && mesh == null)
         if (!empty) {
             val hold = if (first.tile == HomeTile.STATION || first.tile == HomeTile.PLAY) Modifier else Modifier.holdLabelToEdit { haptic.performHapticFeedback(HapticFeedbackType.LongPress); editing = true }
             Box(hold, propagateMinConstraints = true) {
@@ -283,16 +305,19 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
         }
     }
     // Home as things with styles, for whole screens (SnapHome.kt): each as it was picked, and as a line where that lets another one in.
-    val unitsOf: (List<HomeItem>, @Composable () -> Unit, @Composable () -> Unit) -> List<HomeUnit> = { items, bar, foot ->
-        val out = ArrayList<HomeUnit>()
+    val unitsOf: (List<HomeItem>, Boolean, @Composable () -> Unit, @Composable () -> Unit) -> List<HomeUnit> = { items, station, bar, foot ->
+        val out = ArrayList<HomeUnit>(); val whole = items.firstOrNull { it.tile == HomeTile.PLAY }?.size == TileSize.JUMBO
         val compact = AppLook.compact && items.all { it.size == it.tile.sizeIn(HomePreset.COMPACT) }
-        out.add(HomeUnit("BAR", listOf(""), listOf(0f), listOf(46)) { bar() })
-        out.add(HomeUnit("STATION", listOf(""), listOf(0f), listOf(24), top = false) { renderGroup(listOf(HomeItem(HomeTile.STATION)), true) })
+        // With the player on the whole screen these two stand on its picture.
+        if (station && !whole) out.add(HomeUnit("BAR", listOf(""), listOf(0f), listOf(46)) { bar() })
+        if (station && !whole) out.add(HomeUnit("STATION", listOf(""), listOf(0f), listOf(24), top = false) { renderGroup(listOf(HomeItem(HomeTile.STATION)), true) })
         for (g in groupSmalls(items.filter { it.tile != HomeTile.STATION && !(it.tile == HomeTile.ONAIR && it.size == TileSize.FULL && !ScreenPrefs.showOnAirToday) })) {
             // A small tile with nobody beside it would have a row to itself: a line says the same in less.
             val i = g.first().let { if (g.size == 1 && it.small && TileSize.LINE in it.tile.sizes) it.copy(size = TileSize.LINE) else it }; val t = i.tile
             if (i.small) { out.add(HomeUnit(g.joinToString("+") { it.tile.name }, listOf("SMALL"), listOf(0f), listOf(66)) { renderGroup(g, true) }); continue }
-            if (i.size == TileSize.JUMBO) { out.add(HomeUnit(t.name, listOf("JUMBO"), listOf(0f), listOf(700), holds = { it == t }, full = true) { renderGroup(g, true) }); continue }
+            if (i.size == TileSize.JUMBO) { out.add(HomeUnit(t.name, listOf("JUMBO"), listOf(0f), listOf(700), main = t == HomeTile.PLAY, holds = { it == t }, full = true) {
+                if (t == HomeTile.PLAY) androidx.compose.runtime.CompositionLocalProvider(LocalJumboTop provides { bar(); renderGroup(listOf(HomeItem(HomeTile.STATION)), true) }) { renderGroup(g, true) } else renderGroup(g, true)
+            }); continue }
             val loses = shrinkCost(t)?.takeIf { i.size != TileSize.LINE && TileSize.LINE in t.sizes }
             // Compact with room to spare: the clock opens up first, then the sources. Never for a screen more, and not once a tile has been given a style by hand.
             val gains = if (!compact || i.size != TileSize.LINE) null else when (t) { HomeTile.LOCAL -> 2f; HomeTile.SOURCES -> 1.5f; else -> null }
@@ -326,7 +351,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
                     preview = { item -> if (item.small) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                         glance(item.tile, Modifier.weight(1f), false)
                         BasicText("Small tiles next to each other share a row, up to three", Modifier.weight(2f).padding(horizontal = 8.dp), Tokens.Text.small.style(Ink.muted).copy(fontSize = 11.5.sp))
-                    } else renderOne(item, false, true) },
+                    } else if (item.size == TileSize.JUMBO) JumboSmall { renderOne(item, false, true) } else renderOne(item, false, true) },
                     onDone = { list, changed ->
                         if (changed && list.any { it.tile == HomeTile.ONAIR }) ScreenPrefs.setShowOnAirToday(ctx, true)   // put on Home by hand: then it shows
                         if (changed) HomeLayoutPrefs.save(ctx, if (list.map { it.tile to it.size } == HomeArrangement.editable(withLive).map { it.tile to it.size }) null else list)
@@ -335,7 +360,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
                     onCancel = { editing = false },
                     // Where each tile will stand on Home: which screen, and whether it is a line there.
                     screens = if (!oneColumn || !snapOn) null else { list ->
-                        val all = unitsOf(list, {}, {}); val room = this@BoxWithConstraints.maxHeight - pad.calculateTopPadding() - pad.calculateBottomPadding(); val wide = this@BoxWithConstraints.maxWidth - startPad - endPad
+                        val all = unitsOf(list, true, {}, {}); val room = this@BoxWithConstraints.maxHeight - pad.calculateTopPadding() - pad.calculateBottomPadding(); val wide = this@BoxWithConstraints.maxWidth - startPad - endPad
                         val u = homeOrder(all, wide, room, wc.gap, scaleNow, true).map { all[it] }
                         val w = homeWindows(u, wide, room, wc.gap, scaleNow, true); val stops = FitPlan.screens(w); val out = HashMap<HomeTile, Pair<Int, Boolean>>()
                         // The first of the screens a long swipe makes that has it.
@@ -345,11 +370,20 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
                 )
             } else {
             val cols = HomeArrangement.columns(HomeLayoutPrefs.items(), shape, edited, withLiveGrid)
+            val two = landscape && snapOn && HomeLayoutPrefs.items().any { it.size == TileSize.JUMBO }
             val arrangeLink: @Composable () -> Unit = { ArrangeLink { haptic.performHapticFeedback(HapticFeedbackType.LongPress); editing = true } }
             Row(Modifier.fillMaxSize()) {
                 if (rail != null) HomeRail(rail, ins.left, ins.top + wc.top, ins.bottom + wc.bottom, openers)
                 Box(Modifier.weight(1f).fillMaxHeight()) {
-                    when (shape) {
+                    if (two) Row(Modifier.fillMaxSize()) {
+                        // Half the screen each (user, 27 Dec 2026): two stacks beside each other, each swiped by itself, so any two tiles can stand together. The player is in the left one.
+                        val (left, right) = org.beachsync.proto.JumboPlan.halves(HomeLayoutPrefs.items().filter { it.tile != HomeTile.LIVE || withLiveGrid })
+                        val from = pad.calculateLeftPadding(LayoutDirection.Ltr); val to = pad.calculateRightPadding(LayoutDirection.Ltr); val up = pad.calculateTopPadding(); val down = pad.calculateBottomPadding()
+                        SnapHome(snap, unitsOf(left, true, {}, {}), androidx.compose.foundation.layout.PaddingValues(start = from, end = 14.dp, top = up, bottom = down), wc.gap,
+                            { PlayLine(seam, lib, playing?.first, silentS, s, rememberDock(seam, lib, playing, s, lockedByDownload, dueMissing, hearNs, cal, out.kind.label.lowercase(), mesh), lockedByDownload, listen, openArtist, openVisual, openSetList) }, Modifier.weight(1f))
+                        Box(Modifier.width(1.dp).fillMaxHeight().background(Ink.cardBorder))
+                        SnapHome(snapRight, unitsOf(right, false, {}, arrangeLink), androidx.compose.foundation.layout.PaddingValues(start = 14.dp, end = to, top = up, bottom = down), wc.gap, null, Modifier.weight(1f))
+                    } else when (shape) {
                         // Compact height: the play column (372 dp) and the rest, each scrolling on its own, a 1 dp divider between.
                         HomeShape.SPLIT -> Row(Modifier.fillMaxSize()) {
                             Box(Modifier.width(372.dp + pad.calculateLeftPadding(LayoutDirection.Ltr) + 6.dp).fillMaxHeight()) {
@@ -366,7 +400,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
                             }
                         }
                         else -> if (oneColumn && snapOn) SnapHome(
-                            snap, unitsOf(cols[0], { if (rail == null && !landscape) HomeTopBar(openers) }, arrangeLink), pad, wc.gap,
+                            snap, unitsOf(cols[0], true, { if (rail == null && !landscape) HomeTopBar(openers) }, arrangeLink), pad, wc.gap,
                             { PlayLine(seam, lib, playing?.first, silentS, s, rememberDock(seam, lib, playing, s, lockedByDownload, dueMissing, hearNs, cal, out.kind.label.lowercase(), mesh), lockedByDownload, listen, openArtist, openVisual, openSetList) },
                         ) else Box(Modifier.fillMaxSize()) {
                             Column(Modifier.fillMaxSize().verticalScroll(scrollL).padding(pad), verticalArrangement = Arrangement.spacedBy(wc.gap)) {
@@ -504,6 +538,9 @@ private fun FindHelpCard(openFind: () -> Unit) {
         BasicText("✕", Modifier.size(Tokens.Space.touchTarget.dp).clickable(role = Role.Button, onClickLabel = "Dismiss") { ScreenPrefs.dismissFindHelp(ctx) }.padding(top = 12.dp), Tokens.Text.bodyStrong.style(Ink.textSecondary).copy(textAlign = TextAlign.Center))
     }
 }
+
+/** What stands at the top of the player when it has the whole screen: the buttons, the station and its messages. */
+internal val LocalJumboTop = androidx.compose.runtime.compositionLocalOf<@Composable () -> Unit> { {} }
 
 /** `☰ 25 of 25 ›`: the Set list as a chip in the Now playing row (h84: the separate Set list row goes). */
 @Composable

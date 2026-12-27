@@ -208,6 +208,8 @@ internal fun LookChoice(now: HomePreset, pick: (HomePreset) -> Unit) = Column(Mo
                     val g = 3.dp.toPx(); val r = CornerRadius(2.5.dp.toPx())
                     fun rows(vararg h: Pair<Float, Int>) { var y = 0f; for ((f, n) in h) { val high = f * size.height - g; val w = (size.width - g * (n - 1)) / n; for (i in 0 until n) drawRoundRect(c.copy(alpha = if (y == 0f) 0.8f else 0.32f), Offset(i * (w + g), y), Size(w, high), r); y += high + g } }
                     when (p) {
+                        // One picture from edge to edge, with its answer at the top.
+                        HomePreset.JUMBO -> { drawRoundRect(c.copy(alpha = 0.32f), Offset.Zero, size, CornerRadius(6.dp.toPx())); drawRoundRect(c.copy(alpha = 0.9f), Offset(6.dp.toPx(), 8.dp.toPx()), Size(size.width * 0.5f, 7.dp.toPx()), r); for (k in 1..3) drawCircle(c.copy(alpha = 0.8f), k * size.width * 0.13f, Offset(size.width / 2, size.height * 0.62f), style = Stroke(1.5.dp.toPx())) }
                         HomePreset.COMPACT -> rows(0.14f to 1, 0.09f to 1, 0.09f to 1, 0.09f to 1, 0.12f to 3, 0.12f to 3, 0.1f to 1, 0.12f to 1, 0.12f to 3)
                         HomePreset.STANDARD -> rows(0.2f to 1, 0.16f to 1, 0.2f to 1, 0.28f to 1, 0.16f to 3)
                         HomePreset.CLEAN -> { drawRoundRect(c.copy(alpha = 0.8f), Offset.Zero, Size(size.width * 0.7f, 10.dp.toPx()), r); drawCircle(c.copy(alpha = 0.8f), 8.dp.toPx(), Offset(8.dp.toPx(), 28.dp.toPx()), style = Stroke(2.dp.toPx())); drawRoundRect(c.copy(alpha = 0.32f), Offset(0f, 46.dp.toPx()), Size(size.width, size.height - 46.dp.toPx()), CornerRadius(5.dp.toPx())) }

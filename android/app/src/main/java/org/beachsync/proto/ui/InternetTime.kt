@@ -59,12 +59,12 @@ import kotlin.math.roundToLong
 private val REGIONS = mapOf("EU" to "Europe", "NA" to "North America", "ASIA" to "Asia", "SA" to "South America", "AFR" to "Africa", "" to "Added by you")
 
 /** The places of the list and the listener's own. A server known only from a phone nearby (BL-008) is a place of its own while it's asked. */
-private fun allPlaces(asked: List<NtpAsked> = emptyList()): List<Place> {
+internal fun allPlaces(asked: List<NtpAsked> = emptyList()): List<Place> {
     val own = placesOf(NtpServers.hosts, NtpServers.added)
     val known = own.flatMapTo(HashSet()) { it.hosts }
     return own + asked.filter { it.host !in known }.map { Place(it.host, it.host, "Not on the list", "", Double.NaN, Double.NaN, listOf(it.host)) }
 }
-private fun rowsOf(b: RoundBoard?): List<PlaceRow> = if (b == null) emptyList() else placeRows(allPlaces(b.hosts), b.hosts)
+internal fun rowsOf(b: RoundBoard?): List<PlaceRow> = if (b == null) emptyList() else placeRows(allPlaces(b.hosts), b.hosts)
 
 /** Settings' grey line for the page. */
 internal fun placesSummary(): String { val pool = NtpServers.pool().toHashSet(); val n = allPlaces().count { p -> p.hosts.any { it in pool } }; return if (NtpServers.mode == NtpMode.AUTO) "Every place · $n" else "Your choice · $n ${if (n == 1) "place" else "places"}" }
@@ -72,7 +72,7 @@ internal fun placesSummary(): String { val pool = NtpServers.pool().toHashSet();
 internal fun placesUsed(): String? = NtpClient.board?.takeIf { it.method != "none" }?.let { if (it.used == 1) "1 place" else "${it.used} places" }
 
 private fun head(size: Float) = Tokens.Text.screenTitle.style().copy(fontSize = size.sp, lineHeight = (size * 1.12f).sp, letterSpacing = (-0.04).em)
-private fun msWords(ns: Long) = if (ns < 0) "—" else "${(ns / 1e6).roundToLong()} ms"
+internal fun msWords(ns: Long) = if (ns < 0) "—" else "${(ns / 1e6).roundToLong()} ms"
 
 /** The tile on Time signals (hand-off 93 §2, §3, §5): how many places agree and how closely, and a dial of where they are. */
 @Composable
@@ -148,7 +148,7 @@ internal fun InternetTimeTile(state: BenchState, openAll: (() -> Unit)?) {   // 
 }
 
 @Composable
-private fun WordButton(text: String, colour: Color, on: Boolean, tap: () -> Unit) =
+internal fun WordButton(text: String, colour: Color, on: Boolean, tap: () -> Unit) =
     Box(Modifier.heightIn(min = 48.dp).clickable(enabled = on, role = Role.Button, onClick = tap).padding(vertical = 10.dp), Alignment.CenterStart) { BasicText(text, style = Tokens.Text.bodyStrong.style(colour).copy(fontSize = 16.sp)) }
 
 /**

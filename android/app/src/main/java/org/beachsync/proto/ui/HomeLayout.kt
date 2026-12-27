@@ -42,10 +42,10 @@ import androidx.compose.ui.unit.sp
 enum class TileSize(val label: String) { FULL("V2.0"), SMALL("Small"), LINE("Line"), SHORT("Short"), TALL("Tall"), LARGE("V3.0"), JUMBO("Full screen") }
 
 /** Every tile at once. */
-enum class HomePreset(val label: String, val what: String) { COMPACT("Compact", "As much as fits on one screen"), STANDARD("V2.0", "The tuned design: every tile with its picture and figures"), CLEAN("V3.0", "The new design: larger and calmer, one thing at a time") }
+enum class HomePreset(val label: String, val what: String) { COMPACT("Compact", "As much as fits on one screen"), STANDARD("V2.0", "The tuned design: every tile with its picture and figures"), CLEAN("V3.0", "The new design: larger and calmer, one thing at a time"), JUMBO("Full screen", "One tile at a time, each on a screen of its own") }
 
-private val ALL = listOf(TileSize.LINE, TileSize.SMALL, TileSize.FULL, TileSize.LARGE)
-private val WIDE = listOf(TileSize.LINE, TileSize.FULL, TileSize.LARGE)
+private val ALL = listOf(TileSize.LINE, TileSize.SMALL, TileSize.FULL, TileSize.LARGE, TileSize.JUMBO)
+private val WIDE = listOf(TileSize.LINE, TileSize.FULL, TileSize.LARGE, TileSize.JUMBO)
 
 /** h87 §4: id, drawer name, one-line description, drawer group, and the styles the tile has, smallest first, if any. [before]: those it had without Test features. */
 enum class HomeTile(val label: String, val blurb: String, val group: String, private val styles: List<TileSize> = emptyList(), private val before: List<TileSize> = emptyList()) {
@@ -55,7 +55,7 @@ enum class HomeTile(val label: String, val blurb: String, val group: String, pri
     BEAT("Beat counter", "Bar, beat and BPM.", "PLAY", ALL),
     TIME("Time and sky", "Local time, source, the sky.", "TIME"),
     // Hand-off 90 (BL-184): these two take its place while Test features are on ([HomeArrangement.timeTiles]).
-    LOCAL("Local time", "The time the music runs on, and what feeds it.", "TIME", ALL + TileSize.JUMBO, listOf(TileSize.LINE, TileSize.FULL)),
+    LOCAL("Local time", "The time the music runs on, and what feeds it.", "TIME", ALL, listOf(TileSize.LINE, TileSize.FULL)),
     SOURCES("Time sources", "Who sets the time, who is next, and the sky.", "TIME", WIDE),   // can move, can't be removed: the satellites stay on Home
     // From the pages (user, 26 Dec 2026): each also has its page. Test features.
     SKY("Satellites in 3D", "The Earth and what flies over you. Turn it, pinch it.", "TIME", listOf(TileSize.FULL, TileSize.JUMBO)),
@@ -69,7 +69,7 @@ enum class HomeTile(val label: String, val blurb: String, val group: String, pri
     ONAIR("On air today", "Today's running order.", "PEOPLE", ALL),
     RECEIVING("Receiving", "What is arriving, and how fast.", "LISTENING", ALL),
     NEWS("News on the button", "Headphone-button news.", "LISTENING", WIDE),
-    EVENT("Last event", "The latest thing the app noticed.", "LISTENING", listOf(TileSize.SMALL, TileSize.FULL, TileSize.LARGE));
+    EVENT("Last event", "The latest thing the app noticed.", "LISTENING", listOf(TileSize.SMALL, TileSize.FULL, TileSize.LARGE, TileSize.JUMBO));
 
     /** The styles on offer: the new ones only while Test features are on. */
     val sizes: List<TileSize> get() = if (TestFeatures.on) styles else before
@@ -80,6 +80,7 @@ enum class HomeTile(val label: String, val blurb: String, val group: String, pri
     val defaultSize: TileSize get() = if (this == LIVE) TileSize.SHORT else if (this == SKY || this == PLACES || this == COURT) TileSize.JUMBO else TileSize.FULL
     /** Its style in [p]: the smallest that still says enough, the one it always had, or Desktop's. */
     fun sizeIn(p: HomePreset): TileSize = when (p) {
+        HomePreset.JUMBO -> if (TileSize.JUMBO in sizes) TileSize.JUMBO else sizes.lastOrNull() ?: TileSize.FULL
         HomePreset.STANDARD -> if (this == AHEAD) TileSize.SMALL else defaultSize   // as Home always had it
         HomePreset.CLEAN -> if (TileSize.LARGE in sizes) TileSize.LARGE else sizes.lastOrNull() ?: TileSize.FULL
         HomePreset.COMPACT -> when (this) { PLAY, BEAT, LOCAL, SOURCES, REACT, NEWS -> TileSize.LINE; MESH, AHEAD, SYNC, PARTY, ONAIR, RECEIVING -> TileSize.SMALL; else -> defaultSize }.let(::sizeOrDefault)
@@ -113,10 +114,14 @@ object HomeArrangement {
     private val STATION = HomeItem(HomeTile.STATION)
     /** The default layout, h84/h86 exactly (h87 §7): the glance row and the full cards are the same tiles twice. Never stored. */
     // Built once: fresh HomeItems on every call gave new uids each recomposition, so keyed tiles were recreated and the artist photo flickered (11 Dec).
-    fun default(): List<HomeItem> = if (AppLook.compact) COMPACT else if (TestFeatures.on) SPLIT_TIME else DEFAULT
+    fun default(): List<HomeItem> = if (AppLook.compact) COMPACT else if (AppLook.jumbo) JUMBO else if (TestFeatures.on) SPLIT_TIME else DEFAULT
     /** Compact, never arranged: lines for what is used, three small ones in a row for what is glanced at. */
     private val COMPACT: List<HomeItem> by lazy {
         listOf(HomeTile.PLAY, HomeTile.BEAT, HomeTile.LOCAL, HomeTile.SOURCES, HomeTile.REACT, HomeTile.MESH, HomeTile.AHEAD, HomeTile.SYNC, HomeTile.PARTY, HomeTile.ONAIR, HomeTile.RECEIVING, HomeTile.NEWS, HomeTile.EVENT).map { HomeItem(it, it.sizeIn(HomePreset.COMPACT)) }
+    }
+    /** Full screen, never arranged: a screen each for what's good to look at from across the room, or on a phone standing by the speaker. The others can be added in Arrange. */
+    private val JUMBO: List<HomeItem> by lazy {
+        listOf(HomeTile.PLAY, HomeTile.LOCAL, HomeTile.BEAT, HomeTile.REACT, HomeTile.MESH, HomeTile.ONAIR, HomeTile.SYNC, HomeTile.SOURCES, HomeTile.SKY, HomeTile.PLACES, HomeTile.PARTY, HomeTile.AHEAD).map { HomeItem(it, it.sizeIn(HomePreset.JUMBO)) }
     }
     /** [list] with every tile in the style of [p]. */
     fun all(list: List<HomeItem>, p: HomePreset) = list.map { it.copy(size = it.tile.sizeIn(p)) }
@@ -146,7 +151,7 @@ object HomeArrangement {
     /** The default as edit mode starts from it: each tile once (the Full card wins over its glance tile), and Live picture only where it was shown. */
     fun editable(withLive: Boolean): List<HomeItem> {
         val d = default()
-        if (AppLook.compact) return d.filter { it.tile.offered }
+        if (AppLook.compact || AppLook.jumbo) return d.filter { it.tile.offered }
         return d.filter { it.tile != HomeTile.LIVE || withLive }.filter { i -> !(i.small && i.tile != HomeTile.AHEAD) && (i.tile != HomeTile.ONAIR || ScreenPrefs.showOnAirToday) }
     }
 
@@ -197,7 +202,11 @@ fun groupSmalls(items: List<HomeItem>): List<List<HomeItem>> {
 }
 
 /** Compact: chosen in Settings, for the tiles nobody arranged. */
-object AppLook { val compact get() = TestFeatures.on && org.beachsync.proto.ui.look.NewLook.chosen == HomePreset.COMPACT }
+object AppLook {
+    val compact get() = TestFeatures.on && org.beachsync.proto.ui.look.NewLook.chosen == HomePreset.COMPACT
+    /** A tile a screen (user, 27 Dec 2026). It has an arrangement of its own, so that trying it changes nothing on the Home one had. */
+    val jumbo get() = TestFeatures.on && org.beachsync.proto.ui.look.NewLook.chosen == HomePreset.JUMBO
+}
 
 /** Edit mode is asked for from outside Home (Settings › Screen › Arrange Home). */
 object HomeEditRequest { var pending by mutableStateOf(false) }
@@ -208,9 +217,11 @@ object HomeEditRequest { var pending by mutableStateOf(false) }
  * in the drawer with a NEW tag. "homeKnown" is the tile ids the app knew when the list was saved.
  */
 object HomeLayoutPrefs {
-    var stored by mutableStateOf<List<HomeItem>?>(null)
-        private set
-    private var known: Set<String> = emptySet()
+    private var usual by mutableStateOf<List<HomeItem>?>(null)
+    private var full by mutableStateOf<List<HomeItem>?>(null)   // of the look with a screen for each tile: keys "homeLayoutFull" and "homeKnownFull"
+    val stored: List<HomeItem>? get() = if (AppLook.jumbo) full else usual
+    private var knownUsual: Set<String> = emptySet(); private var knownFull: Set<String> = emptySet()
+    private val known get() = if (AppLook.jumbo) knownFull else knownUsual
     private var loaded = false
     val edited get() = stored != null
     fun items(): List<HomeItem> = stored?.let { l ->
@@ -228,8 +239,9 @@ object HomeLayoutPrefs {
         if (loaded) return
         loaded = true
         val p = ctx.getSharedPreferences("screen", Context.MODE_PRIVATE)
-        known = p.getString("homeKnown", "").orEmpty().split(',').filter { it.isNotEmpty() }.toSet()
-        stored = parse(p.getString("homeLayout", null))
+        fun names(key: String) = p.getString(key, "").orEmpty().split(',').filter { it.isNotEmpty() }.toSet()
+        knownUsual = names("homeKnown"); knownFull = names("homeKnownFull")
+        usual = parse(p.getString("homeLayout", null)); full = parse(p.getString("homeLayoutFull", null))
     }
 
     internal fun parse(s: String?): List<HomeItem>? {
@@ -249,11 +261,11 @@ object HomeLayoutPrefs {
 
     /** Save [list] as the user's own layout, or forget it if it is the default. */
     fun save(ctx: Context, list: List<HomeItem>?) {
-        stored = list
-        known = HomeTile.entries.map { it.name }.toSet()
+        val all = HomeTile.entries.map { it.name }.toSet(); val own = if (AppLook.jumbo) "Full" else ""
+        if (AppLook.jumbo) { full = list; knownFull = all } else { usual = list; knownUsual = all }
         val e = ctx.getSharedPreferences("screen", Context.MODE_PRIVATE).edit()
-        if (list == null) e.remove("homeLayout").remove("homeKnown")
-        else e.putString("homeLayout", list.joinToString(",") { "${it.tile.name}:${it.size.name.lowercase()}" }).putString("homeKnown", known.joinToString(","))
+        if (list == null) e.remove("homeLayout$own").remove("homeKnown$own")
+        else e.putString("homeLayout$own", list.joinToString(",") { "${it.tile.name}:${it.size.name.lowercase()}" }).putString("homeKnown$own", all.joinToString(","))
         e.apply()
     }
 }

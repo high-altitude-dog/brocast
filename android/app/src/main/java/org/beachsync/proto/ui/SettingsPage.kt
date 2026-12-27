@@ -125,8 +125,8 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
             Card {
                 if (TestFeatures.on) LookChoice(org.beachsync.proto.ui.look.NewLook.chosen) { p ->
                     org.beachsync.proto.ui.look.NewLook.set(ctx, p)
-                    // An arranged Home keeps its order and takes the style; one never arranged follows by itself.
-                    if (p != HomePreset.CLEAN) HomeLayoutPrefs.stored?.let { HomeLayoutPrefs.save(ctx, HomeArrangement.all(it, p)) }
+                    // An arranged Home keeps its order and becomes compact, or stops being so. Otherwise the styles somebody picked tile by tile stay as they were; V3.0 and Full screen have arrangements of their own.
+                    if (p == HomePreset.COMPACT || p == HomePreset.STANDARD) HomeLayoutPrefs.stored?.let { was -> if (p == HomePreset.COMPACT || was.all { it.size == it.tile.sizeIn(HomePreset.COMPACT) }) HomeLayoutPrefs.save(ctx, HomeArrangement.all(was, p)) }
                 }
                 if (TestFeatures.on) { SnapPrefs.load(ctx); SwitchRow("Swipe screen by screen", "Home shows whole tiles, never a piece of one. Off: one long list", SnapPrefs.on) { SnapPrefs.set(ctx, it) } }
                 if (!org.beachsync.proto.ui.look.NewLook.on) SwitchRow("New home screen", "Off shows the previous home screen", ScreenPrefs.newHome) { ScreenPrefs.setNewHome(ctx, it) }
