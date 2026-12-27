@@ -16,6 +16,7 @@ import org.beachsync.proto.Stop
 import org.beachsync.proto.StopKind
 import org.beachsync.proto.StopNews
 import org.beachsync.proto.StopPlan
+import org.beachsync.proto.StopSent
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -43,16 +44,25 @@ internal fun StopPage(s: Stop, back: () -> Unit) {
     val ctx = LocalContext.current
     val text = remember(s) { StopNews.text(ctx, s) }
     LaunchedEffect(s) { StopNews.answered(ctx) }
+    val station = org.beachsync.proto.PearsEngine.stationKeyNow?.let { remember(it) { stationName(ctx, it) } }
+    val sent = remember(s, StopNews.moved) { StopNews.sent(ctx, s) }
     BackHandler(onBack = back)
     MessagePage(
-        stopWhen(s), stopWords(s), "It’s on this phone only, until you send it.", back, size = 34f, title = "Report",
-        first = Act("Send the report") { StopNews.send(ctx, s) }, second = Act("Delete it", Look.WORD) { StopNews.delete(ctx, s); back() },
+        stopWhen(s), stopWords(s), StopPlan.where(sent, station), back, size = 34f, title = "Report",
+        first = when {
+            station == null || sent == StopSent.REFUSED -> Act("Share the report") { StopNews.send(ctx, s) }
+            sent == StopSent.NO -> Act("Send it to the station") { StopNews.toStation(ctx, s) }
+            else -> null
+        },
+        second = if (sent == StopSent.WAITING) Act("Don’t send it", Look.WORD) { StopNews.notAfterAll(ctx, s) } else Act("Delete it", Look.WORD) { StopNews.delete(ctx, s); back() },
         middle = {
-            BasicText("This is all of it. Links, network addresses, keys and places are taken out.", style = Tokens.Text.body.style(Ink.textSecondary))
+            BasicText("This is all of it. Links, network addresses, keys and places are taken out." + if (station != null && sent == StopSent.NO) " It goes to $station and nobody else, and is kept there without your name." else "",
+                style = Tokens.Text.body.style(Ink.textSecondary))
             val shape = RoundedCornerShape(12.dp)
             SelectionContainer(Modifier.fillMaxWidth().background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.border, shape).padding(12.dp)) {
                 BasicText(text, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 12.sp, lineHeight = 17.sp))
             }
+            if (station != null && sent != StopSent.REFUSED) PlainRow("Share it another way") { StopNews.send(ctx, s) }
             for (o in StopNews.all.orEmpty()) if (o.atMs != s.atMs) PlainRow(stopWhen(o)) { StopNews.open = o }
         },
     )

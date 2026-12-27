@@ -2610,6 +2610,13 @@ fun testOwnStation() {
     println("Own station")
     check(OwnStationPlan.names(listOf("Ana", "", "Bo", "Ana"), "Amber Fig Heron", "Low Water") == listOf("Ana Radio", "Amber Fig Heron FM", "Low Water"), "names from the artist played most, the nym and the first set")
     check(OwnStationPlan.names(emptyList(), null, "x".repeat(41)).isEmpty(), "no name that is too long")
+    check(OwnStationPlan.crop(1000, 500, 1f, 0.5f, 0.5f).toList() == listOf(250, 0, 500, 500) && OwnStationPlan.crop(1000, 500, 1f, 0.9f, 0.1f).toList() == listOf(500, 0, 500, 500), "a crop goes to the point and stops at the edge")
+    check(OwnStationPlan.crop(900, 1600, 16f / 9f, 0.5f, 0.38f).let { it[2] == 900 && it[3] == 506 && it[1] == 355 }, "a wide crop of a tall picture is round the point")
+    run {
+        val rnd = java.util.Random(7)
+        check((0 until 5000).all { val w = 1 + rnd.nextInt(3000); val h = 1 + rnd.nextInt(3000); OwnStationPlan.CROPS.all { (_, cw, ch) -> val r = OwnStationPlan.crop(w, h, cw / ch.toFloat(), rnd.nextFloat(), rnd.nextFloat()); r[0] >= 0 && r[1] >= 0 && r[2] >= 1 && r[3] >= 1 && r[0] + r[2] <= w && r[1] + r[3] <= h } }, "every crop lies within its picture, whatever its size")
+    }
+    check(OwnStationPlan.lookAt(900, 1600).second < 0.5f && OwnStationPlan.lookAt(1600, 900) == (0.5f to 0.5f), "a tall picture is looked at in its upper part")
     for (l in listOf(listOf(7200L, 5400L, 7800L, 4800L, 7500L, 6600L), listOf(3600L), listOf(5L, 40_000L), List(200) { 60L + it }, List(24) { 3600L })) {
         val r = OwnStationPlan.ring(l); val ends = r.map { it.first + it.second }
         check(r.size == l.size && r.all { it.second > 0f } && ends.last() <= 360.01f && r.drop(1).indices.all { r[it + 1].first >= ends[it] }, "the order's ring: ${l.size} sets, each with a stretch, none over the next, once round")

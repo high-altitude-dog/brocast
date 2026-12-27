@@ -43,6 +43,7 @@ export function simulator ({ work, testnet, kids, early, el }) {
     ph.built = (id) => fs.existsSync(path.join(dir, 'music', id + '.opus'))
     ph.state = (id) => ph.status?.library?.sets.find((s) => s.id === id)?.state
     ph.edition = () => ph.events.filter((e) => e.ev === 'catalog').map((e) => e.body.edition).pop() ?? null
+    Object.defineProperty(ph, 'catalog', { get: () => ph.events.filter((e) => e.ev === 'catalog').pop()?.body ?? null })
     ph.alive = () => Date.now() - ph.statusAt < 3000
     ph.stop = async () => { ph.wanted = true; const gone = new Promise((resolve) => p.on('exit', resolve)); try { await Promise.race([call(5, {}), sleep(4000)]) } catch {} p.kill('SIGTERM'); await gone }
     return ph

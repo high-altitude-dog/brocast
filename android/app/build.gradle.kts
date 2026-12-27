@@ -28,6 +28,8 @@ android {
         // The web player's address for Share (hand-off 74), e.g. https://<host>/ ; from local.properties like the news feed, so the host stays out of git.
         // -Pplay builds the Google Play edition: fewer permissions (src/play/AndroidManifest.xml), and what needs them is hidden.
         buildConfigField("boolean", "PLAY", "${hasProperty("play")}")
+        // -Pdht=host:port: a test build that knows only a private test network (docs/phone-station.md). Never in one that others get.
+        buildConfigField("String", "DHT", "\"" + (if (hasProperty("public")) "" else findProperty("dht") ?: "") + "\"")
         buildConfigField("String", "WEB_PLAYER_URL", "\"" + (local.getProperty("web.player.url") ?: "") + "\"")
     }
 

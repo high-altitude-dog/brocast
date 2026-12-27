@@ -4,6 +4,12 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
+/**
+ * The picture of a set, or the station's own. [rev]: another number whenever it changes. [x], [y]: the point (0 to 1) that every crop keeps as near its middle
+ * as it can. [w], [h]: the size of the kept file. [fromFile]: it came inside the music file.
+ */
+data class Pic(val rev: Long, val w: Int, val h: Int, val x: Float = 0.5f, val y: Float = 0.5f, val fromFile: Boolean = false)
+
 /** What the start-a-station screens work out from the picked files (hand-off 72). Plain Kotlin, tested in simtest/. */
 object OwnStationPlan {
     const val NAME_MAX = 40   // as pears/engine/listing.js
@@ -15,6 +21,18 @@ object OwnStationPlan {
         return listOfNotNull(top?.let { "$it Radio" }, nym?.takeIf { it.isNotBlank() }?.let { "$it FM" }, firstTitle?.trim())
             .filter { it.isNotEmpty() && it.length <= NAME_MAX }.distinctBy { it.lowercase() }
     }
+
+    /** The crops phones show (pears/engine/photos.js): in lists, held upright, and wide, with the size each is sent in. */
+    val CROPS = listOf(Triple("1x1", 512, 512), Triple("9x16", 720, 1280), Triple("16x9", 1280, 720))
+
+    /** The part of a picture [w] by [h] that a crop of [ratio] (width over height) shows, around the point [x], [y]: left, top, width, height. */
+    fun crop(w: Int, h: Int, ratio: Float, x: Float, y: Float): IntArray {
+        val cw = min(w.toFloat(), h * ratio).toInt().coerceAtLeast(1); val ch = min(h.toFloat(), w / ratio).toInt().coerceAtLeast(1)
+        return intArrayOf((x * w - cw / 2f).toInt().coerceIn(0, w - cw), (y * h - ch / 2f).toInt().coerceIn(0, h - ch), cw, ch)
+    }
+
+    /** Where to look first in a new picture: faces are in the upper part of a tall one. */
+    fun lookAt(w: Int, h: Int): Pair<Float, Float> = 0.5f to if (h > w * 1.15f) 0.38f else 0.5f
 
     /** Two letters for the station's tile: "Pier Nine" is PN, "Low" is LO. */
     fun initials(name: String): String {

@@ -205,6 +205,8 @@ object PearsEngine {
         private set
 
     private var key = ""
+    /** The station this phone listens to (hex), or null. */
+    val stationKeyNow: String? get() = key.ifEmpty { null }
     private var app: Context? = null
     private var library: LibraryStore? = null
     private var worklet: Worklet? = null
@@ -322,6 +324,7 @@ object PearsEngine {
                 .apply { spaceAllowed(ctx, key).takeIf { it > 0 }?.let { put("storageLimitBytes", it) } }
                 .apply { ctx.getSharedPreferences("proto", Context.MODE_PRIVATE).getString("relay", "")?.takeIf { it.matches(Regex("[0-9a-f]{64}")) }?.let { put("relayThrough", it) } }
                 .apply { if (!ReleaseNews.off(ReleaseNews.OWN_STATION)) OwnStation.forStart(ctx)?.let { put("mine", it) } }   // the listener's own station: on air again if it was
+                .apply { if (BuildConfig.DHT.isNotEmpty()) put("bootstrap", JSONArray(listOf(BuildConfig.DHT))) }
                 .put("dirs", JSONObject().put("store", store.path).put("music", lib.folder.path))) {
                 call(CMD_SUBSCRIBE, JSONObject().put("hz", 1)) {
                     lastAliveAt = android.os.SystemClock.uptimeMillis(); subscribed = true
@@ -373,7 +376,7 @@ object PearsEngine {
         if (ev == EV_ROOM) { runCatching { val j = JSONObject(String(body)); val b = android.util.Base64.decode(j.getString("b"), android.util.Base64.DEFAULT); val who = RoomFrom(j.optString("k"), j.optString("nym").takeIf { !j.isNull("nym") && it.isNotEmpty() }, j.optString("h").removePrefix("::ffff:")); roomEars.forEach { f -> runCatching { f(b, who) } } }; return }
         val text = String(body)
         when (ev) {
-            EV_STATUS -> JSONObject(text).let { s -> lastAliveAt = android.os.SystemClock.uptimeMillis(); status = s; pushClockOffset(); pushDue(); blossom = BlossomView.of(s.optJSONObject("blossom")); askTime(s); view = MeshView.of(s, sharing, counted, moments(s)); library?.meshProgress(s); app?.let { a -> view?.let { v -> KeptLedger.update(a, v, library); org.beachsync.proto.ui.StationQuiet.tick(a, key, v) } } }
+            EV_STATUS -> JSONObject(text).let { s -> lastAliveAt = android.os.SystemClock.uptimeMillis(); status = s; pushClockOffset(); pushDue(); app?.let(StopNews::carry); blossom = BlossomView.of(s.optJSONObject("blossom")); askTime(s); view = MeshView.of(s, sharing, counted, moments(s)); library?.meshProgress(s); app?.let { a -> view?.let { v -> KeptLedger.update(a, v, library); org.beachsync.proto.ui.StationQuiet.tick(a, key, v) } } }
             EV_CATALOG -> { Log.i("BeachSync", "Mesh: catalog edition ${JSONObject(text).opt("edition")}"); chat = chatLink(JSONObject(text).optString("chat")); stationBlossom = StationBlossom.of(JSONObject(text).optJSONObject("blossom")); JSONObject(text).optJSONObject("library")?.let { l ->
                 // A station's malformed list must not take the app down: the catalog is kept on the phone, so it would do so again at every open.
                 runCatching { library?.fromMesh(l.toString()); listFor = key }.onFailure { log("The station's set list couldn't be read", it.toString(), Kind.ERROR); Log.w("BeachSync", "Mesh: library list refused: $it") }
@@ -560,6 +563,9 @@ object PearsEngine {
         val peers = s.optJSONObject("swarm")?.optJSONArray("peers")?.length() ?: 0
         PeerTime.tick(peers) { id -> call(CMD_TIME_ASK, JSONObject().put("id", id)) {} }
     }
+
+    /** A report of Brocast stopping, which the listener has read and sent, straight to the station (engine/stops.js). [done] gets "kept", "full", "refused", "away" or "silent". */
+    fun stopReport(text: String, done: (String) -> Unit) { if (worklet == null) done("away") else call(CMD_STOP_REPORT, JSONObject().put("text", text)) { done(it.optString("r", "silent")) } }
 
     /**
      * Phones on one Wi-Fi doing something together (engine/room.js: the speaker test, Party here). While anyone listens, short messages from phones connected
@@ -790,6 +796,7 @@ object PearsEngine {
     private const val CMD_FIND = 14
     private const val CMD_MINE = 15
     private const val CMD_ROOM = 16
+    private const val CMD_STOP_REPORT = 17
     private const val MINE_MS = 45_000L   // a publish asks the mesh first, up to 10 s
     private const val HOST_HTTP = 200
     private const val EV_STATUS = 100

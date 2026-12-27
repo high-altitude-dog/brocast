@@ -37,7 +37,7 @@ object PrivacyPlan {
         LeaveRow("Your station", f.ownStation ?: "None", if (f.ownStation != null) "Its name, its sets and what you wrote about it are public. Phones that have them keep them." else "If you start one, its name and sets are public.", f.ownStation != null),
         LeaveRow("Phones beside you", if (f.party) "In a party" else "Not in a party", if (f.party) "Phones here on the same Wi-Fi see this phone’s model, what it plays through and how exact its clock is." else "In a party or a speaker test, phones on the same Wi-Fi see this phone’s model and how exact its clock is.", f.party),
         LeaveRow("The time", "When asked", "A phone you’re connected to may ask this one for the time. The answer says how exact it is and which time servers it came from."),
-        LeaveRow("Beat corrections and reports", "When you send one", "“The beat is wrong here” goes to the station. A report that Brocast stopped goes only where you send it."),
+        LeaveRow("Beat corrections and reports", "When you send one", "“The beat is wrong here” goes to the station. So does a report that Brocast stopped, once you’ve read it and send it. The station keeps it without your name."),
     )
 
     /** What never goes anywhere. */

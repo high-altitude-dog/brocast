@@ -32,6 +32,8 @@ import { readVisual } from '../engine/visuals.js'
 import { readPhotos } from '../engine/photos.js'
 import { nymOfKey, nymText } from '../engine/nym.js'
 import { Reports } from '../engine/reports.js'
+import { StopDesk } from '../engine/stops.js'
+import { stopFiles } from './stop-files.js'
 import { BeatDesk } from './beat-desk.js'
 import { BeatTrust, SERVED_S } from './beat-trust.js'
 import { chatLink, chatShort } from '../engine/chat.js'
@@ -222,6 +224,9 @@ const reports = new Reports(mesh, {
   keep: (key) => trust.network(key) !== null
 })
 await reports.ready()
+// Reports of Brocast stopping by itself, which listeners send after reading them: kept as text files in <dir>/stops, with nothing that says who sent them.
+const stopDesk = new StopDesk({ keep: stopFiles(dir, { log: (l) => console.log(l) }) })
+mesh.swarm.on('connection', (conn) => stopDesk.attach(conn))
 // The reporters followed last time, with the peer that named each (a file from before 26 Dec 2026 has the keys alone).
 try { for (const x of JSON.parse(fs.readFileSync(keysFile, 'utf8'))) reports.learn(x.k ?? x, x.from ?? null) } catch {}
 restored = true

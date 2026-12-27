@@ -3,7 +3,11 @@ package org.beachsync.proto
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.ColorSpace
+import android.graphics.ImageDecoder
+import android.graphics.Paint
+import android.graphics.Rect
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.StatFs
@@ -38,6 +42,7 @@ object OwnStation {
         val no: Int, val uri: String, val fileName: String, val title: String, val artist: String = "", val seconds: Long = 0, val format: String = "", val kbps: Int = 0,
         val bytes: Long = 0, val kept: Boolean = false, val step: Step = Step.WAITING, val pct: Int = 0, val why: String? = null, val made: Boolean = false,
         val engineNo: Int? = null, val id: String? = null, val colour: String? = null, val out: Boolean = false, val holders: Int? = null,
+        val pic: Pic? = null,
     ) {
         val pending get() = step != Step.READY && step != Step.FAILED
     }
@@ -46,6 +51,8 @@ object OwnStation {
     class Engine(
         val tuned: Boolean, val leading: Boolean, val reachable: Boolean, val onDht: Boolean, val off: Boolean, val backAtS: Long?,
         val liveNo: Int?, val queuedNo: Int?, val queuedAtMs: Long, val behind: Boolean, val behindAtMs: Long?, val behindSets: Int?, val order: List<String>, val published: Boolean,
+        /** The pictures the engine has, by its numbers (0: the station's own): each a [Pic.rev]. */
+        val pics: Map<Int, String?> = emptyMap(),
     )
 
     enum class Going { NO, TUNING, SETS, CLOCK, SIGNING, NO_MESH, BEHIND, FAILED, DONE }
@@ -63,6 +70,13 @@ object OwnStation {
     /** The artwork's strongest colours, "#RRGGBB", from the station palette. */
     var suggested by mutableStateOf<List<String>>(emptyList())
         private set
+    /** The station's own picture, for the sets that have none. */
+    var picture by mutableStateOf<Pic?>(null)
+        private set
+    /** [mark] as it was when the station last went out, or empty. */
+    private var sent by mutableStateOf("")
+    /** Something was changed here since the station last went out. */
+    val changed get() = published && sent.isNotEmpty() && sent != mark()
     var key by mutableStateOf<String?>(null)
         private set
     var nym by mutableStateOf("")
@@ -96,6 +110,7 @@ object OwnStation {
 
     private const val TAG = "BeachSync"
     private const val MIN_BATTERY = 20
+    private const val PIC_SIDE = 1920
     private const val KEEP_FREE = 500_000_000L   // as the engine's own floor (space.js)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var app: Context? = null
@@ -107,7 +122,10 @@ object OwnStation {
 
     private fun dir(ctx: Context) = File(ctx.filesDir, "own-station").apply { mkdirs() }
     private fun made(ctx: Context, no: Int) = File(dir(ctx), "set-$no.opus")
+    /** A set's picture, small, for lists. */
     fun cover(ctx: Context, no: Int) = File(dir(ctx), "cover-$no.jpg")
+    /** The whole picture of set [no], or the station's (0), as it was picked: no larger than [PIC_SIDE] and with nothing in it but the picture. */
+    fun pictureFile(ctx: Context, no: Int) = File(dir(ctx), "pic-$no.jpg")
 
     /** Reads what's kept, once. Call it off the main thread, before anything else here. */
     @Synchronized
@@ -119,6 +137,7 @@ object OwnStation {
             if (!f.exists()) return@runCatching
             val j = JSONObject(f.readText())
             name = j.optString("name"); line = j.optString("line"); colour = j.optString("colour").ifEmpty { null }; nym = j.optString("nym")
+            picture = picOf(j.optJSONObject("picture")); sent = j.optString("sent")
             tags = strings(j.optJSONArray("tags")); suggested = strings(j.optJSONArray("suggested"))
             backedUp = j.optBoolean("backedUp"); published = j.optBoolean("published"); nextNo = j.optInt("nextNo", 1)
             gone = strings(j.optJSONArray("gone")).mapNotNull { it.toIntOrNull() }.toSet()
@@ -131,6 +150,7 @@ object OwnStation {
                     no, s.optString("uri"), s.optString("file"), s.optString("title"), s.optString("artist"), s.optLong("seconds"), s.optString("format"), s.optInt("kbps"), s.optLong("bytes"),
                     s.optBoolean("kept"), if (step == Step.READY || step == Step.FAILED) step else if (isMade) Step.STORING else Step.WAITING, if (step == Step.READY) 100 else 0,
                     s.optString("why").ifEmpty { null }, isMade, null, s.optString("id").ifEmpty { null }, s.optString("colour").ifEmpty { null }, s.optBoolean("out"),
+                    pic = picOf(s.optJSONObject("pic")),
                 )
             }
         }.onFailure { Log.w(TAG, "own station: the draft can't be read: $it") }
@@ -141,16 +161,22 @@ object OwnStation {
         work()
     }
 
+    private fun picOf(j: JSONObject?) = j?.let { Pic(it.getLong("rev"), it.getInt("w"), it.getInt("h"), it.optDouble("x", 0.5).toFloat(), it.optDouble("y", 0.5).toFloat(), it.optBoolean("file")) }
+    private fun json(p: Pic?) = p?.let { JSONObject().put("rev", it.rev).put("w", it.w).put("h", it.h).put("x", it.x.toDouble()).put("y", it.y.toDouble()).put("file", it.fromFile) } ?: JSONObject.NULL
+
+    /** All that listeners would see change, in short. */
+    private fun mark(): String = Integer.toHexString(listOf(name, line, tags, colour, picture?.rev, sets.filter { it.step == Step.READY }.map { listOf(it.no, it.title, it.artist, it.pic?.rev) }).hashCode())
+
     private fun strings(a: JSONArray?) = (0 until (a?.length() ?: 0)).map { a!!.getString(it) }
 
     @Synchronized
     private fun save() {
         val c = app ?: return
         val j = JSONObject().put("name", name).put("line", line).put("tags", JSONArray(tags)).put("colour", colour ?: "").put("suggested", JSONArray(suggested)).put("nym", nym)
-            .put("backedUp", backedUp).put("published", published).put("nextNo", nextNo).put("gone", JSONArray(gone.map { it.toString() }))
+            .put("backedUp", backedUp).put("published", published).put("nextNo", nextNo).put("picture", json(picture)).put("sent", sent).put("gone", JSONArray(gone.map { it.toString() }))
             .put("sets", JSONArray(sets.map { s ->
                 JSONObject().put("no", s.no).put("uri", s.uri).put("file", s.fileName).put("title", s.title).put("artist", s.artist).put("seconds", s.seconds).put("format", s.format).put("kbps", s.kbps)
-                    .put("bytes", s.bytes).put("kept", s.kept).put("step", s.step.name).put("why", s.why ?: "").put("made", s.made).put("id", s.id ?: "").put("colour", s.colour ?: "").put("out", s.out)
+                    .put("bytes", s.bytes).put("kept", s.kept).put("step", s.step.name).put("why", s.why ?: "").put("made", s.made).put("id", s.id ?: "").put("colour", s.colour ?: "").put("out", s.out).put("pic", json(s.pic))
             }))
         val t = File(dir(c), "draft.json.tmp")
         // A full phone keeps the draft that was saved last, and the station page says that there's no room.
@@ -206,7 +232,7 @@ object OwnStation {
             val s = of(no) ?: return@launch
             synchronized(this@OwnStation) { sets = sets.filter { it.no != no }; if (s.made) gone = gone + no; save() }
             s.engineNo?.let { tell("remove", JSONObject().put("no", it)) }   // if that can't be done now, [take] does it
-            app?.let { made(it, no).delete(); cover(it, no).delete() }
+            app?.let { made(it, no).delete(); cover(it, no).delete(); pictureFile(it, no).delete() }
         }
     }
 
@@ -225,6 +251,99 @@ object OwnStation {
         scope.launch { save() }
     }
 
+    // Pictures. Everything about them happens on this phone until the station is published: then listeners get the three crops, and nothing of the file they
+    // came from: no place, time or camera.
+
+    fun picOf(no: Int): Pic? = if (no == 0) picture else of(no)?.pic
+
+    private fun decode(src: ImageDecoder.Source): Bitmap = ImageDecoder.decodeBitmap(src) { d, i, _ ->
+        val big = maxOf(i.size.width, i.size.height)
+        if (big > PIC_SIDE) d.setTargetSize((i.size.width.toLong() * PIC_SIDE / big).toInt().coerceAtLeast(1), (i.size.height.toLong() * PIC_SIDE / big).toInt().coerceAtLeast(1))
+        d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        d.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
+    }
+
+    /** [b]'s part [r] (left, top, width, height) as a plain bitmap [w] by [h]: drawn anew, so that nothing hidden in the file comes along. */
+    private fun part(b: Bitmap, r: IntArray, w: Int, h: Int): Bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { out ->
+        Canvas(out).apply { drawColor(android.graphics.Color.BLACK); drawBitmap(b, Rect(r[0], r[1], r[0] + r[2], r[1] + r[3]), Rect(0, 0, w, h), Paint(Paint.FILTER_BITMAP_FLAG)) }
+    }
+
+    /** Set [no]'s picture from the photo picker, or the station's (0). [done], on the main thread: whether it could be read. */
+    fun setPicture(ctx: Context, no: Int, from: Uri, done: (Boolean) -> Unit = {}) {
+        scope.launch {
+            val ok = runCatching { load(ctx); keepPicture(ctx.applicationContext, no, decode(ImageDecoder.createSource(ctx.contentResolver, from)), false) }.onFailure { Log.w(TAG, "own station: a picture can't be read: $it") }.isSuccess
+            withContext(Dispatchers.Main) { done(ok) }
+        }
+    }
+
+    private fun write(f: File, b: Bitmap, quality: Int) {
+        val t = File(f.path + ".tmp")
+        t.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, quality, it) }
+        if (!t.renameTo(f)) throw java.io.IOException("can't be kept")
+    }
+
+    private fun keepPicture(c: Context, no: Int, b: Bitmap, fromFile: Boolean) {
+        write(pictureFile(c, no), part(b, intArrayOf(0, 0, b.width, b.height), b.width, b.height), 90)
+        val (x, y) = OwnStationPlan.lookAt(b.width, b.height)
+        showPicture(c, no, b, Pic(System.currentTimeMillis(), b.width, b.height, x, y, fromFile))
+    }
+
+    /** The small one for lists, the colours, and the note of it. */
+    private fun showPicture(c: Context, no: Int, b: Bitmap, p: Pic) {
+        val small = part(b, OwnStationPlan.crop(b.width, b.height, 1f, p.x, p.y), 192, 192)
+        write(cover(c, no), small, 85)
+        val px = IntArray(small.width * small.height).also { small.getPixels(it, 0, small.width, 0, 0, small.width, small.height) }
+        val hex = OwnStationPlan.colours(px, org.beachsync.proto.ui.StationColour.PALETTE.values.map { (it and 0xFFFFFF).toInt() }).map { "#%06X".format(it) }
+        synchronized(this) {
+            if (no == 0) picture = p else change(no, keep = false) { it.copy(pic = p, colour = hex.firstOrNull() ?: it.colour) }
+            if (hex.isNotEmpty()) { suggested = (if (no == 0) hex + suggested else suggested + hex).distinct().take(4); if (colour == null) colour = suggested.first() }
+            save()
+        }
+        of(no)?.let { s -> s.engineNo?.let { n -> scope.launch { tell("edit", JSONObject().put("no", n).put("color", s.colour ?: JSONObject.NULL)) } } }
+    }
+
+    /** The point that every crop of [no]'s picture keeps, and the same picture for the sets [also]. */
+    fun place(no: Int, x: Float, y: Float, also: List<Int> = emptyList()) {
+        val c = app ?: return
+        scope.launch {
+            val p = picOf(no) ?: return@launch
+            if (p.x != x || p.y != y) runCatching { showPicture(c, no, decode(ImageDecoder.createSource(pictureFile(c, no))), p.copy(rev = System.currentTimeMillis(), x = x, y = y)) }.onFailure { Log.w(TAG, "own station: picture: $it") }
+            val now = picOf(no) ?: return@launch
+            val colour = of(no)?.colour
+            for (n in also) runCatching { pictureFile(c, no).copyTo(pictureFile(c, n), true); cover(c, no).copyTo(cover(c, n), true); change(n) { it.copy(pic = now, colour = colour ?: it.colour) } }
+        }
+    }
+
+    fun noPicture(no: Int) {
+        val c = app ?: return
+        scope.launch {
+            synchronized(this@OwnStation) { if (no == 0) picture = null else change(no, keep = false) { it.copy(pic = null) }; save() }
+            pictureFile(c, no).delete(); cover(c, no).delete()
+        }
+    }
+
+    /** Gives the engine the pictures it hasn't got, and takes back those that are gone. False if one couldn't be given: the rest goes out without it. */
+    private suspend fun givePictures(c: Context): Boolean {
+        val has = engine?.pics.orEmpty(); var all = true
+        for ((no, at, p) in listOf(Triple(0, 0, picture)) + sets.mapNotNull { s -> s.engineNo?.let { Triple(s.no, it, s.pic) } }) {
+            val tag = p?.rev?.toString()
+            if (has[at] == tag) continue
+            val made = OwnStationPlan.CROPS.associate { (n, _, _) -> n to File(dir(c), "send-$no-$n.jpg") }
+            try {
+                if (p != null) {
+                    val b = decode(ImageDecoder.createSource(pictureFile(c, no)))
+                    for ((n, w, h) in OwnStationPlan.CROPS) {
+                        val r = OwnStationPlan.crop(b.width, b.height, w / h.toFloat(), p.x, p.y); val f = minOf(1f, r[2] / w.toFloat())   // never made larger than it was
+                        write(made.getValue(n), part(b, r, (w * f).toInt().coerceAtLeast(1), (h * f).toInt().coerceAtLeast(1)), 84)
+                    }
+                }
+                PearsEngine.mine(c, "photo", JSONObject().put("no", at).put("tag", tag ?: JSONObject.NULL).put("files", if (p == null) JSONObject.NULL else JSONObject(made.mapValues { it.value.path })))
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { all = false; Log.w(TAG, "own station: a picture isn't going out: ${e.message}") } finally { made.values.forEach { it.delete() } }
+        }
+        return all
+    }
+
     /** Throws the draft away, its key too. Only before the first publish: a station that's out is kept until its owner has the words. */
     fun discard() {
         val c = app ?: return
@@ -232,12 +351,31 @@ object OwnStation {
         scope.launch {
             job?.cancel(); going = Going.NO
             val old = sets
-            synchronized(this@OwnStation) { sets = emptyList(); gone = emptySet(); name = ""; line = ""; tags = emptyList(); colour = null; suggested = emptyList(); backedUp = false; nym = "" }
+            synchronized(this@OwnStation) { sets = emptyList(); gone = emptySet(); name = ""; line = ""; tags = emptyList(); colour = null; suggested = emptyList(); backedUp = false; nym = ""; picture = null; sent = "" }
             for (s in old) s.engineNo?.let { tell("remove", JSONObject().put("no", it)) }
             tell("close", JSONObject())
             StationSecret.forget(c)
             key = null; lost = false; engine = null
             dir(c).listFiles()?.forEach { it.delete() }
+        }
+    }
+
+    /**
+     * Takes a station off this phone: off the air first, if it's on from here. The 24 words bring it back, on this phone or another; without them it's gone, so
+     * the screen asks for them first. The music that was published stays in the music folder, as any station's.
+     */
+    fun leave(done: () -> Unit) {
+        val c = app ?: return
+        if (!published || lost) return
+        scope.launch {
+            job?.cancel(); going = Going.NO
+            if (engine?.leading == true && engine?.off == false) { tell("off", JSONObject()); delay(4000) }   // so that the mesh hears of it
+            tell("close", JSONObject())
+            StationSecret.forget(c)
+            synchronized(this@OwnStation) { sets = emptyList(); gone = emptySet(); name = ""; line = ""; tags = emptyList(); colour = null; suggested = emptyList(); backedUp = false; nym = ""; picture = null; sent = "" }
+            key = null; published = false; engine = null
+            dir(c).listFiles()?.forEach { it.delete() }
+            withContext(Dispatchers.Main) { done() }
         }
     }
 
@@ -252,7 +390,7 @@ object OwnStation {
             job?.cancel(); going = Going.NO
             tell("close", JSONObject())
             StationSecret.setAside(c)
-            synchronized(this@OwnStation) { sets = emptyList(); gone = emptySet(); name = ""; line = ""; tags = emptyList(); colour = null; suggested = emptyList(); backedUp = false; nym = "" }
+            synchronized(this@OwnStation) { sets = emptyList(); gone = emptySet(); name = ""; line = ""; tags = emptyList(); colour = null; suggested = emptyList(); backedUp = false; nym = ""; picture = null; sent = "" }
             key = null; lost = false; published = false; engine = null
             File(c.filesDir, "own-station").let { d -> val old = File(c.filesDir, "own-station-before"); old.deleteRecursively(); d.renameTo(old) }
             withContext(Dispatchers.Main) { done() }
@@ -347,7 +485,6 @@ object OwnStation {
         change(s.no) {
             it.copy(title = if (it.title == titleOf(it.fileName)) f.title else it.title, artist = it.artist.ifEmpty { f.artist }, seconds = f.seconds, format = format, kbps = kbps)
         }
-        if (!opus && !mp3) throw SetMakerError("FORMAT", "only MP3 and Opus")
         f.cover?.let { runCatching { art(c, s.no, it) } }
         // After a file the engine wouldn't take as it was ([OwnSet.why] says so), it's converted.
         val asItIs = opus && s.why == null && SetMaker.asItIs(f.mime, kbps, s.fileName)
@@ -380,21 +517,8 @@ object OwnStation {
         paused = null
     }
 
-    /** The cover, small, for the screens, and its colours. It stays on this phone: sets have no artwork on the mesh yet. */
-    private fun art(c: Context, no: Int, bytes: ByteArray) {
-        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-        val big = maxOf(o.outWidth, o.outHeight)
-        if (big <= 0) return
-        val b = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = maxOf(1, Integer.highestOneBit(maxOf(1, big / 192))) }) ?: return
-        cover(c, no).outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }
-        val px = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
-        val palette = org.beachsync.proto.ui.StationColour.PALETTE.values.map { (it and 0xFFFFFF).toInt() }
-        val hex = OwnStationPlan.colours(px, palette).map { "#%06X".format(it) }
-        if (hex.isEmpty()) return
-        change(no) { it.copy(colour = hex.first()) }
-        synchronized(this) { suggested = (suggested + hex).distinct().take(4); if (colour == null) colour = suggested.first(); save() }
-    }
+    /** The picture inside a music file is the set's, unless another was picked. */
+    private fun art(c: Context, no: Int, bytes: ByteArray) { if (of(no)?.pic == null) keepPicture(c, no, decode(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))), true) }
 
     /** Gives a finished file to the engine. If the engine isn't up or the station isn't open, [take] does it later. */
     private fun hand(no: Int) {
@@ -419,6 +543,11 @@ object OwnStation {
             j.optBoolean("tuned"), j.optBoolean("leading"), j.optBoolean("reachable"), j.optBoolean("onDht"), off != null, off?.let { if (it.isNull("backAt")) null else it.getLong("backAt") },
             live?.optInt("n"), queued?.optInt("n"), queued?.optLong("startMs") ?: 0L, behind != null, behind?.let { if (it.isNull("atMs")) null else it.getLong("atMs") }, behind?.let { if (it.isNull("sets")) null else it.getInt("sets") },
             strings(j.optJSONArray("order")).minus(leftOut(j)), (j.optJSONArray("published")?.length() ?: 0) > 0,
+            pics = buildMap {
+                put(0, if (j.isNull("photo")) null else j.optString("photo"))
+                val l = j.optJSONArray("sets") ?: JSONArray()
+                for (i in 0 until l.length()) l.getJSONObject(i).let { put(it.optInt("no"), if (it.isNull("photo")) null else it.optString("photo")) }
+            },
         )
         nym = j.optString("nym")
         // The app may have died between the engine's publishing and its own note of it. A station that's out is no draft: its key can't be thrown away.
@@ -488,6 +617,7 @@ object OwnStation {
         var offset = PearsEngine.clockOffsetMs()
         while (offset == null) { delay(1000); offset = PearsEngine.clockOffsetMs() }
         going = Going.SIGNING
+        val pictures = givePictures(c)
         var at = atMs
         val from = android.os.SystemClock.uptimeMillis()
         while (true) {
@@ -498,6 +628,7 @@ object OwnStation {
                 val r = PearsEngine.mine(c, "publish", JSONObject().put("clockOffsetMs", PearsEngine.clockOffsetMs() ?: offset).apply { if (at != null) put("atMs", at) })
                 onAirMs = r.getLong("onAirMs"); editionNo = r.getInt("edition")
                 published = true
+                sent = if (pictures) mark() else "-"   // one that didn't go: the station's page says that something is still to go out
                 save()
                 going = Going.DONE
                 return

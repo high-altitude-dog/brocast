@@ -36,10 +36,11 @@ import { saneEdition, saneItem, saneVisual, sanePhoto } from '../engine/safe.js'
 import { faults } from '../engine/guard.js'
 import { Space, setBytes, freeBytes } from '../engine/space.js'
 import { order, ahead, firstBlock, limitS } from '../engine/order.js'
+import { sendStop } from '../engine/stops.js'
 import { BlossomFetcher, blossomInfo } from '../engine/blossom-fetch.js'
 import { ROUND_S } from '../engine/blossom.js'
 
-const CMD = { hello: 1, start: 2, subscribe: 3, status: 4, stop: 5, block: 6, prefs: 7, react: 8, want: 9, timeAsk: 10, timeAnswer: 11, network: 12, lookNow: 13, find: 14, mine: 15, room: 16 }
+const CMD = { hello: 1, start: 2, subscribe: 3, status: 4, stop: 5, block: 6, prefs: 7, react: 8, want: 9, timeAsk: 10, timeAnswer: 11, network: 12, lookNow: 13, find: 14, mine: 15, room: 16, stopReport: 17 }
 // Requests the worklet sends to the app (PearsEngine.kt answers them): Blossom's HTTPS GET/HEAD, done by the app's own HTTPS client.
 const HOST = { http: 200 }
 const EV = { status: 100, built: 102, warning: 103, fatal: 104, catalog: 105, visual: 106, photo: 107, timeRequest: 108, timeAnswer: 109, successor: 110, stations: 111, mine: 112, release: 113, orbits: 114, room: 115, reaction: 116 }
@@ -219,6 +220,11 @@ rpc = new RPC(Bare.IPC, async (req) => {
       if (!run) refuse('NOT_STARTED', 'start first')
       if (typeof body.on === 'boolean') run.mesh.room.on = body.on
       return reply({ sent: typeof body.b === 'string' ? run.mesh.room.send(b4a.from(body.b, 'base64')) : 0 })
+    case CMD.stopReport: { // a report of Brocast stopping by itself, which the listener read and sent: straight to the station and nobody else (engine/stops.js)
+      if (!run) refuse('NOT_STARTED', 'start first')
+      const to = run.toStation()
+      return reply({ to: hex(run.stationKey), r: !to ? 'away' : typeof body.text === 'string' ? await sendStop(to, body.text) : 'refused' })
+    }
     case CMD.network: // the phone's default network changed (PearsEngine.kt): rebind the swarm's sockets and look again
       run?.networkChanged(String(body.why || 'network change'))
       return reply({})
@@ -269,6 +275,7 @@ async function mine (b) {
     case 'about': m.setAbout(b.about ?? {}); break
     case 'add': return { no: m.add(b) }
     case 'edit': m.edit(b.no, b); break
+    case 'photo': await m.setPhoto(b.no, b.files ?? null, b.tag ?? null); return { ok: true }
     case 'remove': m.remove(b.no); break
     case 'order': m.setOrder(Array.isArray(b.ids) ? b.ids : []); break
     case 'publish':
@@ -803,6 +810,12 @@ class Run {
     this.catalogSession?.refresh().catch(() => {})
   }
 
+  /** The connection to the station itself, or null while there's none. */
+  toStation () {
+    for (const conn of this.mesh.swarm.connections) if (!conn.destroying && b4a.equals(conn.remotePublicKey, this.stationKey)) return conn
+    return null
+  }
+
   /**
    * Whether [k] (hex) is the station itself: its key, or a device its signed set list names as holding all of it. A station run from a phone
    * (engine/publisher.js) goes about under that phone's own key.
@@ -1194,12 +1207,13 @@ class Run {
   /** The catalog's artist photos (engine/photos.js): each one not already on disk with the right hash is fetched, checked and written, two at a time. */
   addPhotos (list) {
     this.photoSeen ??= new Set()
-    const todo = list.filter((p) => !this.photoSeen.has(p.core) && (this.photoSeen.add(p.core), !havePhoto(this.dirs.music, p)))
+    const id = (p) => p.f + ' ' + p.core // one picture can be there under two names, for sets by two artists
+    const todo = list.filter((p) => !this.photoSeen.has(id(p)) && (this.photoSeen.add(id(p)), !havePhoto(this.dirs.music, p)))
     const next = async () => {
       for (let p; (p = todo.shift()) && !state.stopping;) {
         if (this.space.full) { // the rest wait for room
           const rest = [p, ...todo.splice(0)]
-          for (const x of rest) this.photoSeen.delete(x.core)
+          for (const x of rest) this.photoSeen.delete(id(x))
           setTimeout(() => this.addPhotos(rest), 60000)
           return
         }
@@ -1209,8 +1223,8 @@ class Run {
           const r = writePhoto(this.dirs.music, p, await core.get(0, { timeout: 20000 }))
           if (r === 'built') emit(EV.photo, { file: p.f })
           else emit(EV.warning, { code: 'PHOTO', text: p.f + ' failed its check: ' + r })
-          if (!this.share) await core.clear(0, 1).catch(() => {})
-        } catch (e) { this.photoSeen.delete(p.core); setTimeout(() => this.addPhotos([p]), 30000) } // not found in time: asked again in 30 s
+          if (!this.share && !todo.some((x) => x.core === p.core)) await core.clear(0, 1).catch(() => {})
+        } catch (e) { this.photoSeen.delete(id(p)); setTimeout(() => this.addPhotos([p]), 30000) } // not found in time: asked again in 30 s
       }
     }
     next(); next()

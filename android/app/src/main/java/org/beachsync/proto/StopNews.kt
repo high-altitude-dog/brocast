@@ -19,8 +19,8 @@ import java.util.Locale
 import kotlin.concurrent.thread
 
 /**
- * Reports of Brocast stopping without being asked (R6; rules in StopPlan.kt), kept in the app's own files and never sent by the app: the listener reads one
- * and may share it. No service of Google's or anybody's. The app writes down its own faults as they happen; the native parts' and "not answering" come from
+ * Reports of Brocast stopping without being asked (R6; rules in StopPlan.kt), kept in the app's own files. The listener reads one and may send it to the
+ * station, over the phone's own connection to it, or share it; nothing goes by itself. No service of Google's or anybody's. The app writes down its own faults as they happen; the native parts' and "not answering" come from
  * Android's record of how the last runs ended, read once at each start on a thread of the lowest priority.
  */
 object StopNews {
@@ -104,6 +104,44 @@ object StopNews {
     fun answered(ctx: Context) { prefs(ctx).edit().putLong("answered", System.currentTimeMillis()).apply(); news = null }
 
     fun delete(ctx: Context, s: Stop) { File(dir(ctx), s.name).delete(); answered(ctx); tell(ctx) }
+
+    /** Goes up when a report's way to the station changes, for the page. */
+    var moved by mutableStateOf(0)
+        private set
+    private fun names(ctx: Context, k: String) = prefs(ctx).getStringSet(k, null).orEmpty()
+
+    fun sent(ctx: Context, s: Stop): StopSent = StopSent.entries.firstOrNull { it != StopSent.NO && s.name in names(ctx, it.name) } ?: StopSent.NO
+
+    private fun mark(ctx: Context, s: Stop, to: StopSent) {
+        val e = prefs(ctx).edit(); val here = dir(ctx).list().orEmpty().toSet()
+        for (k in StopSent.entries) if (k != StopSent.NO) e.putStringSet(k.name, (names(ctx, k.name) - s.name + if (k == to) setOf(s.name) else emptySet()).filterTo(HashSet()) { it in here })
+        e.apply()
+        waiting = null
+        android.os.Handler(ctx.mainLooper).post { moved++ }
+    }
+
+    /** The listener has read it and wants the station to have it: now, or as soon as the phone reaches it. */
+    fun toStation(ctx: Context, s: Stop) { answered(ctx); nextAt = 0L; mark(ctx, s, StopSent.WAITING) }
+    fun notAfterAll(ctx: Context, s: Stop) = mark(ctx, s, StopSent.NO)
+
+    @Volatile private var waiting: List<Stop>? = null
+    @Volatile private var nextAt = 0L
+    @Volatile private var busy = false
+
+    /** With each of the engine's status messages: hands the station the next report that waits for it. Almost always there's none, and this ends at once. */
+    fun carry(ctx: Context) {
+        val s = (waiting ?: names(ctx, StopSent.WAITING.name).mapNotNull(Stop::of).also { waiting = it }).firstOrNull() ?: return
+        if (busy || SystemClock.elapsedRealtime() < nextAt) return
+        val text = runCatching { File(dir(ctx), s.name).readText() }.getOrNull() ?: return mark(ctx, s, StopSent.NO)
+        busy = true
+        nextAt = SystemClock.elapsedRealtime() + 60_000L   // should the engine stop before it answers
+        PearsEngine.stopReport(text) { r ->
+            busy = false
+            nextAt = SystemClock.elapsedRealtime() + StopPlan.againMs(r)
+            // Taken back in the meantime: it may have arrived all the same, and then the page says so.
+            if (sent(ctx, s) == StopSent.WAITING || r == "kept") StopPlan.after(r).let { if (it != StopSent.WAITING) { mark(ctx, s, it); nextAt = 0L } }
+        }
+    }
 
     /** Android's share sheet with the report's text. */
     fun send(ctx: Context, s: Stop) {

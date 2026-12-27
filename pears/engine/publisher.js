@@ -15,11 +15,12 @@
 import fs from '#fs'
 import path from '#path'
 import b4a from 'b4a'
-import { OggWriter, digest, serialOf } from './builder.js'
+import { OggWriter, blake2b, digest, serialOf } from './builder.js'
 import { FORMAT, PACKETS } from './blocks.js'
 import { opusBlocks } from './oggread.js'
 import { publishOrder, running } from './schedule.js'
 import { StationRecord } from './station-record.js'
+import { CROPS, PHOTO_MAX, cleanPhoto, photoOf } from './photos.js'
 import { openRecord, packRecord, newer } from './pointer.js'
 import { directoryTopic } from './directory.js'
 import { cleanListing, plain } from './listing.js'
@@ -59,6 +60,7 @@ export class Publisher {
     this.about = s.about ?? { name: '', line: '', tags: [], color: null, country: null, listed: true, news: null }
     this.sets = (Array.isArray(s.sets) ? s.sets : []).map((x) => ({ ...x, state: x.state === 'ready' || x.state === 'failed' ? x.state : 'waiting', pct: x.state === 'ready' ? 100 : 0 }))
     this.order = Array.isArray(s.order) ? s.order : []
+    this.photo = s.photo ?? null // the station's own picture, for the sets that have none: { tag, crops: { '1x1': { bytes, blake2b, core }, … } }
     this.base = Number.isSafeInteger(s.base) ? s.base : 0 // the number of the record the draft was made from
     this.published = Array.isArray(s.published) ? s.published : []
     this.leading = false
@@ -72,7 +74,7 @@ export class Publisher {
   _read () { try { return JSON.parse(fs.readFileSync(this.file, 'utf8')) ?? {} } catch { return {} } }
 
   _save () {
-    const v = { v: 1, about: this.about, sets: this.sets.map(({ pct, ...x }) => x), order: this.order, base: this.base, published: this.published.slice(-PUBLISHED) }
+    const v = { v: 1, about: this.about, sets: this.sets.map(({ pct, ...x }) => x), order: this.order, photo: this.photo, base: this.base, published: this.published.slice(-PUBLISHED) }
     fs.writeFileSync(this.file + '.tmp', JSON.stringify(v))
     fs.renameSync(this.file + '.tmp', this.file)
   }
@@ -116,6 +118,65 @@ export class Publisher {
     if (color !== undefined) s.color = color
     this._save()
     this._tell()
+  }
+
+  /**
+   * The picture of set [n], or the station's own (n 0), which stands in for sets that have none: files { '1x1', '9x16', '16x9' }, each a JPEG with nothing
+   * in it but the picture, or null for none. They're read now and may be deleted after. tag: the app's own name for it, given back in the status.
+   */
+  async setPhoto (n, files, tag = null) {
+    const s = n ? this._set(n) : this
+    let photo = null
+    if (files) {
+      photo = { tag, crops: {} }
+      for (const c of CROPS) {
+        const b = fs.statSync(files[c]).size <= PHOTO_MAX ? fs.readFileSync(files[c]) : null
+        if (!cleanPhoto(b)) throw no('PHOTO', 'not a picture that can go out')
+        const hash = blake2b(b)
+        const core = this.host.store.get({ name: 'photo/' + hash.slice(0, 32) }) // as tools/station.js: the same picture twice is one core
+        await core.ready()
+        if (core.length === 0) await core.append(b)
+        photo.crops[c] = { bytes: b.length, blake2b: hash, core: hexOf(core.key) }
+      }
+    }
+    if (s.gone) return
+    s.photo = photo
+    this._save()
+    this._tell()
+  }
+
+  /**
+   * The pictures of the sets [ids], as phones know them (LibraryStore.kt): each set has an artist, and each artist a photo in three crops. Here a set's artist
+   * is its own picture and the name with it, so another picture is another file on the phones. What another phone published for its sets stays.
+   */
+  _pictures (ids, ed) {
+    const lib = ed?.library ?? {}
+    const artists = {}
+    const sets = {}
+    const photos = []
+    const mine = new Map(this.sets.map((s) => [s.id, s]))
+    const theirs = new Map()
+    for (const p of Array.isArray(ed?.photos) ? ed.photos : []) { const a = photoOf(p?.f); if (a) theirs.set(a, [...(theirs.get(a) ?? []), p]) }
+    for (const id of ids) {
+      const s = mine.get(id)
+      if (!s) {
+        for (const a of Array.isArray(lib.set_artists?.[id]) ? lib.set_artists[id] : []) {
+          if (!lib.artists?.[a]) continue
+          if (!artists[a]) { artists[a] = lib.artists[a]; photos.push(...(theirs.get(a) ?? [])) }
+          sets[id] = [...(sets[id] ?? []), a]
+        }
+        continue
+      }
+      const p = s.photo ?? this.photo
+      if (!p) continue
+      const a = 'p' + blake2b(b4a.from(CROPS.map((c) => p.crops[c].blake2b).join() + '|' + s.artist)).slice(0, 24)
+      if (!artists[a]) {
+        artists[a] = { name: s.artist, v: 1 }
+        for (const c of CROPS) photos.push({ f: a + '-' + c + '-1.jpg', ...p.crops[c] })
+      }
+      sets[id] = [a]
+    }
+    return { artists, sets, photos }
   }
 
   /** Leaves set [n] out. If it was published its blocks stay, for those still fetching it. */
@@ -307,8 +368,11 @@ export class Publisher {
     if (this.about.news) library.news = this.about.news
     // Every set of every edition still to be heard, not only of the new one: phones are playing the old order until the new one starts.
     const ids = [...new Set(library.editions.flatMap((e) => e.items.map((i) => i.id)))].filter((id) => all.has(id))
-    const { items: _, library: __, edition: ___, seeds: ____, ...rest } = cur.ed ?? {}
-    const list = { ...rest, edition: Math.max(this.catalog.length, cur.ed?.edition ?? 0) + 1, start_ns: 0, block_format: FORMAT, block_seconds: BLOCK_S, seeds: [this.host.me], items: ids.map((id) => all.get(id).item), library }
+    const { items: _, library: __, edition: ___, seeds: ____, photos: _____, ...rest } = cur.ed ?? {}
+    const pics = this._pictures(ids, cur.ed)
+    library.artists = pics.artists
+    library.set_artists = pics.sets
+    const list = { ...rest, edition: Math.max(this.catalog.length, cur.ed?.edition ?? 0) + 1, start_ns: 0, block_format: FORMAT, block_seconds: BLOCK_S, seeds: [this.host.me], items: ids.map((id) => all.get(id).item), ...(pics.photos.length ? { photos: pics.photos } : {}), library }
     await this.catalog.append(b4a.from(JSON.stringify(list)))
     this.record.lead(cur.packed)
     for (const s of this.sets) if (ids.includes(s.id)) s.out = true
@@ -447,7 +511,8 @@ export class Publisher {
       // leading: this phone is the station. Else, if it has been published, another device is, or nobody.
       tuned: !!cur, leading: this.leading, off: this.off ?? null, busy: this.busy, onDht: !!this.onDht && this.onDht === this.record.last?.seq, reachable: this.host.shares(),
       live: brief(live), queued: brief(queued), locked, behind: this.behind(), order: this.order,
-      sets: this.sets.map((s) => ({ no: s.no, ref: s.ref ?? null, id: s.id, title: s.title, artist: s.artist, color: s.color, state: s.state, pct: s.pct, why: s.why, seconds: s.seconds ?? null, bytes: s.bytes ?? null, out: !!s.out, holders: s.out && s.coreKey ? this._holders(s) : null })),
+      photo: this.photo?.tag ?? null,
+      sets: this.sets.map((s) => ({ no: s.no, ref: s.ref ?? null, photo: s.photo?.tag ?? null, id: s.id, title: s.title, artist: s.artist, color: s.color, state: s.state, pct: s.pct, why: s.why, seconds: s.seconds ?? null, bytes: s.bytes ?? null, out: !!s.out, holders: s.out && s.coreKey ? this._holders(s) : null })),
       published: this.published.slice(-10)
     }
   }

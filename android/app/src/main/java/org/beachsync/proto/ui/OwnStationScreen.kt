@@ -120,7 +120,7 @@ fun OwnStationScreen(tune: (String) -> Unit, openSettings: () -> Unit, back: () 
     }
     BackHandler { goBack() }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> -> if (uris.isNotEmpty()) { OwnStation.add(ctx, uris); at = OwnAt.SETS } }
-    val choose = { pick.launch(arrayOf("audio/mpeg", "audio/ogg", "audio/opus", "application/ogg")) }
+    val choose = { pick.launch(arrayOf("audio/*", "application/ogg")) }
     if (!loaded) { Box(Modifier.fillMaxSize().background(Ink.bg)); return }
     fun publish() { OwnStation.publish(startMs, tune); at = OwnAt.AIR }
     if (NewLook.on && LookStation(at, { at = it }, goBack, choose, startMs, { startMs = it }, ::publish)) return
@@ -131,7 +131,7 @@ fun OwnStationScreen(tune: (String) -> Unit, openSettings: () -> Unit, back: () 
         OwnAt.REVIEW -> ReviewPage(goBack, startMs) { if (OwnStation.backedUp) publish() else at = OwnAt.WORDS }
         OwnAt.WORDS, OwnAt.CHECK -> WordsPages(goBack, at == OwnAt.CHECK, { at = OwnAt.CHECK }) { if (OwnStation.published) at = OwnAt.HOME else { OwnStation.wordsChecked(); publish() } }
         OwnAt.AIR -> AirPage(goBack, { publish() }, { at = OwnAt.SETS }, { OwnStation.cancel(); out() }, openSettings) { at = OwnAt.HOME }
-        OwnAt.HOME -> HomePage(goBack, tune, { at = OwnAt.SETS }, { at = OwnAt.NAME }, { at = OwnAt.WORDS }, { at = OwnAt.RESTORE }, { OwnStation.startOver { at = OwnAt.PICK } }, openSettings, { at = OwnAt.REVIEW }) { at = OwnAt.AIR }
+        OwnAt.HOME -> HomePage(goBack, tune, { at = OwnAt.SETS }, { at = OwnAt.NAME }, { at = OwnAt.WORDS }, { at = OwnAt.RESTORE }, { OwnStation.startOver { at = OwnAt.PICK } }, openSettings, { at = OwnAt.REVIEW }, { at = OwnAt.PICK }) { at = OwnAt.AIR }
         OwnAt.RESTORE -> RestorePage(goBack) { at = OwnAt.HOME }
     }
 }
@@ -199,6 +199,14 @@ private fun StationCard(under: String) = Card {
     }
 }
 
+// The same pieces for ui/OwnPictures.kt.
+@Composable
+internal fun OwnPage(backTo: String, back: () -> Unit, bottom: @Composable ColumnScope.() -> Unit, content: @Composable ColumnScope.() -> Unit) = Page(backTo, 0, back, bottom, content)
+@Composable
+internal fun OwnGo(text: String, on: Boolean = true, click: () -> Unit) = Go(text, on, click)
+@Composable
+internal fun OwnField(value: String, hint: String, label: String, change: (String) -> Unit) = Field(value, hint, label, change)
+
 internal fun setCount(n: Int) = if (n == 1) "1 set" else "$n sets"
 
 @Composable
@@ -212,13 +220,13 @@ private fun Field(value: String, hint: String, label: String, change: (String) -
 
 /** What a file's code means to the listener. The first is short, for the row's right side. */
 internal fun setTrouble(s: OwnSet): String = when (s.why) {
-    "FORMAT" -> "This kind of file doesn’t work here yet. Save it as MP3 and add it again."
+    "FORMAT" -> "This phone can’t read this kind of file. Save it as MP3 and add it again."
     "DUPLICATE" -> "Already added. Left out."
     "CUT_SHORT" -> "This file is cut short. Try copying it again."
     "LONG" -> "Too long for one set."
     "SPACE" -> "Not enough free space on this phone."
     "NO_ENCODER" -> "This phone can't make Opus files."
-    "NOT_AUDIO" -> "There's no sound in this file that this phone can play."
+    "NOT_AUDIO" -> "There’s no sound in this file that this phone can play. MP3 always works."
     "MANY" -> "The station has as many sets as it can hold."
     else -> "Couldn't read this file. It may be cut short; try copying it again."
 }
@@ -229,7 +237,7 @@ internal fun setTrouble(s: OwnSet): String = when (s.why) {
 private fun PickPage(back: () -> Unit, choose: () -> Unit, restore: () -> Unit) = Page("Find a station", 1, back, {
     BasicText("I already run a station: restore it from its words", Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Button, onClick = restore).wrapContentSize(), Tokens.Text.body.style(Ink.textSecondary))
 }) {
-    Heading("Start with your music", "Pick some MP3 or Opus files. Each one becomes a set, and Brocast does the rest.")
+    Heading("Start with your music", "Pick your music files. Each one becomes a set, and Brocast does the rest.")
     if (OwnStation.lost) Hint("This phone can't open your station's key any more", "Restore the station from its 24 words, below.", Ink.warn)
     Column(
         Modifier.fillMaxWidth().background(Ink.accent.copy(alpha = 0.08f), RoundedCornerShape(Tokens.Radius.card.dp)).dashed(Ink.accent).clickable(role = Role.Button, onClick = choose).padding(vertical = 40.dp),
@@ -237,12 +245,12 @@ private fun PickPage(back: () -> Unit, choose: () -> Unit, restore: () -> Unit) 
     ) {
         Note(Ink.accent, 32)
         BasicText("Choose files", style = Tokens.Text.screenTitle.style())
-        BasicText("MP3 · Opus · pick as many as you like", style = Tokens.Text.body.style(Ink.textSecondary))
+        BasicText("MP3, M4A, FLAC, WAV or Opus · as many as you like", style = Tokens.Text.body.style(Ink.textSecondary))
     }
     Card { BasicText("Or from another app: Share › Brocast", style = Tokens.Text.body.style()) }
     Card {
         BasicText("WHAT HAPPENS NEXT", style = Tokens.Text.cardLabel.style())
-        listOf("We read titles, artists and artwork, and get each file ready to share.", "You name your station. We suggest a name and a colour from your artwork.", "Publish. You're on air about 10 minutes later, in sync for everyone.").forEachIndexed { i, t ->
+        listOf("We read titles, artists and artwork, and get each file ready to share.", "You add photos, and name your station. We suggest a name and a colour.", "Publish. You're on air about 10 minutes later, in sync for everyone.").forEachIndexed { i, t ->
             Row { BasicText("${i + 1}", Modifier.width(24.dp), Tokens.Text.valueSmall.style(Ink.accent)); BasicText(t, style = Tokens.Text.body.style(Ink.textSecondary)) }
         }
     }
@@ -273,12 +281,13 @@ private fun SetsPage(back: () -> Unit, choose: () -> Unit, next: () -> Unit) {
     var open by remember { mutableStateOf<Int?>(null) }
     // Without a station playing, the mesh part waits until publishing: a file that's been made is as good as ready here.
     val usable = sets.any { it.step == Step.READY || it.made }
+    OwnSetOpen(open) { open = it }?.let { return }
     Box {
         Page(if (OwnStation.published) "Your station" else "Start", 1, back, {
             if (sets.isEmpty()) Go("Choose files", true, choose)
             else Go(if (usable) (if (OwnStation.published) "Next: name and colour" else "Next: name your station") else "Next, when one set is ready", usable, next)
         }) {
-            Heading("Your sets", "Drag to set the order they play in.")
+            Heading("Your sets", "Tap one for its photo and names. Drag to set the order they play in.")
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 BasicText("${good.size} ${if (good.size == 1) "file" else "files"} · ${setLasts(good.sumOf { it.seconds })}", Modifier.weight(1f), Tokens.Text.body.style(Ink.textSecondary))
                 BasicText("+ Add more", Modifier.heightIn(min = 44.dp).clickable(role = Role.Button, onClick = choose).wrapContentHeight(), Tokens.Text.bodyStrong.style(Ink.accent))
@@ -299,8 +308,18 @@ private fun SetsPage(back: () -> Unit, choose: () -> Unit, next: () -> Unit) {
                 "SPACE" -> Hint("Needs about ${setRoom(OwnStation.spaceNeed)}, ${setRoom(OwnStation.spaceFree)} free", "Free some space or remove a set; nothing is lost while you do.", Ink.danger)
             }
         }
-        open?.let { no -> sets.firstOrNull { it.no == no }?.let { s -> EditSheet(s) { open = null } } ?: run { open = null } }
     }
+}
+
+/** The page of set [no], if one is open: then it has the screen to itself. */
+@Composable
+internal fun OwnSetOpen(no: Int?, open: (Int?) -> Unit): Unit? {
+    if (no == null) return null
+    val sets = OwnStation.sets; val s = sets.firstOrNull { it.no == no }
+    if (s == null) { LaunchedEffect(no) { open(null) }; return null }
+    val after = sets.drop(sets.indexOf(s) + 1).firstOrNull { it.step != Step.FAILED }
+    key(no) { OwnSetPage(s, after?.let { { open(it.no) } }) { open(null) } }
+    return Unit
 }
 
 /** The rows, dragged by their grips: a row changes places as soon as it's half over its neighbour. */
@@ -377,37 +396,15 @@ private fun SetLine(s: OwnSet, modifier: Modifier) = Row(modifier.padding(vertic
 internal fun SetArt(s: OwnSet) {
     val ctx = LocalContext.current
     val shape = RoundedCornerShape(Tokens.Radius.tile.dp)
-    val pic by produceState<ImageBitmap?>(null, s.no, s.colour) { value = withContext(Dispatchers.IO) { runCatching { android.graphics.BitmapFactory.decodeFile(OwnStation.cover(ctx, s.no).path)?.asImageBitmap() }.getOrNull() } }
-    Box(Modifier.size(44.dp).clip(shape).background(Ink.surface).border(Tokens.Stroke.card.dp, Ink.border, shape), Alignment.Center) {
-        pic?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } ?: Note(Ink.textSecondary, 20)
+    val pic by produceState<ImageBitmap?>(null, s.no, s.colour, s.pic?.rev) { value = withContext(Dispatchers.IO) { runCatching { android.graphics.BitmapFactory.decodeFile(OwnStation.cover(ctx, s.no).path)?.asImageBitmap() }.getOrNull() } }
+    val add = pic == null && s.step != Step.FAILED   // a frame in the accent asks for a photo; the row opens the set's page
+    Box(Modifier.size(52.dp).clip(shape).background(Ink.surface).border(Tokens.Stroke.card.dp, if (add) Ink.accent.copy(alpha = 0.5f) else Ink.border, shape), Alignment.Center) {
+        pic?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } ?: if (add) PhotoMark(Ink.accent, 24) else Note(Ink.textSecondary, 20)
     }
 }
 
 @Composable
 private fun Line(f: Float) = Box(Modifier.fillMaxWidth().height(4.dp).background(Ink.track, CircleShape)) { Box(Modifier.fillMaxWidth(f.coerceIn(0f, 1f)).height(4.dp).background(Ink.accent, CircleShape)) }
-
-@Composable
-internal fun EditSheet(s: OwnSet, close: () -> Unit) {
-    var title by remember(s.no) { mutableStateOf(s.title) }
-    var artist by remember(s.no) { mutableStateOf(s.artist) }
-    Sheet(close) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SetArt(s)
-            Column(Modifier.padding(start = 12.dp)) {
-                BasicText(s.title, style = Tokens.Text.bodyStrong.style(), maxLines = 1, overflow = CUT)
-                BasicText(listOf(if (s.kbps > 0) "${s.format} ${s.kbps}" else s.format, setLasts(s.seconds)).filter { it.isNotEmpty() }.joinToString(" · "), style = Tokens.Text.valueSmall.style(Ink.textSecondary).copy(fontSize = 12.sp))
-            }
-        }
-        if (s.step == Step.FAILED) BasicText(setTrouble(s), style = Tokens.Text.body.style(Ink.danger))
-        else {
-            BasicText("TITLE", style = Tokens.Text.cardLabel.style()); Field(title, "Title", "Title", { title = it.take(200) })
-            BasicText("ARTIST", style = Tokens.Text.cardLabel.style()); Field(artist, "Optional", "Artist", { artist = it.take(200) })
-            if (s.out) BasicText("A change goes out with your next edition.", style = Tokens.Text.small.style(Ink.muted))
-            PillButton("Done", true) { OwnStation.edit(s.no, title, artist); close() }
-        }
-        PillButton("Remove set", false) { OwnStation.remove(s.no); close() }
-    }
-}
 
 // ---- 3 Name and colour ----
 
@@ -418,14 +415,17 @@ private fun NamePage(back: () -> Unit, startMs: Long?, setStart: (Long?) -> Unit
     val total = sets.sumOf { it.seconds }
     val ideas = remember(sets.map { it.artist to it.title }) { OwnStationPlan.names(sets.map { it.artist }, PearsEngine.view?.nym?.let { nymCase(it) }, sets.firstOrNull()?.title) }
     var all by remember { mutableStateOf(false) }
-    var more by remember { mutableStateOf(OwnStation.line.isNotEmpty() || OwnStation.tags.isNotEmpty()) }
     var tagText by remember { mutableStateOf(OwnStation.tags.joinToString(", ")) }
+    var picture by remember { mutableStateOf(false) }
+    if (picture) { StationPicturePage { picture = false }; return }
     Page("Your sets", 2, back, { Go("Review", OwnStation.name.isNotBlank(), next) }) {
         Heading("Name your station")
         StationCard("on air about 10 min after you publish")
         BasicText("NAME", style = Tokens.Text.cardLabel.style())
         Field(OwnStation.name, "Your station's name", "Station name", { OwnStation.about(name = it) })
         for (i in ideas) if (!i.equals(OwnStation.name, true)) BasicText(i, Modifier.border(Tokens.Stroke.control.dp, Ink.grid, CircleShape).clickable(role = Role.Button) { OwnStation.about(name = i) }.heightIn(min = 44.dp).padding(horizontal = 16.dp, vertical = 11.dp), Tokens.Text.body.style())
+        BasicText("PICTURE", style = Tokens.Text.cardLabel.style())
+        StationPictureRow { picture = true }
         val art = OwnStation.suggested
         BasicText(if (art.isEmpty() || all) "COLOUR" else "COLOUR · FROM YOUR ARTWORK", style = Tokens.Text.cardLabel.style())
         val shown = if (all || art.isEmpty()) StationColour.PALETTE.values.map { "#%06X".format(it and 0xFFFFFF) } else art
@@ -449,9 +449,8 @@ private fun NamePage(back: () -> Unit, startMs: Long?, setStart: (Long?) -> Unit
             }
             if (startMs != null) BasicText("As soon as ready instead", Modifier.heightIn(min = 44.dp).clickable(role = Role.Button) { setStart(null) }.wrapContentHeight(), Tokens.Text.body.style(Ink.accent))
         }
-        if (!more) BasicText("More options: a line about it, tags ›", Modifier.heightIn(min = 44.dp).clickable(role = Role.Button) { more = true }.wrapContentHeight(), Tokens.Text.body.style(Ink.textSecondary))
-        else {
-            BasicText("A LINE ABOUT IT", style = Tokens.Text.cardLabel.style()); Field(OwnStation.line, "Optional", "A line about it", { OwnStation.about(line = it) })
+        run {
+            BasicText("A LINE ABOUT IT", style = Tokens.Text.cardLabel.style()); Field(OwnStation.line, "What it’s like, in one line", "A line about it", { OwnStation.about(line = it) })
             BasicText("TAGS", style = Tokens.Text.cardLabel.style()); Field(tagText, "house, sunset (up to 5)", "Tags", { v -> tagText = v.take(100); OwnStation.about(tags = v.split(',').map { it.trim() }.filter { it.isNotEmpty() }.map { it.take(16) }.distinct()) })
         }
         BasicText("The name, line and tags are public: anyone looking for stations sees them.", style = Tokens.Text.small.style(Ink.muted))
@@ -487,6 +486,8 @@ private fun ReviewPage(back: () -> Unit, startMs: Long?, publish: () -> Unit) {
         Card {
             val kept = sets.count { it.kept }
             Fact("Sets", "${sets.size} · ${setLasts(sets.sumOf { it.seconds })}", listOfNotNull(if (kept > 0) "$kept kept as Opus" else null, if (sets.size > kept) "${sets.size - kept} converted on this phone" else null).joinToString(", "))
+            val bare = sets.count { it.pic == null }
+            Fact("Photos", if (bare == 0) "every set has one" else "${sets.size - bare} of ${sets.size}", if (bare == 0) "" else if (OwnStation.picture != null) "the station’s picture stands in for the rest" else "the rest show their initials; add one from Your sets")
             Fact("On air", if (startMs != null) SimpleDateFormat("EEE HH:mm", Locale.getDefault()).format(Date(start)) else "about ${hourOf(start)}", if (OwnStation.published) "at a change of set, 10 min or more after you publish" else "10 min after you publish, so listeners can fetch the first set")
             Fact("Station words", OwnStation.nym.lowercase().split(' ').joinToString(" · "), "made on this phone; listeners see them on your station page", stationTint(OwnStation.colour))
             Fact("Station", "this phone", "keep Brocast open, on Wi-Fi and tuned to your station while on air")
@@ -742,13 +743,19 @@ private fun StationNews(e: OwnStation.Engine?, tune: (String) -> Unit, toSets: (
     }
 }
 
+/** Something was changed since the station went out: listeners don't have it yet. */
 @Composable
-private fun HomePage(back: () -> Unit, tune: (String) -> Unit, toSets: () -> Unit, toName: () -> Unit, toWords: () -> Unit, toRestore: () -> Unit, startOver: () -> Unit, openSettings: () -> Unit, toReview: () -> Unit, toAir: () -> Unit) {
+internal fun NotOutYet(look: () -> Unit) { if (OwnStation.changed && (OwnStation.going == Going.NO || OwnStation.going == Going.DONE)) MessageCard("Changed on this phone", "Your changes aren’t out yet", "Listeners get them at a change of set, 10 minutes or more after you publish.", Tone.FIX, Act("Look it over", Look.OUTLINE, go = look)) }
+
+@Composable
+private fun HomePage(back: () -> Unit, tune: (String) -> Unit, toSets: () -> Unit, toName: () -> Unit, toWords: () -> Unit, toRestore: () -> Unit, startOver: () -> Unit, openSettings: () -> Unit, toReview: () -> Unit, startOverAfter: () -> Unit, toAir: () -> Unit) {
     if (OwnStation.lost) { KeyGone(back, toRestore, startOver); return }
     val e = OwnStation.engine
     val sets = OwnStation.sets
     var share by remember { mutableStateOf(false) }
     var stopping by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }
+    if (leaving) { LeaveStationPage(toWords, startOverAfter, { leaving = false }); return }
     val air = e?.leading == true && !e.off
     val state = when {
         e == null -> "Not running"
@@ -759,7 +766,7 @@ private fun HomePage(back: () -> Unit, tune: (String) -> Unit, toSets: () -> Uni
     }
     if (NewLook.on) {
         if (stopping) { BackHandler { stopping = false }; LookOffAir { stopping = false }; return }
-        LookStationHome(state, air, e?.tuned == true, { StationNews(e, tune, toSets, openSettings) }, { share = true }, { stopping = true }, toSets, toName, toWords, toReview, toAir, back) { if (share) ShareOwn { share = false } }
+        LookStationHome(state, air, e?.tuned == true, { StationNews(e, tune, toSets, openSettings) }, { share = true }, { stopping = true }, { leaving = true }, toSets, toName, toWords, toReview, toAir, back) { if (share) ShareOwn { share = false } }
         return
     }
     Box {
@@ -770,6 +777,7 @@ private fun HomePage(back: () -> Unit, tune: (String) -> Unit, toSets: () -> Uni
                 BasicText(state, Modifier.padding(start = 9.dp), Tokens.Text.body.style(Ink.textSecondary))
             }
             StationNews(e, tune, toSets, openSettings)
+            NotOutYet(toReview)
             if (sets.any { it.out }) Card {
                 BasicText("WHO HOLDS YOUR SETS", style = Tokens.Text.cardLabel.style())
                 for (s in sets.filter { it.out }) Column(Modifier.padding(vertical = 3.dp)) {
@@ -782,12 +790,13 @@ private fun HomePage(back: () -> Unit, tune: (String) -> Unit, toSets: () -> Uni
             Column {
                 if (OwnStation.going != Going.NO && OwnStation.going != Going.DONE) PlainRow("Publishing…", go = toAir)
                 PlainRow("Sets and running order", setCount(sets.count { it.step == Step.READY }), go = toSets)
-                PlainRow("Name and colour", go = toName)
+                PlainRow("Name, picture and colour", go = toName)
                 PlainRow("Share your station") { share = true }
                 PlainRow("The 24 words", if (OwnStation.backedUp) "" else "not yet", Ink.warn, toWords)
+                PlainRow("Publish again", go = toReview)
                 if (air) PlainRow("Take it off the air") { stopping = true }
+                PlainRow("Take it off this phone") { leaving = true }
             }
-            BasicText("Changes go out when you publish again: Sets, then Next, then Publish.", style = Tokens.Text.small.style(Ink.muted))
         }
         if (share) ShareOwn { share = false }
         if (stopping) Sheet({ stopping = false }) {

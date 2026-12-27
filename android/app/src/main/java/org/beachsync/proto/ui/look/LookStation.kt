@@ -64,9 +64,9 @@ internal fun LookStation(at: OwnAt, go: (OwnAt) -> Unit, back: () -> Unit, choos
 private fun Start(back: () -> Unit, choose: () -> Unit, restore: () -> Unit) = LookPage(null, back, foot = { LookButton("Choose files", onClick = choose); LookButton("I have a station: bring it back", Btn.TEXT, onClick = restore) }) {
     Gap(70.dp); LookText("Start a station")
     BasicText("Begin with your music", Modifier.padding(vertical = 10.dp).semantics { heading() }, large(L.title))
-    LookText("Pick MP3 or Opus files. Each one becomes a set. Brocast does the rest, on this phone, with no account."); Gap(24.dp)
+    LookText("Pick your music files: MP3, M4A, FLAC, WAV or Opus. Each one becomes a set. Brocast does the rest, on this phone, with no account."); Gap(24.dp)
     if (OwnStation.lost) LookText("This phone can’t open your station’s key any more. Its 24 words bring it back.", Modifier.padding(bottom = 12.dp), Ink.warn)
-    LookRow("Then you name it", "Brocast suggests a name, and a colour from your artwork")
+    LookRow("Then photos and a name", "Brocast suggests a name, and a colour from your artwork", whatLines = 2)
     LookRow("Then you’re on air", "In step for everyone who listens", figure = "10 min")
     LookRow("From another app", "Share the files there, and pick Brocast", whatLines = 2)
 }
@@ -75,17 +75,16 @@ private fun Start(back: () -> Unit, choose: () -> Unit, restore: () -> Unit) = L
 private fun Sets(back: () -> Unit, choose: () -> Unit, next: () -> Unit) {
     val sets = OwnStation.sets; val good = sets.filter { it.step != Step.FAILED }; val ready = good.count { it.step == Step.READY || it.made }
     var open by remember { mutableStateOf<Int?>(null) }; var sure by remember { mutableStateOf(false) }; val usable = ready > 0; val accent = Ink.accent; val track = Ink.track
-    LookPage("Your sets", back, foot = { if (sets.isEmpty()) LookButton("Choose files", onClick = choose) else LookButton(if (!usable) "When one set is ready" else if (OwnStation.published) "Name and colour" else "Name the station", enabled = usable, onClick = next) }, over = {
-        open?.let { no -> sets.firstOrNull { it.no == no }?.let { s -> EditSheet(s) { open = null } } ?: run { open = null } }
-    }) {
+    OwnSetOpen(open) { open = it }?.let { return }
+    LookPage("Your sets", back, foot = { if (sets.isEmpty()) LookButton("Choose files", onClick = choose) else LookButton(if (!usable) "When one set is ready" else if (OwnStation.published) "Name and colour" else "Name the station", enabled = usable, onClick = next) }) {
         if (good.isNotEmpty()) {
             LookCount(if (ready < good.size) "$ready of ${good.size}" else "${good.size}", if (ready < good.size) "ready" else "${if (good.size == 1) "set" else "sets"}, all ready", 6.dp)
             val f = good.sumOf { if (it.step == Step.READY || it.made) 100 else it.pct * 4 / 5 } / (100f * good.size)
             if (ready < good.size) Canvas(Modifier.fillMaxWidth().height(3.dp).semantics { contentDescription = "${(f * 100).toInt()} % ready" }) {
                 drawLine(track, Offset(0f, center.y), Offset(size.width, center.y), size.height, StrokeCap.Round); if (f > 0) drawLine(accent, Offset(0f, center.y), Offset(size.width * f, center.y), size.height, StrokeCap.Round)
             }
-            LookText("Drag them into the order they play in." + if (ready < good.size && usable) " You can name the station while the rest get ready." else "", Modifier.padding(top = 10.dp, bottom = 6.dp))
-        } else if (sets.isEmpty()) LookText("Nothing here yet. Pick some MP3 or Opus files.")
+            LookText("Tap a set for its photo and names. Drag them into the order they play in." + if (ready < good.size && usable) " You can name the station while the rest get ready." else "", Modifier.padding(top = 10.dp, bottom = 6.dp))
+        } else if (sets.isEmpty()) LookText("Nothing here yet. Pick some music files.")
         when (OwnStation.paused) {
             "BATTERY" -> LookText("Paused: the battery is under 20 %. Plug in and it carries on. Sets that are ready stay ready.", Modifier.padding(vertical = 8.dp), Ink.warn)
             "SPACE" -> LookText("Paused: this needs about ${setRoom(OwnStation.spaceNeed)}, and ${setRoom(OwnStation.spaceFree)} is free. Free some, or remove a set.", Modifier.padding(vertical = 8.dp), Ink.warn)
@@ -120,7 +119,7 @@ private fun SetLine(s: OwnSet, m: Modifier) {
 
 /** What's typed, on a line. */
 @Composable
-private fun Typed(now: String, hint: String, label: String, title: Boolean = false, set: (String) -> Unit) {
+internal fun LookTyped(now: String, hint: String, label: String, title: Boolean = false, set: (String) -> Unit) {
     val style = if (title) large(L.title, 40f) else nameStyle; val line = Ink.faint
     BasicTextField(now, set, Modifier.fillMaxWidth().drawBehind { drawLine(line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }.heightIn(min = 48.dp).padding(vertical = 10.dp).semantics { contentDescription = label },
         singleLine = !title, maxLines = if (title) 2 else 1, textStyle = style, cursorBrush = SolidColor(Ink.accent), decorationBox = { field -> Box(contentAlignment = Alignment.CenterStart) { if (now.isEmpty()) BasicText(hint, style = style.copy(color = Ink.muted)); field() } })
@@ -131,13 +130,16 @@ private fun NameIt(back: () -> Unit, startMs: Long?, setStart: (Long?) -> Unit, 
     val ctx = LocalContext.current; val sets = OwnStation.sets.filter { it.step != Step.FAILED }; val total = sets.sumOf { it.seconds }
     val ideas = remember(sets.map { it.artist to it.title }) { OwnStationPlan.names(sets.map { it.artist }, PearsEngine.view?.nym?.let { nymCase(it) }, sets.firstOrNull()?.title) }
     var all by rememberSaveable { mutableStateOf(false) }; var line by rememberSaveable { mutableStateOf(false) }; var tags by rememberSaveable { mutableStateOf(false) }; var tagText by rememberSaveable { mutableStateOf(OwnStation.tags.joinToString(", ")) }
+    var picture by remember { mutableStateOf(false) }
+    if (picture) { StationPicturePage { picture = false }; return }
     LookPage(null, back, foot = { LookButton(if (OwnStation.name.isBlank()) "Give it a name first" else "Look it over", enabled = OwnStation.name.isNotBlank(), onClick = next) }) {
-        LookText("Your station’s name"); Typed(OwnStation.name, "Name it", "Your station’s name", title = true) { OwnStation.about(name = it.replace("\n", " ")) }
+        LookText("Your station’s name"); LookTyped(OwnStation.name, "Name it", "Your station’s name", title = true) { OwnStation.about(name = it.replace("\n", " ")) }
         BasicText("Anyone looking for stations sees it.", Modifier.padding(top = 8.dp), whatStyle)
         val others = ideas.filter { !it.equals(OwnStation.name, true) }
         if (others.isNotEmpty()) FlowRow(Modifier.padding(top = 8.dp), Arrangement.spacedBy(10.dp), Arrangement.spacedBy(10.dp)) {
             for (i in others) Box(Modifier.heightIn(min = 44.dp).border(1.dp, Color(LookTokens.Colors.sliderLine), RoundedCornerShape(50)).clickable(role = Role.Button, onClickLabel = "Use this name") { OwnStation.about(name = i) }.padding(horizontal = 16.dp), Alignment.Center) { BasicText(i, style = nameStyle) }
         }
+        LookGroup("Its picture"); StationPictureRow { picture = true }
         val art = OwnStation.suggested; val every = all || art.isEmpty()
         LookGroup(if (every) "Its colour" else "Its colour, from your artwork")
         val shown = if (every) StationColour.PALETTE.values.map { "#%06X".format(it and 0xFFFFFF) } else art
@@ -150,9 +152,9 @@ private fun NameIt(back: () -> Unit, startMs: Long?, setStart: (Long?) -> Unit, 
         LookRow("When", "Then all day long" + if (total in 1 until 86400) ", ${OwnStationPlan.timesADay(total)}" else "", word = startMs?.let(::day) ?: "as soon as it’s ready", onClick = { pickStart(ctx, startMs) { setStart(it) } })
         if (startMs != null) Box(Modifier.heightIn(min = 44.dp).clickable(role = Role.Button) { setStart(null) }, Alignment.CenterStart) { BasicText("As soon as it’s ready instead", style = nameStyle.copy(color = Ink.accent)) }
         LookRow("A line about it", OwnStation.line.ifEmpty { null }, word = if (line) null else if (OwnStation.line.isEmpty()) "add" else "change", wordTint = Ink.accent, onClick = { line = !line })
-        if (line) Typed(OwnStation.line, "What it’s like", "A line about it") { OwnStation.about(line = it) }
+        if (line) LookTyped(OwnStation.line, "What it’s like", "A line about it") { OwnStation.about(line = it) }
         LookRow("Tags", if (OwnStation.tags.isEmpty()) "People find it by them: house, sunset" else OwnStation.tags.joinToString(", "), word = if (tags) null else if (OwnStation.tags.isEmpty()) "add" else "change", wordTint = Ink.accent, onClick = { tags = !tags })
-        if (tags) Typed(tagText, "Up to 5, with commas", "Tags") { v -> tagText = v.take(100); OwnStation.about(tags = v.split(',').map { it.trim() }.filter { it.isNotEmpty() }.map { it.take(16) }.distinct()) }
+        if (tags) LookTyped(tagText, "Up to 5, with commas", "Tags") { v -> tagText = v.take(100); OwnStation.about(tags = v.split(',').map { it.trim() }.filter { it.isNotEmpty() }.map { it.take(16) }.distinct()) }
     }
 }
 
@@ -186,6 +188,8 @@ private fun LookOver(back: () -> Unit, startMs: Long?, toSets: () -> Unit, toWor
         OrderRing(sets, start, startMs == null)
         if (OwnStation.published) LookText("A change goes out at a change of set, 10 minutes or more after you publish.", Modifier.padding(bottom = 8.dp))
         LookRow("Sets", listOfNotNull(if (kept > 0) "$kept kept as Opus" else null, if (sets.size > kept) "${sets.size - kept} converted here" else null).joinToString(", ").ifEmpty { null }, figure = "${sets.size}", onClick = toSets)
+        val bare = sets.count { it.pic == null }
+        LookRow("Photos", if (bare == 0) null else if (OwnStation.picture != null) "The station’s picture stands in for the rest" else "The rest show their initials", figure = "${sets.size - bare} of ${sets.size}", onClick = toSets)
         LookRow("The station is", "Keep it on Wi-Fi, charging, with Brocast open and tuned to it", word = "this phone", whatLines = 3)
         LookRow("Its own name", "From its key. Listeners see it on the station’s page", word = nymCase(OwnStation.nym))
         LookRow("The 24 words", if (OwnStation.backedUp) null else "About 2 minutes, on paper. Without them a lost phone is a lost station", word = if (OwnStation.backedUp) "on paper" else "do this first", wordTint = if (OwnStation.backedUp) Ink.muted else Ink.warn, onClick = toWords, whatLines = 3)
@@ -225,10 +229,10 @@ internal fun LookAir(done: Boolean, leftMs: Long, sets: List<OwnSet>, share: () 
 // -- The station itself --
 
 @Composable
-internal fun LookStationHome(state: String, air: Boolean, tuned: Boolean, news: @Composable () -> Unit, share: () -> Unit, off: () -> Unit, toSets: () -> Unit, toName: () -> Unit, toWords: () -> Unit, toReview: () -> Unit, toAir: () -> Unit, back: () -> Unit, over: @Composable BoxScope.() -> Unit) {
+internal fun LookStationHome(state: String, air: Boolean, tuned: Boolean, news: @Composable () -> Unit, share: () -> Unit, off: () -> Unit, leave: () -> Unit, toSets: () -> Unit, toName: () -> Unit, toWords: () -> Unit, toReview: () -> Unit, toAir: () -> Unit, back: () -> Unit, over: @Composable BoxScope.() -> Unit) {
     val sets = OwnStation.sets; val out = sets.filter { it.out }; val fresh = sets.count { it.step == Step.READY && !it.out }; var who by rememberSaveable { mutableStateOf(false) }
     val busy = OwnStation.going != Going.NO && OwnStation.going != Going.DONE
-    LookPage(null, back, over = over, foot = { if (busy) LookButton("See how it’s going", onClick = toAir) else if (fresh > 0) LookButton("Publish ${setCount(fresh)} more", onClick = toReview) else LookButton("Share it", onClick = share) }) {
+    LookPage(null, back, over = over, foot = { if (busy) LookButton("See how it’s going", onClick = toAir) else if (fresh > 0) LookButton("Publish ${setCount(fresh)} more", onClick = toReview) else if (OwnStation.changed) LookButton("Publish the changes", onClick = toReview) else LookButton("Share it", onClick = share) }) {
         LookText("Your station"); FitTitle(OwnStation.name.ifBlank { "Your station" }, 48f, Modifier.padding(top = 4.dp).semantics { heading() })
         Row(Modifier.padding(top = 8.dp, bottom = 12.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) { Dot(air, 9.dp, stationTint(OwnStation.colour)); LookText(state) }
         val mesh = PearsEngine.view; val held = out.map { it.holders ?: 0 }
@@ -236,15 +240,16 @@ internal fun LookStationHome(state: String, air: Boolean, tuned: Boolean, news: 
             for ((n, w) in listOfNotNull(mesh.others to "listening", if (held.min() > 0) held.min() to "or more hold each set" else null)) Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) { BasicText("$n", style = large(L.count)); BasicText(w, style = whatStyle) }
         }
         if (out.isNotEmpty()) LookText(OwnStationPlan.heldSaid(held), Modifier.padding(bottom = 10.dp), if (held.min() == 0) Ink.warn else null)
-        news()
+        news(); if (OwnStation.changed && fresh == 0) LookText("You’ve changed something since it went out. Listeners don’t have that yet.", Modifier.padding(bottom = 10.dp))
         LookRow("Sets and running order", if (out.isEmpty()) null else "${setLasts(out.sumOf { it.seconds })} a round", word = setCount(sets.count { it.step == Step.READY }), onClick = toSets)
         if (out.isNotEmpty()) LookFold("Who holds your sets", "As far as this phone can see", who, { who = it }) { for (s in out) { val n = s.holders ?: 0; LookRow(s.title, if (n == 0) "Only this phone" else "This phone, and $n connected to it", figure = "${n + 1}", whatTint = if (n == 0) Ink.warn else null) } }
-        LookRow("Name, colour, tags", onClick = toName)
+        LookRow("Name, picture, colour, tags", onClick = toName)
         LookRow("The 24 words", if (OwnStation.backedUp) null else "Without them a lost phone is a lost station", word = if (OwnStation.backedUp) "on paper" else "not yet", wordTint = if (OwnStation.backedUp) Ink.muted else Ink.warn, onClick = toWords)
         val room = out.sumOf { it.bytes }; if (room > 0) LookRow("The files you published", "Kept on this phone", figure = setRoom(room))
-        if (fresh > 0 || busy) LookRow("Share it", "A code, a link, or a nearby phone", onClick = share)
+        if (fresh > 0 || busy || OwnStation.changed) LookRow("Share it", "A code, a link, or a nearby phone", onClick = share)
         if (!busy) LookRow("Publish again", "A new order, name or colour goes out then", onClick = toReview)
         if (air) LookRow("Take it off the air", "For an hour, until tomorrow, or longer", onClick = off)
+        LookRow("Take it off this phone", "Its 24 words bring it back, here or on another", onClick = leave, whatLines = 2)
     }
 }
 

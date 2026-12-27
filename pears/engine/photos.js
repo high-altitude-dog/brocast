@@ -7,6 +7,7 @@ import path from '#path'
 import { blake2b } from './builder.js'
 import { safeName } from './safe.js'
 
+export const CROPS = ['1x1', '9x16', '16x9'] // for lists, a phone held upright, and a wide screen
 const NAME = /^(.+)-(1x1|9x16|16x9)-(\d+)\.jpg$/
 export const PHOTO_MAX = 1024 * 1024 // a block this big is no photo; refused on both sides
 
@@ -20,6 +21,21 @@ export function readPhotos (dir, artists) {
     if (buf.length && buf.length <= PHOTO_MAX) out.push({ f, buf, bytes: buf.length, blake2b: blake2b(buf) })
   }
   return out
+}
+
+/** Whose photo file [f] is: the artist's id, or null if it isn't one. */
+export const photoOf = (f) => NAME.exec(String(f))?.[1] ?? null
+
+/** Whether [b] can go out as a photo: a JPEG of a sensible size, with no notes in it (Exif says where and with what it was taken). */
+export function cleanPhoto (b) {
+  if (!b || b.length < 4 || b.length > PHOTO_MAX || b[0] !== 0xff || b[1] !== 0xd8) return false
+  for (let i = 2; i + 4 <= b.length && b[i] === 0xff;) {
+    const m = b[i + 1]
+    if (m === 0xda) return true // the picture itself
+    if (m === 0xe1 || m === 0xed) return false // Exif, XMP; IPTC
+    i += 2 + b[i + 2] * 256 + b[i + 3]
+  }
+  return false
 }
 
 /** Whether [music]/artists already holds this photo, checked against the catalog's hash. */

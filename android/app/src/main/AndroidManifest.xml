@@ -92,9 +92,7 @@
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="audio/mpeg" />
-                <data android:mimeType="audio/ogg" />
-                <data android:mimeType="audio/opus" />
+                <data android:mimeType="audio/*" />
                 <data android:mimeType="application/ogg" />
             </intent-filter>
         </activity-alias>

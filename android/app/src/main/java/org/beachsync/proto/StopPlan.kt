@@ -23,8 +23,26 @@ class Stop(val atMs: Long, val kind: StopKind, val upS: Long) {
     }
 }
 
+/** Where a report is, once the listener has sent it to the station. [WAITING]: until the phone reaches it. [REFUSED]: this station takes none. */
+enum class StopSent { NO, WAITING, SENT, REFUSED }
+
 object StopPlan {
     const val KEEP = 10
+
+    /** What the station's answer means for a report that's on its way. "full", "away" and "silent" are tried again. */
+    fun after(answer: String): StopSent = when (answer) { "kept" -> StopSent.SENT; "refused" -> StopSent.REFUSED; else -> StopSent.WAITING }
+
+    /** How long to leave it after [answer]: the connection comes back by itself, a busy or full station needs time. */
+    fun againMs(answer: String): Long = if (answer == "away") 5_000L else 10 * 60_000L
+
+    /** The report page's one sentence about where it goes, for the station [station] (null: none yet). */
+    fun where(sent: StopSent, station: String?): String = when {
+        sent == StopSent.SENT -> "${station ?: "The station"} has it. Thank you."
+        sent == StopSent.WAITING -> "It goes as soon as this phone reaches ${station ?: "a station"}."
+        sent == StopSent.REFUSED -> "${station ?: "This station"} doesn’t take reports. You can still share it."
+        station == null -> "It’s on this phone only, until you share it."
+        else -> "It’s on this phone only, until you send it."
+    }
     private const val DAY_MS = 24L * 3600 * 1000
     private const val LINES = 60
     private const val LONG = 12_000
