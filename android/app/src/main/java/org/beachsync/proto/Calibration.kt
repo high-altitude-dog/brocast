@@ -240,6 +240,13 @@ fun earcupVerdict(speaker: EarcupLeg?, headphones: EarcupLeg?): EarcupOutcome {
 
 enum class OutputKind(val label: String) { PHONE_SPEAKER("SPEAKER"), HEADPHONES("HEADPHONES"), PORTABLE_SPEAKER("PORTABLE SPEAKER"), CAR("CAR AUDIO") }
 
+/** The seven output pictures from hand-off 34, with the word each puts on Now playing's output tile. */
+enum class OutputIcon(val heading: String) {
+    SPEAKER("SPEAKER"), WIRED("HEADPHONES"), USB("USB-C"), BT_HEADPHONES("BLUETOOTH"), BT_EARBUDS("BLUETOOTH"), BT_SPEAKER("BLUETOOTH"), OTHER("OUTPUT");
+
+    val bluetooth get() = this == BT_HEADPHONES || this == BT_EARBUDS || this == BT_SPEAKER
+}
+
 /**
  * What a Bluetooth output is, from the class it declares (null: not known). Many cars say "hands-free device" (0x408), not "car audio" (0x420): one did
  * (26 Dec), and was taken for headphones. A headset on the ear declares 0x404.

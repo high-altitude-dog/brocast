@@ -160,7 +160,7 @@ internal fun LookFind(state: BenchState, actions: BenchActions, join: (String) -
             else -> "No other station found yet. It can take a minute on a new network; a friend's code is quicker."
         }, style = whatStyle)
         Gap(10.dp)
-        if (!ReleaseNews.off(ReleaseNews.OWN_STATION)) LookRow("Your own station", "Play your sets to anyone, from this phone", onClick = ownStation)
+        if (!ReleaseNews.off(ReleaseNews.OWN_STATION)) OwnRow(ownStation)
         var who by remember { mutableStateOf(false) }
         LookFold("How do I know who runs one?", open = who, set = { who = it }) { LookText("Every station signs its own entry with a key nobody else has, and its name comes from that key. Anyone can start a station, so two can choose the same title: the name under it tells them apart. To be sure, scan the code from someone you trust.") }
     }
@@ -187,6 +187,17 @@ private fun About(key: String, s: ListedStation?, keet: KeetChat, state: BenchSt
         if (b.free && b.servers.isNotEmpty()) LookRow("Backup servers", b.servers.joinToString(", ") + listOfNotNull(licenceName(b.licence), b.attribution).joinToString(", ").let { if (it.isEmpty()) "" else ". The music is free to share: $it" }, word = "${b.servers.size}")
         else LookRow("Backup servers", if (!b.free) "Not used: the station hasn't marked its music as free to share" else "It names none", word = "none", wordTint = Ink.muted)
     }
+}
+
+/** The way in, or the draft left half-way, or the station. */
+@Composable
+private fun OwnRow(open: () -> Unit) {
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { OwnStation.load(ctx) } }
+    val sets = OwnStation.sets.filter { it.step != OwnStation.Step.FAILED }; val ready = sets.count { it.step == OwnStation.Step.READY || it.made }; val name = OwnStation.name.ifBlank { null }
+    if (OwnStation.published) LookRow("Your station", name ?: "Brought back from its words", word = if (OwnStation.engine?.let { it.leading && !it.off } == true) "on air" else null, wordTint = Ink.accent, onClick = open)
+    else if (sets.isNotEmpty()) LookRow("Your station", (name?.let { "$it, a" } ?: "A") + " draft: $ready of ${sets.size} ready, not published", word = "go on", wordTint = Ink.accent, onClick = open)
+    else LookRow("Your own station", "Play your sets to anyone, from this phone", onClick = open)
 }
 
 @Composable

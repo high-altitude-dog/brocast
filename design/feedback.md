@@ -1104,7 +1104,7 @@ The user: "a new tile that actually has UI/UX for a geo-local party (i.e. phones
 - **From main, not the user:** leave the maker's name off the strap and shell, and keep the photo itself out of this public repo.
 - **From the code:** Bluetooth calls helmet inserts "headphones", so the app can't pick this picture by itself; the listener would choose it, as with cups and buds. For the calibration test the ear pad goes over the phone's mic.
 
-## h101, built (26 Dec 2026, BL-237), as the Clean look beside the tuned pages
+## h101, built (26 Dec 2026, BL-237), as V3.0 beside the tuned pages (V2.0)
 
 - **Sync line:** the line falls down the screen, as before, not across it. At 2 mm for 10 ms half a second is 100 mm, and a phone is about 68 mm wide. It has only the words at the start mark and the foot; the rulers and figures come with the controls.
 - **Sync:** no card at the top when the sound is moved. It would push the slider away from under the finger that is moving it. The Sound line turns amber and says it goes back when you leave; "Keep it" and "Put it back" have a place of their own under it.
@@ -1113,7 +1113,7 @@ The user: "a new tile that actually has UI/UX for a geo-local party (i.e. phones
 - **One satellite:** a swipe sideways goes to the next one round the sky.
 - **Nothing heard:** no empty sky and no empty bars, the sentence leads (h104 §4).
 
-## h102, built (26 Dec 2026, BL-238), as the Clean look beside the tuned pages
+## h102, built (26 Dec 2026, BL-238), as V3.0 beside the tuned pages (V2.0)
 
 - **Party here:** a gap reads "725 µs behind" or "ahead", not + and −: the sign alone doesn't say whose clock is early. "In step" is only said within 20 ms; beyond that the headline is "3 people here".
 - **Swarm:** faces keep their flag, small at the edge (h71). A dot runs along a line for each way music goes; still with Reduce motion or No flashing. The bar and its two shares count everything since Brocast started, not the speed now.
@@ -1123,3 +1123,15 @@ The user: "a new tile that actually has UI/UX for a geo-local party (i.e. phones
 - **Data and sharing** shows only what is counted or does something. Auto, Light, Balanced, Generous, *Every setting* and the 24 bars wait for the engine: nothing behind them is real yet.
 - **Scan** is still h91's. It already has the corners' job done by the camera filling the page.
 
+## Names, and the switch stays (the user, 27 Dec 2026)
+
+- The new design is **V3.0**. The tuned one is **V2.0**. Settings, Screen, Look says so: Compact, V2.0, V3.0.
+- The switch stays for the whole project, so no V2.0 screen goes when V3.0 has one. BL-243 no longer leads to removing anything.
+
+## h103, built (27 Dec 2026, BL-239), as V3.0 beside the tuned pages (V2.0)
+
+- **Sound, Calibration, the tests, How to place things:** your pencil drawings, one still view each, the phone in the accent colour when it's the one to move. The turning card waits for the user (BL-220).
+- **Not built, as nothing in the app knows it:** a typed-in delay, the room's noise before a test (the mic is off until it starts), the day of the last test beside "By ear".
+- **Added:** a measured value can be set aside and brought back. "By ear" opens Sync. A result says why it can't be used when the phone's own speaker was never measured. The star with each phone's name, "Show me where the mic is" and "Two to compare" in the equaliser stay from V2.0.
+- **You:** the sources show how much they gave in bytes, not bits: bits would claim more than we can measure. "How it was made" isn't kept after the name is, so it's under "How this works" while mixing. Bring it back keeps h97's one field, which checks each word and offers the right one. The listener's own words are now checked too, as the station's are.
+- **Your station:** MP3 and Opus only, so the page says that. No Chat row (no such field). "or more hold each set" stands where you had "hold every set": that's what the phone can count. "Who holds your sets" folds out. On now is on Home.

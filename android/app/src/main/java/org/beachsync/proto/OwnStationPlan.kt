@@ -56,6 +56,31 @@ object OwnStationPlan {
         return (h * 60 + 360) % 360
     }
 
+    /** One round of the order as a ring, from the top: where each set's stretch begins and how far it goes, in degrees, with a gap after each. A short set still shows. */
+    fun ring(seconds: List<Long>, gap: Float = 2.4f): List<Pair<Float, Float>> {
+        val s = seconds.filter { it > 0 }; val total = s.sum()
+        if (total <= 0) return emptyList()
+        if (s.size == 1) return listOf(0f to 360f)
+        val g = min(gap, 180f / s.size); val least = g / 2
+        val raw = s.map { max(least, 360f * it / total - g) }; val fit = (360f - g * s.size) / raw.sum()
+        var at = g / 2
+        return raw.map { r -> (at to r * fit).also { at += r * fit + g } }
+    }
+
+    /** How often a round shorter than a day comes by. */
+    fun timesADay(total: Long): String { val n = 86400.0 / total; return if (n < 1.5) "about once a day" else if (n < 2.5) "about twice a day" else "about ${n.toLong()} times a day" }
+
+    /** What the listeners seen from here mean for the music: [held] is how many of them have each set. */
+    fun heldSaid(held: List<Int>): String {
+        val none = held.count { it == 0 }; val least = held.minOrNull() ?: 0
+        return when {
+            none == held.size -> "Only this phone has your music, as far as it can see. Leave it on Wi-Fi until a few listeners have it."
+            none > 0 -> "${if (none == 1) "One set is" else "$none sets are"} only on this phone, as far as it can see. Leave it on Wi-Fi until a few listeners have ${if (none == 1) "it" else "them"}."
+            least == 1 -> "Your music plays on if this phone goes away, but only one other phone has some of it."
+            else -> "Your music plays on even if this phone goes away."
+        }
+    }
+
     /** Three different places of 24, in order, and for each the right word among [choices] others from the list of 24, shuffled. */
     fun quiz(words: List<String>, random: java.util.Random, choices: Int = 5): List<Pair<Int, List<String>>> =
         words.indices.shuffled(random).take(3).sorted().map { i -> i to ((words - words[i]).distinct().shuffled(random).take(choices) + words[i]).shuffled(random) }

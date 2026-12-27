@@ -39,10 +39,10 @@ import androidx.compose.ui.unit.sp
  */
 
 /** A tile's style (user, 26 Dec 2026): Line and Small for as much as possible on one screen, Standard as it was tuned, Clean as Desktop drew it, Full screen as a stop of its own in Home's swipe. The names are stored: don't rename them. */
-enum class TileSize(val label: String) { FULL("Standard"), SMALL("Small"), LINE("Line"), SHORT("Short"), TALL("Tall"), LARGE("Clean"), JUMBO("Full screen") }
+enum class TileSize(val label: String) { FULL("V2.0"), SMALL("Small"), LINE("Line"), SHORT("Short"), TALL("Tall"), LARGE("V3.0"), JUMBO("Full screen") }
 
 /** Every tile at once. */
-enum class HomePreset(val label: String, val what: String) { COMPACT("Compact", "As much as fits on one screen"), STANDARD("Standard", "Every tile with its picture and figures"), CLEAN("Clean", "Larger and calmer, one thing at a time") }
+enum class HomePreset(val label: String, val what: String) { COMPACT("Compact", "As much as fits on one screen"), STANDARD("V2.0", "The tuned design: every tile with its picture and figures"), CLEAN("V3.0", "The new design: larger and calmer, one thing at a time") }
 
 private val ALL = listOf(TileSize.LINE, TileSize.SMALL, TileSize.FULL, TileSize.LARGE)
 private val WIDE = listOf(TileSize.LINE, TileSize.FULL, TileSize.LARGE)

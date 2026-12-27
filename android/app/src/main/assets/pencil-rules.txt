@@ -1,0 +1,14 @@
+pickup	\btruck\b|pick-?up|silverado|sierra|\bf-?[123]50\b|\bram\b|tundra|tacoma|hilux|ridgeline|navara|amarok
+car	car ?kit|hands-?free|carplay|android auto|\bcar\b|uconnect|\bsync ?[34]?$|car multimedia|\bmmi\b|toyota|honda|mazda|subaru|hyundai|\bkia\b|\bbmw\b|\bvw\b|volkswagen|volvo|\bfiat\b|renault|peugeot|\bnissan\b|\bford\b|\baudi\b|skoda|\bseat\b|mercedes|mb bluetooth|tesla
+hook-buds	powerbeats ?(pro|fit)|endurance (peak|race)|openfit|opendots|openego|aerofit|aeroclip|aeroslim|soundgear|ultra open|freeclip|freearc|gofree|oladance|sport x\d|ear ?\(?open|clip ?buds|earcuff
+open-band	openrun|openmove|openswim|aeropex|aftershokz|float run|xtrainerz
+neckband	beats ?(flex|x\b)|powerbeats|\bwi-|lg tone|hbs-|bullets wireless|rockerz (2|1)|tune ?(1|2)\d5 ?bt|level u|neckband
+big-speaker	partybox|party ?box|hyperboom|srs-x[pv]|gtk-|ult tower|xboom|\brave\b|mx-(t|st)|tufton|s1 pro|megasound
+round-speaker	jbl clip|beosound a1|echo (dot|pop)|\bmicro\b|roll 2
+can-speaker	boom ?\d?$|megaboom|wonderboom|jbl pulse|jbl grip|srs-xb1|srs-xe|xb100|revolve|\bmove\b|\bflare\b|beosound explore|stormbox|^echo
+tube-speaker	jbl (flip|charge|xtreme|boombox)|srs-xb[2-4]|ult field|beats pill|\broam\b|motion boom
+box-speaker	emberton|willen|middleton|kilburn|stockwell|acton|stanmore|woburn|soundlink|jbl go|xsound|soundcore ?[23]?$|motion ?(\+|x|\d)|soundbar|ht-|nest audio|speaker
+on-ear	solo ?(\d|pro|buds)?|tune ?5\d\d|jbl e4|wh-ch5|major|porta ?pro|elite 45h|evolve2? ?(40|65|50)|hd 250|cassette|\briff\b|zone wireless|y500
+over-ear	airpods max|\bwh-|wh\d{4}|yy2954|quietcomfort (3|4|headphones|ultra headphones)|qc ?(3|4)5|qc (headphones|ultra headphones)|\bnc 700|beats studio ?(3|pro)|momentum [2-5](?! true)|\bhd ?\d|hdb|accentum(?! true)|tune ?[67]\d\d|live ?([4-7]\d\d)|tour one|quantum|life q|space (one|q)|q[23]\d|monitor|beoplay h|px[5-8]|\bath-(m|s|wb)|aonic 50|crusher|hesh|ah-a8|bathys|w8\d\dnb|w830|stax|headphone|sonos ace|ontrac|sonoflow|wave (pro|life)|barracuda|over-?ear
+round-buds	buds2|buds ?fe|buds live|buds\+|galaxy buds \(|galaxy buds$|wf-|linkbuds|pixel buds|quietcomfort (ultra )?earbuds|qc (ultra )?earbuds|bose qc earbuds|studio buds|fit pro|true wireless|\bcx\b|elite (3|4|5|7|8|10|65t|75t|85t)|wave buds|vibe buds|echo buds|liberty 3|sleep a|space a|az\d|\bt6\b|dime|sesh|beoplay eq|pi[78]
+stem-buds	airpods|buds ?[3-9]|\bear\b|\bbuds\b|buds|freebuds|enco|earbuds|air pro|live beam|tune ?(beam|flex|2\d\d(nc)? ?tws)|wave beam|live pro|liberty 4|\bp\d\d ?i|qcy|air ?\d|motif|beoplay ex|pods

@@ -57,6 +57,16 @@ import org.beachsync.proto.Identity
 import org.beachsync.proto.PearsEngine
 import org.beachsync.proto.Rpc
 import org.beachsync.proto.lowBits
+import org.beachsync.proto.ui.look.LookBeforeWords
+import org.beachsync.proto.ui.look.LookCheckWords
+import org.beachsync.proto.ui.look.LookGather
+import org.beachsync.proto.ui.look.LookMeet
+import org.beachsync.proto.ui.look.LookMix
+import org.beachsync.proto.ui.look.LookName
+import org.beachsync.proto.ui.look.LookScribble
+import org.beachsync.proto.ui.look.LookWelcome
+import org.beachsync.proto.ui.look.LookWords24
+import org.beachsync.proto.ui.look.NewLook
 
 /**
  * The listener's identity (hand-off 24; docs/keys.md; Identity.kt). MAKE is the wizard: gathering starts while its first page is read, and nothing on the
@@ -72,13 +82,13 @@ private fun shownNym(nym: String) = nym.lowercase().split(' ').joinToString(" ")
 
 /** [playing]: music is on, so the microphone isn't opened. */
 @Composable
-fun IdentityWizard(startAt: IdentityAt, playing: Boolean, close: () -> Unit) {
+fun IdentityWizard(startAt: IdentityAt, playing: Boolean, state: BenchState? = null, actions: BenchActions? = null, close: () -> Unit) {
     val ctx = LocalContext.current
     var at by remember { mutableStateOf(startAt) }
     LaunchedEffect(Unit) { Identity.load(ctx) }
     when (at) {
         IdentityAt.MAKE -> Wizard(playing) { if (startAt == IdentityAt.MAKE) close() else at = startAt }
-        IdentityAt.NAME -> { BackHandler(onBack = close); NamePage({ at = IdentityAt.MAKE }, { at = IdentityAt.BACKUP }, { at = IdentityAt.RESTORE }, close) }
+        IdentityAt.NAME -> { BackHandler(onBack = close); NamePage(state, actions, { at = IdentityAt.MAKE }, { at = IdentityAt.BACKUP }, { at = IdentityAt.RESTORE }, close) }
         IdentityAt.BACKUP -> { val back = { if (startAt == IdentityAt.BACKUP) close() else at = startAt }; BackHandler(onBack = back); BackupPages(null, back, back) }
         IdentityAt.RESTORE -> { val back = { if (startAt == IdentityAt.RESTORE) close() else at = startAt }; BackHandler(onBack = back); RestoreName(back) }
         IdentityAt.COMPUTER -> { BackHandler(onBack = close); Computer(close) }
@@ -113,18 +123,32 @@ private fun Wizard(playing: Boolean, close: () -> Unit) {
     // What was gathered is mixed once: from there, back is out. Once the name is kept, back only leaves the backup for later.
     BackHandler { if (step in 1..2) step-- else if (step == 4 && !busy) { fault = null; step = 3 } else if (!busy) close() }
     val m = made
-    when (step) {
-        0 -> Welcome(rows) { step = 1 }
-        1 -> Gather(rows, playing, gatherer) { step = 2 }
-        2 -> AddYours(gatherer) { step = 3 }
-        3 -> Mix(m, fault, { made = null; fault = null; round++; step = 1 }) { step = 4 }
-        4 -> if (m != null) MeetName(m, busy, fault, { mix(m) }) {
+    val keep = {
+        if (m != null) {
             busy = true; fault = null
             scope.launch {
                 try { Identity.use(ctx, m); step = 5 } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; fault = "It couldn't be kept. Try again." }
                 busy = false
             }
         }
+    }
+    val afresh = { made = null; fault = null; round++; step = 1 }
+    if (NewLook.on && step < 5) {
+        when (step) {
+            0 -> LookWelcome(rows.count { it.state == Is.USED || (it.state == Is.GATHERING && it.bytes > 0) }, { step = 1 }, close)
+            1 -> Gather(rows, playing, gatherer, { step = 2 }, { step = 3 }) { step = 0 }
+            2 -> LookScribble(gatherer, { step = 3 }) { step = 1 }
+            3 -> LookMix(m, rows.associate { it.id to it.name }, fault, afresh, { step = 4 }) { if (!busy) close() }
+            else -> if (m != null) LookMeet(m, busy, fault, { mix(m) }, keep) { if (!busy) { fault = null; step = 3 } }
+        }
+        return
+    }
+    when (step) {
+        0 -> Welcome(rows) { step = 1 }
+        1 -> Gather(rows, playing, gatherer, { step = 2 })
+        2 -> AddYours(gatherer) { step = 3 }
+        3 -> Mix(m, fault, afresh) { step = 4 }
+        4 -> if (m != null) MeetName(m, busy, fault, { mix(m) }, keep)
         else -> BackupPages(5, close, close)
     }
 }
@@ -208,7 +232,7 @@ private fun Welcome(rows: List<Gatherer.Row>, next: () -> Unit) {
 // ---- 2 Gathering ----
 
 @Composable
-private fun Gather(rows: List<Gatherer.Row>, playing: Boolean, gatherer: Gatherer, next: () -> Unit) {
+private fun Gather(rows: List<Gatherer.Row>, playing: Boolean, gatherer: Gatherer, next: () -> Unit, mix: () -> Unit = next, back: () -> Unit = {}) {
     val ctx = LocalContext.current
     var ask by remember { mutableStateOf(false) }
     var looking by remember { mutableStateOf(false) }
@@ -220,7 +244,7 @@ private fun Gather(rows: List<Gatherer.Row>, playing: Boolean, gatherer: Gathere
     val used = rows.filter { it.state == Is.USED || it.state == Is.GATHERING }
     if (looking) { DarkPage { looking = false; gatherer.listenAndLook(playing, it) }; return }
     Box(Modifier.fillMaxSize()) {
-        WizardPage(1, { Primary("Next", waiting == 0 && !looking, next) }) {
+        if (NewLook.on) LookGather(rows, playing, { ask = true }, next, mix, back) else WizardPage(1, { Primary("Next", waiting == 0 && !looking, next) }) {
             Title("Gathering randomness")
             Lead("Every source this phone has. You see each one's name and how much it gave, never what it gave.")
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
@@ -509,12 +533,13 @@ private fun MeetName(m: Identity.Made, busy: Boolean, fault: String?, another: (
 
 /** Settings › Your name (hand-off 97): the name, and three things to do with it. */
 @Composable
-private fun NamePage(make: () -> Unit, write: () -> Unit, restore: () -> Unit, close: () -> Unit) {
+private fun NamePage(state: BenchState?, actions: BenchActions?, make: () -> Unit, write: () -> Unit, restore: () -> Unit, close: () -> Unit) {
     var warn by remember { mutableStateOf(false) }
     val nym = PearsEngine.view?.nym?.ifEmpty { null } ?: Identity.nym
     val can = TestFeatures.on
     Box(Modifier.fillMaxSize()) {
-        if (nym == null) MessagePage(null, "No name yet", "You get one when you first listen to a station.", close, 60f, "Your name",
+        if (NewLook.on) LookName(state, actions, write, restore, { if (nym == null) make() else warn = true }, close)
+        else if (nym == null) MessagePage(null, "No name yet", "You get one when you first listen to a station.", close, 60f, "Your name",
             first = if (can) Act("Make it now", go = make) else null, second = if (can) Act("Use my 24 words", Look.WORD, go = restore) else null)
         else MessagePage(null, nameLines(nym), "This is how other listeners see you. It comes from a key on this phone, so nobody else can use it.", close, 60f, "Your name", rows = if (can) ({
             PlainRow("Write down the 24 words", if (Identity.backedUp) "done" else "not yet", if (Identity.backedUp) Ink.muted else Ink.warn, write)
@@ -539,6 +564,7 @@ private fun NamePage(make: () -> Unit, write: () -> Unit, restore: () -> Unit, c
 private fun BackupPages(step: Int?, back: () -> Unit, done: () -> Unit) {
     val ctx = LocalContext.current
     var show by remember { mutableStateOf(false) }
+    if (!show && NewLook.on) { LookBeforeWords(Identity.nym, if (step != null) "Later" else "Not now", { show = true }, back); return }
     if (!show) { WizardPage(step, { Outline(if (step != null) "Skip for now" else "Back", back); Primary("Show my words") { show = true } }) {
         Tag("OPTIONAL", Ink.textSecondary)
         Title("Back up your name?")
@@ -552,6 +578,16 @@ private fun BackupPages(step: Int?, back: () -> Unit, done: () -> Unit) {
     var again by remember { mutableIntStateOf(0) }
     LaunchedEffect(again) { failed = false; words = try { Identity.words(ctx) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }; failed = words == null }
     val list = words
+    if (NewLook.on) {
+        // Three of them are asked for before they count as written down; "Look at them again" leads back.
+        var quiz by remember { mutableStateOf<List<Pair<Int, List<String>>>?>(null) }
+        val q = quiz
+        if (q != null && list != null) { BackHandler { quiz = null }; LookCheckWords(q, list, { quiz = null }) { Identity.wroteDown(ctx); done() } }
+        else LookWords24("On paper, in this order, down one column and then the other.", list, if (failed) "The words can’t be shown: this phone has no name yet, or can’t open its key." else null, { again++ }, {
+            list?.let { quiz = org.beachsync.proto.OwnStationPlan.quiz(it, java.util.Random()) }
+        }, back)
+        return
+    }
     WizardPage(step, {
         if (failed) Primary("Try again") { again++ } else Primary("I wrote them down", list != null) { Identity.wroteDown(ctx); done() }
     }) {

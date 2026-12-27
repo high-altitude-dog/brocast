@@ -1,7 +1,7 @@
 // Desktop tests of the app's pure timing code: NTP parsing, the GPS and NTP fits, and the playout loop.
 // Needs the Kotlin compiler (kotlinc) and the Android SDK's android.jar. From the app folder:
 //   P=android/app/src/main/java/org/beachsync/proto; J=$ANDROID_HOME/platforms/android-35/android.jar
-//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
+//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
 //   java -cp /tmp/simtest:$J:<kotlinc folder>/lib/kotlin-stdlib.jar SimTestKt   (kotlinc 2.4.20 is at ~/kotlinc-2.4.20/kotlinc, 5 Dec 2026)
 import org.beachsync.proto.*
 import kotlin.math.abs
@@ -2595,6 +2595,14 @@ fun testOwnStation() {
     println("Own station")
     check(OwnStationPlan.names(listOf("Ana", "", "Bo", "Ana"), "Amber Fig Heron", "Low Water") == listOf("Ana Radio", "Amber Fig Heron FM", "Low Water"), "names from the artist played most, the nym and the first set")
     check(OwnStationPlan.names(emptyList(), null, "x".repeat(41)).isEmpty(), "no name that is too long")
+    for (l in listOf(listOf(7200L, 5400L, 7800L, 4800L, 7500L, 6600L), listOf(3600L), listOf(5L, 40_000L), List(200) { 60L + it }, List(24) { 3600L })) {
+        val r = OwnStationPlan.ring(l); val ends = r.map { it.first + it.second }
+        check(r.size == l.size && r.all { it.second > 0f } && ends.last() <= 360.01f && r.drop(1).indices.all { r[it + 1].first >= ends[it] }, "the order's ring: ${l.size} sets, each with a stretch, none over the next, once round")
+    }
+    check(OwnStationPlan.ring(listOf(3600, 7200)).let { it[1].second > 1.9f * it[0].second }, "the ring: twice as long, twice the stretch")
+    check(OwnStationPlan.ring(emptyList()).isEmpty() && OwnStationPlan.ring(listOf(0, 0)).isEmpty(), "the ring: nothing to show without a length")
+    check(OwnStationPlan.timesADay(37_200) == "about twice a day" && OwnStationPlan.timesADay(3600) == "about 24 times a day" && OwnStationPlan.timesADay(80_000) == "about once a day", "how often a round comes by")
+    check("Only this phone" in OwnStationPlan.heldSaid(listOf(0, 0)) && OwnStationPlan.heldSaid(listOf(3, 0)).startsWith("One set is only on this phone") && "only one other phone" in OwnStationPlan.heldSaid(listOf(1, 4)) && OwnStationPlan.heldSaid(listOf(2, 4)) == "Your music plays on even if this phone goes away.", "who holds the sets, in words")
     check(OwnStationPlan.initials("Pier Nine") == "PN" && OwnStationPlan.initials("Low") == "LO" && OwnStationPlan.initials("") == "··", "the tile's letters")
     check(OwnStationPlan.needBytes(listOf(3600, 1800)) == 5400L * 20_000 * 2 + 3600L * 20_000, "room needed: two copies of each, and the longest once more")
     check(OwnStationPlan.order(listOf("b", "a"), listOf("a", "b")) == listOf("b", "a"), "this phone's own list is the order")
@@ -2995,6 +3003,38 @@ fun testFitPlan() {
     check(ms < 40, "worked out in %.1f ms".format(ms))
 }
 
+/** The pencil drawings and what the sound pages say (hand-offs 98 and 103). */
+fun testSoundPlan() {
+    fun check(what: String, ok: Boolean) = check(ok, what)
+    val assets = java.io.File("android/app/src/main/assets")
+    val art = PencilPlan.read(java.io.File(assets, "pencils.bin").readBytes())
+    check("pencil: all 17 drawings are there, and only the three for holding have two views", art.size == 17 && art.all { (n, v) -> v.size == if (n.startsWith("hold-")) 2 else 1 })
+    check("pencil: every stroke is inside the picture", art.values.all { v -> v.all { s -> s.isNotEmpty() && s.all { k -> k.kind in 0..3 && k.press in 0f..1f && k.xy.all { it in -0.02f..1.02f } } } })
+    val line = PencilPlan.along(floatArrayOf(0f, 0f, 1f, 0f), 300f)
+    check("pencil: a straight line stays straight, in steps of a sixtieth", line.size == 2 * 61 && line[120] == 300f && (0..60).all { line[2 * it + 1] == 0f })
+    val curve = PencilPlan.along(floatArrayOf(0.1f, 0.1f, 0.5f, 0.3f, 0.9f, 0.1f), 300f)
+    check("pencil: a curve goes through its points", (0 until curve.size / 2).any { Math.hypot(curve[2 * it] - 150.0, curve[2 * it + 1] - 90.0) < 0.01 } && Math.abs(curve[curve.size - 2] - 270f) < 0.01f)
+    val rules = PencilPlan.rules(java.io.File(assets, "pencil-rules.txt").readText())
+    val json = java.io.File("design/assets/bluetooth/devices.json").readText(); val named = ArrayList<Pair<String, String>>()
+    for (m in Regex("\"drawing\": \"([a-z-]+)\",\\s*\"names\": \\[([^\\]]*)\\]").findAll(json)) for (n in Regex("\"([^\"]+)\"").findAll(m.groupValues[2])) named.add(n.groupValues[1] to m.groupValues[1])
+    val wrong = named.filter { PencilPlan.named(rules, it.first) != it.second }
+    check("pencil: all ${named.size} names get their drawing" + if (wrong.isEmpty()) "" else ", but not $wrong", named.size > 190 && wrong.isEmpty())
+    check("pencil: every rule's drawing exists", rules.all { it.drawing in art })
+    check("pencil: names lose what the phone and the owner added", PencilPlan.cleanName("LE_WH-1000XM5") == "WH-1000XM5" && PencilPlan.cleanName("Anna's AirPods Pro") == "AirPods Pro" && PencilPlan.cleanName("Galaxy Buds (3F1A)") == "Galaxy Buds" && PencilPlan.cleanName("YY2954") == "WH-1000XM5" && PencilPlan.cleanName("Car Stereo") == "Car")
+    fun of(n: String, k: OutputKind, i: OutputIcon) = PencilPlan.drawing(rules, n, k, i)
+    check("pencil: a car is a car, whatever its name, but a truck", of("My Bluetooth 7", OutputKind.CAR, OutputIcon.BT_HEADPHONES) == "car" && of("RAM 1500", OutputKind.CAR, OutputIcon.BT_HEADPHONES) == "pickup")
+    check("pencil: an unknown name goes by its kind, the phone's own speaker has none", of("Zyx", OutputKind.HEADPHONES, OutputIcon.BT_EARBUDS) == "stem-buds" && of("Zyx", OutputKind.PORTABLE_SPEAKER, OutputIcon.BT_SPEAKER) == "box-speaker" && of("Zyx", OutputKind.HEADPHONES, OutputIcon.WIRED) == "over-ear" && of("Phone", OutputKind.PHONE_SPEAKER, OutputIcon.SPEAKER) == null)
+    val good = earcupWorth(180.0, 4.0, 5.0, true, "Press"); val loose = earcupWorth(180.0, 22.0, 12.0, true, "Press"); val far = earcupWorth(180.0, 41.0, 21.0, true, "Press"); val one = earcupWorth(180.0, Double.NaN, 5.0, true, "Press"); val odd = earcupWorth(-30.0, 2.0, 3.0, true, "Press")
+    check("sound: a good test is used, an unsteady one may be, a scattered one can't", good.good && good.advised && !loose.good && loose.usable && loose.word == "Unsteady" && !far.usable && far.word == "Try again")
+    check("sound: one run is never good, and earlier than the phone is never advised", one.word == "Unsteady" && !odd.advised && odd.usable && odd.word == "Unusual")
+    check("sound: a phone in the speaker test is judged at 5 and 15 ms", speakerWorth(true, 4.9).good && speakerWorth(true, 14.9).usable && !speakerWorth(true, 15.0).usable && speakerWorth(false, 1.0).word == "Not heard")
+    check("sound: early and late are words", sentSaid(18.49).first == "early" && sentSaid(-2.0).first == "late")
+    check("sound: half the volume is loud enough", !volumeSaid(0).second && !volumeSaid(49).second && volumeSaid(50).second)
+    check("sound: words that would run into each other are left out, this phone's first", marksThatFit(listOf(0f, 0.05f, 0.5f, 1f), 0.2f, 1) == setOf(1, 2, 3) && marksThatFit(listOf(0f, 0.05f, 0.5f), 0.2f) == setOf(0, 2))
+    check("sound: the furthest apart", furthest(listOf(0.0, 1.24, -1.0)) == 2.24 && furthest(listOf(5.0)) == 0.0)
+    check("sound: every place has a title, a line and advice", Placing.entries.all { it.headline().isNotEmpty() && it.brief().isNotEmpty() && it.better().isNotEmpty() })
+}
+
 /** The sentences of the people pages (hand-off 102), and the map of where a set came from. */
 fun testPeoplePlan() {
     fun check(what: String, ok: Boolean) = check(ok, what)
@@ -3026,7 +3066,7 @@ fun testPeoplePlan() {
 }
 
 fun main() {
-    testLookPlan(); testFitPlan(); testPeoplePlan()
+    testLookPlan(); testFitPlan(); testPeoplePlan(); testSoundPlan()
     testPatterns()
     testSharedStates()
     testStops()

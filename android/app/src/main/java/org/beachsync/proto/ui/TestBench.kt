@@ -157,6 +157,9 @@ interface BenchActions {
     fun savedCalibration(o: org.beachsync.proto.AudioOutput): org.beachsync.proto.Calibration?
     fun tableCalibration(o: org.beachsync.proto.AudioOutput): org.beachsync.proto.Calibration
     fun saveCalibration(o: org.beachsync.proto.AudioOutput, c: org.beachsync.proto.Calibration)
+    /** The value measured here and set aside for the shared table's (or none), and the way there and back. Nothing measured is lost by trying the other. Counts from the next play. */
+    fun asideCalibration(o: org.beachsync.proto.AudioOutput): org.beachsync.proto.Calibration?
+    fun useMeasured(o: org.beachsync.proto.AudioOutput, measured: Boolean)
     fun earcupValue(pass: org.beachsync.proto.EarcupOutcome.Pass): org.beachsync.proto.Calibration
     fun startEarcup(o: org.beachsync.proto.AudioOutput, runs: Int = 3)
     fun cancelEarcup()

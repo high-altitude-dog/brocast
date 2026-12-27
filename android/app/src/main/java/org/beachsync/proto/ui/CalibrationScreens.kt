@@ -248,7 +248,7 @@ private fun dirWord(v: Double, pos: String, neg: String) = if (v >= 0) pos else 
 private fun wholeMs(v: Double) = org.beachsync.proto.fmtMicros(abs(v))
 
 /** Another peak at least half as strong as the main one, well away from it, means the match isn't one clear click. */
-private fun severalPeaks(profile: FloatArray, peakMs: Double): Boolean {
+internal fun severalPeaks(profile: FloatArray, peakMs: Double): Boolean {
     val per = profile.size / (Earcup.BEFORE_MS + Earcup.AFTER_MS)
     val top = profile.maxOrNull() ?: return false
     val near = (20 * per).toInt()
@@ -358,7 +358,7 @@ private fun GapTimeline(laterMs: Double, tint: Color) {
 
 /** The match strength by delay from the output stamp, with its one peak: a second peak would mean an unreliable result. */
 @Composable
-private fun MatchPeak(profile: FloatArray, peakMs: Double) {
+internal fun MatchPeak(profile: FloatArray, peakMs: Double) {
     val label = "Match strength by delay, with one peak at ${peakMs.roundToInt()} ms"
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Canvas(Modifier.fillMaxWidth().height(64.dp).semantics { contentDescription = label }) {

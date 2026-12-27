@@ -79,7 +79,7 @@ import kotlin.math.sqrt
 internal class LookNav(
     val log: () -> Unit, val nudge: () -> Unit, val bench: () -> Unit, val settings: () -> Unit, val signals: () -> Unit, val calibration: () -> Unit, val satellites: () -> Unit, val stereo: () -> Unit,
     val aSet: (String) -> Unit, val swarm: () -> Unit, val ahead: () -> Unit, val kept: () -> Unit, val whereFrom: (String) -> Unit, val wherePick: () -> Unit, val party: () -> Unit, val find: () -> Unit, val visuals: () -> Unit, val visualsFromHome: () -> Unit,
-    val setList: () -> Unit, val react: () -> Unit, val everything: () -> Unit, val news: () -> Unit, val beat: () -> Unit, val sync: () -> Unit, val ownStation: () -> Unit, val moments: () -> Unit,
+    val setList: () -> Unit, val react: () -> Unit, val everything: () -> Unit, val news: () -> Unit, val beat: () -> Unit, val sync: () -> Unit, val ownStation: () -> Unit, val moments: () -> Unit, val sound: () -> Unit,
 )
 
 /** The layout arranged in the new look. Its own, so turning New look off brings the old Home back as it was; until something is moved here, it follows the one arranged there. */
@@ -574,5 +574,6 @@ internal fun BoxScope.SoundSheet(state: BenchState, actions: BenchActions, l: Li
         ChannelTiles(ui, state, actions)
         LookRow("How late your ${l.sound} ${if (l.out.kind == OutputKind.HEADPHONES) "play" else "plays"}", if (l.measured) "Measured, and allowed for" else "Measure it once, and you’re in step", word = if (l.measured) null else "not measured", wordTint = Ink.warn, figure = if (l.measured) fmtMillis(l.cal.lagMs) else null, onClick = { close(); nav.calibration() })
         LookRow("Two phones as one", "Left on one, right on the other", onClick = { close(); nav.stereo() })
+        LookRow("More about the sound", "Format, bass speaker, equaliser, how to place things", onClick = { close(); nav.sound() })
     }
 }

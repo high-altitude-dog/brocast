@@ -80,7 +80,7 @@ internal fun LookEverything(state: BenchState, actions: BenchActions, nav: LookN
         Place("Share this station") { HomeCards.sheet = HomeSheet.BRING }
         Place("Your station", when { !OwnStation.published -> null; OwnStation.engine?.off == true -> "off"; else -> "on air" }, nav.ownStation)
         Gap(16.dp)
-        Place("Sound", when (state.channel) { Renderer.LEFT -> "left"; Renderer.RIGHT -> "right"; Renderer.WOOFER -> "bass"; else -> "stereo" }, nav.stereo)
+        Place("Sound", when (state.channel) { Renderer.LEFT -> "left"; Renderer.RIGHT -> "right"; Renderer.WOOFER -> "bass"; else -> "stereo" }, nav.sound)
         Place("Calibration", if (l.measured) "${fmtMillis(l.cal.lagMs)}" else "not measured", nav.calibration)
         Place("Kept", remember(lib?.haveSets) { lib?.let { x -> LookPlan.megabytes(x.editions.flatMap { it.items }.distinctBy { it.id }.map { x.file(it.id) }.filter { it.exists() }.sumOf { it.length() }) } }, nav.kept)
         Place("News on the button", if (News.on) "on" else "off", nav.news)

@@ -416,7 +416,7 @@ class MainActivity : ComponentActivity(), BenchActions {
                 incomingStation = null
                 if (page == Page.EARCUP) cancelEarcup()
                 if (page == Page.SPEAKERS) endSpeakers()
-                val usual = when (page) { Page.LOG, Page.NUDGE -> from; Page.SPEAKERS -> speakersFrom; Page.EARCUP, Page.PLACING -> Page.CALIBRATION; Page.ADVANCED, Page.DATALOG -> Page.DATA; Page.SYNC_LINE -> Page.SYNC; Page.DATA, Page.IDENTITY, Page.CARD_SETUP, Page.NEWS, Page.FLOOD, Page.SYNC, Page.BEAT -> Page.SETTINGS; Page.OWN -> Page.FIND; Page.TEST -> testFrom; Page.CARD -> Page.CARD_SETUP; Page.PASS_GIVE -> passFrom; Page.KEPT -> keptFrom; Page.WHERE -> whereFrom; Page.WHERE_PICK, Page.BASS_EQ -> Page.SETTINGS; Page.VIS -> Page.BENCH; Page.MOMENTS -> momentsFrom; Page.BENCH -> if (benchFromSettings) Page.SETTINGS else home; Page.ARTIST -> artistFrom.also { artistFrom = home }; else -> home }
+                val usual = when (page) { Page.LOG, Page.NUDGE -> from; Page.SPEAKERS -> speakersFrom; Page.EARCUP, Page.PLACING -> Page.CALIBRATION; Page.ADVANCED, Page.DATALOG -> Page.DATA; Page.SYNC_LINE -> Page.SYNC; Page.DATA, Page.IDENTITY, Page.CARD_SETUP, Page.NEWS, Page.FLOOD, Page.SYNC, Page.BEAT -> Page.SETTINGS; Page.BASS -> Page.SOUND; Page.OWN -> Page.FIND; Page.TEST -> testFrom; Page.CARD -> Page.CARD_SETUP; Page.PASS_GIVE -> passFrom; Page.KEPT -> keptFrom; Page.WHERE -> whereFrom; Page.WHERE_PICK, Page.BASS_EQ -> Page.SETTINGS; Page.VIS -> Page.BENCH; Page.MOMENTS -> momentsFrom; Page.BENCH -> if (benchFromSettings) Page.SETTINGS else home; Page.ARTIST -> artistFrom.also { artistFrom = home }; else -> home }
                 page = upOr(usual)
             }
             LaunchedEffect(Unit) { kotlinx.coroutines.delay(3000); if (org.beachsync.proto.ui.TestFeatures.on) StopNews.look(applicationContext); kotlinx.coroutines.delay(20_000); Logs.tidy(applicationContext, org.beachsync.proto.ui.TestFeatures.on) }   // after the first seconds, which are busy
@@ -427,7 +427,7 @@ class MainActivity : ComponentActivity(), BenchActions {
                     calibration = { go(Page.CALIBRATION) }, satellites = { go(Page.SATELLITES) }, stereo = { go(Page.STEREO) }, aSet = { id -> setId = id; go(Page.A_SET) }, swarm = { go(Page.SWARM) }, ahead = { go(Page.BUFFER) },
                     kept = { keptFrom = page; go(Page.KEPT) }, whereFrom = { id -> whereId = id; whereFrom = page; go(Page.WHERE) }, wherePick = { go(Page.WHERE_PICK) }, party = { go(Page.PARTY) }, find = { go(Page.FIND) },
                     visuals = { visFromSeam = false; go(Page.VIS) }, visualsFromHome = { visFromSeam = true; page = Page.VIS }, setList = { go(Page.SET_LIST) }, react = { go(Page.REACT) }, everything = { go(Page.EVERYTHING) },
-                    news = { go(Page.NEWS) }, beat = { go(Page.BEAT) }, sync = { go(Page.SYNC) }, ownStation = { go(Page.OWN) }, moments = { momentsFrom = page; go(Page.MOMENTS) },
+                    news = { go(Page.NEWS) }, beat = { go(Page.BEAT) }, sync = { go(Page.SYNC) }, ownStation = { go(Page.OWN) }, moments = { momentsFrom = page; go(Page.MOMENTS) }, sound = { go(Page.SOUND) },
                 )
             }
             val stop = StopNews.open
@@ -449,19 +449,23 @@ class MainActivity : ComponentActivity(), BenchActions {
                 Page.PASS_GIVE -> passGive?.let { if (NewLook.on) org.beachsync.proto.ui.look.LookPassGive(state.library, it, state.stationKey.trim().lowercase()) { page = upOr(passFrom) } else org.beachsync.proto.ui.PassGiveScreen(state.library, it, state.stationKey.trim().lowercase()) { page = upOr(passFrom) } }
                 Page.SET_LIST -> if (NewLook.on) LookSetList(state, this, look) { page = upOr(home) } else org.beachsync.proto.ui.SetListScreen(state, { page = upOr(home) }, { keptFrom = Page.SET_LIST; page = Page.KEPT }, { id -> whereId = id; whereFrom = Page.SET_LIST; page = Page.WHERE }, { id -> passGive = id; passFrom = Page.SET_LIST; page = Page.PASS_GIVE }, { visFromSeam = false; page = Page.VIS })
                 Page.PASS_RECEIVE -> incomingPass?.let { link -> if (NewLook.on) org.beachsync.proto.ui.look.LookPassReceive(state.library, link, state.stationKey.trim().lowercase(), { st -> state.stationKey = st; save(); applyStation() }) { incomingPass = null; page = home } else org.beachsync.proto.ui.PassReceiveScreen(state.library, link, state.stationKey.trim().lowercase(), { st -> state.stationKey = st; save(); applyStation() }) { incomingPass = null; page = home } }
-                Page.CALIBRATION -> CalibrationPage(state, this, { page = upOr(home) }, { resetEarcup(); page = Page.EARCUP }, { partySize = 2; speakersFrom = Page.CALIBRATION; page = Page.SPEAKERS }, { page = Page.PLACING })
-                Page.PLACING -> org.beachsync.proto.ui.PlacingPage(state, this) { page = Page.CALIBRATION }
-                Page.SPEAKERS -> SpeakerTestPage(state, this, partySize, { endSpeakers(); page = Page.PARTY }) { endSpeakers(); page = speakersFrom }
+                Page.SOUND -> org.beachsync.proto.ui.look.LookSound(state, this, look, { go(Page.BASS) }, { go(Page.PLACING) }) { page = upOr(home) }
+                Page.BASS -> org.beachsync.proto.ui.look.LookBassSpeaker(state, this, { go(Page.BASS_EQ) }) { page = upOr(Page.SOUND) }
+                Page.CALIBRATION -> if (NewLook.on) org.beachsync.proto.ui.look.LookCalibration(state, this, { page = upOr(home) }, { resetEarcup(); page = Page.EARCUP }, { partySize = 2; speakersFrom = Page.CALIBRATION; page = Page.SPEAKERS }, { go(Page.PLACING) }) { go(Page.SYNC) }
+                    else CalibrationPage(state, this, { page = upOr(home) }, { resetEarcup(); page = Page.EARCUP }, { partySize = 2; speakersFrom = Page.CALIBRATION; page = Page.SPEAKERS }, { page = Page.PLACING })
+                Page.PLACING -> if (NewLook.on) org.beachsync.proto.ui.look.LookPlacing(state, this) { page = upOr(Page.CALIBRATION) } else org.beachsync.proto.ui.PlacingPage(state, this) { page = Page.CALIBRATION }
+                Page.SPEAKERS -> if (NewLook.on) org.beachsync.proto.ui.look.LookSpeakers(state, this, partySize, { endSpeakers(); page = Page.PARTY }) { endSpeakers(); page = speakersFrom }
+                    else SpeakerTestPage(state, this, partySize, { endSpeakers(); page = Page.PARTY }) { endSpeakers(); page = speakersFrom }
                 Page.PARTY -> if (NewLook.on) org.beachsync.proto.ui.look.LookParty(state, { page = upOr(home) }, { n -> partySize = n; speakersFrom = Page.PARTY; page = Page.SPEAKERS }) { org.beachsync.proto.ui.HomeCards.sheet = org.beachsync.proto.ui.HomeSheet.BRING }
                     else org.beachsync.proto.ui.PartyPage(state, this, { page = upOr(home) }) { n -> partySize = n; speakersFrom = Page.PARTY; page = Page.SPEAKERS }
-                Page.EARCUP -> EarcupPage(state, this) { page = Page.CALIBRATION }
+                Page.EARCUP -> if (NewLook.on) org.beachsync.proto.ui.look.LookEarcup(state, this) { page = Page.CALIBRATION } else EarcupPage(state, this) { page = Page.CALIBRATION }
                 Page.SIGNALS -> if (NewLook.on) org.beachsync.proto.ui.look.LookTimeSignals(state, this, { go(Page.SATELLITES) }) { page = upOr(home) } else TimeSignalsScreen(state, this, { go(Page.SATELLITES) }) { page = upOr(home) }
                 Page.SYNC -> if (NewLook.on) org.beachsync.proto.ui.look.LookSync(state, this, 0, { page = upOr(Page.SETTINGS) }, { page = Page.SYNC_LINE }) { page = Page.CARD_SETUP } else SyncScope(state, this, { page = upOr(Page.SETTINGS) }, { page = Page.SYNC_LINE }) { page = Page.CARD_SETUP }
                 Page.SYNC_LINE -> SyncLineScreen(state, NewLook.on) { page = Page.SYNC }
                 Page.BEAT -> if (NewLook.on) org.beachsync.proto.ui.look.LookSync(state, this, 1, { page = upOr(Page.SETTINGS) }, { page = Page.SYNC_LINE }) { page = Page.CARD_SETUP } else BeatSyncScope(state) { page = upOr(Page.SETTINGS) }
-                Page.STEREO -> StereoScreen(state, this, openBassEq = { page = Page.BASS_EQ }) { page = upOr(home) }
+                Page.STEREO -> if (NewLook.on) org.beachsync.proto.ui.look.LookPlays(state, this, { go(Page.BASS) }) { page = upOr(home) } else StereoScreen(state, this, openBassEq = { page = Page.BASS_EQ }) { page = upOr(home) }
                 Page.FLOOD -> org.beachsync.proto.ui.FloodPage(state) { page = Page.SETTINGS }
-                Page.BASS_EQ -> org.beachsync.proto.ui.BassEqScreen(state, this) { page = Page.SETTINGS }
+                Page.BASS_EQ -> if (NewLook.on) org.beachsync.proto.ui.look.LookEqualiser(state, this) { page = upOr(Page.SETTINGS) } else org.beachsync.proto.ui.BassEqScreen(state, this) { page = Page.SETTINGS }
                 Page.ARTIST -> ArtistPhotoScreen(state, if (artistFrom == home) null else artistItem) { page = artistFrom; artistFrom = home }
                 Page.SWARM -> if (NewLook.on) org.beachsync.proto.ui.look.LookSwarm({ go(Page.WHERE_PICK) }) { page = upOr(home) } else SwarmScreen { page = upOr(home) }
                 Page.WHERE -> if (NewLook.on) org.beachsync.proto.ui.look.LookWhere(state.library, whereId, { go(Page.SWARM) }, { go(Page.WHERE_PICK) }) { page = upOr(whereFrom) } else org.beachsync.proto.ui.WhereFromScreen(state.library, whereId, { page = upOr(whereFrom) }) { page = Page.SWARM }
@@ -472,7 +476,7 @@ class MainActivity : ComponentActivity(), BenchActions {
                 Page.CARD_SETUP -> TestCardSetupScreen(state, this, { page = Page.SETTINGS }) { cardSetup = it; page = Page.CARD }
                 Page.CARD -> cardSetup?.let { TestCardScreen(state, this, it) { page = Page.CARD_SETUP } }
                 Page.NEWS -> if (NewLook.on) LookNews(state.library) { page = upOr(Page.SETTINGS) } else NewsSettingsScreen(state.library) { page = upOr(Page.SETTINGS) }
-                Page.IDENTITY -> androidx.compose.runtime.key(identityAt) { IdentityWizard(identityAt, state.session != null) { page = Page.SETTINGS } }
+                Page.IDENTITY -> androidx.compose.runtime.key(identityAt) { IdentityWizard(identityAt, state.session != null, state, this@MainActivity) { page = Page.SETTINGS } }
                 Page.DATA -> if (NewLook.on) org.beachsync.proto.ui.look.LookData({ go(Page.SWARM) }) { page = Page.SETTINGS } else DataSharingScreen({ page = Page.SETTINGS }, { page = Page.DATALOG }, { page = Page.ADVANCED })
                 Page.ADVANCED -> DataSharingAdvancedScreen { page = Page.DATA }
                 Page.DATALOG -> DataLogScreen { page = Page.DATA }
@@ -782,15 +786,23 @@ class MainActivity : ComponentActivity(), BenchActions {
 
     private fun tableRoute(o: AudioOutput) = if (o.external) o.key else "speaker"
 
-    override fun savedCalibration(o: AudioOutput): Calibration? {
-        val p = prefs.getString(KEY_CAL + o.key, null)?.split("|") ?: return null
+    override fun savedCalibration(o: AudioOutput): Calibration? = readCalibration(KEY_CAL + o.key)
+    override fun asideCalibration(o: AudioOutput): Calibration? = readCalibration(KEY_CAL_ASIDE + o.key)
+
+    override fun useMeasured(o: AudioOutput, measured: Boolean) {
+        val (from, to) = if (measured) KEY_CAL_ASIDE + o.key to KEY_CAL + o.key else KEY_CAL + o.key to KEY_CAL_ASIDE + o.key
+        prefs.getString(from, null)?.let { prefs.edit().putString(to, it).remove(from).apply() }
+    }
+
+    private fun readCalibration(key: String): Calibration? {
+        val p = prefs.getString(key, null)?.split("|") ?: return null
         val lag = p.getOrNull(0)?.toDoubleOrNull() ?: return null
         val source = p.getOrNull(3)?.let { n -> CalSource.entries.firstOrNull { it.name == n } } ?: CalSource.EARCUP
         return Calibration(lag, p.getOrNull(1)?.toDoubleOrNull() ?: 0.0, source, p.getOrNull(2)?.toLongOrNull() ?: 0L)
     }
 
     override fun saveCalibration(o: AudioOutput, c: Calibration) {
-        prefs.edit().putString(KEY_CAL + o.key, "${c.lagMs}|${c.plusMinusMs}|${c.measuredUtcMs}|${c.source.name}").apply()
+        prefs.edit().putString(KEY_CAL + o.key, "${c.lagMs}|${c.plusMinusMs}|${c.measuredUtcMs}|${c.source.name}").remove(KEY_CAL_ASIDE + o.key).apply()
     }
 
     override fun earcupValue(pass: EarcupOutcome.Pass): Calibration {
@@ -908,7 +920,7 @@ class MainActivity : ComponentActivity(), BenchActions {
         if (state.library != null) applyStation()
     }
 
-    private enum class Page { NOW, PARTY, TEST, MOMENTS, BENCH, LOG, NUDGE, SETTINGS, SIGNALS, CALIBRATION, EARCUP, SPEAKERS, SATELLITES, SYNC, SYNC_LINE, BEAT, STEREO, ARTIST, SWARM, BUFFER, DATA, ADVANCED, DATALOG, IDENTITY, KEPT, CARD_SETUP, CARD, NEWS, PASS_GIVE, PASS_RECEIVE, SET_LIST, WHERE, WHERE_PICK, VIS, FIND, JOIN, OWN, BASS_EQ, FLOOD, PLACING, EVERYTHING, REACT, A_SET }
+    private enum class Page { NOW, PARTY, TEST, MOMENTS, BENCH, LOG, NUDGE, SETTINGS, SIGNALS, CALIBRATION, EARCUP, SPEAKERS, SOUND, BASS, SATELLITES, SYNC, SYNC_LINE, BEAT, STEREO, ARTIST, SWARM, BUFFER, DATA, ADVANCED, DATALOG, IDENTITY, KEPT, CARD_SETUP, CARD, NEWS, PASS_GIVE, PASS_RECEIVE, SET_LIST, WHERE, WHERE_PICK, VIS, FIND, JOIN, OWN, BASS_EQ, FLOOD, PLACING, EVERYTHING, REACT, A_SET }
 
     companion object {
         /** Where the screen stays on. The visualiser, the sync view and the beat view see to it themselves. */
@@ -961,6 +973,7 @@ class MainActivity : ComponentActivity(), BenchActions {
         private const val KEY_SHOW_COUNTRY = "showCountry"
         private const val KEY_COUNTRY_ASKED = "countryAsked"
         private const val KEY_CAL = "cal."
+        private const val KEY_CAL_ASIDE = "calAside."
         private const val KEY_LAUNCHED = "launched"
         private const val KEY_DOCS_NOTICE = "docsNoticeSeen"
         private const val KEY_BT_NAME_ASKED = "btNameAsked"

@@ -10,13 +10,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 
-/** The seven output pictures from hand-off 34, with the word each puts on Now playing's output tile. */
-enum class OutputIcon(val heading: String) {
-    SPEAKER("SPEAKER"), WIRED("HEADPHONES"), USB("USB-C"), BT_HEADPHONES("BLUETOOTH"), BT_EARBUDS("BLUETOOTH"), BT_SPEAKER("BLUETOOTH"), OTHER("OUTPUT");
-
-    val bluetooth get() = this == BT_HEADPHONES || this == BT_EARBUDS || this == BT_SPEAKER
-}
-
 /**
  * The codec Bluetooth is using, for the output tile ("Sony WH-1000XM5 · LDAC"). Android hands out the A2DP profile asynchronously, so the first
  * read after the app starts may be null. Needs the nearby devices permission, and Android 13 for a public codec call.
