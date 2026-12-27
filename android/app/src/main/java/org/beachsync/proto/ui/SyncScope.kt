@@ -326,13 +326,6 @@ internal fun SmoothSecondsClock(source: UtcSource, flash: Boolean, modifier: Mod
     }
 }
 
-/** A small round seconds clock for [utc] (UTC ns); the hand waits at 12 with no time. */
-@Composable
-internal fun SecondsClock(utc: Long?, modifier: Modifier = Modifier, scale: Float = 1f) {
-    val second = if (utc == null) 0f else Math.floorMod(utc, SECOND_NS) / 1e9f
-    Canvas(modifier.aspectRatio(1f)) { drawSecondsDisc(size.minDimension / 2f, second, utc != null, scale) }
-}
-
 /** The two-disc dial: seconds outside, beats inside. Before a time source answers, the hand waits at 12; with no steady beat, the inner disc shows "—". */
 @Composable
 private fun Dial(mode: Int, utc: Long?, beat: BeatNow?) {

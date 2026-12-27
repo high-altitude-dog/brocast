@@ -149,7 +149,6 @@ class Gatherer(ctx: Context) {
 
     /** A finger on the pad. Main thread. */
     fun touched(x: Float, y: Float, pressure: Float, tMs: Long) { val now = System.nanoTime(); handler.post { touch.noise.add(floatArrayOf(x, y, pressure, tMs.toInt().toFloat()), now) } }
-    val touchBytes get() = touch.noise.size
     val motionBytes get() = motion.noise.size
 
     /** Move the phone: the motion sensors again, for as long as it's [on]. */

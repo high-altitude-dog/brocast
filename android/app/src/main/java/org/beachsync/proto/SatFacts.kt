@@ -16,9 +16,6 @@ class Fleet(val countries: List<Pair<String, String>>, val operator: String, val
     constructor(code: String, country: String, operator: String, size: String) : this(listOf(code to country), operator, size)
 }
 
-/** The flag emoji for an ISO 3166 two-letter code, from its regional indicator letters. */
-fun flagOf(code: String): String = code.uppercase().map { String(Character.toChars(0x1F1E6 + (it - 'A'))) }.joinToString("")
-
 /**
  * What the app knows about each navigation satellite without a network: its system's orbit and operator, and its distance worked out
  * from where it is in the sky. Craft, launch year and weight need a per-satellite table, which isn't in the app yet. Plain Kotlin.

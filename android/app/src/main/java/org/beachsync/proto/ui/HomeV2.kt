@@ -176,7 +176,6 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
     // The same facts for the tiles in Desktop's style.
     val l = Listening(boot, utcNow, lib, s, playing, silentS, dueMissing, lockedByDownload, ahead, everythingHere, hearNs, lagUncNs, cal, out, mesh)
     val aheadMore = if (everythingHere) "${(lib?.editions?.flatMap { it.items }?.distinctBy { it.id }?.filter { lib.file(it.id).exists() }?.sumOf { it.seconds } ?: 0L) / 3600} h kept" else if (dueMissing) "arriving" else "downloading"
-    val reactWords: () -> Pair<String, String> = { val c = mesh?.reactCounts; val top = c?.indices?.filter { it != FACE && c[it] > 0 }?.maxByOrNull { c[it] }; (if (c == null) "—" else if (top == null) "quiet" else "${EMOJI[top].ifEmpty { "" }} ${c.sum()}".trim()) to if (c == null) "no mesh" else "last min" }
     // One glance tile (Mesh, Ahead or React), as one of up to three in a row, or alone at Full for Ahead.
     val glance: @Composable (HomeTile, Modifier, Boolean) -> Unit = { t, mod, oneColumn ->
         when (t) {
@@ -524,8 +523,6 @@ private fun SetListChip(lib: LibraryStore?, open: () -> Unit) {
     )
 }
 
-private enum class SkyState(val word: String) { STANDBY("STANDBY"), IN_CHARGE("IN CHARGE"), SEARCHING("SATELLITES"), TAKING_OVER("TAKING OVER"), OFF("OFF") }
-
 /** h84 constellation colours: GPS cyan, Galileo violet, GLONASS coral, BeiDou yellow; others grey. */
 internal fun satColour(s: Sat): Color = when (s.system) {
     1 -> Color(Tokens.Colors.laneNet)
@@ -537,7 +534,7 @@ internal fun satColour(s: Sat): Color = when (s.system) {
 
 internal fun setTime(s: Long) = if (s >= 3600) "%d:%02d:%02d".format(Locale.ROOT, s / 3600, s % 3600 / 60, s % 60) else "%d:%02d".format(Locale.ROOT, s / 60, s % 60)
 
-/** MESH tile: peers, and the receive rate with where the music comes from. Demo figures, marked, while the engine isn't running. */
+/** MESH tile: peers, and the receive rate with where the music comes from. */
 private fun meshGlance(v: MeshView?): Pair<String, String> {
     if (v == null) return "—" to "not connected"
     val inKbps = v.peers.sumOf { it.toYouKbps }

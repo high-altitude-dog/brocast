@@ -340,9 +340,6 @@ fun ownMs(r: ClickReport, i: Int): Double = summarise((Speakers.PRACTICE until S
 /** Two runs or more that place every phone alike: another would add nothing. */
 fun enough(runs: List<GroupRun>) = runs.size >= 2 && runs[0].laterMs.indices.all { i -> runs.none { it.laterMs[i].isNaN() } && runs.maxOf { it.laterMs[i] } - runs.minOf { it.laterMs[i] } <= Speakers.AGREE_MS }
 
-/** What to do about a phone that couldn't be measured. [level]: the loudest its own mic heard. */
-fun groupAdvice(level: Float) = if (level < Earcup.QUIET) "It's too quiet: turn its volume up." else "Move it closer to the others, somewhere quieter."
-
 /**
  * The messages between the phones: small UDP packets on the same Wi-Fi, all asked for by the phone that started the test. They carry timings,
  * phone models and saved delays; never sound, names or keys. Anything that doesn't parse is dropped.

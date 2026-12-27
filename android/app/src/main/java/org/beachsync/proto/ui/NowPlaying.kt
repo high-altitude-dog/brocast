@@ -631,15 +631,6 @@ internal fun aheadText(known: Boolean, all: Boolean, seconds: Long?): String = w
     else -> "${seconds / 60} min"
 }
 
-/** `L LEFT` or `R RIGHT` beside Kept, only while this phone plays one side; it opens Stereo pair. */
-@Composable
-private fun StereoChip(channel: Int, headphones: Boolean, open: () -> Unit) {
-    if (channel == org.beachsync.proto.Renderer.BOTH || headphones) return
-    val word = if (channel == org.beachsync.proto.Renderer.LEFT) "L LEFT" else "R RIGHT"
-    val shape = RoundedCornerShape(Tokens.Radius.pill.dp)
-    BasicText(word, Modifier.padding(end = 8.dp).height(Tokens.Space.touchTarget.dp).border(Tokens.Stroke.card.dp, Ink.accent, shape).clickable(role = Role.Button, onClick = open).padding(horizontal = 12.dp).wrapContentHeight(Alignment.CenterVertically), Tokens.Text.bodyStrong.style(Ink.accent))
-}
-
 /** Seconds of music on this phone from the playhead on: whole files, or as much of the set being fetched as is here (BL-044). Null: all of it. */
 internal fun musicAhead(lib: LibraryStore, ed: Edition, item: LibraryItem, offsetS: Long): Long? =
     aheadSeconds(ed, item, offsetS) { lib.file(it.id).exists() }?.let { maxOf(it, org.beachsync.proto.PearsEngine.view?.buffer?.aheadS ?: 0L) }

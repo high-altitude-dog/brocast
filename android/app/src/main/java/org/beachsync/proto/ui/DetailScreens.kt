@@ -1060,11 +1060,6 @@ internal fun fmtUs(us: Long): String {
     return (if (us < 0) "−" else "+") + n + " µs"
 }
 
-private fun hms(utcNs: Long): String {
-    val s = Math.floorMod(Math.floorDiv(utcNs, 1_000_000_000L), 86_400L)
-    return String.format(Locale.ROOT, "%02d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
-}
-
 private fun fmtAge(ns: Long): String {
     val s = (ns / 1_000_000_000L).coerceAtLeast(0)
     return when {

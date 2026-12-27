@@ -581,16 +581,6 @@ private fun PeerRow(label: String, body: @Composable () -> Unit) {
     }
 }
 
-/** A small Wi-Fi mark: a dot and two arcs, for a listener on the same Wi-Fi. */
-private fun DrawScope.wifiMark(c: Offset, r: Float) {
-    val w = 1.3.dp.toPx()
-    drawCircle(Ink.accent, w, Offset(c.x, c.y + r * 0.55f))
-    for (k in 1..2) {
-        val rr = r * 0.5f * k
-        drawArc(Ink.accent, 225f, 90f, false, Offset(c.x - rr, c.y + r * 0.55f - rr), Size(rr * 2, rr * 2), style = Stroke(w, cap = StrokeCap.Round))
-    }
-}
-
 /** Buffer (demo data for the download state): the music around the playhead on one time axis, with the frontier and blocks arriving. */
 @Composable
 fun BufferScreen(state: BenchState, back: () -> Unit, openSwarm: () -> Unit) {

@@ -4,7 +4,6 @@ package org.beachsync.proto
 object OpusBlock {
     const val FORMAT = "opus-20ms-1s"
     const val PACKETS = 50
-    const val FRAMES_PER_PACKET = 960
 
     /** Where each packet is, as (start, size), or null if the block isn't exactly [PACKETS] whole packets. */
     fun spans(b: ByteArray): List<Pair<Int, Int>>? {

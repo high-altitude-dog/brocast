@@ -32,9 +32,7 @@ enum class WindowClass(
     COMPACT(12.dp, 8.dp, 4.dp, 12.dp, null),
     COMPACT_HEIGHT(12.dp, 8.dp, 4.dp, 12.dp, 72.dp),
     MEDIUM(24.dp, 12.dp, 8.dp, 16.dp, null),
-    EXPANDED(24.dp, 12.dp, 8.dp, 16.dp, 80.dp);
-
-    val twoPane get() = this != COMPACT
+    EXPANDED(24.dp, 12.dp, 8.dp, 16.dp, 80.dp)
 }
 
 fun windowClassOf(widthDp: Int, heightDp: Int): WindowClass = when {
