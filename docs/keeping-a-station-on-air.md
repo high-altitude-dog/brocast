@@ -15,7 +15,7 @@ Whoever keeps a station's music needs **only its public code, never its key**. S
 | Way | Costs | Good for | Limits |
 |---|---|---|---|
 | **A second phone** on Wi-Fi and charging, tuned in until it has every set | nothing | every event | someone has to do it; the poster page now says whether it's done |
-| **A keeper on any computer** (BL-256): one command, the station's code | nothing at home | the station's owner, a friend, the default stations | needs a computer that stays on |
+| **A keeper on any computer** (BL-256, [built](keeper.md)): one command, the station's code | nothing at home | the station's owner, a friend, the default stations | needs a computer that stays on |
 | **Backup copies on Blossom servers** (works today from a computer's station) | some are free; a server of one's own at LNVPS €2.50 a month, paid with Lightning | music that is free to share | only freely distributable music (a rule of ours); files only, no running order or record |
 | **A rented keeper** (BL-257): the app orders a small server that runs the keeper and ends by itself | about $0.32 a day | an event with a date | see below |
 
@@ -51,7 +51,7 @@ To settle first: Bitcoin payments on the chain take some ten minutes or more, so
 ## Order
 
 1. Done: the poster page warns while only one phone has all the music.
-2. The keeper (BL-256). It solves the event for anyone with a computer, and the default stations need it anyway (BL-251).
+2. Built, and tested on one computer only: the keeper (BL-256, [how to use it](keeper.md)). It solves the event for anyone with a computer, and the default stations need it anyway (BL-251).
 3. Rent one from the app (BL-257), the keeper behind it.
 4. Blossom from a phone's own station, for free music.
 

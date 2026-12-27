@@ -14,7 +14,8 @@ const month = (d = new Date()) => d.toISOString().slice(0, 7) // calendar month,
 
 export class EgressGuard {
   /** [sent]() returns this process's total bytes sent so far. [alert](level, text) tells the user. [shutdown]() stops serving. */
-  constructor ({ capBytes, stateFile, sent, alert, shutdown, now = () => new Date() }) {
+  constructor ({ capBytes, stateFile, sent, alert, shutdown, now = () => new Date(), name = 'Cloud seed' }) {
+    this.name = name
     this.cap = capBytes
     this.file = stateFile
     this.sent = sent
@@ -40,7 +41,7 @@ export class EgressGuard {
   start () {
     if (this.state.tripped) {
       const t = this.state.tripped
-      this.alert('stopped', `Cloud seed stays off: the egress cap tripped at ${mb(t.bytes)} of ${mb(this.cap)} on ${t.at}. Delete ${this.file} or raise the cap to restart.`)
+      this.alert('stopped', `${this.name} stays off: the egress cap tripped at ${mb(t.bytes)} of ${mb(this.cap)} on ${t.at}. Delete ${this.file} or raise the cap to restart.`)
       throw new Error('EGRESS_CAP_TRIPPED')
     }
     this.base = this.sent()
@@ -65,7 +66,7 @@ export class EgressGuard {
       if (bytes >= w * this.cap && !this.state.warned.includes(w)) {
         this.state.warned.push(w)
         this._save()
-        this.alert('warning', `Cloud seed has sent ${mb(bytes)} this month: ${Math.round(w * 100)}% of the ${mb(this.cap)} cap.`)
+        this.alert('warning', `${this.name} has sent ${mb(bytes)} this month: ${Math.round(w * 100)}% of the ${mb(this.cap)} cap.`)
       }
     }
     if (bytes >= TRIP_AT * this.cap) {
@@ -73,7 +74,7 @@ export class EgressGuard {
       this._save()
       clearInterval(this.timer)
       this.shutdown() // first: the caller cuts every connection synchronously, before anything else is sent
-      this.alert('tripped', `Cloud seed SHUT DOWN: sent ${mb(bytes)} this month, at the ${mb(this.cap)} cap. It stays off until you restart it.`)
+      this.alert('tripped', `${this.name} SHUT DOWN: sent ${mb(bytes)} this month, at the ${mb(this.cap)} cap. It stays off until you restart it.`)
       return
     }
     const t = Date.now()

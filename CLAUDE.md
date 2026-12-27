@@ -133,6 +133,7 @@ To keep tokens low:
 | `android/.../CsvLog.kt`, `LogPlan.kt`, `Logs.kt` | Logs: a full phone ends the log and never the music, long runs thin out after 12 hours, old runs go after a month or 40 MB unless Test features is on. `simtest` writes to `/dev/full`. |
 | `android/.../OwnStation.kt`, `SetMaker.kt`, `Resample.kt`, `ui/OwnStationScreen.kt`, `ui/OwnPictures.kt`, `ui/look/LookStation.kt` | A station made on a phone (`docs/phone-station.md`): files to 1 s Opus blocks, photos, name, 24 words, publishing. `OwnStationPlan.kt` is the rules, plain Kotlin, tested in `simtest/`. Everything here must be in both looks. |
 | `android/.../PosterPlan.kt`, `ui/Poster.kt` | The poster for social media. `PosterPlan.kt` is what it says and how its lines fall, plain Kotlin, tested in `simtest/`. |
+| `pears/keeper/`, `pears/host/node.js`, `docs/keeper.md` | The keeper (BL-256): `node keeper/keep.js "brocast://station/…"` on any computer keeps a station on air while its phone is off. The app's own engine on Node, with the public link only. `keeper/plan.js` is its rules and words; `tools/keep-test.js` tests all of it. |
 | `docs/keeping-a-station-on-air.md` | What keeps a phone's station going when the phone is off: a second phone, a keeper, a rented server, with prices |
 | `docs/test-features.md` | What to do with each piece behind Test features, so there's one app, not two (question 38) |
 | `docs/iphone-route.md` | Which way to an iPhone app: what is known, and the two-week trial that would decide it (question 41) |

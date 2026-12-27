@@ -351,8 +351,8 @@ const traceConn = (r) => {
 }
 
 class Run {
-  constructor ({ seed, stationKey, dirs, profile: prof = 'balanced', lan = true, relayThrough, share = true, count = true, privacy, announce = {}, showCountry = false, countryTable = null, blocked = [], app = '', appCode = 0, bootstrap, blossom = true, blossomLeftBytes = null, storageLimitBytes, metered = false, linkKinds = null, mine = null, orbits = false }) {
-    this.p = profile(prof)
+  constructor ({ seed, stationKey, dirs, profile: prof = 'balanced', lan = true, relayThrough, share = true, count = true, privacy, announce = {}, showCountry = false, countryTable = null, blocked = [], app = '', appCode = 0, bootstrap, blossom = true, blossomLeftBytes = null, storageLimitBytes, metered = false, linkKinds = null, mine = null, orbits = false, maxPeers = null }) {
+    this.p = profile(prof, maxPeers > 0 ? { maxPeers: Number(maxPeers) } : {}) // maxPeers: from a computer's keeper (keeper/keep.js)
     // share: false is receive-only (mobile data without the listener's opt-in): never announced, and each block is cleared once it's in the built
     // file, so there's nothing to upload (step 0's copy and clear: 0 bytes up).
     this.share = share

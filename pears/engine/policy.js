@@ -20,6 +20,12 @@ export const PRESETS = {
     low: 1800, high: 86400, maxPeers: 24, ramMB: 192, allowanceMB: 10240,
     wifi: { share: 'always', whilePlaying: true, uploadKbps: Infinity },
     mobile: { downloadCapMB: Infinity, share: false, shareCapMB: 0 }
+  },
+  // A computer that keeps a station on air (keeper/keep.js), never a phone: always shares, and the host says how many peers it has memory for.
+  keeper: {
+    low: 1800, high: 86400, maxPeers: 21, ramMB: 512, allowanceMB: 10240,
+    wifi: { share: 'always', whilePlaying: true, uploadKbps: Infinity },
+    mobile: { downloadCapMB: 0, share: false, shareCapMB: 0 }
   }
 }
 
