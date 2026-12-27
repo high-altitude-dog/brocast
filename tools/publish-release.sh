@@ -38,4 +38,4 @@ echo "$CODE $NAME $(date +%F) $SUM" >> android/releases.txt
 git add android/releases.txt; git commit -q -m "Release $NAME"
 git push -q origin HEAD
 gh release create "$TAG" "$TMP/brocast-$NAME.apk" --target "$(git rev-parse HEAD)" --title "Brocast $NAME" --notes-file "$NOTES" --latest
-python3 -I tools/obtainium-check.py
+python3 -I tools/obtainium-check.py --live "$TAG"
