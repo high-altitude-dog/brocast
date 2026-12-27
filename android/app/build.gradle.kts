@@ -20,8 +20,10 @@ android {
         versionCode = version.getProperty("code").trim().toInt()
         versionName = version.getProperty("name").trim()
         ndk { abiFilters += "arm64-v8a" }   // the engine's native add-ons are built for arm64 only; every test phone is arm64
+        // An APK for anybody to download is built with -Ppublic: it leaves out what local.properties holds, as anyone can read it out of an APK.
+        // tools/release-scan.py checks the result before it's published.
         // The default station news feed (hand-off 47). The BBC URL carries a key, so it comes from local.properties (gitignored), never this file.
-        val local = Properties().apply { rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
+        val local = Properties().apply { rootProject.file("local.properties").takeIf { it.exists() && !hasProperty("public") }?.inputStream()?.use { load(it) } }
         buildConfigField("String", "NEWS_BBC_URL", "\"" + (local.getProperty("news.bbc.url") ?: "") + "\"")
         // The web player's address for Share (hand-off 74), e.g. https://<host>/ ; from local.properties like the news feed, so the host stays out of git.
         // -Pplay builds the Google Play edition: fewer permissions (src/play/AndroidManifest.xml), and what needs them is hidden.
