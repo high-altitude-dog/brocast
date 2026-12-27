@@ -113,7 +113,7 @@ object HomeCards {
     fun follow(ctx: Context, c: NameChange) { load(ctx); waiting = null; changed = c; save(ctx) }
     fun gotIt(ctx: Context) { changed = changed?.let { NameChange(it.from, it.to, it.foretold, it.atMs, true) }; card = null; save(ctx) }
     /** The change of the last seven days, for the "was …" line under the station line. */
-    fun recent(key: String): NameChange? = changed?.takeIf { it.to == key && System.currentTimeMillis() - it.atMs in 0..WEEK_MS }
+    fun recent(key: String): NameChange? = changed?.takeIf { Waiting.NEW_NAME.on && it.to == key && System.currentTimeMillis() - it.atMs in 0..WEEK_MS }
 
     /** Once a second. [visible]: Home is on the screen, so a card can be seen; time spent listening counts either way. */
     fun tick(ctx: Context, state: BenchState, visible: Boolean) {
@@ -153,8 +153,8 @@ object HomeCards {
 
 /** Whether the listener's station has gone quiet (hand-off 95 §5). Fed by the engine's status, once a second, and kept across restarts. */
 object StationQuiet {
-    var quiet by mutableStateOf(false)
-        private set
+    private var gone by mutableStateOf(false)
+    val quiet get() = gone && Waiting.NEW_NAME.on
     @Volatile var heardMs = 0L
         private set
     private var key = ""
@@ -173,7 +173,7 @@ object StationQuiet {
         val now = System.currentTimeMillis()
         watch.tick(now, v.peers.isNotEmpty() || v.air?.there == true, FlowTime.netUp)
         heardMs = watch.heardMs
-        quiet = watch.quiet(now) && !v.nextNamed && station != OwnStation.key
+        gone = watch.quiet(now) && !v.nextNamed && station != OwnStation.key
         if (now - savedAt >= 60_000 || now < savedAt) { savedAt = now; p.edit().putString("quiet", "$key|${watch.heardMs}|${watch.onlineS}").apply() }
     }
 }
@@ -183,7 +183,7 @@ object StationQuiet {
 fun HomeCardsDriver(state: BenchState, visible: Boolean) {
     val ctx = LocalContext.current
     val onHome by rememberUpdatedState(visible)
-    LaunchedEffect(Unit) { while (true) { Notices.tick(ctx, state.stationKey.trim().lowercase()); if (TestFeatures.on) HomeCards.tick(ctx, state, onHome && Notices.card == null); delay(1000) } }
+    LaunchedEffect(Unit) { while (true) { Notices.tick(ctx, state.stationKey.trim().lowercase()); HomeCards.tick(ctx, state, onHome && Notices.card == null); delay(1000) } }
 }
 
 internal fun stationName(ctx: Context, key: String) = org.beachsync.proto.StationNames.of(key) ?: StationHistory.nym(ctx, key)?.let(::nymCase) ?: "Station ${keyShort(key)}"

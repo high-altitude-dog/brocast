@@ -65,7 +65,7 @@ object FloodPrefs {
     private var loaded = false
     val possible get() = Build.VERSION.SDK_INT >= 33 && !FloodShaders.failed
     /** Whether the tiles take the sources' colours at all. */
-    val on get() = TestFeatures.on && look != FloodLook.OFF && possible
+    val on get() = look != FloodLook.OFF && possible
 
     private fun p(ctx: Context) = ctx.getSharedPreferences("flood", Context.MODE_PRIVATE)
     fun load(ctx: Context) {

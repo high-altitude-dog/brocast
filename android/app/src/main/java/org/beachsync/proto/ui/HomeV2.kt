@@ -122,10 +122,6 @@ import kotlin.math.sqrt
  * which stays untouched. Like NowPlaying it only reads state the timing code already publishes, on the UI thread, once a second.
  */
 
-private val LOCAL_HM = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
-private val LOCAL_SS = DateTimeFormatter.ofPattern(":ss", Locale.ROOT)
-private val GMT_LINE = DateTimeFormatter.ofPattern("HH:mm:ss 'GMT · 'd MMM", Locale.UK).withZone(ZoneId.of("UTC"))
-
 @Composable
 internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNudge: () -> Unit, openBench: () -> Unit, openSettings: () -> Unit, openSignals: () -> Unit, openCalibration: () -> Unit, openSatellites: () -> Unit, openStereo: () -> Unit, openArtist: () -> Unit, openSwarm: () -> Unit, openBuffer: () -> Unit, openKept: () -> Unit = {}, openWhere: (String) -> Unit = {}, openParty: () -> Unit = {}, openFind: () -> Unit = {}, openVisual: () -> Unit = {}, look: LookNav, openSetList: () -> Unit = {}) {
     val boot by rememberSecondTick()
@@ -154,7 +150,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
     var shareOpen by remember { mutableStateOf(false) }
     var qrLink by remember { mutableStateOf<String?>(null) }
     val keet = rememberKeetChat()
-    val snapOn = TestFeatures.on && SnapPrefs.on; val snap = rememberSnapState()
+    val snapOn = SnapPrefs.on; val snap = rememberSnapState()
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     var meshY by remember { mutableFloatStateOf(-1f) }
@@ -227,21 +223,14 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
         } else when (item.tile) {
             HomeTile.STATION -> Column(verticalArrangement = Arrangement.spacedBy(wc.gap)) {   // a column: the card goes below the name, not over it
                 StationLineV2(state.stationKey.trim().lowercase(), mesh, openSwarm, openBench)
-                if (TestFeatures.on) HomeCards.recent(state.stationKey.trim().lowercase())?.let { WasLine(it) }
+                HomeCards.recent(state.stationKey.trim().lowercase())?.let { WasLine(it) }
                 // Notices that come and go, as on the previous Home.
-                if (!TestFeatures.on) mesh?.moments?.takeIf { !it.firstMusicDone }?.let { FirstListenCard(it, openSwarm) }
                 Regex("Taking back your music: (\\d+) of (\\d+) files").find(lib?.status.orEmpty())?.let { TakingBackCard(it.groupValues[1].toInt(), it.groupValues[2].toInt()) }
                 // One card at a time: a notice first (hand-off 97), then the slot's own (hand-off 91 §5), which replaces the ones below.
                 val notice = Notices.card
                 val quiet = state.session?.takeIf { it.quiet }
                 if (quiet != null) QuietCard(quiet) else if (notice != null) NoticeCard(notice, state.stationKey.trim().lowercase(), openKept)
-                else if (TestFeatures.on) CardSlot(state, actions, openFind)
-                else {
-                if (state.musicNotice) MusicNoticeCard({ actions.dismissMusicNotice(); state.musicChoiceOpen = true }, actions::dismissMusicNotice)
-                if (state.headphonesNameOffer && out.icon.bluetooth && !out.named) HeadphonesNameCard(actions::askHeadphonesName, actions::notNowHeadphonesName)
-                // First run: nothing to play yet, so point at Find (user, 6 Dec). Hidden once there's a station or a library, or once dismissed.
-                if (!ScreenPrefs.findHelpDismissed && state.stationKey.isEmpty() && (lib == null || lib.totalSets == 0)) FindHelpCard(openFind)
-                }
+                else CardSlot(state, actions, openFind)
             }
             // Now playing and Enter the set are one tile (h87), the one that is always on Home.
             HomeTile.PLAY -> if (item.size == TileSize.LINE || item.size == TileSize.LARGE) {
@@ -250,8 +239,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
                 else CleanTile { Player(state, l, seam, v, keet, look, listen, s != null && styles.any { it.tile == HomeTile.BEAT }, styles.any { it.tile == HomeTile.REACT && !it.small }) { soundOpen = true } }
             } else Column(verticalArrangement = Arrangement.spacedBy(wc.gap)) {
                 NowPlayingCompact(state, lib, playing?.first, silentS, chUi, out.kind == org.beachsync.proto.OutputKind.HEADPHONES, openArtist, openKept, openSetList, s)
-                if (TestFeatures.on) EnterTheSet(seam, lib, playing, s, lockedByDownload, dueMissing, hearNs, cal, out.kind.label.lowercase(), mesh, listen, openVisual, openCalibration)
-                else EnterDock(seam, lib, playing, s != null, lockedByDownload, dueMissing, hearNs, listen, openVisual)
+                EnterTheSet(seam, lib, playing, s, lockedByDownload, dueMissing, hearNs, cal, out.kind.label.lowercase(), mesh, listen, openVisual, openCalibration)
             }
             HomeTile.LIVE -> LivePictureTile(square = if (useSize) item.size == TileSize.TALL else wc == WindowClass.MEDIUM, openVisual)
             HomeTile.BEAT -> when (item.size) { TileSize.LINE -> BeatLine(state, look.beat); TileSize.LARGE -> if (s != null) CleanTile { BeatCounter(state, openBuffer, plain = true) }; else -> BeatCounter(state, openBuffer) }
@@ -260,7 +248,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
             HomeTile.SKY -> SkyTile(state, openSatellites)
             HomeTile.PLACES -> FullPage { InternetTimeTile(state) { NtpServersNav.open = true } }
             HomeTile.COURT -> FullPage { AdjudicationTile(state, "Who sets the time") }
-            HomeTile.TIME -> TimeSkyCard(s?.gps ?: state.idleGps, state.satellitesOn(ctx), boot, hearNs, openSignals, openSatellites)
+            HomeTile.TIME -> {}   // Local time and Time sources take its place ([HomeArrangement.timeTiles])
             HomeTile.AHEAD -> if (item.size == TileSize.LINE) LineTile("AHEAD", if (everythingHere) "All of it is here" else aheadGlance(lib != null && playing != null, everythingHere, ahead), aheadMore, open = openBuffer)
             else if (item.size == TileSize.LARGE) CleanFigure("Ahead", if (everythingHere) "All here" else l.ahead.joinToString(" "), if (everythingHere) "$aheadMore, it plays with no network" else "of music already on this phone, $aheadMore", openBuffer)
             else Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) { glance(HomeTile.AHEAD, Modifier.weight(1f), oneColumn) }
@@ -279,7 +267,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
             HomeTile.MESH -> if (item.size == TileSize.LINE) { val m = meshGlance(mesh); LineTile("MESH", m.first + if (mesh == null) "" else if (mesh.stations.isNotEmpty()) ", from the station" else if (mesh.peers.isNotEmpty()) ", from listeners" else "", m.second, Ink.accent, openSwarm) }
             else if (item.size == TileSize.LARGE) CleanTile { SwarmBlock(l, look) }
             else mesh?.let { Box(Modifier.onGloballyPositioned { c -> meshY = c.positionInParent().y }) {
-                if (TestFeatures.on) MeshCardCompact(it, lib, playing.takeIf { silentS == 0L }, s, boot, orderEndMs(lib), openSwarm, openNudge) else MeshCard(it, openSwarm, orderEndMs(lib))
+                MeshCardCompact(it, lib, playing.takeIf { silentS == 0L }, s, boot, orderEndMs(lib), openSwarm, openNudge)
             } }
             HomeTile.SYNC -> if (item.size == TileSize.LARGE) CleanTile { SyncBlock(l, look) } else if (useSize && item.size == TileSize.LINE) SyncOneLine(hearNs, s != null, openSignals) else SyncCard(s, boot, lagUncNs, out.kind.label.lowercase(), out.external, openSignals)
             HomeTile.PARTY -> when (item.size) { TileSize.LINE -> { val g = partyGlance(); LineTile("PARTY HERE", if (g.first == "—") g.second else "${g.first} here", if (g.first == "—") "" else g.second, open = openParty) }; TileSize.LARGE -> CleanTile { PartyBlock(openParty) }; else -> PartyTile(openParty) }
@@ -295,7 +283,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
     // A glance run in a row, or one tile; null content is skipped before the wrapper so it adds no gap.
     val renderGroup: @Composable (List<HomeItem>, Boolean) -> Unit = { g, oneColumn ->
         val first = g.first()
-        val empty = (!TestFeatures.on && (first.tile == HomeTile.PARTY || first.tile == HomeTile.SKY || first.tile == HomeTile.PLACES || first.tile == HomeTile.COURT)) || (first.tile == HomeTile.ONAIR && first.size == TileSize.FULL && !ScreenPrefs.showOnAirToday) || (!first.small && (first.tile == HomeTile.REACT || (first.tile == HomeTile.MESH && first.size != TileSize.LINE)) && first.size != TileSize.JUMBO && mesh == null)
+        val empty = (first.tile == HomeTile.ONAIR && first.size == TileSize.FULL && !ScreenPrefs.showOnAirToday) || (!first.small && (first.tile == HomeTile.REACT || (first.tile == HomeTile.MESH && first.size != TileSize.LINE)) && first.size != TileSize.JUMBO && mesh == null)
         if (!empty) {
             val hold = if (first.tile == HomeTile.STATION || first.tile == HomeTile.PLAY) Modifier else Modifier.holdLabelToEdit { haptic.performHapticFeedback(HapticFeedbackType.LongPress); editing = true }
             Box(hold, propagateMinConstraints = true) {
@@ -437,7 +425,6 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
                 }
             }
         }
-        if (!TestFeatures.on && state.countryOffer && mesh?.moments?.firstMusicDone == true) CountryAskSheet(actions::answerCountry)
         SeamPortalLayer(seam)
         if (shareOpen) StationShareSheet(state.stationKey, lib, playing?.first, silentS, { shareOpen = false }) { link -> shareOpen = false; qrLink = link }
         qrLink?.let { WebQrSheet(it) { qrLink = null } }
@@ -451,7 +438,7 @@ private fun StationLineV2(key: String, mesh: MeshView?, openSwarm: () -> Unit, o
     // The station's name, as the count after it is of its listeners; this phone's own is in Settings, You (user, 27 Dec 2026).
     val nym = if (key.isEmpty()) "Brocast" else stationNamed(key, mesh != null)
     val listening = if (key.isEmpty()) "no station yet" else mesh?.let { listenerWords(it) } ?: "not connected yet"
-    val quiet = TestFeatures.on && StationQuiet.quiet   // a count from a day ago says nothing (hand-off 95 §5)
+    val quiet = StationQuiet.quiet   // a count from a day ago says nothing (hand-off 95 §5)
     // FROM STATION while a station seed is connected, FROM LISTENERS on listeners alone, LOOKING with neither (h81's chip).
     val (chip, tint) = when {
         mesh == null -> "LOOKING" to Ink.muted
@@ -520,25 +507,6 @@ private fun NowPlayingCompact(state: BenchState, lib: LibraryStore?, item: Libra
     }
 }
 
-/** First-run helper: one line and a button to Find; ✕ hides it for good. */
-@Composable
-private fun FindHelpCard(openFind: () -> Unit) {
-    val ctx = LocalContext.current
-    val shape = RoundedCornerShape(Tokens.Radius.card.dp)
-    Row(
-        Modifier.fillMaxWidth().background(Ink.accent.copy(alpha = 0.07f), shape).border(Tokens.Stroke.emphasis.dp, Ink.accent, shape).padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            BasicText("Find a station to start", style = Tokens.Text.bodyStrong.style(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BasicText("on the mesh or from a code", style = Tokens.Text.small.style(Ink.textSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        val pill = RoundedCornerShape(Tokens.Radius.pill.dp)
-        BasicText("Find", Modifier.heightIn(min = Tokens.Space.touchTarget.dp).clickable(role = Role.Button, onClick = openFind).padding(vertical = 6.dp).background(Ink.accent, pill).padding(horizontal = 18.dp, vertical = 6.dp), Tokens.Text.bodyStrong.style(Ink.onAccent), maxLines = 1)
-        BasicText("✕", Modifier.size(Tokens.Space.touchTarget.dp).clickable(role = Role.Button, onClickLabel = "Dismiss") { ScreenPrefs.dismissFindHelp(ctx) }.padding(top = 12.dp), Tokens.Text.bodyStrong.style(Ink.textSecondary).copy(textAlign = TextAlign.Center))
-    }
-}
-
 /** What stands at the top of the player when it has the whole screen: the buttons, the station and its messages. */
 internal val LocalJumboTop = androidx.compose.runtime.compositionLocalOf<@Composable () -> Unit> { {} }
 
@@ -558,106 +526,6 @@ private fun SetListChip(lib: LibraryStore?, open: () -> Unit) {
 
 private enum class SkyState(val word: String) { STANDBY("STANDBY"), IN_CHARGE("IN CHARGE"), SEARCHING("SATELLITES"), TAKING_OVER("TAKING OVER"), OFF("OFF") }
 
-/** h84 Time and sky card: local time left, the live sky right. The left opens Time signals from its chip; the whole right half opens Satellites. */
-@Composable
-private fun TimeSkyCard(gps: GpsTime?, satellitesOn: Boolean, boot: Long, hearNs: Double, openSignals: () -> Unit, openSatellites: () -> Unit) {
-    val fit = FlowTime.fit()
-    val now = fit?.let { Instant.ofEpochSecond(0, it.utcAt(boot)) }
-    val zone = ZoneId.systemDefault()
-    val offSec = zone.rules.getOffset(now ?: Instant.now()).totalSeconds
-    val zoneLabel = run {
-        zoneCity(zone) ?: run {
-            val m = Math.abs(offSec) / 60
-            if (offSec == 0) "GMT" else "GMT" + (if (offSec < 0) "\u2212" else "+") + (m / 60) + if (m % 60 != 0) ":%02d".format(Locale.ROOT, m % 60) else ""
-        }
-    }
-    val mode = FlowTime.shown(boot)
-    val (srcWord, srcTint) = when (mode) {
-        ClockMode.GPS -> "GPS" to Ink.accent
-        ClockMode.HOLD -> "HOLD" to Ink.warn
-        ClockMode.PEER -> "PEER" to Ink.accent
-        ClockMode.NTP -> "NTP" to Ink.textSecondary
-        null -> "NTP" to Ink.muted
-    }
-    val pm = fit?.let { "±" + fmtDuration(it.errAt(boot)) } ?: "getting time"
-    val sats = if (gps != null && gps.active) gps.sats else emptyList()
-    val used = sats.count { it.used }
-    val sky = when {
-        !satellitesOn -> SkyState.OFF
-        mode == ClockMode.GPS -> SkyState.IN_CHARGE
-        mode == ClockMode.HOLD && used > 0 -> SkyState.TAKING_OVER
-        used >= 4 -> SkyState.STANDBY
-        else -> SkyState.SEARCHING
-    }
-    val fix = when { used >= 4 -> "3D fix"; used == 3 -> "2D fix"; else -> "no fix" }
-    val (line1, line2, line2Tint) = when (sky) {
-        SkyState.OFF -> Triple("Off: Privacy mode", "Turn on ›", Ink.accent)
-        SkyState.SEARCHING -> Triple(if (used == 0) "${sats.size} seen, too weak" else "${sats.size} seen, $used used", "no satellites yet", Ink.warn)
-        SkyState.TAKING_OVER -> Triple("$used of ${sats.size} · $fix", "taking over soon", Ink.accent)
-        SkyState.IN_CHARGE -> {
-            val g = FlowTime.gps; val n = FlowTime.ntp
-            val l2 = if (g != null && n != null) {
-                val apart = abs(g.utcAt(boot) - n.utcAt(boot)).toDouble()
-                if (apart <= n.errAt(boot)) "NTP agrees (${fmtDuration(apart)})" else "NTP ${fmtDuration(apart)} off"
-            } else "no NTP to compare"
-            Triple("$used of ${sats.size} · $fix", l2, Ink.textSecondary)
-        }
-        SkyState.STANDBY -> Triple("$used of ${sats.size} · $fix", FlowTime.gps?.let { "would give ±" + fmtDuration(it.errAt(boot)) } ?: "fitting the clock", Ink.textSecondary)
-    }
-    val localText = now?.let { LOCAL_HM.withZone(zone).format(it) } ?: "--:--"
-    val localSecs = now?.let { LOCAL_SS.withZone(zone).format(it) } ?: ":--"
-    val talk = "Local time ${now?.let { DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT).withZone(zone).format(it) } ?: "not known yet"}. " +
-        (when (mode) { ClockMode.GPS -> "Satellite time"; ClockMode.HOLD -> "Holdover"; ClockMode.PEER -> "Borrowed time"; else -> "Internet time" }) + " in charge, plus or minus ${fit?.let { fmtDuration(it.errAt(boot)) } ?: "unknown"}. " +
-        "Satellites ${if (sky == SkyState.SEARCHING) "searching" else sky.word.lowercase()}" + (if (sky != SkyState.OFF && sats.isNotEmpty()) ", $used of ${sats.size} in use" else "") + "."
-    val shape = RoundedCornerShape(Tokens.Radius.card.dp)
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.cardBorder, shape).semantics { contentDescription = talk }) {
-        // The clock is mono 34 where it fits; on a narrow phone or a large font it shrinks to fit its column rather than wrap or cut.
-        // Width from onSizeChanged, not BoxWithConstraints: this Row uses IntrinsicSize.Min, which a SubcomposeLayout can't answer (crash, 6 Dec).
-        var colPx by remember { mutableStateOf(0) }
-        val density = androidx.compose.ui.platform.LocalDensity.current
-        val clockSp = if (colPx == 0) 34f else minOf(34f, (colPx / density.density - 24f) / (8 * 0.62f) / density.fontScale)
-        Box(Modifier.weight(1f).onSizeChanged { colPx = it.width }) {
-        Column(Modifier.padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            BasicText("LOCAL TIME · $zoneLabel", style = Tokens.Text.cardLabel.style(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BasicText(
-                buildAnnotatedString { append(localText); withStyle(SpanStyle(color = Ink.textSecondary)) { append(localSecs) } },
-                style = Tokens.Text.clock.style().copy(fontSize = clockSp.sp), maxLines = 1, softWrap = false,
-            )
-            BasicText(now?.let { GMT_LINE.format(it) } ?: "--:--:-- GMT", style = Tokens.Text.valueSmall.style(Ink.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val pill = RoundedCornerShape(Tokens.Radius.pill.dp)
-            Row(
-                Modifier.heightIn(min = 30.dp).background(srcTint.copy(alpha = 0.08f), pill).border(Tokens.Stroke.control.dp, srcTint, pill).clickable(role = Role.Button, onClickLabel = "Time signals", onClick = openSignals).padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(6.dp).background(srcTint, CircleShape))
-                Spacer(Modifier.width(8.dp))
-                BasicText("$srcWord $pm", style = Tokens.Text.valueSmall.style(if (srcTint == Ink.textSecondary || srcTint == Ink.muted) Ink.text else srcTint), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            val holdNoNet = mode == ClockMode.HOLD && !FlowTime.netUp
-            BasicText(
-                when { holdNoNet -> "no internet · holding"; hearNs.isNaN() -> "getting time"; else -> "heard within ±" + fmtDuration(hearNs) },
-                style = Tokens.Text.body.style(Ink.textSecondary).copy(fontSize = 11.5.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-        }
-        }
-        Box(Modifier.width(1.dp).fillMaxHeight().padding(vertical = 10.dp).background(Ink.cardBorder))
-        Column(
-            Modifier.width(132.dp).fillMaxHeight().clickable(role = Role.Button, onClickLabel = "Satellites", onClick = openSatellites).padding(horizontal = 8.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            val wordTint = when (sky) { SkyState.IN_CHARGE -> Ink.accent; SkyState.OFF -> Ink.muted; else -> Ink.accent }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                BasicText(sky.word, Modifier.weight(1f), Tokens.Text.cardLabel.style(wordTint).copy(fontSize = 9.5.sp), maxLines = 1)
-                BasicText("›", style = Tokens.Text.bodyStrong.style(Ink.textSecondary))
-            }
-            PolarSky(sats, sky, 104.dp)
-            // One line each, with short copy, so nothing leaves a single word on a line of its own.
-            BasicText(line1, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 10.5.sp, textAlign = TextAlign.Center), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BasicText(line2, style = Tokens.Text.small.style(line2Tint).copy(fontSize = 10.5.sp, textAlign = TextAlign.Center), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
 /** h84 constellation colours: GPS cyan, Galileo violet, GLONASS coral, BeiDou yellow; others grey. */
 internal fun satColour(s: Sat): Color = when (s.system) {
     1 -> Color(Tokens.Colors.laneNet)
@@ -665,114 +533,6 @@ internal fun satColour(s: Sat): Color = when (s.system) {
     3 -> Color(Tokens.Colors.laneScreen)
     5 -> Color(Tokens.Colors.laneAudio)
     else -> Ink.muted
-}
-
-/** The 112 dp polar sky: horizon and 45° rings, crosshair, N/E/S/W, each satellite at its azimuth and elevation, sized by C/N0. */
-@Composable
-private fun PolarSky(sats: List<Sat>, sky: SkyState, size: Dp) {
-    val measurer = rememberTextMeasurer()
-    val ctx = LocalContext.current
-    val noAnim = remember { runCatching { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false) }
-    val scanning = sky == SkyState.SEARCHING && !ScreenPrefs.noFlashing && !noAnim
-    val turn = if (scanning) scanTurn() else 0f
-    val label = TextStyleCache.of(Ink.faint)
-    Canvas(Modifier.size(size).alpha(if (sky == SkyState.OFF) 0.45f else 1f)) {
-        val c = center
-        val r = this.size.minDimension / 2f - 9.dp.toPx()
-        val thin = 1.dp.toPx()
-        drawCircle(Ink.grid, r, c, style = Stroke(thin))
-        drawCircle(Ink.grid, r / 2f, c, style = Stroke(thin))
-        drawLine(Ink.grid, Offset(c.x - r, c.y), Offset(c.x + r, c.y), thin)
-        drawLine(Ink.grid, Offset(c.x, c.y - r), Offset(c.x, c.y + r), thin)
-        for ((t, at) in listOf("N" to Offset(c.x, c.y - r - 5.dp.toPx()), "S" to Offset(c.x, c.y + r + 5.dp.toPx()), "W" to Offset(c.x - r - 5.dp.toPx(), c.y), "E" to Offset(c.x + r + 5.dp.toPx(), c.y))) {
-            val m = measurer.measure(t, label)
-            drawText(m, topLeft = Offset(at.x - m.size.width / 2f, at.y - m.size.height / 2f))
-        }
-        if (sky == SkyState.SEARCHING) rotate(turn, c) {
-            drawCircle(Ink.accent.copy(alpha = 0.5f), r * 0.82f, c, style = Stroke(thin, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx()))))
-        }
-        if (sky == SkyState.OFF) {
-            val m = measurer.measure("off", TextStyleCache.of(Ink.muted))
-            drawText(m, topLeft = Offset(c.x - m.size.width / 2f, c.y - m.size.height / 2f))
-            return@Canvas
-        }
-        for (s in sats) {
-            val d = r * (90f - s.elevationDeg.coerceIn(0f, 90f)) / 90f
-            val a = Math.toRadians(s.azimuthDeg.toDouble())
-            val p = Offset(c.x + d * sin(a).toFloat(), c.y - d * cos(a).toFloat())
-            val rad = (2.2f + 3.3f * ((s.cn0DbHz - 15f) / 30f).coerceIn(0f, 1f)).dp.toPx()
-            val col = satColour(s)
-            if (s.used) {
-                drawCircle(col, rad, p)
-                drawCircle(col.copy(alpha = 0.6f), rad + 2.dp.toPx(), p, style = Stroke(thin))
-            } else drawCircle(col.copy(alpha = 0.8f), rad, p, style = Stroke(1.2f * thin))
-        }
-    }
-}
-
-/** The searching ring's slow turn, one revolution in 12 s; only composed while searching, so it costs nothing otherwise. */
-@Composable
-private fun scanTurn(): Float = rememberInfiniteTransition(label = "scan").animateFloat(0f, 360f, infiniteRepeatable(tween(12_000, easing = LinearEasing), RepeatMode.Restart), label = "scan").value
-
-/** Small text styles for the sky's labels, made once per colour rather than every frame. */
-private object TextStyleCache {
-    private val cache = HashMap<Color, androidx.compose.ui.text.TextStyle>()
-    fun of(c: Color) = cache.getOrPut(c) { androidx.compose.ui.text.TextStyle(color = c, fontSize = 8.sp) }
-}
-
-/**
- * Enter the set dock (h80, in part): the visualiser-style panel with a header line and sync chip, the existing roll strip (LiveSeam), and a caption
- * row with Play/Stop, what happens next and the time in the set. With Test features on, EnterTheSet.kt is there instead: the whole of h80.
- */
-@Composable
-private fun EnterDock(seam: SeamState, lib: LibraryStore?, playing: Pair<LibraryItem, Long>?, running: Boolean, lockedByDownload: Boolean, dueMissing: Boolean, hearNs: Double, listen: () -> Unit, openVisual: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
-    val fit = FlowTime.fit(); val starts = startsAt(lib)
-    Column(
-        Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xFF161B22), Color(0xFF0E1217))), shape).border(Tokens.Stroke.card.dp, Ink.cardBorder, shape)
-            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            val bpm = seam.bpm
-            val head = buildList {
-                add(if (starts != null) "ON AIR AT $starts" else if (running) "NOW" else "LIVE")
-                if (bpm > 0.0) { add("4/4"); add("${bpm.toInt()} BPM") }
-            }.joinToString(" · ")
-            BasicText(head, Modifier.weight(1f), Tokens.Text.valueSmall.style(if (running) Ink.accent else Ink.textSecondary).copy(fontSize = 10.5.sp, letterSpacing = 0.12.em), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val blocked = when {
-                lockedByDownload || (running && dueMissing) -> "DOWNLOADING ${(lib?.partPct ?: 0).coerceAtLeast(0)} %"
-                hearNs.isNaN() -> "no clock"
-                hearNs > 5e6 -> "sync error above 5 ms"
-                else -> null
-            }
-            if (blocked != null) BasicText(blocked, Modifier.border(Tokens.Stroke.control.dp, Ink.warn.copy(alpha = 0.6f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp), Tokens.Text.valueSmall.style(Ink.warn).copy(fontSize = 10.5.sp), maxLines = 1)
-        }
-        LiveSeam(seam, lib, openVisual)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            PlayStopButton(running, lockedByDownload, listen)
-            Spacer(Modifier.width(12.dp))
-            val (title, detail) = when {
-                TestFeatures.on && HomeCards.changing -> "Changing over" to "back in a moment"
-                running -> "Playing" to if (TestFeatures.on && StationQuiet.quiet) "from what you have" else if (hearNs.isNaN()) "getting time" else if (hearNs > 5e6) "within ±${fmtDuration(hearNs)} of everyone" else "in step with everyone"
-                fit == null -> "Waiting for the clock" to "getting time"
-                lockedByDownload -> "Getting the next minute" to "set due now downloading"
-                starts != null -> "Enter the set" to "it starts by itself at $starts"
-                seam.bpm > 0.0 -> "Enter the set" to "comes in on the next bar · in ${"%.1f".format(Locale.ROOT, seam.toBar)} s"
-                else -> "Enter the set" to "within ±${if (hearNs.isNaN()) "—" else fmtDuration(hearNs)} of everyone"
-            }
-            Column(Modifier.weight(1f).clickable(enabled = seam.nodes != null, role = Role.Button, onClickLabel = "Visualiser", onClick = openVisual), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                BasicText(title, style = Tokens.Text.bodyStrong.style().copy(fontSize = 16.sp, fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                BasicText(detail, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 11.5.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            playing?.let { (item, offS) ->
-                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    BasicText(setTime(offS), style = Tokens.Text.value.style().copy(fontSize = 15.sp), maxLines = 1)
-                    if (item.seconds > 0) BasicText("of ${setTime(item.seconds)}", style = Tokens.Text.valueSmall.style(Ink.muted).copy(fontSize = 10.5.sp), maxLines = 1)
-                }
-            }
-        }
-    }
 }
 
 internal fun setTime(s: Long) = if (s >= 3600) "%d:%02d:%02d".format(Locale.ROOT, s / 3600, s % 3600 / 60, s % 60) else "%d:%02d".format(Locale.ROOT, s / 60, s % 60)

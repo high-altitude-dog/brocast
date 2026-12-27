@@ -47,35 +47,35 @@ enum class HomePreset(val label: String, val what: String) { COMPACT("Compact", 
 private val ALL = listOf(TileSize.LINE, TileSize.SMALL, TileSize.FULL, TileSize.LARGE, TileSize.JUMBO)
 private val WIDE = listOf(TileSize.LINE, TileSize.FULL, TileSize.LARGE, TileSize.JUMBO)
 
-/** h87 §4: id, drawer name, one-line description, drawer group, and the styles the tile has, smallest first, if any. [before]: those it had without Test features. */
-enum class HomeTile(val label: String, val blurb: String, val group: String, private val styles: List<TileSize> = emptyList(), private val before: List<TileSize> = emptyList()) {
+/** h87 §4: id, drawer name, one-line description, drawer group, and the styles the tile has, smallest first, if any. */
+enum class HomeTile(val label: String, val blurb: String, val group: String, private val styles: List<TileSize> = emptyList()) {
     STATION("Station", "", ""),   // station line and the notices that come and go: not a tile (h87 §6), always above the tiles
     PLAY("Now playing · Enter the set", "", "", WIDE),   // always on Home, always first
-    LIVE("Live picture", "The visualiser, live, in a tile. Tap for full screen.", "PLAY", listOf(TileSize.SHORT, TileSize.TALL), listOf(TileSize.SHORT, TileSize.TALL)),
+    LIVE("Live picture", "The visualiser, live, in a tile. Tap for full screen.", "PLAY", listOf(TileSize.SHORT, TileSize.TALL)),
     BEAT("Beat counter", "Bar, beat and BPM.", "PLAY", ALL),
     TIME("Time and sky", "Local time, source, the sky.", "TIME"),
-    // Hand-off 90 (BL-184): these two take its place while Test features are on ([HomeArrangement.timeTiles]).
-    LOCAL("Local time", "The time the music runs on, and what feeds it.", "TIME", ALL, listOf(TileSize.LINE, TileSize.FULL)),
+    // Hand-off 90 (BL-184): these two take its place ([HomeArrangement.timeTiles]).
+    LOCAL("Local time", "The time the music runs on, and what feeds it.", "TIME", ALL),
     SOURCES("Time sources", "Who sets the time, who is next, and the sky.", "TIME", WIDE),   // can move, can't be removed: the satellites stay on Home
-    // From the pages (user, 26 Dec 2026): each also has its page. Test features.
+    // From the pages (user, 26 Dec 2026): each also has its page.
     SKY("Satellites in 3D", "The Earth and what flies over you. Turn it, pinch it.", "TIME", listOf(TileSize.FULL, TileSize.JUMBO)),
     PLACES("Internet time", "The places in the world your time comes from.", "TIME", listOf(TileSize.FULL, TileSize.JUMBO)),
     COURT("Who sets the time", "Which source is in charge, and a look ahead.", "TIME", listOf(TileSize.FULL, TileSize.JUMBO)),
-    SYNC("Sync", "How close you are to the others.", "TIME", ALL, listOf(TileSize.LINE, TileSize.FULL)),
-    REACT("React", "Reactions and Chat.", "PEOPLE", ALL, listOf(TileSize.SMALL, TileSize.FULL)),
-    MESH("Mesh", "Who you get the music from.", "PEOPLE", ALL, listOf(TileSize.SMALL, TileSize.FULL)),
-    PARTY("Party here", "The people with Brocast in the same place as you.", "PEOPLE", ALL, listOf(TileSize.SMALL, TileSize.FULL)),   // Test features (user, 26 Dec)
-    AHEAD("Ahead", "How much music is downloaded ahead.", "LISTENING", ALL, listOf(TileSize.SMALL, TileSize.FULL)),
+    SYNC("Sync", "How close you are to the others.", "TIME", ALL),
+    REACT("React", "Reactions and Chat.", "PEOPLE", ALL),
+    MESH("Mesh", "Who you get the music from.", "PEOPLE", ALL),
+    PARTY("Party here", "The people with Brocast in the same place as you.", "PEOPLE", ALL),   // user, 26 Dec
+    AHEAD("Ahead", "How much music is downloaded ahead.", "LISTENING", ALL),
     ONAIR("On air today", "Today's running order.", "PEOPLE", ALL),
     RECEIVING("Receiving", "What is arriving, and how fast.", "LISTENING", ALL),
     NEWS("News on the button", "Headphone-button news.", "LISTENING", WIDE),
     EVENT("Last event", "The latest thing the app noticed.", "LISTENING", listOf(TileSize.SMALL, TileSize.FULL, TileSize.LARGE, TileSize.JUMBO));
 
-    /** The styles on offer: the new ones only while Test features are on. */
-    val sizes: List<TileSize> get() = if (TestFeatures.on) styles else before
+    /** The styles on offer. */
+    val sizes: List<TileSize> get() = styles
     val removable get() = this != PLAY && this != STATION && this != SOURCES
-    /** On offer now: Time and sky, or the two tiles that replace it. */
-    val offered get() = if (TestFeatures.on) this != TIME else this != LOCAL && this != SOURCES && this != PARTY && this != SKY && this != PLACES && this != COURT
+    /** All but Time and sky, which only a layout stored before 26 Dec 2026 can hold: Local time and Time sources take its place. */
+    val offered get() = this != TIME
     /** The size a tile gets when it is added or has none stored: the full form (Live picture: Short; those as high as a screen: one of their own). */
     val defaultSize: TileSize get() = if (this == LIVE) TileSize.SHORT else if (this == SKY || this == PLACES || this == COURT) TileSize.JUMBO else TileSize.FULL
     /** Its style in [p]: the smallest that still says enough, the one it always had, or Desktop's. */
@@ -114,7 +114,7 @@ object HomeArrangement {
     private val STATION = HomeItem(HomeTile.STATION)
     /** The default layout, h84/h86 exactly (h87 §7): the glance row and the full cards are the same tiles twice. Never stored. */
     // Built once: fresh HomeItems on every call gave new uids each recomposition, so keyed tiles were recreated and the artist photo flickered (11 Dec).
-    fun default(): List<HomeItem> = if (AppLook.compact) COMPACT else if (AppLook.jumbo) JUMBO else if (TestFeatures.on) SPLIT_TIME else DEFAULT
+    fun default(): List<HomeItem> = if (AppLook.compact) COMPACT else if (AppLook.jumbo) JUMBO else SPLIT_TIME
     /** Compact, never arranged: lines for what is used, three small ones in a row for what is glanced at. */
     private val COMPACT: List<HomeItem> by lazy {
         listOf(HomeTile.PLAY, HomeTile.BEAT, HomeTile.LOCAL, HomeTile.SOURCES, HomeTile.REACT, HomeTile.MESH, HomeTile.AHEAD, HomeTile.SYNC, HomeTile.PARTY, HomeTile.ONAIR, HomeTile.RECEIVING, HomeTile.NEWS, HomeTile.EVENT).map { HomeItem(it, it.sizeIn(HomePreset.COMPACT)) }
@@ -126,18 +126,16 @@ object HomeArrangement {
     /** [list] with every tile in the style of [p]. */
     fun all(list: List<HomeItem>, p: HomePreset) = list.map { it.copy(size = it.tile.sizeIn(p)) }
     /**
-     * [list] with Time and sky ([split] false), or with Local time and Time sources in its place ([split], hand-off 90). Time sources is always there: a
-     * layout without it gets it at the end.
+     * [list] with Local time and Time sources in place of Time and sky (hand-off 90). Time sources is always there: a layout without it gets it at the end.
      */
-    fun timeTiles(list: List<HomeItem>, split: Boolean): List<HomeItem> {
+    fun timeTiles(list: List<HomeItem>): List<HomeItem> {
         val out = ArrayList<HomeItem>()
         val both = list.any { it.tile == HomeTile.LOCAL || it.tile == HomeTile.SOURCES }
         for (i in list) when {
-            split && i.tile == HomeTile.TIME -> if (!both) { out.add(HomeItem(HomeTile.LOCAL)); out.add(HomeItem(HomeTile.SOURCES)) }
-            !split && (i.tile == HomeTile.LOCAL || i.tile == HomeTile.SOURCES) -> if (out.none { it.tile == HomeTile.TIME }) out.add(HomeItem(HomeTile.TIME))
+            i.tile == HomeTile.TIME -> if (!both) { out.add(HomeItem(HomeTile.LOCAL)); out.add(HomeItem(HomeTile.SOURCES)) }
             else -> out.add(i)
         }
-        if (split && out.none { it.tile == HomeTile.SOURCES }) out.add(HomeItem(HomeTile.SOURCES))
+        if (out.none { it.tile == HomeTile.SOURCES }) out.add(HomeItem(HomeTile.SOURCES))
         return out
     }
     private val DEFAULT: List<HomeItem> = listOf(
@@ -146,7 +144,7 @@ object HomeArrangement {
         HomeItem(HomeTile.EVENT), HomeItem(HomeTile.REACT), HomeItem(HomeTile.MESH), HomeItem(HomeTile.SYNC),
         HomeItem(HomeTile.RECEIVING), HomeItem(HomeTile.ONAIR), HomeItem(HomeTile.NEWS),
     )
-    private val SPLIT_TIME = timeTiles(DEFAULT, true).flatMap { if (it.tile == HomeTile.MESH && !it.small) listOf(HomeItem(HomeTile.PARTY), it) else listOf(it) }
+    private val SPLIT_TIME = timeTiles(DEFAULT).flatMap { if (it.tile == HomeTile.MESH && !it.small) listOf(HomeItem(HomeTile.PARTY), it) else listOf(it) }
 
     /** The default as edit mode starts from it: each tile once (the Full card wins over its glance tile), and Live picture only where it was shown. */
     fun editable(withLive: Boolean): List<HomeItem> {
@@ -203,9 +201,9 @@ fun groupSmalls(items: List<HomeItem>): List<List<HomeItem>> {
 
 /** Compact: chosen in Settings, for the tiles nobody arranged. */
 object AppLook {
-    val compact get() = TestFeatures.on && org.beachsync.proto.ui.look.NewLook.chosen == HomePreset.COMPACT
+    val compact get() = org.beachsync.proto.ui.look.NewLook.chosen == HomePreset.COMPACT
     /** A tile a screen (user, 27 Dec 2026). It has an arrangement of its own, so that trying it changes nothing on the Home one had. */
-    val jumbo get() = TestFeatures.on && org.beachsync.proto.ui.look.NewLook.chosen == HomePreset.JUMBO
+    val jumbo get() = org.beachsync.proto.ui.look.NewLook.chosen == HomePreset.JUMBO
 }
 
 /** Edit mode is asked for from outside Home (Settings › Screen › Arrange Home). */
@@ -225,13 +223,12 @@ object HomeLayoutPrefs {
     private var loaded = false
     val edited get() = stored != null
     fun items(): List<HomeItem> = stored?.let { l ->
-        // Made once for each list and switch, so the tiles keep their uids.
-        if (shownFor !== l || shownSplit != TestFeatures.on) { shown = HomeArrangement.timeTiles(l, TestFeatures.on); shownFor = l; shownSplit = TestFeatures.on }
+        // Made once for each list, so the tiles keep their uids.
+        if (shownFor !== l) { shown = HomeArrangement.timeTiles(l); shownFor = l }
         shown
     } ?: HomeArrangement.default()
     private var shown: List<HomeItem> = emptyList()
     private var shownFor: List<HomeItem>? = null
-    private var shownSplit = false
     /** In the drawer for tiles an update added since the list was saved. */
     fun isNew(t: HomeTile) = stored != null && t.name !in known
 

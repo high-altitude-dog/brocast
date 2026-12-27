@@ -121,15 +121,6 @@ internal fun nextRound(ntp: NtpClient, ageMs: Long): String {
     }
 }
 
-private fun nextShort(ntp: NtpClient, ageMs: Long): String {
-    val every = NtpSettings.intervalMin
-    return when {
-        ntp.samples < 4 -> "next in under a minute"
-        every == NtpSettings.ONLY_WHEN_NEEDED -> "next when needed"
-        else -> "next in ${ceil(max(0L, every * 60_000L - ageMs) / 60_000.0).toInt()} min"
-    }
-}
-
 private fun subLine(info: NtpRoundInfo): String = when (info.method) {
     "intersection" -> "where ${info.agreeing} of ${info.of} answers overlap"
     "single" -> "the narrowest of ${info.of} answers: too few answered to overlap"
@@ -454,36 +445,6 @@ internal fun roundFoot(): String {
 
 @Composable
 private fun Foot() = BasicText(roundFoot(), style = Tokens.Text.small.style(Ink.muted))
-
-/**
- * Time signals' NTP servers section (hand-off 75): the same picture inline, the 5 narrowest answers plus any left out, with no
- * caption or lesson. Tapping anywhere opens the sheet.
- */
-@Composable
-fun ClockInline(state: BenchState, boot: Long) {
-    val l = roundSeen(state, boot, maxRows = 5)
-    Card(Modifier.clickable(role = Role.Button) { ClockSheet.open = true }) {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-            BasicText("NTP SERVERS", style = Tokens.Text.cardLabel.style())
-            BasicText("How it works ›", style = Tokens.Text.small.style(Ink.accent))
-        }
-        val info = l.info
-        val ntp = l.ntp
-        if (info == null || ntp == null) {
-            BasicText("±…  asking", style = Tokens.Text.valueSmall.style(Ink.muted))
-            return@Card
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BasicText("±" + fmtSecMs(info.boundNs / 1e9) + " ms", style = Tokens.Text.value.style(if (info.method == "intersection") Ink.accent else Ink.text).copy(fontSize = 20.sp))
-            Spacer(Modifier.width(10.dp))
-            val what = if (info.method == "intersection") "${info.agreeing} of ${info.of} overlap" else "average of ${info.used}"
-            BasicText("$what · ${roundAge(l.ageMs)} · ${nextShort(ntp, l.ageMs)}", style = Tokens.Text.small.style(Ink.textSecondary))
-        }
-        val v = l.view
-        if (v != null) RoundChart(v, still = true, replay = 0, picked = -1, interactive = false) { }
-        else BasicText("${ntp.host} · S${ntp.stratum} · ${ntp.refId} · round trip ${fmtSecMs(ntp.rttMs / 1e3)} ms", style = Tokens.Text.small.style(Ink.textSecondary))
-    }
-}
 
 /** Settings › Time › Internet time: the link under the round interval. */
 @Composable

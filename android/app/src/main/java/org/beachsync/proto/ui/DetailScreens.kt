@@ -434,7 +434,7 @@ private fun Preview(gap: Long, period: Double) {
 /** The app asks one NPL server at a time, so the design's several NTP nodes and rows are one. Satellite positions aren't collected yet. */
 @Composable
 fun TimeSignalsScreen(state: BenchState, actions: BenchActions, openSatellites: () -> Unit, back: () -> Unit) {
-    if (TestFeatures.on && NtpServersNav.open) { InternetTimePage { NtpServersNav.open = false }; return }
+    if (NtpServersNav.open) { InternetTimePage { NtpServersNav.open = false }; return }
     val boot = rememberTick(SCREEN_TICK_MS).value
     val s = state.session
     val fit = FlowTime.fit()
@@ -442,7 +442,7 @@ fun TimeSignalsScreen(state: BenchState, actions: BenchActions, openSatellites: 
     Box(Modifier.fillMaxSize()) {
     Screen {
         ScreenHeader("Time signals", back)
-        if (TestFeatures.on) { AdjudicationTile(state); InternetTimeTile(state) { NtpServersNav.open = true } }   // hand-offs 96 and 93
+        AdjudicationTile(state); InternetTimeTile(state) { NtpServersNav.open = true }   // hand-offs 96 and 93
         Card {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
                 BasicText("SOURCES", style = Tokens.Text.cardLabel.style())
@@ -472,7 +472,6 @@ fun TimeSignalsScreen(state: BenchState, actions: BenchActions, openSatellites: 
                 BasicText("${grade}full tracking", style = Tokens.Text.small.style(Ink.textSecondary))
             } else BasicText("—", style = Tokens.Text.value.style(Ink.muted))
         }
-        if (!TestFeatures.on) ClockInline(state, boot)   // hand-off 75: the NTP servers section is the round's picture; tap opens How the clock is set
         Card {
             val us = s?.ntp?.minusGpsUs ?: Double.NaN
             Row(verticalAlignment = Alignment.CenterVertically) {

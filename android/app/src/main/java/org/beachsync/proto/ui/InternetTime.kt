@@ -66,6 +66,9 @@ internal fun allPlaces(asked: List<NtpAsked> = emptyList()): List<Place> {
 }
 internal fun rowsOf(b: RoundBoard?): List<PlaceRow> = if (b == null) emptyList() else placeRows(allPlaces(b.hosts), b.hosts)
 
+/** Opens the page of every place, over whichever page asked, so no page of the app's own is needed. */
+object NtpServersNav { var open by mutableStateOf(false) }
+
 /** Settings' grey line for the page. */
 internal fun placesSummary(): String { val pool = NtpServers.pool().toHashSet(); val n = allPlaces().count { p -> p.hosts.any { it in pool } }; return if (NtpServers.mode == NtpMode.AUTO) "Every place · $n" else "Your choice · $n ${if (n == 1) "place" else "places"}" }
 /** "36 places", for the last round; null before one. */

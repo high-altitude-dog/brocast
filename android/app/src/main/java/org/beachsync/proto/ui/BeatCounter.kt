@@ -102,7 +102,7 @@ fun BeatCounter(state: BenchState, open: () -> Unit, plain: Boolean = false) {  
         // So does a new bar length (hand-off 73 §1); an odd bar isn't one.
         if (!p.odd) { if (seen.beats != 0 && p.beats != seen.beats) seen.beatsBar = p.bar; seen.beats = p.beats }
     }
-    val tag = p?.let { metreTag(it, it.bar == seen.beatsBar, if (TestFeatures.on && ScreenPrefs.countInFour) grid?.at(sample, true, true) else null) }
+    val tag = p?.let { metreTag(it, it.bar == seen.beatsBar, if (Waiting.METRE.on && ScreenPrefs.countInFour) grid?.at(sample, true, true) else null) }
     val flash = ScreenPrefs.flashBar && p != null && p.beatInBar == 0 && p.sinceBeatSamples < 0.12 * 48000   // a setting, off by default (hand-offs 27, 29)
     val shape = RoundedCornerShape(Tokens.Radius.card.dp)
     val working = SetBeatAnalyser.current()?.working?.takeIf { it.first == item.title }?.second ?: 0
@@ -149,11 +149,11 @@ fun BeatCounter(state: BenchState, open: () -> Unit, plain: Boolean = false) {  
             }
         }
         // Screen readers hear a new bar length once, when it changes.
-        if (TestFeatures.on && p != null && !p.odd) Box(Modifier.size(1.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite; contentDescription = "${p.beats} beats in a bar" })
+        if (Waiting.METRE.on && p != null && !p.odd) Box(Modifier.size(1.dp).semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite; contentDescription = "${p.beats} beats in a bar" })
         if (mark.menu) {
             // "What's off?" (hand-off 69): the hold opens the reasons. Only the bar-1 one can be acted on today.
             BasicText("What's off?", style = Tokens.Text.bodyStrong.style())
-            for ((i, o) in listOf("Bar 1 is on the wrong beat" to "Tap along to show where it really is", "The tempo drifts" to "Beats slide away from the music over time", *(if (TestFeatures.on) arrayOf("The bar has a different number of beats" to "3, 5, 6 or 7 where it counts 4, or the other way round") else emptyArray()), "There's no beat here" to "Talk, ambient or a break: stop counting").withIndex()) {
+            for ((i, o) in listOf("Bar 1 is on the wrong beat" to "Tap along to show where it really is", "The tempo drifts" to "Beats slide away from the music over time", *(if (Waiting.METRE.on) arrayOf("The bar has a different number of beats" to "3, 5, 6 or 7 where it counts 4, or the other way round") else emptyArray()), "There's no beat here" to "Talk, ambient or a break: stop counting").withIndex()) {
                 val r = RoundedCornerShape(Tokens.Radius.control.dp)
                 Column(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).border(Tokens.Stroke.card.dp, if (i == 0) Ink.accent else Ink.border, r)
                     .clickable(role = Role.Button) { mark.menu = false; if (i == 0) { mark.on = true; mark.taps = emptyList() } else mark.note = "Thanks. Only bar 1 reports work so far, so nothing was recorded" to android.os.SystemClock.uptimeMillis() }

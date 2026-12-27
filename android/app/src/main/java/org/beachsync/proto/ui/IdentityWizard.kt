@@ -536,16 +536,15 @@ private fun MeetName(m: Identity.Made, busy: Boolean, fault: String?, another: (
 private fun NamePage(state: BenchState?, actions: BenchActions?, make: () -> Unit, write: () -> Unit, restore: () -> Unit, close: () -> Unit) {
     var warn by remember { mutableStateOf(false) }
     val nym = PearsEngine.view?.nym?.ifEmpty { null } ?: Identity.nym
-    val can = TestFeatures.on
     Box(Modifier.fillMaxSize()) {
         if (NewLook.on) LookName(state, actions, write, restore, { if (nym == null) make() else warn = true }, close)
         else if (nym == null) MessagePage(null, "No name yet", "You get one when you first listen to a station.", close, 60f, "Your name",
-            first = if (can) Act("Make it now", go = make) else null, second = if (can) Act("Use my 24 words", Look.WORD, go = restore) else null)
-        else MessagePage(null, nameLines(nym), "This is how other listeners see you. It comes from a key on this phone, so nobody else can use it.", close, 60f, "Your name", rows = if (can) ({
+            first = Act("Make it now", go = make), second = Act("Use my 24 words", Look.WORD, go = restore))
+        else MessagePage(null, nameLines(nym), "This is how other listeners see you. It comes from a key on this phone, so nobody else can use it.", close, 60f, "Your name", rows = {
             PlainRow("Write down the 24 words", if (Identity.backedUp) "done" else "not yet", if (Identity.backedUp) Ink.muted else Ink.warn, write)
             PlainRow("Use my 24 words", go = restore)
             PlainRow("Make a new name") { warn = true }
-        }) else null)
+        })
         // Hand-off 35, mesh-moments: a new identity.
         if (warn) Sheet({ warn = false }) {
             BasicText("Make a new name?", style = Tokens.Text.screenTitle.style().copy(fontSize = 20.sp))

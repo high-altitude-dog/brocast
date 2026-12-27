@@ -162,7 +162,6 @@ internal fun LocalTimeTile(boot: Long, hearNs: Double, line: Boolean, gaps: Soun
     var wide by remember { mutableIntStateOf(0) }
     val sp = if (wide == 0) 44f else minOf(44f, wide / density.density / (8 * 0.62f) / density.fontScale)   // shrinks rather than wraps on a narrow column or a large font
     val ctx = LocalContext.current
-    val faces = TestFeatures.on
     @Composable fun Digits(m: Modifier) = Column(m.padding(horizontal = 16.dp, vertical = 12.dp).onSizeChanged { wide = it.width }, Arrangement.spacedBy(6.dp)) {
         BasicText("LOCAL TIME · ${zoneCity(zone) ?: gmt}", style = Tokens.Text.cardLabel.style(), maxLines = 1)
         Clock(sp)
@@ -201,8 +200,7 @@ internal fun LocalTimeTile(boot: Long, hearNs: Double, line: Boolean, gaps: Soun
         }
         return
     }
-    if (!faces) Digits(base)
-    else Box((if (flood != null) Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).clearAndSetSemantics { contentDescription = talk } else base).semantics { customActions = listOf(CustomAccessibilityAction("Next clock face") { ClockFaces.next(ctx, 1); true }, CustomAccessibilityAction("Previous clock face") { ClockFaces.next(ctx, -1); true }) }, propagateMinConstraints = true) {
+    Box((if (flood != null) Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).clearAndSetSemantics { contentDescription = talk } else base).semantics { customActions = listOf(CustomAccessibilityAction("Next clock face") { ClockFaces.next(ctx, 1); true }, CustomAccessibilityAction("Previous clock face") { ClockFaces.next(ctx, -1); true }) }, propagateMinConstraints = true) {
         ClockPager(ClockFacts(synced, zone, fit?.errAt(boot) ?: Double.NaN, if (synced) "fed by ${fedBy(mode!!)} $err" else "phone clock, not synced", note, tint, lib, from), under = if (flood != null) Modifier.flood(flood, Tokens.Radius.card, Ink.surface, Ink.border) else Modifier) { Digits(Modifier.fillMaxWidth()) }
     }
 }

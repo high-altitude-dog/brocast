@@ -84,7 +84,7 @@ internal fun channelWord(c: Int) = when (c) { Renderer.LEFT -> "left"; Renderer.
 @Composable
 internal fun LookCalibration(state: BenchState, actions: BenchActions, back: () -> Unit, earcup: () -> Unit, speakers: () -> Unit, placing: () -> Unit, byEar: () -> Unit) {
     val u = rememberInUse(actions); val o = u.out; val c = u.now; val running = state.session != null
-    val bluetooth = o.route.startsWith("Bluetooth"); val others = !o.external && TestFeatures.on
+    val bluetooth = o.route.startsWith("Bluetooth"); val others = !o.external
     LookPage("Calibration", back, foot = {
         if (running) LookText("Stop the music first: a test needs the sound to itself.", tint = Ink.warn)
         else if (!o.external && !others) LookText("The earcup test is for headphones and speakers: connect them first.")
@@ -116,7 +116,7 @@ internal fun LookCalibration(state: BenchState, actions: BenchActions, back: () 
                 }
             }
             if (o.external) Measured("Earcup test", if (running) "Stop the music to run it" else "About a minute, with this phone’s own mic", row(CalSource.EARCUP), if (running) null else earcup)
-            if (TestFeatures.on && !o.external) Measured("Speaker test", if (running) "Stop the music to run it" else "With one to seven more phones", row(CalSource.HANDSHAKE), if (running) null else speakers)
+            if (!o.external) Measured("Speaker test", if (running) "Stop the music to run it" else "With one to seven more phones", row(CalSource.HANDSHAKE), if (running) null else speakers)
             Measured("By ear", "In Sync, beside a phone you trust", row(CalSource.BY_EAR), byEar)
             row(CalSource.TYPED)?.let { Measured("Typed in", "", it, null) }
             val t = u.table.source == CalSource.TABLE

@@ -31,17 +31,17 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.sp
 
 /**
- * Features under test (user, 17 Nov): one switch on the Test bench, off by default, remembered. Release builds too (19 Nov).
- * New work shows only while it's on.
+ * One switch on the Test bench, off by default, remembered (user, 17 Nov). Since 27 Dec 2026 it is for people who build Brocast: longer logs, test runs, and what [Waiting] lists.
+ * A new feature doesn't ask it: listeners would get an app nobody here has opened (question 38, docs/test-features.md).
  */
 object TestFeatures {
     var on by mutableStateOf(false)
         private set
     fun load(ctx: Context) { on = ctx.getSharedPreferences("test_features", 0).getBoolean("on", false); shareTarget(ctx); ScreenPrefs.load(ctx); ScreenPrefs.applyBars() }
-    /** Brocast in other apps' Share list for music files (Start a station, hand-off 72): only while the features under test are on. */
+    /** Brocast in other apps' Share list for music files (Start a station, hand-off 72): only while a station can be made here. */
     private fun shareTarget(ctx: Context) {
         val name = android.content.ComponentName(ctx, "org.beachsync.proto.ShareToStation")
-        val want = if (on) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        val want = if (Waiting.OWN_STATION.on) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
         runCatching { if (ctx.packageManager.getComponentEnabledSetting(name) != want) ctx.packageManager.setComponentEnabledSetting(name, want, android.content.pm.PackageManager.DONT_KILL_APP) }
     }
     fun set(ctx: Context, v: Boolean) { on = v; shareTarget(ctx); ScreenPrefs.applyBars(); org.beachsync.proto.NtpSettings.verbose = v; ctx.getSharedPreferences("test_features", 0).edit().putBoolean("on", v).apply() }
@@ -199,7 +199,7 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
                     }
                     BasicText("ON NOW", style = Tokens.Text.small.style(Ink.accent))
                 }
-                if (TestFeatures.on && !org.beachsync.proto.ReleaseNews.off(org.beachsync.proto.ReleaseNews.OWN_STATION)) OwnStationRow(ownStation)
+                if (Waiting.ownStation) OwnStationRow(ownStation)
                 KeetStationRow(keet, privacy = !state.counted)
                 StationBlossomRow()
                 if (history.isNotEmpty()) {
@@ -329,7 +329,7 @@ private fun HistoryRow(e: StationEntry, here: Boolean, openStation: () -> Unit, 
         Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             BasicText(name, style = Tokens.Text.bodyStrong.style(), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             if (words.isNotEmpty()) BasicText(words.joinToString(" · "), style = Tokens.Text.valueSmall.style(tint).copy(fontSize = 11.sp), maxLines = 1)
-            if (TestFeatures.on) e.was.firstOrNull()?.let { w -> val ctx = LocalContext.current; remember(w.first) { StationHistory.nym(ctx, w.first) }?.let { BasicText("was ${nymCase(it)}", style = Tokens.Text.small.style(Ink.textSecondary), maxLines = 1) } }
+            e.was.firstOrNull()?.let { w -> val ctx = LocalContext.current; remember(w.first) { StationHistory.nym(ctx, w.first) }?.let { BasicText("was ${nymCase(it)}", style = Tokens.Text.small.style(Ink.textSecondary), maxLines = 1) } }
             BasicText(if (here) "now" else "last " + StationHistory.lastWords(e.last).removePrefix("last "), style = Tokens.Text.small.style(Ink.muted))
         }
         Box(

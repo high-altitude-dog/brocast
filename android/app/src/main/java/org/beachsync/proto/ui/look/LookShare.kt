@@ -162,7 +162,7 @@ internal fun LookFind(state: BenchState, actions: BenchActions, join: (String) -
             else -> "No other station found. It can take a minute on a new network; a friend's code is quicker."
         }, style = if (none) textStyle else whatStyle)
         Gap(10.dp)
-        if (!ReleaseNews.off(ReleaseNews.OWN_STATION)) OwnRow(ownStation)
+        if (Waiting.ownStation) OwnRow(ownStation)
         var who by remember { mutableStateOf(false) }
         LookFold("How do I know who runs one?", open = who, set = { who = it }) { LookText("Every station signs its own entry with a key nobody else has, and its name comes from that key. Anyone can start a station, so two can choose the same title: the name under it tells them apart. To be sure, scan the code from someone you trust.") }
     }

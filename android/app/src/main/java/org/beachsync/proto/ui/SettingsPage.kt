@@ -48,7 +48,7 @@ internal fun pickLook(ctx: android.content.Context, p: HomePreset) {
 @Composable
 fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, openCalibration: () -> Unit, openSatellites: () -> Unit, openSync: () -> Unit, openBeat: () -> Unit, openStereo: () -> Unit, openData: () -> Unit, openIdentity: (IdentityAt) -> Unit, openKept: () -> Unit, openWhereFrom: () -> Unit, openTestCard: () -> Unit = {}, openRealign: () -> Unit = {}, openDeveloper: () -> Unit = {}, openBassEq: () -> Unit = {}, openMoments: () -> Unit = {}, openTests: () -> Unit = {}, openFlood: () -> Unit = {}, openOwn: () -> Unit = {}, openNews: () -> Unit = {}) {
     if (DefinitionsNav.open) { DefinitionsScreen { DefinitionsNav.open = false }; return }
-    if (NtpServersNav.open) { if (org.beachsync.proto.ui.look.NewLook.on) org.beachsync.proto.ui.look.LookInternetTime(state) { NtpServersNav.open = false } else if (TestFeatures.on) InternetTimePage { NtpServersNav.open = false } else NtpServersScreen { NtpServersNav.open = false }; return }   // BL-103: Internet time servers
+    if (NtpServersNav.open) { if (org.beachsync.proto.ui.look.NewLook.on) org.beachsync.proto.ui.look.LookInternetTime(state) { NtpServersNav.open = false } else InternetTimePage { NtpServersNav.open = false }; return }   // BL-103: Internet time servers
     if (LeavesPhone.open) { LeavesPhonePage(state) { LeavesPhone.open = false }; return }
     rememberTick(SETTINGS_TICK_MS).value    // the output's name can change during a run
     val s = state.session
@@ -65,9 +65,9 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
                 SwitchRow("Be counted as a listener", "Adds you to the listener estimate · off: you still listen and share", state.counted, actions::setCounted)
                 SwitchRow("Show reactions", "Counts and floating emoji from other listeners", ReactPrefs.show) { ReactPrefs.set(ctx, show = it) }
                 SwitchRow("Send reactions", "Off hides the tray on Now playing", ReactPrefs.send) { ReactPrefs.set(ctx, send = it) }
-                if (TestFeatures.on) SwitchRow("Brocast on the lock screen", "There when you wake the phone · or tap the player", ScreenPrefs.lockPage) { ScreenPrefs.setLockPage(ctx, it) }
+                if (Waiting.LOCK.on) SwitchRow("Brocast on the lock screen", "There when you wake the phone · or tap the player", ScreenPrefs.lockPage) { ScreenPrefs.setLockPage(ctx, it) }
                 SwitchRow("Show my country", "Others may see it from your internet address · off by default", state.showCountry, actions::setShowCountry)
-                if (TestFeatures.on) NavRow("What leaves this phone", "Who sees your internet address, and what stays here") { LeavesPhone.open = true }
+                NavRow("What leaves this phone", "Who sees your internet address, and what stays here") { LeavesPhone.open = true }
                 Column(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).clickable(role = Role.Button, onClick = openNews), Arrangement.Center) {
                     BasicText("News on the headphone button", style = Tokens.Text.bodyStrong.style())
                     BasicText(newsSummary(state.library), style = Tokens.Text.small.style(Ink.textSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -106,8 +106,8 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
             Card {
                 val made = org.beachsync.proto.PearsEngine.view?.nym?.ifEmpty { null } ?: org.beachsync.proto.Identity.nym
                 NavRow("Your name", made?.let { n -> n.lowercase().split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } } + " · made from your key" } ?: "You get one when you first listen to a station") { openIdentity(IdentityAt.NAME) }
-                if (TestFeatures.on && made != null) NavRow("Back up your name", if (org.beachsync.proto.Identity.backedUp) "24 words · you wrote them down" else "24 words on paper bring it back on another phone") { openIdentity(IdentityAt.BACKUP) }
-                if (TestFeatures.on && !org.beachsync.proto.ReleaseNews.off(org.beachsync.proto.ReleaseNews.OWN_STATION)) {
+                if (made != null) NavRow("Back up your name", if (org.beachsync.proto.Identity.backedUp) "24 words · you wrote them down" else "24 words on paper bring it back on another phone") { openIdentity(IdentityAt.BACKUP) }
+                if (Waiting.ownStation) {
                     androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { org.beachsync.proto.OwnStation.load(ctx) } }
                     val own = org.beachsync.proto.OwnStation
                     NavRow("Your station", if (own.published) own.name.ifBlank { "Restored from its words" } else if (own.sets.isNotEmpty()) "A draft, not published yet" else "Make one from your own music and photos", openOwn)
@@ -117,12 +117,10 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
             Card {
                 var tipsReset by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
                 NavRow(if (tipsReset) "Tips will show again" else "Tips", if (tipsReset) "You will see each first-time hint once more" else "Show the first-time hints again") { HelperFlags.resetAll(ctx); HomeCards.reset(ctx); tipsReset = true }
-                if (TestFeatures.on) {
-                    NavRow("I hear an echo", "Two phones side by side: what's out, and how to fix it") { HomeCards.sheet = HomeSheet.ECHO }
-                    NavRow("Bring someone in", "Your station's code, a link, or the app itself") { HomeCards.sheet = HomeSheet.BRING }
-                }
+                NavRow("I hear an echo", "Two phones side by side: what's out, and how to fix it") { HomeCards.sheet = HomeSheet.ECHO }
+                NavRow("Bring someone in", "Your station's code, a link, or the app itself") { HomeCards.sheet = HomeSheet.BRING }
                 val stops = org.beachsync.proto.StopNews.all.orEmpty()
-                if (TestFeatures.on && stops.isNotEmpty()) NavRow("When Brocast stopped", if (stops.size == 1) "One report, on this phone only" else "${stops.size} reports, on this phone only") { org.beachsync.proto.StopNews.open = stops.first() }
+                if (stops.isNotEmpty()) NavRow("When Brocast stopped", if (stops.size == 1) "One report, on this phone only" else "${stops.size} reports, on this phone only") { org.beachsync.proto.StopNews.open = stops.first() }
                 NavRow("Definitions", "Plain-English meanings of the terms used here") { DefinitionsNav.open = true }
             }
         })
@@ -130,19 +128,17 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
             androidx.compose.runtime.LaunchedEffect(Unit) { ScreenPrefs.load(ctx); Goosebumps.load(ctx) }
             BasicText("SCREEN", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
             Card {
-                if (TestFeatures.on) LookChoice(org.beachsync.proto.ui.look.NewLook.chosen) { pickLook(ctx, it) }
-                if (TestFeatures.on) { SnapPrefs.load(ctx); SwitchRow("Swipe screen by screen", "Home shows whole tiles, never a piece of one. Off: one long list", SnapPrefs.on) { SnapPrefs.set(ctx, it) } }
+                LookChoice(org.beachsync.proto.ui.look.NewLook.chosen) { pickLook(ctx, it) }
+                SnapPrefs.load(ctx); SwitchRow("Swipe screen by screen", "Home shows whole tiles, never a piece of one. Off: one long list", SnapPrefs.on) { SnapPrefs.set(ctx, it) }
                 if (!org.beachsync.proto.ui.look.NewLook.on) SwitchRow("New home screen", "Off shows the previous home screen", ScreenPrefs.newHome) { ScreenPrefs.setNewHome(ctx, it) }
-                if (ScreenPrefs.newHome) NavRow("Arrange Home", if (TestFeatures.on) "Move, add and take off tiles, and pick a style for each" else "Place, remove, move and resize the tiles") { HomeEditRequest.pending = true; back() }
-                if (TestFeatures.on) { FloodPrefs.load(ctx); NavRow("Clock colours", if (FloodPrefs.look == org.beachsync.proto.FloodLook.OFF) "Off" else "${FloodPrefs.look.label} · ${FloodPrefs.speed.label.lowercase()}", openFlood) }
+                if (ScreenPrefs.newHome) NavRow("Arrange Home", "Move, add and take off tiles, and pick a style for each") { HomeEditRequest.pending = true; back() }
+                FloodPrefs.load(ctx); NavRow("Clock colours", if (FloodPrefs.look == org.beachsync.proto.FloodLook.OFF) "Off" else "${FloodPrefs.look.label} · ${FloodPrefs.speed.label.lowercase()}", openFlood)
                 SwitchRow("No flashing", "Nothing on screen ever flashes, whatever else is set", ScreenPrefs.noFlashing) { ScreenPrefs.set(ctx, noFlashing = it) }
                 SwitchRow("On air today card", "Countries on air today, on Now playing", ScreenPrefs.showOnAirToday) { ScreenPrefs.setShowOnAirToday(ctx, it) }
                 SwitchRow("Show beat reports", "When other listeners report the beats where you are", ScreenPrefs.showBeatReports) { ScreenPrefs.setShowBeatReports(ctx, it) }
-                if (TestFeatures.on) SwitchRow("Always count in 4", "Even where the music has 3, 5, 6 or 7 beats in a bar", ScreenPrefs.countInFour) { ScreenPrefs.setCountInFour(ctx, it) }
-                if (TestFeatures.on) {
-                    SwitchRow("Goosebumps", "A circle on the visuals to tap when a moment gets you · only on this phone", Goosebumps.on) { Goosebumps.turn(ctx, it) }
-                    NavRow("Your moments", "What was on when you tapped it", openMoments)
-                }
+                if (Waiting.METRE.on) SwitchRow("Always count in 4", "Even where the music has 3, 5, 6 or 7 beats in a bar", ScreenPrefs.countInFour) { ScreenPrefs.setCountInFour(ctx, it) }
+                SwitchRow("Goosebumps", "A circle on the visuals to tap when a moment gets you · only on this phone", Goosebumps.on) { Goosebumps.turn(ctx, it) }
+                NavRow("Your moments", "What was on when you tapped it", openMoments)
                 Column(Modifier.alpha(if (ScreenPrefs.noFlashing) 0.4f else 1f)) {
                     SwitchRow("Flash on each new bar", if (ScreenPrefs.noFlashing) "Off while No flashing is on" else "The beat counter's border flashes on beat 1", ScreenPrefs.flashBar) { if (!ScreenPrefs.noFlashing) ScreenPrefs.set(ctx, barFlash = it) }
                 }
@@ -180,16 +176,7 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
             }
             Card { NavRow("Where it came from", "Which listener sent each block of a set", openWhereFrom) }
             Card { SwitchRow("Thank-you notes", "Once a day, after you've kept someone listening an hour", ReactPrefs.thanks) { ReactPrefs.set(ctx, thanks = it) } }
-            // No made-up figures or switches that do nothing (hand-off 91 §3); without Test features they stay, marked.
-            if (TestFeatures.on) Card { NavRow("Data and sharing", "Blossom, and how a station's chat works", openData) }
-            else Card {
-                BasicText("DEMO: nothing here reaches a mesh yet", style = Tokens.Text.cardLabel.style(Ink.warn))
-                SwitchRow("Share with other listeners", "On Wi-Fi as your profile allows · never on mobile data unless you choose", DemoSharing.shareOn) { DemoSharing.shareOn = it }
-                Column(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).clickable(role = Role.Button, onClick = openData), Arrangement.Center) {
-                    BasicText("Data and sharing", style = Tokens.Text.bodyStrong.style())
-                    BasicText("${DemoSharing.profileLine} · shared 1.2 GB today on Wi-Fi", style = Tokens.Text.small.style(Ink.textSecondary))
-                }
-            }
+            Card { NavRow("Data and sharing", "Blossom, and how a station's chat works", openData) }
             // Advanced (hand-off 64): the Sync view row the spec promised, with the other sync checks beside it.
         })
         g.add("Advanced" to { 
@@ -385,13 +372,12 @@ private fun InternetTimeCard(ntp: org.beachsync.proto.NtpClient?, actions: Bench
         )
         if (!org.beachsync.proto.BuildConfig.PLAY) KeepWarmChoice(actions)
         ClockSheetLink()   // hand-off 75: under the round interval
-        if (TestFeatures.on) NavRow("Places", placesSummary()) { NtpServersNav.open = true }
-        else NavRow("Internet time servers", ntpServersSummary()) { NtpServersNav.open = true }
+        NavRow("Places", placesSummary()) { NtpServersNav.open = true }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val last = ntp?.lastRoundWallMs ?: 0L
             BasicText(
                 if (last == 0L) "no round yet" else "last round " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(last)) +
-                    " · ${(if (TestFeatures.on) placesUsed() else null) ?: "${ntp?.lastUsed} servers"} · ±" + org.beachsync.proto.fmtMillis(ntp?.boundMs ?: 0.0),
+                    " · ${placesUsed() ?: "${ntp?.lastUsed} servers"} · ±" + org.beachsync.proto.fmtMillis(ntp?.boundMs ?: 0.0),
                 Modifier.weight(1f), Tokens.Text.valueSmall.style(Ink.textSecondary),
             )
             Box(Modifier.width(112.dp)) { PillButton("Round now", false) { ntp?.roundNow() } }

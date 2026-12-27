@@ -65,14 +65,6 @@ import kotlin.math.hypot
 import kotlin.math.sin
 
 @Composable
-internal fun DemoBanner(text: String = "Made up until the Pears spike links the real swarm.") {
-    Row(Modifier.fillMaxWidth().background(Ink.surface, RoundedCornerShape(Tokens.Radius.tile.dp)).border(Tokens.Stroke.card.dp, Ink.warn, RoundedCornerShape(Tokens.Radius.tile.dp)).padding(10.dp)) {
-        BasicText("DEMO DATA  ", style = Tokens.Text.cardLabel.style(Ink.warn))
-        BasicText(text, style = Tokens.Text.small.style(Ink.textSecondary))
-    }
-}
-
-@Composable
 private fun StatTile(label: String, value: String, detail: String, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxHeight().background(Ink.surface, RoundedCornerShape(Tokens.Radius.tile.dp)).border(Tokens.Stroke.card.dp, Ink.border, RoundedCornerShape(Tokens.Radius.tile.dp)).padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         BasicText(label, style = Tokens.Text.cardLabel.style().copy(fontSize = 9.5.sp), maxLines = 1)
@@ -118,15 +110,6 @@ private fun DrawScope.nodeLabel(text: String, x: Float, y: Float, color: Color, 
         shown.forEachIndexed { i, l -> c.nativeCanvas.drawText(l, x, y + i * 11.5f.sp.toPx(), halo); c.nativeCanvas.drawText(l, x, y + i * 11.5f.sp.toPx(), p) }
     }
 }
-
-/** A made-up but steady loudness curve, so the waveform looks like music and never changes between frames. */
-private fun loudness(i: Int): Float {
-    val a = (sin(i * 0.37) * 0.5 + 0.5).toFloat()
-    val b = (sin(i * 1.91 + 1.3) * 0.5 + 0.5).toFloat()
-    return (0.25f + 0.5f * a + 0.25f * b).coerceIn(0.1f, 1f)
-}
-
-private val CLOCK_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneOffset.UTC)
 
 /** One listener on Swarm: [path] is lan, direct, punched or relayed (null while it's still being worked out). */
 private class SwarmPeer(val key: String, val path: String?, val toYouKbps: Int, val fromYouKbps: Int, val country: String? = null, val full: org.beachsync.proto.MeshPeer? = null) {
@@ -207,7 +190,6 @@ private fun LiveSwarm(back: () -> Unit) {
     val toYou = peers.sumOf { it.toYouKbps }
     val fromYou = peers.sumOf { it.fromYouKbps }
     val lonely = live != null && peers.isEmpty() && live.stations.isEmpty() && stationOffline == null   // nothing connected yet
-    var capSheet by remember { mutableStateOf(false) }
     // Listener details (hand-off 46): the open peer, and the last we saw of each one, so the sheet can say when someone left.
     var openKey by remember { mutableStateOf<String?>(null) }
     val lastSeen = remember { HashMap<String, Pair<org.beachsync.proto.MeshPeer, Long>>() }
@@ -254,7 +236,7 @@ private fun LiveSwarm(back: () -> Unit) {
             else -> "● SHARING" to Ink.accent
         }
         BasicText(chip, style = Tokens.Text.bodyStrong.style(chipColor))
-        if (live != null && TestFeatures.on) { SeenFromHere(live); CameFromCard(live) }
+        if (live != null) { SeenFromHere(live); CameFromCard(live) }
         Canvas(Modifier.fillMaxWidth().height(if (sparse) 250.dp else 330.dp).pointerInput(live != null) {
             if (live != null) detectTapGestures { tap ->
                 val hit = nodeHits.minByOrNull { (it.second - tap).getDistance() }
@@ -311,7 +293,7 @@ private fun LiveSwarm(back: () -> Unit) {
             }
             // Found but not connected: grey dots on an outer ring, only once someone is connected.
             // Countries heard of and not connected to (h73 §6): a small flag in a dashed ring, no line, with how many.
-            val far = if (live != null && TestFeatures.on) live.heardCountries.take(5) else emptyList()
+            val far = if (live != null) live.heardCountries.take(5) else emptyList()
             far.forEachIndexed { i, (c, n) ->
                 val a = Math.toRadians(200.0 + i * 28.0)
                 val r = 8.dp.toPx()
@@ -404,9 +386,9 @@ private fun LiveSwarm(back: () -> Unit) {
             }
         }
         if (receiveOnly) Card {
-            Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { capSheet = true }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 BasicText("Receive-only on mobile data", style = Tokens.Text.bodyStrong.style())
-                BasicText("The next 2 hours of music come now, the rest on Wi-Fi. Nothing goes out. Share on mobile data…", style = Tokens.Text.small.style(Ink.textSecondary))
+                BasicText("The next 2 hours of music come now, the rest on Wi-Fi. Nothing goes out.", style = Tokens.Text.small.style(Ink.textSecondary))
             }
         }
         Row(Modifier.fillMaxWidth().height(88.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -434,7 +416,7 @@ private fun LiveSwarm(back: () -> Unit) {
                 else -> StatTile("FROM YOU", "$fromYou kb/s", "to ${peers.count { it.fromYouKbps > 0 }} listeners", Modifier.weight(1f))
             }
         }
-        live?.let { CountriesCard(it.listenerPeers, it.countrySource, if (TestFeatures.on) it.heardCountries else emptyList()) }
+        live?.let { CountriesCard(it.listenerPeers, it.countrySource, it.heardCountries) }
         Card {
             // Until the engine keeps a daily ledger, the figure runs from the engine's start, so the label says when that was.
             val since = moments?.let { SINCE_CLOCK.format(Instant.ofEpochMilli(it.startedMs).atZone(java.time.ZoneId.systemDefault())) }
@@ -463,7 +445,6 @@ private fun LiveSwarm(back: () -> Unit) {
         }
         BasicText("Listeners are found by key, from anywhere, never by location, and can see your network address.", style = Tokens.Text.small.style(Ink.textSecondary))
     }
-    if (capSheet) MobileCapSheet { capSheet = false }
     openKey?.let { k ->
         val ctx = androidx.compose.ui.platform.LocalContext.current
         lastSeen[k]?.let { (peer, seenAt) ->
@@ -664,67 +645,6 @@ fun BufferScreen(state: BenchState, back: () -> Unit, openSwarm: () -> Unit) {
         BasicText(item?.title ?: "Brocast Radio", style = Tokens.Text.bodyStrong.style(), maxLines = 2, overflow = TextOverflow.Ellipsis)
         item?.artist?.ifEmpty { null }?.let { BasicText(it, style = Tokens.Text.small.style(Ink.textSecondary)) }
         BasicText(if (allHere) "● All here · nothing left to fetch" else "● Filling · $ahead ahead", style = Tokens.Text.bodyStrong.style(Ink.accent))
-        if (!TestFeatures.on) {   // no made-up drawing (hand-off 91 §3): the real figures below stay
-        DemoBanner("The timeline drawing is made up. AHEAD, FILLING and FROM STATION below are real.")
-        BasicText("Tap any block near the playhead to see where it came from and why it can be trusted.", style = Tokens.Text.small.style(Ink.textSecondary))
-        Canvas(Modifier.fillMaxWidth().height(150.dp).pointerInput(Unit) {
-            detectTapGestures { p -> val v = p.x / (size.width / 390f); if (v >= 60f && v < 204f) picked = ((v - 60f) / 12f).toInt() }
-        }.semantics { contentDescription = "Buffer timeline: five seconds played, the next twelve seconds block by block, then everything downloaded to the frontier six hours ahead, then not yet. Demo data." }) {
-            val f = size.width / 390f
-            val mid = 74.dp.toPx(); val h = 44.dp.toPx()
-            fun x(v: Float) = v * f
-            // Played: four thin bars a second, in muted grey.
-            for (i in 0 until 20) drawRect(Ink.muted, Offset(x(i * 3f), mid - h * 0.5f * loudness(i)), Size(2f * f, h * loudness(i)))
-            // Near: one tile per second block, four accent bars each.
-            for (s in 0 until 12) {
-                drawRect(Ink.accent.copy(alpha = 0.10f), Offset(x(60f + s * 12f) + 0.5f, mid - h / 2f), Size(11f * f, h))
-                for (b in 0 until 4) { val l = loudness(100 + s * 4 + b); drawRect(Ink.accent, Offset(x(60f + s * 12f + b * 3f), mid - h * 0.5f * l), Size(2f * f, h * l)) }
-            }
-            picked?.let { s -> drawRect(Ink.text, Offset(x(60f + s * 12f) - 1.dp.toPx(), mid - h / 2f - 3.dp.toPx()), Size(11f * f + 2.dp.toPx(), h + 6.dp.toPx()), style = Stroke(1.5.dp.toPx())) }
-            // Downloaded, far: a loudness band at 55%, on a log axis.
-            var px = x(204f)
-            while (px < x(330f)) { val l = loudness((px / 3f).toInt() + 300); drawRect(Ink.accent.copy(alpha = 0.55f), Offset(px, mid - h * 0.5f * l), Size(2.2f * f, h * l)); px += 3f * f }
-            // Not yet: a dashed rail.
-            drawLine(Ink.faint, Offset(x(330f), mid), Offset(x(390f), mid), 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())))
-            // Frontier and playhead.
-            drawLine(Ink.accent, Offset(x(330f), mid - h / 2 - 8.dp.toPx()), Offset(x(330f), mid + h / 2 + 8.dp.toPx()), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())))
-            drawLine(Ink.text, Offset(x(60f), mid - h / 2 - 10.dp.toPx()), Offset(x(60f), mid + h / 2 + 8.dp.toPx()), 2.dp.toPx())
-            label(CLOCK_FMT.format(Instant.ofEpochSecond(0, utc)), x(60f), mid - h / 2 - 16.dp.toPx(), 9f, Ink.text)
-            // On a dark backing, so lines never cross it (hand-off 51).
-            run {
-                val tp = Paint().apply { textSize = 9.sp.toPx(); isAntiAlias = true }
-                val wText = tp.measureText("FRONTIER +$ahead")
-                drawRoundRect(Ink.bg, Offset(size.width - wText - 8.dp.toPx(), mid - h / 2 - 27.dp.toPx()), Size(wText + 8.dp.toPx(), 15.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
-            }
-            label("FRONTIER +$ahead", size.width - 4.dp.toPx(), mid - h / 2 - 16.dp.toPx(), 9f, Ink.accent, Paint.Align.RIGHT)
-            // Blocks in flight: from the station (solid) and from listeners (outline), easing onto the frontier.
-            for (k in 0 until 3) {
-                val t = (phase + k / 3f) % 1f
-                val ease = 1f - (1f - t) * (1f - t)
-                val cx = x(390f) - (x(390f) - x(330f)) * ease
-                val s = 9.dp.toPx() * (1f - 0.4f * ease); val y = mid + h / 2 + 22.dp.toPx() + (k % 2) * 2.dp.toPx()
-                if (k != 1) drawRect(Ink.accent.copy(alpha = 1f - 0.5f * ease), Offset(cx - s / 2, y - s / 2), Size(s, s))
-                else drawRect(Ink.accent, Offset(cx - s / 2, y - s / 2), Size(s, s), style = Stroke(1.dp.toPx()))
-            }
-            // Axis labels: seconds in the near zone, then log.
-            // Labels only where there's room (hand-off 51): 10 m keeps its tick unlabelled; 6 h only 40 px clear of 24 h; none within 24 px of the frontier.
-            val axisY = size.height - 6.dp.toPx()
-            val frontierX = x(330f)
-            val wide = Paint().apply { textSize = 8.5f.sp.toPx() }.measureText("24 h")
-            val axis = listOf(0f to "−5 s", 120f to "+5 s", 180f to "+10 s", 225f to "1 m", 262f to "", 300f to "1 h", 322f to "6 h")
-            for ((v, text) in axis) {
-                drawLine(Ink.faint, Offset(x(v), axisY - 14.dp.toPx()), Offset(x(v), axisY - 10.dp.toPx()), 1.dp.toPx())
-                if (text.isEmpty() || (v > 0f && kotlin.math.abs(x(v) - frontierX) < 24.dp.toPx())) continue
-                if (text == "6 h" && size.width - wide - x(v) < 40.dp.toPx()) continue
-                label(text, x(v), axisY, 8.5f, Ink.textSecondary, if (v == 0f) Paint.Align.LEFT else Paint.Align.CENTER)
-            }
-            label("24 h", size.width, axisY, 8.5f, Ink.textSecondary, Paint.Align.RIGHT)
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            BasicText("▮ played", style = Tokens.Text.small.style(Ink.muted)); BasicText("▮ downloaded", style = Tokens.Text.small.style(Ink.accent))
-            BasicText("▯ not yet", style = Tokens.Text.small.style(Ink.faint)); BasicText("■ station  □ listeners", style = Tokens.Text.small.style(Ink.textSecondary))
-        }
-        }
         Row(Modifier.fillMaxWidth().height(88.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatTile("AHEAD", ahead, if (allHere) "all downloaded" else "downloaded", Modifier.weight(1f))
             StatTile("FILLING", filling.first, filling.second, Modifier.weight(1f))
@@ -746,6 +666,5 @@ fun BufferScreen(state: BenchState, back: () -> Unit, openSwarm: () -> Unit) {
             }
         }
     }
-    picked?.let { BlockProvenanceSheet(it, utc, item?.id ?: "set") { picked = null } }
     }
 }

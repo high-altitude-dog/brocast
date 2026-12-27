@@ -18,8 +18,6 @@ import org.beachsync.proto.ui.PocketGuard
 import org.beachsync.proto.ui.NewsSettingsScreen
 import org.beachsync.proto.ui.SyncLineScreen
 import org.beachsync.proto.ui.DataSharingScreen
-import org.beachsync.proto.ui.DataSharingAdvancedScreen
-import org.beachsync.proto.ui.DataLogScreen
 import org.beachsync.proto.ui.IdentityWizard
 import org.beachsync.proto.ui.KeptScreen
 import org.beachsync.proto.ui.TestCardScreen
@@ -79,9 +77,9 @@ class MainActivity : ComponentActivity(), BenchActions {
         runOnUiThread {
             if (!isDestroyed && state.stationKey.trim().lowercase() == from) when {
                 // An old code, found out only now: the person decides (hand-off 95 §4).
-                org.beachsync.proto.ui.TestFeatures.on && org.beachsync.proto.ui.JoinFlow.code?.key == from -> org.beachsync.proto.ui.JoinFlow.movedTo = to
+                org.beachsync.proto.ui.JoinFlow.code?.key == from -> org.beachsync.proto.ui.JoinFlow.movedTo = to
                 session == null -> followStation(org.beachsync.proto.ui.NameChange(from, to, foretold))
-                org.beachsync.proto.ui.TestFeatures.on && !org.beachsync.proto.ui.HomeCards.changing -> org.beachsync.proto.ui.HomeCards.waiting = org.beachsync.proto.ui.NameChange(from, to, foretold)
+                org.beachsync.proto.ui.Waiting.NEW_NAME.on && !org.beachsync.proto.ui.HomeCards.changing -> org.beachsync.proto.ui.HomeCards.waiting = org.beachsync.proto.ui.NameChange(from, to, foretold)
             }
         }
     }
@@ -258,21 +256,14 @@ class MainActivity : ComponentActivity(), BenchActions {
         if (granted) { if (lead != null) startSpeakers(lead, speakersPhones) else earcupOutput?.let { beginEarcup(it) } }
     }
 
-    private val askForStart = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (state.satellites && !hasLocation()) satellitesOff()
-        begin(state.satellites)
-    }
-
     private val askForSwitch = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         state.approximate = result[Manifest.permission.ACCESS_FINE_LOCATION] != true && result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (result[Manifest.permission.ACCESS_FINE_LOCATION] == true) satellitesAllowed()
         else {
             satellitesOff()
             refused(KEY_NO_LOCATION)
-            if (org.beachsync.proto.ui.TestFeatures.on) {
-                org.beachsync.proto.ui.HomeCards.notNow(this, HomeCard.SATELLITES)
-                state.approximateNotice = state.approximate && org.beachsync.proto.ui.JoinFlow.code == null   // Joining's own row says it
-            }
+            org.beachsync.proto.ui.HomeCards.notNow(this, HomeCard.SATELLITES)
+            state.approximateNotice = state.approximate && org.beachsync.proto.ui.JoinFlow.code == null   // Joining's own row says it
         }
     }
     private fun satellitesAllowed() {
@@ -280,7 +271,7 @@ class MainActivity : ComponentActivity(), BenchActions {
         state.satellites = true
         prefs.edit().putBoolean(KEY_SATELLITES, true).apply()
         satellitesInRun(true)
-        if (org.beachsync.proto.ui.TestFeatures.on) org.beachsync.proto.ui.HomeCards.satellitesGiven()
+        org.beachsync.proto.ui.HomeCards.satellitesGiven()
     }
     private var wantSatellites = false   // Android's settings were opened for it
 
@@ -363,7 +354,7 @@ class MainActivity : ComponentActivity(), BenchActions {
         org.beachsync.proto.ui.SharedStates.ready()
         StationNames.load(this)
         NewLook.load(this)   // before the first page, so the old Home never shows for a moment
-        if (org.beachsync.proto.ui.TestFeatures.on) StopNews.atStart(this)
+        StopNews.atStart(this)
         setContent {
             val fromTestScript = intent?.hasExtra("tickPattern") == true || intent?.hasExtra("soloSlot") == true
             val home = if (fromTestScript) Page.BENCH else Page.NOW
@@ -399,11 +390,10 @@ class MainActivity : ComponentActivity(), BenchActions {
             }
             LaunchedEffect(incomingStation) {
                 val c = incomingStation ?: return@LaunchedEffect
-                if (org.beachsync.proto.ui.TestFeatures.on) { incomingStation = null; joining(c) } else page = Page.FIND
+                incomingStation = null; joining(c)
             }
-            // Let the screen sleep (hand-off 91 §7), but for the pages where the phone is watched and not touched, and runs a script started. Only while
-            // the features under test are on: with the screen off Android may slow the network and the satellites, and that isn't measured yet.
-            val awake = !org.beachsync.proto.ui.TestFeatures.on || SCRIPT_EXTRAS.any { intent?.hasExtra(it) == true } || page in AWAKE
+            // Let the screen sleep (hand-off 91 §7), but for the pages where the phone is watched and not touched, and runs a script started.
+            val awake = !org.beachsync.proto.ui.Waiting.SLEEP.on || SCRIPT_EXTRAS.any { intent?.hasExtra(it) == true } || page in AWAKE
             LaunchedEffect(awake, page) { if (awake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
             LaunchedEffect(Unit) { takeVisRequest(intent); org.beachsync.proto.ui.TestFeatures.load(this@MainActivity); org.beachsync.proto.Identity.load(this@MainActivity) }
             LaunchedEffect(visRequest) { if (visRequest.first > 0) page = Page.VIS }
@@ -417,10 +407,10 @@ class MainActivity : ComponentActivity(), BenchActions {
                 incomingStation = null
                 if (page == Page.EARCUP) cancelEarcup()
                 if (page == Page.SPEAKERS) endSpeakers()
-                val usual = when (page) { Page.LOG, Page.NUDGE -> from; Page.SPEAKERS -> speakersFrom; Page.EARCUP, Page.PLACING -> Page.CALIBRATION; Page.ADVANCED, Page.DATALOG -> Page.DATA; Page.SYNC_LINE -> Page.SYNC; Page.DATA, Page.IDENTITY, Page.CARD_SETUP, Page.NEWS, Page.FLOOD, Page.SYNC, Page.BEAT -> Page.SETTINGS; Page.BASS -> Page.SOUND; Page.OWN -> Page.FIND; Page.TEST -> testFrom; Page.CARD -> Page.CARD_SETUP; Page.PASS_GIVE -> passFrom; Page.KEPT -> keptFrom; Page.WHERE -> whereFrom; Page.WHERE_PICK, Page.BASS_EQ -> Page.SETTINGS; Page.VIS -> Page.BENCH; Page.MOMENTS -> momentsFrom; Page.BENCH -> if (benchFromSettings) Page.SETTINGS else home; Page.ARTIST -> artistFrom.also { artistFrom = home }; else -> home }
+                val usual = when (page) { Page.LOG, Page.NUDGE -> from; Page.SPEAKERS -> speakersFrom; Page.EARCUP, Page.PLACING -> Page.CALIBRATION; Page.SYNC_LINE -> Page.SYNC; Page.DATA, Page.IDENTITY, Page.CARD_SETUP, Page.NEWS, Page.FLOOD, Page.SYNC, Page.BEAT -> Page.SETTINGS; Page.BASS -> Page.SOUND; Page.OWN -> Page.FIND; Page.TEST -> testFrom; Page.CARD -> Page.CARD_SETUP; Page.PASS_GIVE -> passFrom; Page.KEPT -> keptFrom; Page.WHERE -> whereFrom; Page.WHERE_PICK, Page.BASS_EQ -> Page.SETTINGS; Page.VIS -> Page.BENCH; Page.MOMENTS -> momentsFrom; Page.BENCH -> if (benchFromSettings) Page.SETTINGS else home; Page.ARTIST -> artistFrom.also { artistFrom = home }; else -> home }
                 page = upOr(usual)
             }
-            LaunchedEffect(Unit) { kotlinx.coroutines.delay(3000); if (org.beachsync.proto.ui.TestFeatures.on) StopNews.look(applicationContext); kotlinx.coroutines.delay(20_000); Logs.tidy(applicationContext, org.beachsync.proto.ui.TestFeatures.on) }   // after the first seconds, which are busy
+            LaunchedEffect(Unit) { kotlinx.coroutines.delay(3000); StopNews.look(applicationContext); kotlinx.coroutines.delay(20_000); Logs.tidy(applicationContext, org.beachsync.proto.ui.TestFeatures.on) }   // after the first seconds, which are busy
             // Where the new look's lines and words lead; built once, and it only sets the page.
             val look = remember {
                 LookNav(
@@ -436,8 +426,8 @@ class MainActivity : ComponentActivity(), BenchActions {
             else when (page) {
                 // Hand-off 84: the new Home by default; Settings › Screen › New home screen off brings back the previous one.
                 // Nothing to show yet: no station and no music on the phone (hand-off 91 §3).
-                Page.NOW -> if (org.beachsync.proto.ui.TestFeatures.on && org.beachsync.proto.ui.NtpServersNav.open) (if (NewLook.on) org.beachsync.proto.ui.look.LookInternetTime(state) { org.beachsync.proto.ui.NtpServersNav.open = false } else org.beachsync.proto.ui.InternetTimePage { org.beachsync.proto.ui.NtpServersNav.open = false })   // All places, from its tile
-                    else if (org.beachsync.proto.ui.TestFeatures.on && state.stationKey.isBlank() && state.session == null && (state.library?.totalSets ?: 0) == 0) org.beachsync.proto.ui.WelcomeScreen(joining, { incomingPass = it }) { page = Page.SETTINGS }
+                Page.NOW -> if (org.beachsync.proto.ui.NtpServersNav.open) (if (NewLook.on) org.beachsync.proto.ui.look.LookInternetTime(state) { org.beachsync.proto.ui.NtpServersNav.open = false } else org.beachsync.proto.ui.InternetTimePage { org.beachsync.proto.ui.NtpServersNav.open = false })   // All places, from its tile
+                    else if (state.stationKey.isBlank() && state.session == null && (state.library?.totalSets ?: 0) == 0) org.beachsync.proto.ui.WelcomeScreen(joining, { incomingPass = it }) { page = Page.SETTINGS }
                     else if (NewLook.on && home == Page.NOW) LookHome(state, this, look)
                     else if (org.beachsync.proto.ui.ScreenPrefs.newHome) org.beachsync.proto.ui.HomeV2(state, this, { logLane = null; from = Page.NOW; page = Page.LOG }, { from = Page.NOW; page = Page.NUDGE }, { benchFromSettings = false; page = Page.BENCH }, { page = Page.SETTINGS }, { page = Page.SIGNALS }, { page = Page.CALIBRATION }, { page = Page.SATELLITES }, { page = Page.STEREO }, { page = Page.ARTIST }, { page = Page.SWARM }, { page = Page.BUFFER }, { keptFrom = Page.NOW; page = Page.KEPT }, { id -> whereId = id; whereFrom = Page.NOW; page = Page.WHERE }, openParty = { page = Page.PARTY }, openFind = { page = Page.FIND }, openVisual = { visFromSeam = true; page = Page.VIS }, look = look) { page = Page.SET_LIST }
                     else NowPlaying(state, this, { logLane = null; from = Page.NOW; page = Page.LOG }, { from = Page.NOW; page = Page.NUDGE }, { benchFromSettings = false; page = Page.BENCH }, { page = Page.SETTINGS }, { page = Page.SIGNALS }, { page = Page.CALIBRATION }, { page = Page.SATELLITES }, { page = Page.STEREO }, { page = Page.ARTIST }, { page = Page.SWARM }, { page = Page.BUFFER }, { keptFrom = Page.NOW; page = Page.KEPT }, { id -> whereId = id; whereFrom = Page.NOW; page = Page.WHERE }, openFind = { page = Page.FIND }, openVisual = { visFromSeam = true; page = Page.VIS }) { page = Page.SET_LIST }
@@ -483,13 +473,11 @@ class MainActivity : ComponentActivity(), BenchActions {
                 Page.CARD -> cardSetup?.let { TestCardScreen(state, this, it) { page = Page.CARD_SETUP } }
                 Page.NEWS -> if (NewLook.on) LookNews(state.library) { page = upOr(Page.SETTINGS) } else NewsSettingsScreen(state.library) { page = upOr(Page.SETTINGS) }
                 Page.IDENTITY -> androidx.compose.runtime.key(identityAt) { IdentityWizard(identityAt, state.session != null, state, this@MainActivity) { page = Page.SETTINGS } }
-                Page.DATA -> if (NewLook.on) org.beachsync.proto.ui.look.LookData({ go(Page.SWARM) }) { page = Page.SETTINGS } else DataSharingScreen({ page = Page.SETTINGS }, { page = Page.DATALOG }, { page = Page.ADVANCED })
-                Page.ADVANCED -> DataSharingAdvancedScreen { page = Page.DATA }
-                Page.DATALOG -> DataLogScreen { page = Page.DATA }
+                Page.DATA -> if (NewLook.on) org.beachsync.proto.ui.look.LookData({ go(Page.SWARM) }) { page = Page.SETTINGS } else DataSharingScreen { page = Page.SETTINGS }
                 Page.BENCH -> TestBench(state, this, { logLane = it; from = Page.BENCH; page = Page.LOG }, { from = Page.BENCH; page = Page.NUDGE }, { testFrom = Page.BENCH; org.beachsync.proto.ui.TestPages.open(); page = Page.TEST }) { page = Page.VIS }
                 Page.TEST -> if (NewLook.on) org.beachsync.proto.ui.look.LookRunATest(state, this, { logLane = null; from = Page.TEST; page = Page.LOG }) { page = testFrom } else org.beachsync.proto.ui.RunATestScreen(state, this, { logLane = null; from = Page.TEST; page = Page.LOG }) { page = testFrom }
                 Page.FIND -> if (NewLook.on) org.beachsync.proto.ui.look.LookFind(state, this, { key -> incomingStation = null; state.stationKey = key; save(); applyStation(); page = home }, { link -> incomingPass = link }, { page = Page.OWN }, incomingStation, joining) { incomingStation = null; page = home }
-                    else org.beachsync.proto.ui.FindStationScreen(state, state.stationKey.trim().lowercase(), { key -> incomingStation = null; state.stationKey = key; save(); applyStation(); page = home }, { link -> incomingPass = link }, { page = Page.OWN }, incomingStation, if (org.beachsync.proto.ui.TestFeatures.on) joining else null) { incomingStation = null; page = home }
+                    else org.beachsync.proto.ui.FindStationScreen(state, state.stationKey.trim().lowercase(), { key -> incomingStation = null; state.stationKey = key; save(); applyStation(); page = home }, { link -> incomingPass = link }, { page = Page.OWN }, incomingStation, joining) { incomingStation = null; page = home }
                 Page.JOIN -> org.beachsync.proto.ui.JoiningScreen(state, this, { page = Page.FIND }) { if (page == Page.JOIN) page = home }
                 Page.OWN -> org.beachsync.proto.ui.OwnStationScreen({ key -> if (state.stationKey.trim().lowercase() != key) { state.stationKey = key; save(); applyStation() } }, { page = upOr(Page.SETTINGS) }) { page = upOr(Page.FIND) }
                 Page.VIS -> androidx.compose.runtime.key(visRequest) { org.beachsync.proto.ui.VisualiserScreen(state, visRequest.second, visFromSeam, { momentsFrom = Page.VIS; page = Page.MOMENTS }) { leaveVisual() } }
@@ -522,7 +510,7 @@ class MainActivity : ComponentActivity(), BenchActions {
     private val screenOff = object : android.content.BroadcastReceiver() {
         override fun onReceive(c: android.content.Context, i: Intent) {
             val seen = onScreen || SystemClock.uptimeMillis() - leftAt < 1500
-            if (seen && session != null && !TestRun.running && org.beachsync.proto.ui.TestFeatures.on && org.beachsync.proto.ui.ScreenPrefs.lockPage && SCRIPT_EXTRAS.none { intent?.hasExtra(it) == true })
+            if (seen && session != null && !TestRun.running && org.beachsync.proto.ui.Waiting.LOCK.on && org.beachsync.proto.ui.ScreenPrefs.lockPage && SCRIPT_EXTRAS.none { intent?.hasExtra(it) == true })
                 runCatching { startActivity(LockedActivity.intent(this@MainActivity, true)) }.onFailure { android.util.Log.w("MainActivity", "lock page: $it") }
         }
     }
@@ -546,15 +534,7 @@ class MainActivity : ComponentActivity(), BenchActions {
             return
         }
         save()
-        // The questions come later, each on its own card, when there's something to gain (hand-off 91 §5).
-        if (org.beachsync.proto.ui.TestFeatures.on) { begin(state.satellites && hasLocation()); return }
-        val ask = ArrayList<String>()
-        if (state.satellites && !hasLocation()) ask.addAll(locationPermissions)
-        // Saying no only hides the notice: the run still stays alive off screen.
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            ask.add(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        if (ask.isEmpty()) begin(state.satellites) else askForStart.launch(ask.toTypedArray())
+        begin(state.satellites && hasLocation())   // the questions come later, each on its own card, when there's something to gain (hand-off 91 §5)
     }
 
     override fun startTest(kind: TestKind, folder: java.io.File): Session? {
@@ -604,10 +584,10 @@ class MainActivity : ComponentActivity(), BenchActions {
 
     /** Location is asked for only when the listener wants satellites. Saying no leaves the switch off and the music playing. */
     override fun setSatellites(on: Boolean) {
-        if (on && org.beachsync.proto.ui.TestFeatures.on) { if (hasLocation()) satellitesAllowed() else state.satelliteSheet = true; return }   // our own page first
-        state.satellites = on
-        prefs.edit().putBoolean(KEY_SATELLITES, on).apply()
-        if (on && !hasLocation()) { org.beachsync.proto.ui.JoinFlow.question(); askForSwitch.launch(locationPermissions) } else satellitesInRun(on)
+        if (on) { if (hasLocation()) satellitesAllowed() else state.satelliteSheet = true; return }   // our own page first
+        state.satellites = false
+        prefs.edit().putBoolean(KEY_SATELLITES, false).apply()
+        satellitesInRun(false)
     }
 
     /** Be counted as a listener (hand-off 36, the user's split from Use satellites): off leaves this phone out of the listener count. */
@@ -926,7 +906,7 @@ class MainActivity : ComponentActivity(), BenchActions {
         if (state.library != null) applyStation()
     }
 
-    private enum class Page { NOW, PARTY, TEST, MOMENTS, BENCH, LOG, NUDGE, SETTINGS, SIGNALS, CALIBRATION, EARCUP, SPEAKERS, SOUND, BASS, SATELLITES, SYNC, SYNC_LINE, BEAT, STEREO, ARTIST, SWARM, BUFFER, DATA, ADVANCED, DATALOG, IDENTITY, KEPT, CARD_SETUP, CARD, NEWS, PASS_GIVE, PASS_RECEIVE, SET_LIST, WHERE, WHERE_PICK, VIS, FIND, JOIN, OWN, BASS_EQ, FLOOD, PLACING, EVERYTHING, REACT, A_SET }
+    private enum class Page { NOW, PARTY, TEST, MOMENTS, BENCH, LOG, NUDGE, SETTINGS, SIGNALS, CALIBRATION, EARCUP, SPEAKERS, SOUND, BASS, SATELLITES, SYNC, SYNC_LINE, BEAT, STEREO, ARTIST, SWARM, BUFFER, DATA, IDENTITY, KEPT, CARD_SETUP, CARD, NEWS, PASS_GIVE, PASS_RECEIVE, SET_LIST, WHERE, WHERE_PICK, VIS, FIND, JOIN, OWN, BASS_EQ, FLOOD, PLACING, EVERYTHING, REACT, A_SET }
 
     companion object {
         /** Where the screen stays on. The visualiser, the sync view and the beat view see to it themselves. */

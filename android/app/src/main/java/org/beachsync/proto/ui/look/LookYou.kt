@@ -51,23 +51,23 @@ private fun Three(nym: String) = Column(Modifier.offset(x = (-3).dp).semantics(m
 
 @Composable
 internal fun LookName(state: BenchState?, actions: BenchActions?, write: () -> Unit, restore: () -> Unit, make: () -> Unit, close: () -> Unit) {
-    val nym = PearsEngine.view?.nym?.ifEmpty { null } ?: Identity.nym; val can = TestFeatures.on
+    val nym = PearsEngine.view?.nym?.ifEmpty { null } ?: Identity.nym
     if (nym == null) {
-        LookPage(null, close, foot = if (can) ({ LookButton("Make it now", onClick = make); LookButton("I have 24 words", Btn.TEXT, onClick = restore) }) else null) {
+        LookPage(null, close, foot = { LookButton("Make it now", onClick = make); LookButton("I have 24 words", Btn.TEXT, onClick = restore) }) {
             Gap(70.dp); LookText("Your name"); BasicText("No name yet", Modifier.padding(vertical = 8.dp), large(L.title)); LookText("You get one when you first listen to a station.")
         }
         return
     }
-    LookPage(null, close, foot = if (can) ({ LookButton("Make a new name", Btn.TEXT, onClick = make) }) else null) {
+    LookPage(null, close, foot = { LookButton("Make a new name", Btn.TEXT, onClick = make) }) {
         LookText("Your name"); Gap(6.dp); Three(nym)
         Row(Modifier.padding(vertical = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Face(nym, null, 46.dp); LookText("Made from this phone’s own key. Nobody else can be you.", Modifier.weight(1f)) }
-        if (can) LookRow("The 24 words", "They bring this name back on another phone", word = if (Identity.backedUp) "on paper" else "not yet", wordTint = if (Identity.backedUp) Ink.muted else Ink.warn, onClick = write)
+        LookRow("The 24 words", "They bring this name back on another phone", word = if (Identity.backedUp) "on paper" else "not yet", wordTint = if (Identity.backedUp) Ink.muted else Ink.warn, onClick = write)
         if (state != null && actions != null) {
             LookSwitch("Show my country", "Others may see it from your internet address", state.showCountry, actions::setShowCountry)
             LookSwitch("Be counted", "In the number of listeners. You listen and share either way", state.counted, actions::setCounted)
         }
         Identity.key?.let { LookRow("Your key", "Other phones know yours by it", figure = shortKey(it)) }
-        if (can) LookRow("I have 24 words", "Bring an older name back to this phone", onClick = restore)
+        LookRow("I have 24 words", "Bring an older name back to this phone", onClick = restore)
     }
 }
 

@@ -192,7 +192,7 @@ fun VisualiserScreen(state: BenchState, query: String, fromSeam: Boolean = false
             pageReady = true
             if (!displaySent) {
                 displaySent = true; displayOut.push(); shell(w); drawing = true
-                if (TestFeatures.on) w.evaluateJavascript("$GOOSE_PROBE(${Goosebumps.on})", null)
+                w.evaluateJavascript("$GOOSE_PROBE(${Goosebumps.on})", null)
             }
             val rate = 1.0 + (FlowTime.fit()?.slope ?: 0.0)
             val l = sent.line
@@ -226,7 +226,7 @@ fun VisualiserScreen(state: BenchState, query: String, fromSeam: Boolean = false
             if (pageReady && !HelperFlags.seen(ctx, HelperFlags.VIS)) { HelperFlags.markSeen(ctx, HelperFlags.VIS); tip = true; kotlinx.coroutines.delay(12_000); tip = false }
         }
         if (tip) GestureHelperCard("☝", listOf("Drag to orbit", "Pinch to zoom · two fingers to pan", "Double-tap to recentre", "Leave it 8 s and it glides back"), Modifier.align(Alignment.BottomCenter).absolutePadding(left = safe.left.dp, right = safe.right.dp, bottom = safe.bottom.dp)) { tip = false }
-        if (lib != null && TestFeatures.on) {
+        if (lib != null) {
             val taps = remember(lib) { GooseTaps(ctx.applicationContext, lib, { view }) { state.session?.outputName() ?: "" } }
             GooseLayer(taps, Goosebumps.on && playing && drawing && !sheet && !tip && note.isEmpty() && state.session != null, chrome || assistive, safe)
         }

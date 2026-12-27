@@ -184,8 +184,8 @@ internal fun ArrangeHome(
                         val pill = RoundedCornerShape(Tokens.Radius.pill.dp)
                         BasicText("Done", Modifier.heightIn(min = 40.dp).background(Ink.accent, pill).clickable(role = Role.Button) { onDone(draft.toList(), changed) }.padding(horizontal = 18.dp).wrapMid(), Tokens.Text.bodyStrong.style(Ink.onAccent))
                     }
-                    BasicText(if (TestFeatures.on) "Drag ⠿ to move · − to remove · the signs change a tile's style. Playback carries on." else "Drag ⠿ to move · − to remove · sizes where a tile has them. Playback carries on.", Modifier.padding(vertical = 6.dp), Tokens.Text.small.style(Ink.muted).copy(fontSize = 11.5.sp))
-                    if (TestFeatures.on) Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                    BasicText("Drag ⠿ to move · − to remove · the signs change a tile's style. Playback carries on.", Modifier.padding(vertical = 6.dp), Tokens.Text.small.style(Ink.muted).copy(fontSize = 11.5.sp))
+                    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
                         val pill = RoundedCornerShape(Tokens.Radius.pill.dp)
                         for (p in HomePreset.entries) BasicText(p.label, Modifier.heightIn(min = 36.dp).background(if (p == preset) Ink.accent.copy(alpha = 0.14f) else Color.Transparent, pill).border(1.dp, if (p == preset) Ink.accent else Ink.border, pill)
                             .clickable(role = Role.RadioButton, onClickLabel = "every tile ${p.label}") { all(p) }.padding(horizontal = 12.dp).wrapMid(), Tokens.Text.bodyStrong.style(if (p == preset) Ink.accent else Ink.textSecondary).copy(fontSize = 13.sp), maxLines = 1)

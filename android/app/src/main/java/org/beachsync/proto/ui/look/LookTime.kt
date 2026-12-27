@@ -40,7 +40,7 @@ import kotlin.math.roundToInt
 
 @Composable
 internal fun LookTimeSignals(state: BenchState, actions: BenchActions, satellites: () -> Unit, back: () -> Unit) {
-    if (TestFeatures.on && NtpServersNav.open) { LookInternetTime(state) { NtpServersNav.open = false }; return }
+    if (NtpServersNav.open) { LookInternetTime(state) { NtpServersNav.open = false }; return }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var fact by remember { mutableStateOf<Int?>(null) }
     LookPage("Time signals", back, over = { fact?.let { SourceSheet(it, state.session, rememberTick(1000L).value, satellites) { fact = null } } }) {
@@ -76,7 +76,7 @@ private fun TimeNow(state: BenchState, actions: BenchActions, satellites: () -> 
         t.kind.label, listOfNotNull(LookPlan.plain(t.detail).ifEmpty { null }, t.second?.let { LookPlan.plain(it) }).joinToString(", ").ifEmpty { when (t.kind) { SourceKind.HOLD -> "This phone’s own clock, since the last good time"; SourceKind.NEARBY -> "A Brocast phone close by could lend its time"; else -> null } },
         figure = t.errNs?.let { "±" + fmtDuration(it) }, word = if (t.errNs != null) null else when (t.word) { SourceWord.READY -> "ready"; else -> LookPlan.plain(t.word.name.lowercase().replace('_', ' ')) }, wordTint = Ink.muted,
         lead = { Canvas(Modifier.size(9.dp)) { if (t.word == SourceWord.IN_CHARGE) drawCircle(lookColour(t.kind)) else drawCircle(if (t.errNs != null) lookColour(t.kind) else Ink.muted, size.minDimension / 2 - 0.75.dp.toPx(), style = Stroke(1.5.dp.toPx())) } },
-        onClick = when (t.kind) { SourceKind.SATELLITES -> satellites; SourceKind.INTERNET -> ({ if (TestFeatures.on) NtpServersNav.open = true else ClockSheet.open = true }); else -> null },
+        onClick = when (t.kind) { SourceKind.SATELLITES -> satellites; SourceKind.INTERNET -> ({ NtpServersNav.open = true }); else -> null },
     )
     LookSwitch("Use satellites", "Where you are stays on this phone", sats) { actions.setSatellites(it) }
     // The picture: satellites, the mast, this phone and its hourglass, under today's sun.

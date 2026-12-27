@@ -215,7 +215,7 @@ private fun StationLine(key: String, mesh: MeshView?, nav: LookNav, buttons: Boo
     // The station by name, as its listeners know it; the old line had this phone's own name there (Settings, You).
     val nym = if (key.isEmpty()) "Brocast" else org.beachsync.proto.ui.stationNamed(key, mesh != null)
     // A count from a day ago says nothing (hand-off 95 §5). Without a station seed the music comes from listeners alone, and without either nobody is reached yet.
-    val who = when { key.isEmpty() -> "no station yet"; mesh == null -> "not connected yet"; TestFeatures.on && StationQuiet.quiet -> "quiet for now"; mesh.peers.isEmpty() -> "looking for the others"; else -> listenerWords(mesh).replace("≈ ", "about ") + if (mesh.stations.isNotEmpty()) ", from the station" else ", from listeners" }
+    val who = when { key.isEmpty() -> "no station yet"; mesh == null -> "not connected yet"; StationQuiet.quiet -> "quiet for now"; mesh.peers.isEmpty() -> "looking for the others"; else -> listenerWords(mesh).replace("≈ ", "about ") + if (mesh.stations.isNotEmpty()) ", from the station" else ", from listeners" }
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).heightIn(min = 48.dp).pointerInput(Unit) { detectTapGestures(onLongPress = { nav.bench() }, onTap = { nav.swarm() }) }
             .clearAndSetSemantics { contentDescription = "$nym, $who. Opens Swarm."; role = Role.Button; onClick { nav.swarm(); true } }, Arrangement.spacedBy(1.dp, Alignment.CenterVertically)) {

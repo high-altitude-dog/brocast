@@ -174,7 +174,7 @@ object Notices {
         // Asked again only once there has been room for a minute: the engine's first word after a start may not know yet.
         roomyS = if (sp != null && sp.state != "full") roomyS + 1 else 0
         if (fullNo && roomyS >= 60) { fullNo = false; prefs(ctx).edit().remove("fullNo").apply() }
-        card = pickNotice(NoticeFacts(System.currentTimeMillis(), ReleaseNews.news?.withdrawn != null, ReleaseNews.putAwayMs, sp?.state, sp?.needBytes ?: 0L, fullNo, prefs(ctx).getLong(room(station), 0L), TestFeatures.on && StopNews.news != null))
+        card = pickNotice(NoticeFacts(System.currentTimeMillis(), ReleaseNews.news?.withdrawn != null, ReleaseNews.putAwayMs, sp?.state, sp?.needBytes ?: 0L, fullNo, prefs(ctx).getLong(room(station), 0L), StopNews.news != null))
     }
     fun notNow(ctx: Context) { when (card) { Notice.FAULT -> ReleaseNews.notNow(ctx); Notice.STOPPED -> StopNews.answered(ctx); Notice.FULL -> { fullNo = true; roomyS = 0; prefs(ctx).edit().putBoolean("fullNo", true).apply() }; else -> {} }; card = null }
     fun keepRoom(ctx: Context, station: String, needBytes: Long) { prefs(ctx).edit().putLong(room(station), needBytes).apply(); card = null }

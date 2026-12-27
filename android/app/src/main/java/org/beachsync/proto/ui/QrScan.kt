@@ -45,24 +45,7 @@ object QrScan {
 fun QrScanHost() {
     val done = QrScan.request ?: return
     val finish = { r: String? -> QrScan.request = null; done(r) }
-    if (TestFeatures.on) { ScanScreen(finish); return }
-    BackHandler { finish(null) }
-    val ctx = LocalContext.current
-    var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
-    var denied by remember { mutableStateOf(false) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it; denied = !it }
-    LaunchedEffect(Unit) { if (!granted) ask.launch(Manifest.permission.CAMERA) }
-    Box(Modifier.fillMaxSize().background(Ink.bg)) {
-        if (granted) Camera { finish(it); true }
-        else Column(Modifier.align(Alignment.Center).padding(horizontal = Tokens.Space.screenPaddingSide.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            BasicText(if (denied) "Brocast needs the camera to scan a code. Allow it in Settings › Apps › Brocast › Permissions, or go back." else "Waiting for camera permission…", style = Tokens.Text.body.style(Ink.textSecondary))
-            if (denied) PillButton("Try again", true) { ask.launch(Manifest.permission.CAMERA) }
-        }
-        Column(Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(Tokens.Space.screenPaddingSide.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (granted) BasicText("Point the camera at a Brocast code", Modifier.fillMaxWidth(), Tokens.Text.small.style(Ink.text).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center))
-            PillButton("Close", false) { finish(null) }
-        }
-    }
+    ScanScreen(finish)
 }
 
 /** The scanner of hand-off 91 §3: the camera edge to edge, a torch, Paste a link instead, and a way on when the camera was refused. */

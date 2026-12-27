@@ -1,50 +1,51 @@
 # One app, not two
 
-Written 26 December 2026. Today most new work shows only while **Test features** is on: 76 places in the code ask, in 22 files. Listeners would
-get the other app, the one nobody has opened for weeks. This list says what to do with each piece, so the switch can go.
+Written 26 December 2026, changed 27 December. Until then most new work showed only while **Test features** was on, so listeners got an older app that nobody
+here had opened for weeks. The user decided (question 38): what has passed becomes the normal app, and the old forms go. **Built on 27 December; not on any
+phone yet, not published.**
 
-**Passed** means seen working on a real phone, with what was checked in the backlog row. Nothing here is decided: the user decides (question 38).
+## 1. The normal app now
 
-## 1. Make it the normal app
+Passed on real phones, or needed by the new look that new listeners start with:
 
-| Piece | Row | On a phone |
-|---|---|---|
-| Local time and Time sources, two tiles instead of Time and sky | BL-184 | Passed, three phones |
-| Time floods in, Clock colours | BL-219 | Passed with music, no sound gaps. Lock page dial left |
-| Enter the set on Home, music in on the bar line | BL-090 | Passed with music. A set with no visual left |
-| Compact Mesh card; Swarm as seen from here | BL-091, BL-029 | Passed with two phones, and with a third on 5G |
-| Who sets the time | BL-214 | Passed |
-| Internet time by place, Ask again, Choose, Add | BL-207 | Passed |
-| Party here | BL-222 | Passed with music and with the speaker test |
-| Speaker test, and pictures of how to place things | BL-218 | Passed, two and three phones |
-| Goosebumps and Your moments | BL-168, BL-209 | Passed with music |
-| Your name, Back up your name, Data and sharing | BL-215, BL-031 | Open and read right. The 24 words not tried |
+- Home: Local time and Time sources instead of Time and sky; time floods in, with Clock colours; Enter the set, with the music let in on the bar line; the
+  compact Mesh card; Party here; swiping screen by screen; every tile's styles; the four looks (Settings, Screen, Look).
+- Time: Who sets the time; internet time by place.
+- Sound: the speaker test for 2 to 8 phones; pictures of how to place things.
+- People: Swarm as seen from here; Goosebumps and Your moments; Your name and its 24 words; Bring someone in; I hear an echo.
+- Starting: Welcome, Joining, and each question on its own card when there's something to gain. The scanner.
+- Honesty: What leaves this phone; reports of Brocast stopping by itself.
 
-## 2. One check first
+A phone that had Brocast keeps the look it had (V2.0); a new one starts with V3.0.
+
+**Before publishing:** one first start on a phone, or a copy of the app, that has never had Brocast: Welcome, a code, the first music, in the daytime. And one
+update over 0.2.0: the look, the arrangement and the name must stay.
+
+## 2. Waiting for one check
+
+`ui/Waiting.kt` lists them. Each shows only while Test features is on; set it to `true` there once it has passed.
 
 | Piece | Row | What's left | Needs |
 |---|---|---|---|
-| First start: Welcome, Joining, the order questions are asked in | BL-188 to BL-190 | A phone that has never had Brocast | A clean phone, or a second user on one |
-| A code opens Brocast from any camera | BL-186 | Scan one | Two phones and a hand |
-| Lock screen player, Brocast over the lock screen | BL-020, BL-217 | With music, and unlock again | The PIN |
-| I hear an echo; Bring someone in | BL-191, BL-192 | The whole way through | Two people |
-| New-name notice, "from what you have" | BL-206, BL-190 | A station that changes its name or goes away for a day | The station |
-| Beats per bar 3 to 7, Always count in 4 | BL-018 | A set in 3 or 6 | A set |
-| Start a station from the phone | BL-025 | One whole broadcast | The user, 15 min |
+| Lock screen player, Brocast over the lock screen (`LOCK`) | BL-020, BL-217 | With music, and unlock again | The PIN |
+| The screen may go dark while music plays (`SLEEP`) | BL-193 | 30 minutes with it off, the same error (question 29) | A Go |
+| New-name notice, "quiet for now" (`NEW_NAME`) | BL-206, BL-190 | A station that changes its name or goes away for a day | The station |
+| Beats per bar 3 to 7, Always count in 4 (`METRE`) | BL-018 | A set in 3 or 6 | A set |
+| Start a station from the phone (`OWN_STATION`) | BL-025 | One whole broadcast | The user, 15 min |
 
-## 3. Keep, for developers only
+Also not tried in full, but in the app because the new look rests on them: a code scanned with any camera (BL-186), I hear an echo with two people (BL-191),
+the 24 words brought back on another phone (BL-031).
 
-Under Developer options, with no switch: the test bench, Run a test (BL-088, BL-089; passed), the visualiser link, the satellite diagnostics lines.
+## 3. For developers
 
-## 4. Remove
+Test features, on the test bench, off by default: Run a test, the visualiser link, the satellite diagnostics lines, the reactions log, logs kept for longer.
 
-The old forms, once their replacements are the normal app: the Time and sky card, the old Play row (`EnterDock`), the large Mesh card (`MeshCard`),
-the server list (`NtpServersScreen`), the first-listen card, the country sheet, and every drawing marked DEMO. That's also less to test and to translate.
+## 4. Gone
 
-## How
+Time and sky, the old Play row, the server list, the scanner before hand-off 91, and everything made up: the sharing profiles and their tuner, the data ledger,
+the buffer's drawing, a block's "proof" page. **Left on purpose:** the very first Home ("New home screen" off, `NowPlaying.kt`) with its large Mesh card, its
+first-listen card and its country sheet, until the user says it may go (question 54).
 
-1. Section 1 loses its `TestFeatures.on` questions and section 4 goes with it, in one build, looked at on each phone.
-2. Section 2 joins piece by piece, as each passes.
-3. When only section 3 is left, the switch becomes "Developer options", off for listeners.
+## The rule from now on
 
-The check from the store review: a release build with the switch off passes the whole phone test.
+A new feature doesn't ask `TestFeatures.on`. It goes straight into the app, in both looks, or gets a line in `ui/Waiting.kt` with what it waits for.

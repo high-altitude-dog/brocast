@@ -154,7 +154,7 @@ private fun joinFacts(ctx: Context, state: BenchState, out: AudioOutput, onIt: B
 private fun ceilPercent(v: Int, max: Int) = if (v <= 0) 0 else (100.0 * v / max).roundToInt().coerceAtLeast(1)
 
 /** What the switches show: with Test features on Play doesn't ask for Location, so satellites can be wanted and not allowed yet. */
-internal fun BenchState.satellitesOn(ctx: Context) = satellites && (!TestFeatures.on || locationAllowed(ctx))
+internal fun BenchState.satellitesOn(ctx: Context) = satellites && locationAllowed(ctx)
 
 /** Fine location, which satellites need, is allowed. */
 internal fun BenchState.locationAllowed(ctx: Context) =

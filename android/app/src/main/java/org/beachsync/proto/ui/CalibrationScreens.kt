@@ -110,14 +110,14 @@ fun CalibrationPage(state: BenchState, actions: BenchActions, back: () -> Unit, 
             SourceRow("Shared table", "This phone with this output", table.takeIf { it.source == CalSource.TABLE }, inUse.source == CalSource.TABLE)
             val bySpeakers = saved?.source == CalSource.HANDSHAKE
             SourceRow(if (saved?.source == CalSource.BY_EAR) "Adjusted by ear" else "Earcup test", "This phone", saved.takeIf { !bySpeakers }, saved != null && !bySpeakers)
-            SourceRow("Speaker test", if (TestFeatures.on) "With 2 to 8 phones" else "Not available yet", saved.takeIf { bySpeakers }, bySpeakers)
+            SourceRow("Speaker test", "With 2 to 8 phones", saved.takeIf { bySpeakers }, bySpeakers)
             SourceRow("Typed", "Not available yet", null, false)
         }
         // The speaker test measures the phone's own speaker; the earcup test, whatever is connected. The one that fits the output leads.
-        val speakers = TestFeatures.on && !output.external
+        val speakers = !output.external
         if (speakers) CalPill("Speaker test · 2 to 8 phones", true, !running, onClick = openSpeakers)
         CalPill("Earcup test · about 15 s", !speakers, output.external && !running, onClick = openEarcup)
-        if (TestFeatures.on) CalPill("How to place things · pictures", false, onClick = openPlacing)
+        CalPill("How to place things · pictures", false, onClick = openPlacing)
         if (running) BasicText("Stop playback first: the test needs the speaker and headphones to itself.", style = Tokens.Text.small.style(Ink.warn))
         else if (!output.external) BasicText(if (speakers) "The earcup test is for headphones: connect them first." else "This test is for headphones: connect them first.", style = Tokens.Text.small.style(Ink.warn))
         BasicText("The mic is on only during a test. No audio leaves the phone.", style = Tokens.Text.small.style(Ink.textSecondary))
@@ -147,15 +147,12 @@ fun EarcupPage(state: BenchState, actions: BenchActions, back: () -> Unit) {
         val outcome = run?.outcome
         when {
             run == null -> Card {
-                val guide = TestFeatures.on
-                BasicText(if (guide) "1 · PLACE IT" else "1 · PLACE THE CUP", style = Tokens.Text.cardLabel.style())
+                BasicText("1 · PLACE IT", style = Tokens.Text.cardLabel.style())
                 BasicText("Testing ${output.name}", style = Tokens.Text.bodyStrong.style())
-                if (guide) {
-                    val best = placingOf(output); var pick by remember(output.key) { mutableStateOf(best) }
-                    PlacingGuide(pick)
-                    // Bluetooth can't say which kind of headphones these are.
-                    if (best in HEADPHONE_KINDS) Choices(HEADPHONE_KINDS, pick, { it.title }) { pick = it }
-                } else BasicText("Hold one ear cup, or a bud, against the bottom of the phone, over the mic. The phone clicks through its speaker, then your headphones. Turn the volume up first.", style = Tokens.Text.body.style())
+                val best = placingOf(output); var pick by remember(output.key) { mutableStateOf(best) }
+                PlacingGuide(pick)
+                // Bluetooth can't say which kind of headphones these are.
+                if (best in HEADPHONE_KINDS) Choices(HEADPHONE_KINDS, pick, { it.title }) { pick = it }
                 BasicText("Three runs, about 50 s. Needs the mic; nothing is recorded or sent.", style = Tokens.Text.small.style(Ink.textSecondary))
                 if (output.kind == org.beachsync.proto.OutputKind.CAR) BasicText("This phone's own mic listens, first to the phone's speaker, then to the car. The car's mic isn't used.", style = Tokens.Text.small.style(Ink.textSecondary))
                 CalPill("Start", true, output.external) { actions.startEarcup(output) }
@@ -193,7 +190,7 @@ fun EarcupPage(state: BenchState, actions: BenchActions, back: () -> Unit) {
                     EarcupFault.TOO_NOISY -> "Find a quieter spot, then try again."
                     EarcupFault.DISAGREE -> "Clicks gave ${org.beachsync.proto.fmtMicros(outcome.lowMs)} to ${org.beachsync.proto.fmtMicros(outcome.highMs)}. Hold still and try again."
                 },
-                actions, back, placingOf(output).takeIf { TestFeatures.on },
+                actions, back, placingOf(output),
             )
             outcome is EarcupOutcome.Problem -> Failure("Test couldn't run", outcome.text, actions, back)
         }

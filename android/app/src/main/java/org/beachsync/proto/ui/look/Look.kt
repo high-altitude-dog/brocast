@@ -75,11 +75,11 @@ import kotlin.math.roundToInt
 
 /**
  * Settings › Look (user, 26 Dec 2026): Compact and Standard are the app's own screens, Clean the ones Desktop designed, in this folder. Somebody new starts with Clean, which asks the least of
- * them; a phone that already had Brocast keeps Standard. Read at once. Test features only.
+ * them; a phone that already had Brocast keeps Standard. Read at once.
  */
 object NewLook {
     var chosen by mutableStateOf(HomePreset.STANDARD); private set
-    val on get() = chosen == HomePreset.CLEAN && TestFeatures.on
+    val on get() = chosen == HomePreset.CLEAN
     private var loaded = false
     fun load(ctx: Context) {
         if (loaded) return
@@ -87,8 +87,10 @@ object NewLook {
         val was = prefs(ctx).getString("look", null)
         // Decided once and kept, or the first update would move a new listener to another look.
         val new = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).let { it.firstInstallTime == it.lastUpdateTime } }.getOrDefault(false)
-        chosen = HomePreset.entries.firstOrNull { it.name == was } ?: if (new) HomePreset.CLEAN else HomePreset.STANDARD
-        if (was == null) prefs(ctx).edit().putString("look", chosen.name).apply()
+        // Up to 0.2.0 a new phone stored Clean but showed Standard, the switch being behind Test features: it keeps what it showed.
+        val unseen = was != null && !prefs(ctx).getBoolean("lookShown", false) && !TestFeatures.on
+        chosen = if (unseen) HomePreset.STANDARD else HomePreset.entries.firstOrNull { it.name == was } ?: if (new) HomePreset.CLEAN else HomePreset.STANDARD
+        if (was != chosen.name || !prefs(ctx).getBoolean("lookShown", false)) prefs(ctx).edit().putString("look", chosen.name).putBoolean("lookShown", true).apply()
         LookLayout.load(ctx)
     }
     fun set(ctx: Context, to: HomePreset) { chosen = to; prefs(ctx).edit().putString("look", to.name).apply() }

@@ -106,7 +106,6 @@ fun WhereFromScreen(lib: LibraryStore?, setId: String, back: () -> Unit, openSwa
     var lit by remember(view) { mutableStateOf<String?>(null) }
     var picked by remember(setId) { mutableStateOf<Int?>(null) }
     var showAll by remember(view) { mutableStateOf(false) }
-    var proof by remember { mutableStateOf<Int?>(null) }
     val utcNow = FlowTime.fit()?.utcAt(Session.nowBoot()) ?: (System.currentTimeMillis() * 1_000_000L)
     val startNs = remember(setId, lib) { lib?.let { nextStartNs(it, setId, utcNow) } }
     Box(Modifier.fillMaxSize()) {
@@ -145,7 +144,7 @@ fun WhereFromScreen(lib: LibraryStore?, setId: String, back: () -> Unit, openSwa
             ShareBar(gs, lit)
             Choice(listOf("Listener", "Country", "Route"), view, { view = it; picked = null })
             val colourOf = remember(gs) { IntArray(256).also { a -> gs.forEach { g -> g.idx.forEach { i -> a[i] = gs.indexOf(g) + 1 } } } }
-            BlockMap(s, seconds, gs, colourOf, whole, lit, picked, startNs, onPick = { picked = it }) { sec -> proof = sec }
+            BlockMap(s, seconds, gs, colourOf, whole, lit, picked, startNs, onPick = { picked = it })
             val shown = if (showAll || view != 0) gs else gs.filter { it.colour != SLATE || it.station }
             val rest = gs.filter { it.colour == SLATE && !it.station && !it.blossom }
             Column(Modifier.padding(top = 6.dp)) {
@@ -159,7 +158,6 @@ fun WhereFromScreen(lib: LibraryStore?, setId: String, back: () -> Unit, openSwa
             }
             Footer()
         }
-        proof?.let { sec -> BlockProvenanceSheet(sec, startNs ?: utcNow, setId) { proof = null } }
     }
 }
 
@@ -168,7 +166,7 @@ private fun Footer() {
     Box(Modifier.fillMaxWidth().padding(top = 8.dp).height(1.dp).background(Ink.grid))
     Row(Modifier.padding(top = 8.dp)) {
         BasicText("✓", Modifier.width(24.dp), Tokens.Text.small.style(Ink.textSecondary))
-        BasicText("Whoever sent it, every block was checked against the station's signature before it was kept. Tap a square for its proof.", style = Tokens.Text.small.style(Ink.textSecondary))
+        BasicText("Whoever sent it, every block was checked against the station's signature before it was kept. Tap a square to see who sent it.", style = Tokens.Text.small.style(Ink.textSecondary))
     }
 }
 
@@ -212,7 +210,7 @@ private val HMS = SimpleDateFormat("HH:mm:ss", Locale.UK)
 private val HM = SimpleDateFormat("HH:mm", Locale.UK)
 
 @Composable
-private fun BlockMap(s: BlockSources, seconds: Int, gs: List<SourceGroup>, colourOf: IntArray, whole: Boolean, lit: String?, picked: Int?, startNs: Long?, onPick: (Int?) -> Unit, onProof: (Int) -> Unit) {
+private fun BlockMap(s: BlockSources, seconds: Int, gs: List<SourceGroup>, colourOf: IntArray, whole: Boolean, lit: String?, picked: Int?, startNs: Long?, onPick: (Int?) -> Unit) {
     val rows = (seconds + 59) / 60
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -282,7 +280,6 @@ private fun BlockMap(s: BlockSources, seconds: Int, gs: List<SourceGroup>, colou
                     val ms = s.msOf(b)?.let { if (it >= 1020) "≥ 1 s" else "$it ms" }
                     BasicText(listOfNotNull(at, ms, if (src != null) "✓ checked" else null).joinToString(" · "), style = Tokens.Text.valueSmall.style(Ink.textSecondary).copy(fontSize = 12.sp), maxLines = 1)
                 }
-                if (src != null) BasicText("Proof ›", Modifier.clickable(role = Role.Button) { onProof(p) }.padding(8.dp), Tokens.Text.body.style())
             }
         }
     }

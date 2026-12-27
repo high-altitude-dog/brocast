@@ -100,7 +100,7 @@ internal fun rememberTaps(): Int? { val ctx = LocalContext.current; return produ
 private fun Listen(state: BenchState, actions: BenchActions, nav: LookNav, back: () -> Unit) {
     val ctx = LocalContext.current; val taps = rememberTaps()
     LookPage("Listening", back) {
-        LookSwitch("Brocast on the lock screen", "There when you wake the phone, or tap the player", ScreenPrefs.lockPage) { ScreenPrefs.setLockPage(ctx, it) }
+        if (Waiting.LOCK.on) LookSwitch("Brocast on the lock screen", "There when you wake the phone, or tap the player", ScreenPrefs.lockPage) { ScreenPrefs.setLockPage(ctx, it) }
         LookSwitch("Show reactions", "Counts and floating emoji from other listeners", ReactPrefs.show) { ReactPrefs.set(ctx, show = it) }
         LookSwitch("Send reactions", "Off hides them on Now playing", ReactPrefs.send) { ReactPrefs.set(ctx, send = it) }
         LookSwitch("Be counted as a listener", "Off: you still listen and share", state.counted, actions::setCounted)
@@ -119,7 +119,7 @@ private fun You(state: BenchState, actions: BenchActions, nav: LookNav, doors: S
         if (made != null) LookRow("The 24 words", "They bring you back on another phone", word = if (Identity.backedUp) "on paper" else "not yet", wordTint = if (Identity.backedUp) Ink.muted else Ink.accent, onClick = { doors.identity(IdentityAt.BACKUP) })
         LookSwitch("Show my country", "Others may see it from your internet address", state.showCountry, actions::setShowCountry)
         Gap(10.dp)
-        if (!ReleaseNews.off(ReleaseNews.OWN_STATION)) {
+        if (Waiting.ownStation) {
             LaunchedEffect(Unit) { withContext(Dispatchers.IO) { OwnStation.load(ctx) } }
             LookRow("Your station", if (OwnStation.published) OwnStation.name.ifBlank { "Restored from its words" } else if (OwnStation.sets.isNotEmpty()) "Not published yet" else "Make one from your own music and photos",
                 word = if (!OwnStation.published) (if (OwnStation.sets.isNotEmpty()) "a draft" else null) else if (OwnStation.engine?.off == true) "off" else "on air", wordTint = if (OwnStation.published && OwnStation.engine?.off != true) Ink.accent else Ink.muted, onClick = nav.ownStation)
@@ -154,7 +154,7 @@ private fun OnScreen(doors: SettingsDoors, back: () -> Unit) {
         LookGroup("Beat")
         if (calm) LookRow("Flash on each new bar", "Off while No flashing is on", dim = true, word = "off", wordTint = Ink.muted)
         else LookSwitch("Flash on each new bar", "The beat counter's edge, on beat 1", ScreenPrefs.barFlash) { ScreenPrefs.set(ctx, barFlash = it) }
-        LookSwitch("Always count in 4", "Even where the music has 3, 5, 6 or 7 beats in a bar", ScreenPrefs.countInFour) { ScreenPrefs.setCountInFour(ctx, it) }
+        if (Waiting.METRE.on) LookSwitch("Always count in 4", "Even where the music has 3, 5, 6 or 7 beats in a bar", ScreenPrefs.countInFour) { ScreenPrefs.setCountInFour(ctx, it) }
         LookSwitch("Show what others say about the beat", "When listeners report it where you are", ScreenPrefs.showBeatReports) { ScreenPrefs.setShowBeatReports(ctx, it) }
     }
 }
@@ -225,9 +225,11 @@ private fun Tools(state: BenchState, nav: LookNav, doors: SettingsDoors, back: (
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { SavedTests.refresh(ctx.applicationContext) }
     LookPage("Tests\nand tools", back) {
-        LookRow("Run a test", "Short, when you like, saved here", onClick = doors.tests)
-        SavedTests.list?.takeIf { it.isNotEmpty() }?.let { LookRow("Saved tests", figure = "${it.size}", onClick = doors.saved) }
-        Gap(10.dp)
+        if (TestFeatures.on) {
+            LookRow("Run a test", "Short, when you like, saved here", onClick = doors.tests)
+            SavedTests.list?.takeIf { it.isNotEmpty() }?.let { LookRow("Saved tests", figure = "${it.size}", onClick = doors.saved) }
+            Gap(10.dp)
+        }
         LookRow("Sync", "Two phones, by eye and ear", onClick = nav.sync)
         LookRow("Beat sync", "The same, on a snare in the music", onClick = nav.beat)
         LookRow("Camera card", "Film phones side by side", onClick = doors.card)

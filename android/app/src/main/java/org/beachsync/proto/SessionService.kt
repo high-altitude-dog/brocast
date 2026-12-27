@@ -52,7 +52,7 @@ class SessionService : Service() {
         super.onCreate()
         alive = true
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, if (org.beachsync.proto.ui.TestFeatures.on) "Now playing" else "Test run", NotificationManager.IMPORTANCE_LOW))
+            NotificationChannel(CHANNEL, "Now playing", NotificationManager.IMPORTANCE_LOW))
         wake = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "beachsync:session")
             .apply { acquire(WAKE_MAX_MS) }
@@ -63,7 +63,7 @@ class SessionService : Service() {
         noisyOn = true
         guard = SpeakerGuard(this).also { it.start() }
         val m = media
-        if (m != null && test == null && org.beachsync.proto.ui.TestFeatures.on)
+        if (m != null && test == null && org.beachsync.proto.ui.Waiting.LOCK.on)
             player = LockPlayer(this, m) { getSystemService(NotificationManager::class.java).notify(ID, notice()) }.also { it.start() }
     }
 
