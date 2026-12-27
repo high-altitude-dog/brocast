@@ -14,6 +14,7 @@ import { directoryTopic } from '../engine/directory.js'
 import { nymOfKey, nymText } from '../engine/nym.js'
 import { simulator } from './sim-lib.js'
 
+const PREFS = 7 // CMD.prefs
 const ok = (what, w) => { console.log((what ? 'PASS ' : 'FAIL ') + w); if (!what) process.exitCode = 1 }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const until = async (f, ms) => { const t = Date.now(); while (Date.now() - t < ms) { const v = f(); if (v) return v; await sleep(100) } return null }
@@ -51,6 +52,13 @@ const reef = seen.stations.find((s) => s.name === 'Reef Radio')
 ok(reef?.key === keyOf('reef') && reef.nym === nymText(nymOfKey(b4a.from(reef.key, 'hex'))) && reef.line === 'House by the sea' && reef.tags.join() === 'house,beach' && reef.color === '#FF8800' && reef.onAir, 'with its key words, line, tags and colour')
 ok(Object.values(stations).every((s) => s.mesh.swarm.connections.size === 0), 'and has connected to none')
 
+// Hidden by the listener (HiddenStations.kt), with no station yet: gone at once, and back at once.
+const shown = (p) => last(p)?.stations.map((s) => s.name).sort().join()
+await a.call(PREFS, { blocked: [keyOf('reef')] })
+ok(!!await until(() => shown(a) === 'Dune' && last(a).total === 1, 5000), 'a station the listener hides leaves the list, and the count')
+await a.call(PREFS, { blocked: [] })
+ok(!!await until(() => shown(a) === 'Dune,Reef Radio', 5000), 'and comes back as soon as it is shown again')
+
 // B.
 await a.start(keyOf('dune'))
 ok(!!await until(() => a.built('dune-set'), 40000), 'it picks Dune, and the music arrives, at ' + el())
@@ -69,6 +77,8 @@ await c.call(14, { on: true })
 const both = await until(() => { const d = last(c)?.stations.find((s) => s.name === 'Dune'); return d?.told >= 2 && d }, 20000)
 ok(!!both, 'a listener of Reef hears of Dune from it as well as from the DHT')
 ok(last(c)?.stations.some((s) => s.key === keyOf('reef')), 'its own station is on the list')
+await c.call(PREFS, { blocked: [keyOf('dune')] })
+ok(!!await until(() => !last(c).stations.some((s) => s.name === 'Dune'), 5000), 'with a station playing, a hidden one leaves the list too')
 
 for (const p of [a, c]) await p.stop()
 for (const s of Object.values(stations)) await s.stop()

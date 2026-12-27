@@ -228,6 +228,7 @@ object PearsEngine {
     fun use(ctx: Context, stationKey: String, lib: LibraryStore, privacy: Boolean = false) {
         val k = stationKey.trim().lowercase()
         if (k == key && counted == !privacy && (worklet != null || k.isEmpty())) { ensure("open"); return }
+        HiddenStations.load(ctx); HiddenStations.show(ctx, k)   // chosen again, by its code: not hidden any more
         counted = !privacy
         stop()
         key = k
@@ -325,7 +326,7 @@ object PearsEngine {
             Identity.forStart(ctx, { op, body, answer -> call(CMD_MINE, body.put("op", op), answer) }) { seed -> call(CMD_START, JSONObject()
                 .put("seed", seed).put("stationKey", key).put("profile", "balanced").put("share", sharing).put("metered", !sharing).put("near", JSONArray(near)).put("count", counted)
                 .put("showCountry", showCountry).put("countryTable", countryTable(ctx)?.path)
-                .put("blocked", JSONArray(blocked.toList())).put("app", appVersion(ctx)).put("appCode", BuildConfig.VERSION_CODE).put("orbits", OrbitStore.ON)
+                .put("blocked", refused()).put("app", appVersion(ctx)).put("appCode", BuildConfig.VERSION_CODE).put("orbits", OrbitStore.ON)
                 .put("blossom", BlossomHttp.useServers(ctx))   // Use Blossom servers; the engine adds Privacy mode itself (count: false)
                 .apply { spaceAllowed(ctx, key).takeIf { it > 0 }?.let { put("storageLimitBytes", it) } }
                 .apply { ctx.getSharedPreferences("proto", Context.MODE_PRIVATE).getString("relay", "")?.takeIf { it.matches(Regex("[0-9a-f]{64}")) }?.let { put("relayThrough", it) } }
@@ -602,12 +603,20 @@ object PearsEngine {
 
     fun loadBlocked(ctx: Context) {
         blocked = ctx.getSharedPreferences("mesh", Context.MODE_PRIVATE).getStringSet("blocked", emptySet())!!.toSet()
+        HiddenStations.load(ctx)
     }
 
     fun setBlocked(ctx: Context, keys: Set<String>) {
         blocked = keys
         ctx.getSharedPreferences("mesh", Context.MODE_PRIVATE).edit().putStringSet("blocked", keys).apply()
-        if (worklet != null) call(CMD_PREFS, JSONObject().put("blocked", JSONArray(keys.toList()))) {}
+        refuse()
+    }
+
+    /** Whom the engine has nothing to do with: blocked listeners, and stations hidden from the lists. */
+    private fun refused() = JSONArray(blocked.toList() + HiddenStations.all.map { it.key })
+    fun refuse() {
+        val b = JSONObject().put("blocked", refused())
+        if (worklet != null) call(CMD_PREFS, b) {} else finderRpc?.request(CMD_PREFS, b.toString().toByteArray()) { }
     }
 
     private fun appVersion(ctx: Context) = "Brocast " + runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty()
@@ -622,6 +631,7 @@ object PearsEngine {
     fun find(ctx: Context, on: Boolean) {
         ReleaseNews.load(ctx)
         if (on && ReleaseNews.off(ReleaseNews.FIND)) return
+        HiddenStations.load(ctx)
         finding = on
         if (!on) StationList.clear()
         if (worklet != null) { if (subscribed) call(CMD_FIND, JSONObject().put("on", on)) {}; return }
@@ -638,7 +648,7 @@ object PearsEngine {
         val say = { cmd: Int, body: JSONObject, then: () -> Unit ->
             rp.request(cmd, body.toString().toByteArray()) { r -> r.fold({ then() }, { Log.w("Brocast", "Mesh: looking for stations: ${it.message}") }) }
         }
-        say(CMD_HELLO, JSONObject().put("api", JSONArray().put(1))) { say(CMD_FIND, JSONObject().put("on", true).put("dirs", JSONObject().put("store", store.path)).apply { clockOffsetMs()?.let { put("clockOffsetMs", it) } }) {} }
+        say(CMD_HELLO, JSONObject().put("api", JSONArray().put(1))) { say(CMD_FIND, JSONObject().put("on", true).put("blocked", refused()).put("dirs", JSONObject().put("store", store.path)).apply { clockOffsetMs()?.let { put("clockOffsetMs", it) } }) {} }
     }
 
     @Synchronized

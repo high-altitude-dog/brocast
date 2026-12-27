@@ -55,7 +55,7 @@ const sizeOf = (list) => list.reduce((n, p) => n + 100 + p.value.length / 2, 1)
 export class Directory {
   /**
    * now: wall-clock ms, corrected by the app. file: where the list is kept, or null. dht(): the HyperDHT node, or null. gossip: the Gossip whose channel
-   * the questions go on, or null (a phone that has no station yet). answers(): whether to answer others now. hidden(k): never list this station.
+   * the questions go on, or null (a phone that has no station yet). answers(): whether to answer others now. hidden(k): never list this station, nor pass it on.
    */
   constructor ({ now, file = null, dht = () => null, gossip = null, answers = () => true, hidden = () => false, log = () => {}, rnd = Math.random }) {
     Object.assign(this, { now, file, dht, gossip, answers, hidden, log, rnd })
@@ -139,8 +139,11 @@ export class Directory {
 
   _changed () { this.version++; this.dirty = true }
 
+  /** Who is hidden has changed: the list is told again. A hidden one stays known, so that it's back at once when it's shown again. */
+  hiding () { this.version++ }
+
   prune () {
-    for (const [k, e] of this.known) if (this._ageS(e.r) > KEEP_S || this.hidden(k)) { this.known.delete(k); this._changed() }
+    for (const [k, e] of this.known) if (this._ageS(e.r) > KEEP_S) { this.known.delete(k); this._changed() }
   }
 
   /** The packed record of [key], or null: a listener who picks a station from the list needn't wait for it to be found again. */

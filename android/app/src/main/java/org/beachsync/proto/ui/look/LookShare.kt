@@ -115,18 +115,23 @@ internal fun LookFind(state: BenchState, actions: BenchActions, join: (String) -
     LaunchedEffect(incoming) { incoming?.let(scanned) }
     var waited by remember { mutableStateOf(false) }; LaunchedEffect(Unit) { delay(12_000); waited = true }
     DisposableEffect(Unit) { PearsEngine.find(ctx, true); onDispose { PearsEngine.find(ctx, false) } }
-    val mesh = StationList.view; val listed = mesh?.stations.orEmpty()
+    val mesh = StationList.view; val sent = mesh?.stations.orEmpty(); val listed = sent.filter { !HiddenStations.has(it.key) }; val total = (mesh?.total ?: 0) - (sent.size - listed.size)
+    var gone by remember { mutableStateOf<HidePlan.Hidden?>(null) }; LaunchedEffect(gone) { if (gone != null) { delay(6000); gone = null } }
     var past by remember { mutableStateOf<List<StationEntry>>(emptyList()) }
     LaunchedEffect(key) { delay(400); past = withContext(Dispatchers.IO) { StationHistory.load(ctx) } }
     var search by remember { mutableStateOf("") }; var open by remember { mutableStateOf<String?>(null) }; var showing by remember { mutableStateOf<StationEntry?>(null) }
     val keet = rememberKeetChat()
     fun scan() = QrScan.start(::ours) { raw -> takeCode(ctx, raw, scanned, openPass) }
+    fun hide(k: String, name: String) { HiddenStations.hide(ctx, k, name); gone = HidePlan.Hidden(k, name); open = null }
     // Its relay (if its link had one) goes back to the engine's setting, as a scan would do.
     fun again(e: StationEntry) { ctx.getSharedPreferences("proto", Context.MODE_PRIVATE).edit().putString("relay", e.relay ?: "").apply(); join(e.key) }
-    val before = past.filter { it.key != key }; val others = listed.filter { o -> !o.key.equals(key, true) && before.none { it.key == o.key } }
+    val before = past.filter { it.key != key && !HiddenStations.has(it.key) }; val others = listed.filter { o -> !o.key.equals(key, true) && before.none { it.key == o.key } }
     val q = search.trim().lowercase()
     val beforeHits = before.filter { e -> q.isEmpty() || (e.nym ?: "").lowercase().contains(q) || listed.any { it.key == e.key && it.matches(q) } }; val otherHits = others.filter { it.matches(search) }
-    LookPage("Find a station", back, foot = { LookButton("Scan a friend's code") { scan() } }, over = { showing?.let { e -> ShareQrSheet(e) { showing = null } }; KeetChatSheets(keet) }) {
+    LookPage("Find a station", back, foot = { LookButton("Scan a friend's code") { scan() } }, over = {
+        showing?.let { e -> ShareQrSheet(e) { showing = null } }; KeetChatSheets(keet)
+        gone?.let { g -> Box(Modifier.align(Alignment.BottomCenter)) { org.beachsync.proto.ui.Toast("${g.name} is hidden", "Undo", { HiddenStations.show(ctx, g.key); gone = null }) } }
+    }) {
         if (before.size + others.size > 5) SearchLine(search) { search = it }
         if (STATION_KEY.matches(key) && q.isEmpty()) {
             val here = listed.firstOrNull { it.key.equals(key, true) }; val nym = l.mesh?.stations?.firstOrNull { it.key.equals(key, true) }?.nym ?: past.firstOrNull { it.key == key }?.nym ?: here?.nym
@@ -144,13 +149,14 @@ internal fun LookFind(state: BenchState, actions: BenchActions, join: (String) -
                 Row(Modifier.padding(start = 48.dp), Arrangement.spacedBy(6.dp)) {
                     LookButton("Its code", Btn.TEXT, small = true) { showing = e }
                     LookButton("Forget it", Btn.TEXT, small = true) { past = past.filter { it.key != e.key }; open = null; Thread { StationHistory.remove(ctx, e.key) }.start() }
+                    LookButton("Hide it", Btn.TEXT, small = true) { hide(e.key, org.beachsync.proto.ui.stationName(ctx, e.key)) }
                 }
             }
         }
-        if (otherHits.isNotEmpty()) LookCount("${if (q.isEmpty()) maxOf(others.size, (mesh?.total ?: 0) - (listed.size - others.size)) else otherHits.size}", if (q.isEmpty()) "more on the air now" else "found")
+        if (otherHits.isNotEmpty()) LookCount("${if (q.isEmpty()) maxOf(others.size, total - (listed.size - others.size)) else otherHits.size}", if (q.isEmpty()) "more on the air now" else "found")
         for (s in otherHits) key(s.key) {
             StationRow(s.nym, s.name, listOfNotNull(airSaid(s), s.line ?: s.tags.joinToString(", ").ifEmpty { null }).joinToString(" · "), s.onAir, open == s.key, { open = if (open == s.key) null else s.key }) { join(s.key) }
-            if (open == s.key) About(s.key, s, keet, state)
+            if (open == s.key) { About(s.key, s, keet, state); Row(Modifier.padding(start = 48.dp)) { LookButton("Hide it", Btn.TEXT, small = true) { hide(s.key, s.name) } } }
         }
         if (q.isNotEmpty() && beforeHits.isEmpty() && otherHits.isEmpty()) { LookText("No station matches “${search.trim()}”."); LookButton("Clear", Btn.TEXT, small = true) { search = "" } }
         Gap(14.dp)
@@ -163,6 +169,12 @@ internal fun LookFind(state: BenchState, actions: BenchActions, join: (String) -
         }, style = if (none) textStyle else whatStyle)
         Gap(10.dp)
         if (Waiting.ownStation) OwnRow(ownStation)
+        if (HiddenStations.all.isNotEmpty()) {
+            var see by remember { mutableStateOf(false) }
+            LookFold(HidePlan.count(HiddenStations.all.size), open = see, set = { see = it }) {
+                for (h in HiddenStations.all) key(h.key) { LookRow(h.name.ifBlank { "Station ${keyShort(h.key)}" }, word = "show again", wordTint = Ink.accent, onClick = { HiddenStations.show(ctx, h.key) }) }
+            }
+        }
         var who by remember { mutableStateOf(false) }
         LookFold("How do I know who runs one?", open = who, set = { who = it }) { LookText("Every station signs its own entry with a key nobody else has, and its name comes from that key. Anyone can start a station, so two can choose the same title: the name under it tells them apart. To be sure, scan the code from someone you trust.") }
     }

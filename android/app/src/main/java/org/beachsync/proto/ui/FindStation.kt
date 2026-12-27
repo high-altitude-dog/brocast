@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.asImageBitmap
 import org.beachsync.proto.Handover
+import org.beachsync.proto.HiddenStations
+import org.beachsync.proto.HidePlan
 import org.beachsync.proto.StationEntry
 import org.beachsync.proto.StationHistory
 import androidx.compose.ui.geometry.Offset
@@ -137,7 +140,10 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
         onDispose { org.beachsync.proto.PearsEngine.find(ctx, false) }
     }
     val onMesh = org.beachsync.proto.StationList.view
-    val listed = onMesh?.stations.orEmpty()
+    val sent = onMesh?.stations.orEmpty(); val listed = sent.filter { !HiddenStations.has(it.key) }; val total = (onMesh?.total ?: 0) - (sent.size - listed.size)
+    var held by remember { mutableStateOf<HeldStation?>(null) }   // held down: what can be done with it (question 18)
+    var gone by remember { mutableStateOf<HidePlan.Hidden?>(null) }
+    LaunchedEffect(gone) { if (gone != null) { delay(6000); gone = null } }
     var search by remember { mutableStateOf("") }
     var found by remember(incoming) { mutableStateOf(incoming) }   // a station code: from a link that opened the app, or scanned here
     var setCode by remember { mutableStateOf<PassLink?>(null) }
@@ -179,7 +185,7 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
                         Spacer(Modifier.width(14.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (listed.isNotEmpty()) {
-                                BasicText(if (onMesh?.total == 1) "1 station on the mesh" else "${onMesh?.total} stations on the mesh", style = Tokens.Text.bodyStrong.style())
+                                BasicText(if (total == 1) "1 station on the mesh" else "$total stations on the mesh", style = Tokens.Text.bodyStrong.style())
                                 BasicText(if (onMesh?.looking == true) "Still looking · new ones appear as they're found" else "New ones appear as they're found", style = Tokens.Text.small.style(Ink.textSecondary))
                             } else if (onMesh?.looking != false && !waited) {
                                 BasicText("Looking on the mesh…", style = Tokens.Text.bodyStrong.style())
@@ -207,10 +213,11 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
                 if (Waiting.ownStation) OwnStationRow(ownStation)
                 KeetStationRow(keet, privacy = !state.counted)
                 StationBlossomRow()
-                if (history.isNotEmpty()) {
+                val before = history.filter { !HiddenStations.has(it.key) }
+                if (before.isNotEmpty()) {
                     // Newest first; the current station shows as "now" (hand-off 69). Listening time isn't recorded, so rows show the date only.
-                    BasicText("LISTENED BEFORE · ${history.size}", style = Tokens.Text.eyebrow.style())
-                    for (e in history) key(e.key) {
+                    BasicText("LISTENED BEFORE · ${before.size}", style = Tokens.Text.eyebrow.style())
+                    for (e in before) key(e.key) {
                         val here = e.key == currentKey
                         HistoryRow(e, here, openStation = {
                             if (!here) {
@@ -218,7 +225,7 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
                                 ctx.getSharedPreferences("proto", android.content.Context.MODE_PRIVATE).edit().putString("relay", e.relay ?: "").apply()
                                 join(e.key)
                             }
-                        }, share = { sharing = e }, remove = {
+                        }, share = { sharing = e }, hold = if (here) null else ({ held = HeldStation(e.key, stationName(ctx, e.key), e.nym, null) }), remove = {
                             history = history.filter { it.key != e.key }
                             Thread { StationHistory.remove(ctx, e.key) }.start()
                         })
@@ -239,9 +246,10 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
                         BasicText("No station matches \"${search.trim()}\"", style = Tokens.Text.body.style(Ink.textSecondary))
                         PillButton("Clear search", false) { search = "" }
                     }
-                    for (s in hits) key(s.key) { ListedRow(s) { join(s.key) } }
+                    for (s in hits) key(s.key) { ListedRow(s, { held = HeldStation(s.key, s.name, s.nym, s.line) }) { join(s.key) } }
                 }
-                BasicText("Every listing is signed by its station's key. Anyone can list a station; stations with the same name show different key words.", style = Tokens.Text.small.style(Ink.muted))
+                HiddenRows()
+                BasicText("Hold a station to hide it. Every listing is signed by its station's key. Anyone can list a station; stations with the same name show different key words.", style = Tokens.Text.small.style(Ink.muted))
             } else {
                 Card {
                     BasicText("Point the camera at a station code on a friend's phone.", style = Tokens.Text.body.style())
@@ -271,6 +279,17 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
             }
         }
         sharing?.let { e -> ShareQrSheet(e) { sharing = null } }
+        held?.let { h ->
+            Sheet({ held = null }) {
+                BasicText(h.name, style = Tokens.Text.screenTitle.style())
+                h.nym?.let { BasicText(nymCase(it), style = Tokens.Text.valueSmall.style(Ink.accent)) }
+                if (h.line != null) BasicText(h.line, style = Tokens.Text.body.style())
+                BasicText(HidePlan.WHAT, style = Tokens.Text.small.style(Ink.textSecondary))
+                PillButton("Hide this station", true) { HiddenStations.hide(ctx, h.key, h.name); gone = HidePlan.Hidden(h.key, h.name); held = null }
+                PillButton("Leave it", false) { held = null }
+            }
+        }
+        gone?.let { g -> Box(Modifier.align(Alignment.BottomCenter)) { Toast("${g.name} is hidden", "Undo", { HiddenStations.show(ctx, g.key); gone = null }) } }
         setCode?.let { link ->
             Sheet({ setCode = null }) {
                 BasicText("That's a code for one set, not a station.", style = Tokens.Text.bodyStrong.style())
@@ -283,15 +302,35 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
 
 private const val SEARCH_FROM = 8   // with more stations than this there's a search field
 
-/** One station on the mesh: tile in its colour, name, the key's words, its line and tags, and Listen. */
+private class HeldStation(val key: String, val name: String, val nym: String?, val line: String?)
+
+/** What was hidden, at the foot of the lists, each with a way back. */
 @Composable
-private fun ListedRow(s: org.beachsync.proto.ListedStation, listen: () -> Unit) {
+private fun HiddenRows() {
+    val ctx = LocalContext.current; val all = HiddenStations.all
+    var open by remember { mutableStateOf(false) }
+    if (all.isEmpty()) return
+    Card {
+        NavRow(HidePlan.count(all.size), if (open) "Tap to close" else "Tap to see them, or bring one back") { open = !open }
+        if (open) for (h in all) key(h.key) {
+            Row(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp), verticalAlignment = Alignment.CenterVertically) {
+                BasicText(h.name.ifBlank { "Station ${keyShort(h.key)}" }, Modifier.weight(1f), Tokens.Text.body.style(), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                BasicText("Show again", Modifier.clickable(role = Role.Button) { HiddenStations.show(ctx, h.key) }.padding(10.dp).semantics { contentDescription = "Show ${h.name} again" }, Tokens.Text.body.style(Ink.accent))
+            }
+        }
+    }
+}
+
+/** One station on the mesh: tile in its colour, name, the key's words, its line and tags, and Listen. Tapped or held anywhere else, [more]. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun ListedRow(s: org.beachsync.proto.ListedStation, more: () -> Unit, listen: () -> Unit) {
     val shape = RoundedCornerShape(Tokens.Radius.card.dp)
     val tint = s.rgb?.let { androidx.compose.ui.graphics.Color(0xFF000000.toInt() or it) } ?: Ink.textSecondary
     val words = s.nym.lowercase().split(' ').filter { it.isNotEmpty() }
     val cut = androidx.compose.ui.text.style.TextOverflow.Ellipsis
     Row(
-        Modifier.fillMaxWidth().background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.border, shape).padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.border, shape).combinedClickable(onClickLabel = "More about it", onLongClickLabel = "Hide this station", onLongClick = more, onClick = more).padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(48.dp).background(tint.copy(alpha = 0.3f), RoundedCornerShape(Tokens.Radius.tile.dp)).border(Tokens.Stroke.card.dp, tint.copy(alpha = 0.7f), RoundedCornerShape(Tokens.Radius.tile.dp)), Alignment.Center) {
@@ -301,8 +340,8 @@ private fun ListedRow(s: org.beachsync.proto.ListedStation, listen: () -> Unit) 
             BasicText(s.name, style = Tokens.Text.bodyStrong.style(), maxLines = 1, overflow = cut)
             BasicText(words.joinToString(" · "), style = Tokens.Text.valueSmall.style(Ink.textSecondary).copy(fontSize = 11.sp), maxLines = 1, overflow = cut)
             if (s.line != null) BasicText(s.line, style = Tokens.Text.small.style(Ink.textSecondary), maxLines = 2, overflow = cut)
-            val more = if (!s.onAir) "off air" + (s.backAtS?.let { ", back " + java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it * 1000)) } ?: "") else s.tags.joinToString(" · ")
-            if (more.isNotEmpty()) BasicText(more, style = Tokens.Text.small.style(Ink.muted), maxLines = 1, overflow = cut)
+            val last = if (!s.onAir) "off air" + (s.backAtS?.let { ", back " + java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it * 1000)) } ?: "") else s.tags.joinToString(" · ")
+            if (last.isNotEmpty()) BasicText(last, style = Tokens.Text.small.style(Ink.muted), maxLines = 1, overflow = cut)
         }
         Box(
             Modifier.heightIn(min = Tokens.Space.touchTarget.dp).border(Tokens.Stroke.control.dp, Ink.accent, RoundedCornerShape(Tokens.Radius.control.dp))
@@ -312,9 +351,10 @@ private fun ListedRow(s: org.beachsync.proto.ListedStation, listen: () -> Unit) 
     }
 }
 
-/** One Listened-before row: tile, name, the four nym words, last listened, a 44 px QR button. Swipe left to remove. */
+/** One Listened-before row: tile, name, the four nym words, last listened, a 44 px QR button. Swipe left to remove, hold to hide it. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun HistoryRow(e: StationEntry, here: Boolean, openStation: () -> Unit, share: () -> Unit, remove: () -> Unit) {
+private fun HistoryRow(e: StationEntry, here: Boolean, openStation: () -> Unit, share: () -> Unit, hold: (() -> Unit)?, remove: () -> Unit) {
     val shape = RoundedCornerShape(Tokens.Radius.card.dp)
     val tint = if (here) Ink.accent else Ink.textSecondary
     var dx by remember { mutableFloatStateOf(0f) }
@@ -323,7 +363,7 @@ private fun HistoryRow(e: StationEntry, here: Boolean, openStation: () -> Unit, 
         Modifier.fillMaxWidth().offset { androidx.compose.ui.unit.IntOffset(dx.toInt(), 0) }
             .pointerInput(Unit) { detectHorizontalDragGestures(onDragEnd = { if (dx < -limit) remove() else dx = 0f }, onDragCancel = { dx = 0f }) { _, d -> dx = (dx + d).coerceAtMost(0f) } }
             .background(Ink.surface, shape).border(if (here) Tokens.Stroke.emphasis.dp else Tokens.Stroke.card.dp, if (here) Ink.accent else Ink.border, shape)
-            .clickable(role = Role.Button, onClick = openStation).padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            .combinedClickable(role = Role.Button, onLongClickLabel = "Hide this station", onLongClick = hold, onClick = openStation).padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val name = stationNamed(e.key)

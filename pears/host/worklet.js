@@ -135,12 +135,15 @@ class Finder {
 const alone = {
   dht: null,
   dir: null,
-  start ({ dirs, bootstrap, clockOffsetMs }) { // the offset as in CMD.prefs: a phone whose clock is hours out would take every record for an old one
+  start ({ dirs, bootstrap, clockOffsetMs, blocked }) { // the offset as in CMD.prefs: a phone whose clock is hours out would take every record for an old one
     const off = Number.isFinite(clockOffsetMs) ? clockOffsetMs : 0
     if (this.dht || !dirs?.store) return
     const dht = this.dht = new HyperDHT({ bootstrap })
-    this.dir = new Directory({ now: () => Date.now() + off, file: dirs.store + '.stations.json', dht: () => dht.destroyed ? null : dht, log: trace })
+    this.dir = new Directory({ now: () => Date.now() + off, file: dirs.store + '.stations.json', dht: () => dht.destroyed ? null : dht, hidden: (k) => this.blocked.has(k), log: trace })
+    this.hide(blocked)
   },
+  hide (keys) { if (Array.isArray(keys)) { this.blocked = new Set(keys.map(String)); this.dir?.hiding() } }, // stations the listener has hidden
+  blocked: new Set(),
   async stop () {
     const dht = this.dht
     if (!dht) return
@@ -193,6 +196,7 @@ rpc = new RPC(Bare.IPC, async (req) => {
       return req.reply(oneSecond(buf, body.second % run.bs))
     }
     case CMD.prefs: // settings that change live, without a restart
+      if (!run && alone.dir) { alone.hide(body.blocked); return reply({}) }
       if (!run) refuse('NOT_STARTED', 'start first')
       if ('showCountry' in body) run.mesh.setShowCountry(body.showCountry)
       if (Array.isArray(body.blocked)) run.mesh.setBlocked(body.blocked.map(String))

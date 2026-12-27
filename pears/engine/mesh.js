@@ -393,6 +393,7 @@ export class Mesh {
   /** The listener's blocklist (hex keys): blocked peers are cut off now and refused from then on. */
   setBlocked (keys) {
     this.blocked = new Set(keys)
+    this.dir?.hiding()
     for (const conn of this.swarm.connections) if (this.blocked.has(hex(conn.remotePublicKey))) conn.destroy()
   }
 

@@ -1,7 +1,7 @@
 // Desktop tests of the app's pure timing code: NTP parsing, the GPS and NTP fits, and the playout loop.
 // Needs the Kotlin compiler (kotlinc) and the Android SDK's android.jar. From the app folder:
 //   P=android/app/src/main/java/org/beachsync/proto; J=$ANDROID_HOME/platforms/android-35/android.jar
-//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/CoHostPlan.kt $P/CarPlan.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/JumboPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
+//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/CoHostPlan.kt $P/CarPlan.kt $P/HidePlan.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/JumboPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
 //   java -cp /tmp/simtest:$J:<kotlinc folder>/lib/kotlin-stdlib.jar SimTestKt   (kotlinc 2.4.20 is at ~/kotlinc-2.4.20/kotlinc, 5 Dec 2026)
 import org.beachsync.proto.*
 import kotlin.math.abs
@@ -2257,6 +2257,20 @@ fun testPlayerFace() {
     at(82, 6.0, "b"); at(83, 6.0, "b"); check("player: another state is drawn at once, and once", n == 3)
 }
 
+/** Stations a listener has hidden (question 18). */
+fun testHide() {
+    println("Hidden stations")
+    fun k(n: Int) = "%064x".format(n)
+    var all = HidePlan.hide(emptyList(), k(1), "Pier Nine"); all = HidePlan.hide(all, k(2).uppercase(), "Rude Name"); all = HidePlan.hide(all, k(1), "Pier Ten")
+    check(all.map { it.name } == listOf("Pier Ten", "Rude Name") && all[1].key == k(2), "each once, the latest first, by its latest name")
+    val back = HidePlan.read(HidePlan.write(HidePlan.hide(all, k(3), "Two\nLines  and spaces")))
+    check(back.map { it.key to it.name } == listOf(k(3) to "Two Lines  and spaces", k(1) to "Pier Ten", k(2) to "Rude Name"), "kept and read again as it was")
+    check(HidePlan.read(null).isEmpty() && HidePlan.read("nonsense\n\n${k(4)}\n${"z".repeat(64)} x").map { it.key to it.name } == listOf(k(4) to ""), "a spoiled line is left out")
+    check(HidePlan.show(all, k(2)).map { it.name } == listOf("Pier Ten") && HidePlan.show(all, k(9)).size == 2, "and brought back one by one")
+    check((1..600).fold(emptyList<HidePlan.Hidden>()) { l, i -> HidePlan.hide(l, k(i), "S$i") }.let { it.size == HidePlan.MOST && it.first().name == "S600" }, "not without end")
+    check(HidePlan.count(1) == "1 hidden station" && HidePlan.count(4) == "4 hidden stations", "counted in words")
+}
+
 /** Brocast on a car's screen (question 44): its list, a spoken request, and who may ask. */
 fun testCar() {
     println("In the car")
@@ -3241,7 +3255,7 @@ fun main() {
     testMessages()
     testLockFace()
     testPlayerFace()
-    testCar()
+    testCar(); testHide()
     testDock()
     testMeshFace()
     testRunATest()

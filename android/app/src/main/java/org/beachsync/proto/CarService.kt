@@ -24,7 +24,7 @@ import java.security.MessageDigest
 class CarService : MediaBrowserService() {
     override fun onCreate() {
         super.onCreate()
-        StationNames.load(this)
+        StationNames.load(this); HiddenStations.load(this)
         sessionToken = OnePlayer.take(this, this).sessionToken
         OnePlayer.rest()
     }
@@ -84,7 +84,7 @@ class CarService : MediaBrowserService() {
 
         /** The phone's stations, newest first. Reads a file. */
         internal fun known(ctx: Context): List<CarPlan.Station> =
-            StationHistory.load(ctx).map { CarPlan.Station(it.key, org.beachsync.proto.ui.stationName(ctx, it.key), StationHistory.lastWords(it.last)) }
+            StationHistory.load(ctx).filter { !HiddenStations.has(it.key) }.map { CarPlan.Station(it.key, org.beachsync.proto.ui.stationName(ctx, it.key), StationHistory.lastWords(it.last)) }
     }
 }
 
