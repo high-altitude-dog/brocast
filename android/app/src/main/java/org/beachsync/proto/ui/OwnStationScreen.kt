@@ -80,7 +80,7 @@ import java.util.Locale
  * Start a station, music first (hand-off 72), and Your station (hand-off 59) with what exists so far: pick files, the sets, name and colour, review, the 24
  * words, going on air. All state is in [OwnStation], so leaving half-way loses nothing. [tune] makes a station the one this phone listens to.
  */
-internal enum class OwnAt { PICK, SETS, NAME, REVIEW, WORDS, CHECK, AIR, HOME, RESTORE, POSTER, GIVE }
+internal enum class OwnAt { PICK, SETS, NAME, REVIEW, WORDS, CHECK, TERMS, AIR, HOME, RESTORE, POSTER, GIVE }
 
 private val CUT = TextOverflow.Ellipsis
 internal fun setLasts(s: Long) = if (s >= 3600) "${s / 3600} h ${s % 3600 / 60} m" else if (s >= 60) "${s / 60} m" else "$s s"
@@ -116,6 +116,7 @@ fun OwnStationScreen(tuned: Boolean, tune: (String) -> Unit, openSettings: () ->
             OwnAt.REVIEW -> at = OwnAt.NAME
             OwnAt.WORDS -> at = if (OwnStation.published) OwnAt.HOME else OwnAt.REVIEW
             OwnAt.CHECK -> at = OwnAt.WORDS
+            OwnAt.TERMS -> at = OwnAt.REVIEW
             OwnAt.AIR -> if (OwnStation.going == Going.DONE) at = OwnAt.HOME else back()
             OwnAt.RESTORE -> at = if (OwnStation.published) OwnAt.HOME else OwnAt.PICK
             OwnAt.POSTER, OwnAt.GIVE -> at = OwnAt.HOME
@@ -127,7 +128,8 @@ fun OwnStationScreen(tuned: Boolean, tune: (String) -> Unit, openSettings: () ->
     if (!loaded) { Box(Modifier.fillMaxSize().background(Ink.bg)); return }
     // A co-host's code, scanned or opened: first that, whatever was going on here.
     Handover.take?.let { t -> TakePage(t, tuned, tune, { at = OwnAt.HOME }, back); return }
-    fun publish() { OwnStation.publish(startMs, tune); at = OwnAt.AIR }
+    val said = remember { ctx.getSharedPreferences("proto", android.content.Context.MODE_PRIVATE) }
+    fun publish() { if (said.getInt("stationTerms", 0) < OwnStationPlan.TERMS) at = OwnAt.TERMS else { OwnStation.publish(startMs, tune); at = OwnAt.AIR } }
     if (NewLook.on && LookStation(at, { at = it }, goBack, choose, startMs, { startMs = it }, ::publish)) return
     when (at) {
         OwnAt.PICK -> PickPage(goBack, choose) { at = OwnAt.RESTORE }
@@ -135,6 +137,9 @@ fun OwnStationScreen(tuned: Boolean, tune: (String) -> Unit, openSettings: () ->
         OwnAt.NAME -> NamePage(goBack, startMs, { startMs = it }) { at = OwnAt.REVIEW }
         OwnAt.REVIEW -> ReviewPage(goBack, startMs) { if (OwnStation.backedUp) publish() else at = OwnAt.WORDS }
         OwnAt.WORDS, OwnAt.CHECK -> WordsPages(goBack, at == OwnAt.CHECK, { at = OwnAt.CHECK }) { if (OwnStation.published) at = OwnAt.HOME else { OwnStation.wordsChecked(); publish() } }
+        OwnAt.TERMS -> MessagePage(null, OwnStationPlan.TERMS_ASK, OwnStationPlan.TERMS_WHY, goBack, size = 40f, title = "Before it goes out", middle = {
+            Column(Modifier.widthIn(max = 340.dp), Arrangement.spacedBy(12.dp)) { for (t in OwnStationPlan.TERMS_LINES) BasicText(t, style = Tokens.Text.body.style().copy(fontSize = 17.sp, lineHeight = 24.sp)) }
+        }, first = Act("Yes, publish it") { said.edit().putInt("stationTerms", OwnStationPlan.TERMS).apply(); publish() }, second = Act("Not yet", Look.WORD, go = goBack))
         OwnAt.AIR -> AirPage(goBack, { publish() }, { at = OwnAt.SETS }, { OwnStation.cancel(); out() }, openSettings, { at = OwnAt.POSTER }) { at = OwnAt.HOME }
         OwnAt.HOME -> HomePage(goBack, tune, { at = OwnAt.SETS }, { at = OwnAt.NAME }, { at = OwnAt.WORDS }, { at = OwnAt.RESTORE }, { OwnStation.startOver { at = OwnAt.PICK } }, openSettings, { at = OwnAt.REVIEW }, { at = OwnAt.PICK }, { at = OwnAt.POSTER }, { at = OwnAt.GIVE }) { at = OwnAt.AIR }
         OwnAt.RESTORE -> RestorePage(goBack) { at = OwnAt.HOME }

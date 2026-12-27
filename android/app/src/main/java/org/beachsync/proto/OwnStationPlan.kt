@@ -116,6 +116,15 @@ object OwnStationPlan {
         else -> "At least ${held.min()} other phones have every set, so your station doesn’t hang on this one." to false
     }
 
+    /** What somebody agrees to before their first set goes out (R14): asked once on each phone, and again when [TERMS] goes up with words that ask for more. */
+    const val TERMS = 1
+    const val TERMS_ASK = "Is it yours to share?"
+    const val TERMS_WHY = "Phones that hear your station keep its sets and pass them on. You can take one out later, but copies may stay. Nobody checks a station first: you answer for yours."
+    val TERMS_LINES = listOf(
+        "The music, photos and words are mine, or I may share them like this, anywhere in the world.",
+        "Nothing in them is against the law or hateful, or shows somebody who hasn’t agreed to it.",
+    )
+
     /** Three different places of 24, in order, and for each the right word among [choices] others from the list of 24, shuffled. */
     fun quiz(words: List<String>, random: java.util.Random, choices: Int = 5): List<Pair<Int, List<String>>> =
         words.indices.shuffled(random).take(3).sorted().map { i -> i to ((words - words[i]).distinct().shuffled(random).take(choices) + words[i]).shuffled(random) }

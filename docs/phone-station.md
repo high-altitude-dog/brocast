@@ -35,6 +35,7 @@ Find a station › **Start a station**, shown only with Test features on, as is 
 - **Files.** MP3, M4A, FLAC, WAV and Opus, whatever Android can read. An hour of MP3 takes about 4.5 minutes on the Moto with nothing playing; while music plays it goes no faster than one and a half times the music. Opus of up to 160 kbps goes in as it is, if its packets fit; anything else is made into 160 kbps Opus with Android's own encoder, at low priority. It waits below 20% battery (unless charging) and when space runs out. It runs while the app does: there is no background service for it.
 - **Space.** Each set is kept twice, as the mesh's blocks and as the file this phone plays (about 144 MB an hour), and once more while it's made.
 - **The secret** is encrypted with a key in the phone's Keystore, and is in no backup. If the Keystore loses it, only the 24 words bring the station back. The words screens can't be captured in screenshots.
+- **Before the first publish** a page asks whether it's theirs to share (R14, 27 Dec; `OwnStationPlan.TERMS`), once on each phone.
 - **Publishing** needs the 24 words checked, and waits for three things: every set, exact time (a phone with a wrong clock must not say when an order starts) and the mesh. The phone then tunes in to the station.
 
 ## For the app: the engine's commands

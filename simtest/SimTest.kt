@@ -2776,6 +2776,7 @@ fun testOwnStation() {
     println("Own station")
     check(OwnStationPlan.names(listOf("Ana", "", "Bo", "Ana"), "Amber Fig Heron", "Low Water") == listOf("Ana Radio", "Amber Fig Heron FM", "Low Water"), "names from the artist played most, the nym and the first set")
     check(OwnStationPlan.names(emptyList(), null, "x".repeat(41)).isEmpty(), "no name that is too long")
+    check((OwnStationPlan.TERMS_LINES + OwnStationPlan.TERMS_ASK + OwnStationPlan.TERMS_WHY).none { t -> Regex("(?i)\\b(mesh|keys?|error|copyright|licen[cs]e|liab\\w*|terms|hereby|shall)\\b").containsMatchIn(t) } && OwnStationPlan.TERMS_LINES.all { it.length < 110 }, "what's agreed to before a station goes out is in plain words")
     check(OwnStationPlan.crop(1000, 500, 1f, 0.5f, 0.5f).toList() == listOf(250, 0, 500, 500) && OwnStationPlan.crop(1000, 500, 1f, 0.9f, 0.1f).toList() == listOf(500, 0, 500, 500), "a crop goes to the point and stops at the edge")
     check(OwnStationPlan.crop(900, 1600, 16f / 9f, 0.5f, 0.38f).let { it[2] == 900 && it[3] == 506 && it[1] == 355 }, "a wide crop of a tall picture is round the point")
     run {
