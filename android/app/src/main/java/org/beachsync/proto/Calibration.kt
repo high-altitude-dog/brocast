@@ -52,7 +52,35 @@ object LatencyTable {
         RouteKey("SM-A166B", "speaker") to Calibration(14.7, 2.0, CalSource.TABLE),
     )
 
+    /** How far ahead of the output time stamps playback writes to this model's own speaker (`ahead_ms`), as it nearly always is and as it was when the delays above were measured. */
+    private val paths = mapOf(REFERENCE to 189.0, "SM-A166B" to 178.0, "moto g32" to 107.0)
+    fun pathMs(model: String): Double = paths[model] ?: Double.NaN
+
     fun lookup(key: RouteKey): Calibration = rows[key] ?: Calibration(0.0, CalLimits.UNKNOWN_PLUS_MINUS_MS, CalSource.NONE)
+}
+
+/**
+ * Notices when the way to a phone's speaker isn't its usual length ([usualMs]). In a month of logs the Pixel's was 189 ms in 80 runs of 88, else 149, 169 or 229; the Moto's 107
+ * in 97 of 105, else 187. It stays so when the app restarts. On 26 Dec 2026 the Pixel went from 189 to 169 and its sound came 20 ms later, by the laptop's mics and by
+ * the speaker test: the time stamps had moved, not the sound. This only tells: it changes no timing.
+ */
+class PathWatch(private val usualMs: Double) {
+    private var from = 0L; private var lo = 0.0; private var hi = 0.0; private var sum = 0.0; private var n = 0
+    private var told = Double.NaN
+
+    /** How much longer than usual the path is, once it has kept still for 8 s and that's news; else null. 0: usual again. */
+    fun see(aheadMs: Double, bootNs: Long): Double? {
+        if (usualMs.isNaN()) return null
+        if (aheadMs.isNaN() || n > 0 && (maxOf(hi, aheadMs) - minOf(lo, aheadMs) > 8)) { n = 0; if (aheadMs.isNaN()) return null }
+        if (n == 0) { from = bootNs; lo = aheadMs; hi = aheadMs; sum = 0.0 }
+        lo = minOf(lo, aheadMs); hi = maxOf(hi, aheadMs); sum += aheadMs; n++
+        if (n < 4 || bootNs - from < 8_000_000_000L) return null
+        val off = (sum / n - usualMs).let { if (abs(it) < 8) 0.0 else it }
+        n = 0
+        if (abs(off - (if (told.isNaN()) 0.0 else told)) < 8) return null
+        told = off
+        return off
+    }
 }
 
 /** What the listener saved for this route beats the table. Saving a new value replaces the old one, whichever method made it. */
@@ -109,6 +137,9 @@ fun parseHandshakeCode(code: String): Double? {
 object Earcup {
     const val RATE = 48000
     const val CLICKS = 10
+    /** Clicks before those, over the quiet warm-up sound, that don't count until the output's delay has settled ([settledFrom]; user, 26 Dec 2026). */
+    const val PRACTICE = 6
+    const val ALL = PRACTICE + CLICKS
     const val SPACING_S = 0.5
     const val PREROLL_S = 1.5       // Bluetooth headsets can miss the first moments of sound
     const val TAIL_S = 0.6
@@ -131,10 +162,21 @@ object Earcup {
 }
 
 /** One leg's clicks. Readings are ms from each click's output time stamp to when the mic heard it. */
-class EarcupLeg(val readingsMs: DoubleArray, val peakMs: Double, val strength: Double, val level: Float, val profile: FloatArray)
+class EarcupLeg(val readingsMs: DoubleArray, val peakMs: Double, val strength: Double, val level: Float, val profile: FloatArray, val practice: Int = 0, val firstMs: Double = Double.NaN)
+
+/**
+ * How many of the first [most] clicks came before the output settled, so don't count: all up to the last one that's off from where the delay ended up. At least one,
+ * as the first is always the most doubtful. [ms]: every click's delay in order, NaN if it wasn't heard. Music plays on and on, so the settled delay is the one that matters.
+ */
+fun settledFrom(ms: DoubleArray, most: Int): Int {
+    if (most <= 0) return 0
+    val end = summarise(ms.takeLast(8).filter { !it.isNaN() }.toDoubleArray()) ?: return most
+    val near = maxOf(1.0, 4 * end.scatterMs)
+    return maxOf(1, (0 until minOf(most, ms.size)).lastOrNull { ms[it].isNaN() || abs(ms[it] - end.medianMs) > near }?.plus(1) ?: 1)
+}
 
 /** [expected] holds where each click would sit in [rec] if it took no time at all. Null if the leg has no audio to search. */
-fun analyseLeg(rec: FloatArray, expected: LongArray, click: FloatArray = Earcup.click()): EarcupLeg? {
+fun analyseLeg(rec: FloatArray, expected: LongArray, click: FloatArray = Earcup.click(), practice: Int = 0): EarcupLeg? {
     val perMs = Earcup.RATE / 1000.0
     val before = (Earcup.BEFORE_MS * perMs).toInt()
     val span = before + (Earcup.AFTER_MS * perMs).toInt()
@@ -150,21 +192,24 @@ fun analyseLeg(rec: FloatArray, expected: LongArray, click: FloatArray = Earcup.
             for (j in click.indices) sum += click[j] * rec[from + k + j]
             kotlin.math.abs(sum) / energy
         }
-        for (k in 0 until span) total[k] += c[k]
         for (k in 0 until span + click.size) level = maxOf(level, kotlin.math.abs(rec[from + k]))
         each.add(c)
     }
     if (each.isEmpty()) return null
+    fun readings(from: Int): List<Double> {
+        val tops = each.drop(from).map { c -> c.indices.maxByOrNull { c[it] }!!.let { it to c[it] } }
+        val usual = median(DoubleArray(tops.size) { tops[it].second.toDouble() })
+        return tops.map { if (it.second >= 0.3 * usual) (it.first - before) / perMs else Double.NaN }
+    }
+    val every = readings(0)
+    val skip = if (practice in 1 until each.size) settledFrom(every.toDoubleArray(), practice) else 0
+    for (c in each.drop(skip)) for (k in 0 until span) total[k] += c[k]
     val peak = total.indices.maxByOrNull { total[it] }!!
     val typical = median(DoubleArray(span) { total[it].toDouble() })
     // Each click finds its own peak anywhere in the window, so clicks that disagree show up as scatter rather than being hidden.
-    val tops = each.map { c ->
-        val at = c.indices.maxByOrNull { c[it] }!!
-        at to c[at]
-    }
-    val strongest = median(DoubleArray(tops.size) { tops[it].second.toDouble() })
-    val readings = tops.filter { it.second >= 0.3 * strongest }.map { (it.first - before) / perMs }.toDoubleArray()
-    return EarcupLeg(readings, (peak - before) / perMs, if (typical > 0) total[peak] / typical else 0.0, level, total)
+    val counted = readings(skip).filter { !it.isNaN() }.toDoubleArray()
+    val first = if (skip > 0 && counted.isNotEmpty()) every[0] - median(counted) else Double.NaN
+    return EarcupLeg(counted, (peak - before) / perMs, if (typical > 0) total[peak] / typical else 0.0, level, total, skip, first)
 }
 
 enum class EarcupFault { TOO_QUIET, TOO_NOISY, DISAGREE }
@@ -191,4 +236,34 @@ fun earcupVerdict(speaker: EarcupLeg?, headphones: EarcupLeg?): EarcupOutcome {
         return EarcupOutcome.Fail(EarcupFault.DISAGREE, all.minOrNull() ?: 0.0, all.maxOrNull() ?: 0.0)
     }
     return EarcupOutcome.Pass(b!!.medianMs - a!!.medianMs, speaker, headphones, a.scatterMs + b.scatterMs)
+}
+
+enum class OutputKind(val label: String) { PHONE_SPEAKER("SPEAKER"), HEADPHONES("HEADPHONES"), PORTABLE_SPEAKER("PORTABLE SPEAKER"), CAR("CAR AUDIO") }
+
+/**
+ * What a Bluetooth output is, from the class it declares (null: not known). Many cars say "hands-free device" (0x408), not "car audio" (0x420): one did
+ * (26 Dec), and was taken for headphones. A headset on the ear declares 0x404.
+ */
+fun bluetoothKindOf(deviceClass: Int?): OutputKind = when (deviceClass) {
+    0x0414, 0x041C, 0x0428 -> OutputKind.PORTABLE_SPEAKER   // loudspeaker, portable audio, hi-fi
+    0x0408, 0x0420 -> OutputKind.CAR
+    else -> OutputKind.HEADPHONES
+}
+
+/** What the thing being measured is called in the calibration test's words. */
+val OutputKind.said get() = when (this) { OutputKind.CAR -> "car"; OutputKind.PORTABLE_SPEAKER -> "speaker"; else -> "headphones" }
+
+/** Why a calibration test couldn't run, in the listener's words, and [log] for its file. */
+enum class EarcupStop(val log: String) {
+    NO_PARTS("no speaker or mic found"), NO_MIC("mic did not start"), PHONE_ROUTE("phone speaker not given the sound"), OUTPUT_ROUTE("output not given the sound"),
+    PHONE_STAMP("no time stamp on the phone speaker"), OUTPUT_STAMP("no time stamp on the output"), WRITE("sound stopped being taken");
+
+    fun words(output: String) = when (this) {
+        NO_PARTS -> "This phone's speaker or mic couldn't be found."
+        NO_MIC -> "The mic couldn't start. Close any app that is recording or in a call, then try again."
+        PHONE_ROUTE -> "The first clicks come from this phone's own speaker, but Android kept the sound on $output. Close other apps that play sound, then try again."
+        OUTPUT_ROUTE -> "The sound didn't reach $output. Play something through it for a moment, then try again."
+        PHONE_STAMP, OUTPUT_STAMP -> "Android didn't say when the sound left the phone, so there was nothing to measure from. Try again."
+        WRITE -> "Android stopped taking the sound part way. If $output has just connected, wait a moment, then try again."
+    }
 }

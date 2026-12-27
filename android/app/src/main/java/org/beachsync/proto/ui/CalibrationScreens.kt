@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import org.beachsync.proto.said
 import org.beachsync.proto.AudioOutput
 import org.beachsync.proto.CalSource
 import org.beachsync.proto.Calibration
@@ -46,13 +47,15 @@ import org.beachsync.proto.Earcup
 import org.beachsync.proto.EarcupFault
 import org.beachsync.proto.EarcupOutcome
 import org.beachsync.proto.EarcupRun
+import org.beachsync.proto.Placing
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val TICK_MS = 250L
+private val HEADPHONE_KINDS = listOf(Placing.CUP, Placing.BUD, Placing.WIRED)
 
-private fun msText(v: Double) = org.beachsync.proto.fmtMillis(v)
+private fun msText(v: Double) = org.beachsync.proto.fmtMicros(v)
 
 private fun sourceWord(s: CalSource) = when (s) {
     CalSource.TABLE -> "TABLE"; CalSource.EARCUP -> "EARCUP"; CalSource.HANDSHAKE -> "SPEAKER TEST"; CalSource.TYPED -> "TYPED"; CalSource.BY_EAR -> "ADJUSTED BY EAR"; CalSource.NONE -> "NOT MEASURED"
@@ -79,7 +82,7 @@ internal fun CalPill(label: String, primary: Boolean, enabled: Boolean = true, m
 
 /** One home for calibration. Typed values come later, so their row shows that. */
 @Composable
-fun CalibrationPage(state: BenchState, actions: BenchActions, back: () -> Unit, openEarcup: () -> Unit, openSpeakers: () -> Unit) {
+fun CalibrationPage(state: BenchState, actions: BenchActions, back: () -> Unit, openEarcup: () -> Unit, openSpeakers: () -> Unit, openPlacing: () -> Unit = {}) {
     rememberTick(1000L).value
     val output: AudioOutput = actions.output()
     val saved: Calibration? = actions.savedCalibration(output)
@@ -95,7 +98,7 @@ fun CalibrationPage(state: BenchState, actions: BenchActions, back: () -> Unit, 
                 BasicText("Not measured", style = Tokens.Text.hero.style().copy(fontSize = Tokens.Text.clock.size.sp()))
                 BasicText("▲ NOT MEASURED", style = Tokens.Text.badge.style(Ink.warn))
             } else {
-                BasicText(msText(inUse.lagMs) + "  ±" + "%.1f".format(Locale.ROOT, inUse.plusMinusMs), style = Tokens.Text.value.style().copy(fontSize = Tokens.Text.clock.size.sp()))
+                BasicText(msText(inUse.lagMs) + "  ±" + org.beachsync.proto.fmtMicros(inUse.plusMinusMs).removeSuffix(" µs"), style = Tokens.Text.value.style().copy(fontSize = Tokens.Text.clock.size.sp()))
                 BasicText(sourceWord(inUse.source), style = Tokens.Text.badge.style(Ink.accent))
             }
             BasicText("Audio is sent this much early, so it reaches your ears in time with everyone else.", style = Tokens.Text.body.style())
@@ -114,6 +117,7 @@ fun CalibrationPage(state: BenchState, actions: BenchActions, back: () -> Unit, 
         val speakers = TestFeatures.on && !output.external
         if (speakers) CalPill("Speaker test · 2 to 8 phones", true, !running, onClick = openSpeakers)
         CalPill("Earcup test · about 15 s", !speakers, output.external && !running, onClick = openEarcup)
+        if (TestFeatures.on) CalPill("How to place things · pictures", false, onClick = openPlacing)
         if (running) BasicText("Stop playback first: the test needs the speaker and headphones to itself.", style = Tokens.Text.small.style(Ink.warn))
         else if (!output.external) BasicText(if (speakers) "The earcup test is for headphones: connect them first." else "This test is for headphones: connect them first.", style = Tokens.Text.small.style(Ink.warn))
         BasicText("The mic is on only during a test. No audio leaves the phone.", style = Tokens.Text.small.style(Ink.textSecondary))
@@ -143,10 +147,17 @@ fun EarcupPage(state: BenchState, actions: BenchActions, back: () -> Unit) {
         val outcome = run?.outcome
         when {
             run == null -> Card {
-                BasicText("1 · PLACE THE CUP", style = Tokens.Text.cardLabel.style())
+                val guide = TestFeatures.on
+                BasicText(if (guide) "1 · PLACE IT" else "1 · PLACE THE CUP", style = Tokens.Text.cardLabel.style())
                 BasicText("Testing ${output.name}", style = Tokens.Text.bodyStrong.style())
-                BasicText("Hold one ear cup, or a bud, against the bottom of the phone, over the mic. The phone clicks through its speaker, then your headphones. Turn the volume up first.", style = Tokens.Text.body.style())
+                if (guide) {
+                    val best = placingOf(output); var pick by remember(output.key) { mutableStateOf(best) }
+                    PlacingGuide(pick)
+                    // Bluetooth can't say which kind of headphones these are.
+                    if (best in HEADPHONE_KINDS) Choices(HEADPHONE_KINDS, pick, { it.title }) { pick = it }
+                } else BasicText("Hold one ear cup, or a bud, against the bottom of the phone, over the mic. The phone clicks through its speaker, then your headphones. Turn the volume up first.", style = Tokens.Text.body.style())
                 BasicText("Three runs, about 50 s. Needs the mic; nothing is recorded or sent.", style = Tokens.Text.small.style(Ink.textSecondary))
+                if (output.kind == org.beachsync.proto.OutputKind.CAR) BasicText("This phone's own mic listens, first to the phone's speaker, then to the car. The car's mic isn't used.", style = Tokens.Text.small.style(Ink.textSecondary))
                 CalPill("Start", true, output.external) { actions.startEarcup(output) }
                 if (output.external) BasicText("Quick test: one run (Unsteady at best)", Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button) { actions.startEarcup(output, 1) }.padding(vertical = 8.dp), Tokens.Text.small.style(Ink.accent))
             }
@@ -159,13 +170,13 @@ fun EarcupPage(state: BenchState, actions: BenchActions, back: () -> Unit) {
                     val line = when {
                         i < run.results.size && r != null -> "Run ${i + 1} ✓ ${wholeMs(r)} ${dirWord(r, "later", "earlier")}"
                         i < run.results.size -> "Run ${i + 1} ✕ didn't hear the clicks · repeating it"
-                        i == run.results.size -> "Run ${i + 1} ● ${if (phase == EarcupRun.Phase.SPEAKER) "speaker clicks" else if (phase == EarcupRun.Phase.HEADPHONES) "headphone clicks" else "working it out"}"
+                        i == run.results.size -> "Run ${i + 1} ● ${if (phase == EarcupRun.Phase.SPEAKER) "speaker clicks" else if (phase == EarcupRun.Phase.HEADPHONES) "${clicksOf(output)} clicks" else "working it out"}"
                         else -> "Run ${i + 1} ○ next"
                     }
                     BasicText(line, style = Tokens.Text.body.style(if (i == run.results.size) Ink.accent else if (r != null) Ink.text else Ink.textSecondary))
                 }
-                Stage("Speaker clicks", phase == EarcupRun.Phase.SPEAKER, phase != EarcupRun.Phase.SPEAKER)
-                Stage("Headphone clicks", phase == EarcupRun.Phase.HEADPHONES, phase == EarcupRun.Phase.ANALYSING)
+                Stage(if (output.kind == org.beachsync.proto.OutputKind.HEADPHONES) "Speaker clicks" else "Clicks from this phone", phase == EarcupRun.Phase.SPEAKER, phase != EarcupRun.Phase.SPEAKER)
+                Stage(if (output.kind == org.beachsync.proto.OutputKind.HEADPHONES) "Headphone clicks" else "Clicks from the ${clicksOf(output)}", phase == EarcupRun.Phase.HEADPHONES, phase == EarcupRun.Phase.ANALYSING)
                 val total = 2 * EarcupRun.legSeconds()
                 val elapsed = (System.currentTimeMillis() - run.startedMs) / 1000.0
                 Box(Modifier.fillMaxWidth().height(6.dp).background(Ink.track, RoundedCornerShape(3.dp))) {
@@ -178,20 +189,24 @@ fun EarcupPage(state: BenchState, actions: BenchActions, back: () -> Unit) {
             outcome is EarcupOutcome.Fail -> Failure(
                 when (outcome.fault) { EarcupFault.TOO_QUIET -> "Too quiet"; EarcupFault.TOO_NOISY -> "Too noisy"; EarcupFault.DISAGREE -> "Readings disagree" },
                 when (outcome.fault) {
-                    EarcupFault.TOO_QUIET -> "Press the cup closer to the mic and turn the volume up."
+                    EarcupFault.TOO_QUIET -> if (output.kind == org.beachsync.proto.OutputKind.HEADPHONES) "Press the cup closer to the mic and turn the volume up." else "Turn the ${clicksOf(output)} up, and hold the phone closer to it."
                     EarcupFault.TOO_NOISY -> "Find a quieter spot, then try again."
-                    EarcupFault.DISAGREE -> "Clicks gave ${org.beachsync.proto.fmtMillis(outcome.lowMs, 0)} to ${org.beachsync.proto.fmtMillis(outcome.highMs, 0)}. Hold still and try again."
+                    EarcupFault.DISAGREE -> "Clicks gave ${org.beachsync.proto.fmtMicros(outcome.lowMs)} to ${org.beachsync.proto.fmtMicros(outcome.highMs)}. Hold still and try again."
                 },
-                actions, back,
+                actions, back, placingOf(output).takeIf { TestFeatures.on },
             )
             outcome is EarcupOutcome.Problem -> Failure("Test couldn't run", outcome.text, actions, back)
         }
     }
 }
 
+/** What clicks second in the test: headphone, speaker or car. */
+private fun clicksOf(o: org.beachsync.proto.AudioOutput) = o.kind.said.removeSuffix("s")
+
 @Composable
-private fun Failure(title: String, fix: String, actions: BenchActions, back: () -> Unit) {
+private fun Failure(title: String, fix: String, actions: BenchActions, back: () -> Unit, picture: Placing? = null) {
     Card {
+        if (picture != null) PlacingPicture(picture)
         BasicText("▲ $title", style = Tokens.Text.bodyStrong.style(Ink.warn))
         BasicText(fix, style = Tokens.Text.body.style())
         BasicText("Nothing was saved.", style = Tokens.Text.small.style())
@@ -225,12 +240,12 @@ private fun RunStrip(runs: List<Double>, avg: Double, tint: androidx.compose.ui.
                 drawContext.canvas.nativeCanvas.drawText("${i + 1}", x(v), y + 3.dp.toPx(), p)
             }
         }
-        BasicText("runs agree within ${org.beachsync.proto.fmtMillis(hi - lo)} · average ${wholeMs(avg)} ${dirWord(avg, "later", "earlier")}", style = Tokens.Text.small.style(Ink.textSecondary))
+        BasicText("runs agree within ${org.beachsync.proto.fmtMicros(hi - lo)} · average ${wholeMs(avg)} ${dirWord(avg, "later", "earlier")}", style = Tokens.Text.small.style(Ink.textSecondary))
     }
 }
 
 private fun dirWord(v: Double, pos: String, neg: String) = if (v >= 0) pos else neg
-private fun wholeMs(v: Double) = org.beachsync.proto.fmtMillis(abs(v), 0)
+private fun wholeMs(v: Double) = org.beachsync.proto.fmtMicros(abs(v))
 
 /** Another peak at least half as strong as the main one, well away from it, means the match isn't one clear click. */
 private fun severalPeaks(profile: FloatArray, peakMs: Double): Boolean {
@@ -255,12 +270,12 @@ private fun EarcupResult(outcome: EarcupOutcome.Pass, output: AudioOutput, actio
     val pm = value.plusMinusMs
     val tryAgainOnly = pm > 15.0
     val tint = if (unusual) Ink.warn else Ink.accent
-    val portable = output.kind == org.beachsync.proto.OutputKind.PORTABLE_SPEAKER
-    val who = if (portable) "speaker" else "headphones"
+    val portable = output.kind != org.beachsync.proto.OutputKind.HEADPHONES   // a speaker or a car: one thing, not a pair
+    val who = output.kind.said
     val mono = Tokens.Text.value.style().fontFamily
     BasicText("${output.name.uppercase()} · ${output.route.uppercase()}", style = Tokens.Text.cardLabel.style())
     val headline = androidx.compose.ui.text.buildAnnotatedString {
-        append(if (unusual) "Your $who played " else "Your $who plays ")
+        append(if (unusual) "Your $who played " else "Your $who ${if (portable) "plays" else "play"} ")
         pushStyle(androidx.compose.ui.text.SpanStyle(color = tint, fontFamily = mono)); append(wholeMs(outcome.laterMs) + " " + dirWord(outcome.laterMs, "later", "earlier")); pop()
         append(" than the phone's ${if (portable) "own " else ""}speaker.")
     }
@@ -274,7 +289,7 @@ private fun EarcupResult(outcome: EarcupOutcome.Pass, output: AudioOutput, actio
         spread > 10.0 -> Triple("▲", "UNSTEADY", Ink.warn)
         else -> Triple("●", "GOOD", Ink.accent)
     }
-    BasicText("$mark $word  ±" + org.beachsync.proto.fmtMillis(pm), style = Tokens.Text.bodyStrong.style(markColor))
+    BasicText("$mark $word  ±" + org.beachsync.proto.fmtMicros(pm), style = Tokens.Text.bodyStrong.style(markColor))
     if (outcome.runs.size > 1) RunStrip(outcome.runs, outcome.laterMs, tint)
     GapTimeline(outcome.laterMs, tint)
     if (unusual) BasicText("Bluetooth headphones are almost always later. Press the cup flat over the mic and try again.", style = Tokens.Text.body.style(Ink.warn))
@@ -283,7 +298,7 @@ private fun EarcupResult(outcome: EarcupOutcome.Pass, output: AudioOutput, actio
         BasicText(if (unusual) "WHAT SAVING WOULD DO" else "WHAT GETS SAVED", style = Tokens.Text.cardLabel.style())
         SavedRow("Phone speaker's own delay", if (speakerRow.source == CalSource.TABLE) "from the shared table for ${android.os.Build.MODEL}" else "not in the shared table", msText(speakerLag), false)
         SavedRow("${who.replaceFirstChar { it.uppercase() }} vs speaker", "measured just now by the mic", wholeMs(outcome.laterMs) + " " + dirWord(outcome.laterMs, "later", "earlier"), false)
-        SavedRow("Saved delay for this $who", "the value Brocast will use", wholeMs(value.lagMs), true)
+        SavedRow("Saved delay for ${if (portable) "this" else "these"} $who", "the value Brocast will use", wholeMs(value.lagMs), true)
         val sentence = androidx.compose.ui.text.buildAnnotatedString {
             append(if (unusual) "Brocast would send audio " else "Brocast will send audio ")
             pushStyle(androidx.compose.ui.text.SpanStyle(color = tint, fontFamily = mono)); append(wholeMs(value.lagMs) + " " + dirWord(value.lagMs, "early", "late")); pop()
@@ -297,7 +312,7 @@ private fun EarcupResult(outcome: EarcupOutcome.Pass, output: AudioOutput, actio
             BasicText("MIC CHECK", Modifier.weight(1f), Tokens.Text.cardLabel.style())
             BasicText(if (several) "▲ SEVERAL PEAKS" else "✓ ONE CLEAR PEAK", style = Tokens.Text.cardLabel.style(if (several) Ink.warn else Ink.accent))
         }
-        BasicText("How long after each $who click left the phone the mic heard it. Good: one sharp peak. Several peaks or a flat line: try again.", style = Tokens.Text.small.style())
+        BasicText("How long after each ${clicksOf(output)} click left the phone the mic heard it. Good: one sharp peak. Several peaks or a flat line: try again.", style = Tokens.Text.small.style())
         MatchPeak(outcome.headphones.profile, outcome.headphones.peakMs)
     }
     BasicText("Applies when playback next starts.", style = Tokens.Text.small.style(Ink.textSecondary))
@@ -364,7 +379,7 @@ private fun MatchPeak(profile: FloatArray, peakMs: Double) {
             val peakX = size.width * ((peakMs + Earcup.BEFORE_MS) / (Earcup.BEFORE_MS + Earcup.AFTER_MS)).toFloat()
             drawLine(Ink.text, Offset(peakX, 0f), Offset(peakX, size.height), 1.dp.toPx())
         }
-        BasicText(org.beachsync.proto.fmtMillis(peakMs, 0) + " after the click left the phone", style = Tokens.Text.small.style())
+        BasicText(org.beachsync.proto.fmtMicros(peakMs) + " after the click left the phone", style = Tokens.Text.small.style())
     }
 }
 

@@ -81,9 +81,12 @@ private fun fedBy(mode: ClockMode) = when (mode) { ClockMode.GPS -> "satellites"
 internal object HomeFlood { var run by mutableStateOf<FloodRun?>(null) }
 
 /** Local time: flowtime, what feeds it and how closely it would be heard. [line]: the one-row size. */
+/** The phone's time zone by its city, as Android names it ("Vancouver"), or null for one without (user, 7 Dec: the city, not the offset). */
+internal fun zoneCity(z: ZoneId): String? = z.id.takeIf { '/' in it && !it.startsWith("Etc/") }?.substringAfterLast('/')?.replace('_', ' ')?.ifBlank { null }
+
 @Composable
 internal fun LocalTimeTile(boot: Long, hearNs: Double, line: Boolean, gaps: SoundGaps? = null, open: () -> Unit) {
-    val fit = FlowTime.fit(); val mode = FlowTime.mode(boot)
+    val fit = FlowTime.fit(); val mode = FlowTime.shown(boot)
     val synced = fit != null && mode != null
     val now = if (synced) Instant.ofEpochSecond(0, fit!!.utcAt(boot)) else Instant.now()   // before any source, the phone's own clock, said as such
     val zone = ZoneId.systemDefault()
@@ -99,7 +102,7 @@ internal fun LocalTimeTile(boot: Long, hearNs: Double, line: Boolean, gaps: Soun
         hearNs.isNaN() -> "getting time"
         else -> "you'd hear it within ±" + fmtDuration(hearNs)
     }
-    val talk = "Local time ${DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT).withZone(zone).format(now)}, $gmt. " + (if (synced) "Fed by ${fedBy(mode!!)}, $err. " else "The phone's own clock, not synced. ") + note + ". Opens Time signals."
+    val talk = "Local time ${DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT).withZone(zone).format(now)}, ${zoneCity(zone) ?: gmt}. " + (if (synced) "Fed by ${fedBy(mode!!)}, $err. " else "The phone's own clock, not synced. ") + note + ". Opens Time signals."
     val shape = RoundedCornerShape(Tokens.Radius.card.dp)
     // The clock floods with the colour of whatever feeds it, once there is a source at all ("Time floods in").
     val flood = rememberClockFlood(FloodMap.home, false, 60, 200L, Flood.GAP_NS, gaps).takeIf { synced }
@@ -126,8 +129,9 @@ internal fun LocalTimeTile(boot: Long, hearNs: Double, line: Boolean, gaps: Soun
     if (line) {
         Row(base.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             Clock(20f)
-            BasicText(gmt, Modifier.weight(1f), Tokens.Text.valueSmall.style(Ink.muted).copy(fontSize = 11.sp), maxLines = 1)
-            if (synced) { Dot(tint, pulse); BasicText("${fedBy(mode!!)} $err", style = Tokens.Text.valueSmall.style(tint).copy(fontSize = 11.sp), maxLines = 1) }
+            // Over a flood the words are white, as in the full tile: the source's own colour can't be read on itself.
+            BasicText(gmt, Modifier.weight(1f), Tokens.Text.valueSmall.style(if (flood != null) Ink.text else Ink.muted).copy(fontSize = 11.sp), maxLines = 1)
+            if (synced) { Dot(tint, pulse); BasicText("${fedBy(mode!!)} $err", style = Tokens.Text.valueSmall.style(if (flood != null) Ink.text else tint).copy(fontSize = 11.sp), maxLines = 1) }
             else BasicText("not synced", style = Tokens.Text.valueSmall.style(Ink.muted).copy(fontSize = 11.sp), maxLines = 1)
         }
         return
@@ -135,9 +139,9 @@ internal fun LocalTimeTile(boot: Long, hearNs: Double, line: Boolean, gaps: Soun
     var wide by remember { mutableIntStateOf(0) }
     val sp = if (wide == 0) 44f else minOf(44f, wide / density.density / (8 * 0.62f) / density.fontScale)   // shrinks rather than wraps on a narrow column or a large font
     Column(base.padding(horizontal = 16.dp, vertical = 12.dp).onSizeChanged { wide = it.width }, Arrangement.spacedBy(6.dp)) {
-        BasicText("LOCAL TIME · $gmt", style = Tokens.Text.cardLabel.style(), maxLines = 1)
+        BasicText("LOCAL TIME · ${zoneCity(zone) ?: gmt}", style = Tokens.Text.cardLabel.style(), maxLines = 1)
         Clock(sp)
-        BasicText(if (synced) GMT.format(now) else "phone clock · may be off by seconds", style = Tokens.Text.valueSmall.style(Ink.muted).copy(fontSize = 11.5.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BasicText(if (synced) GMT.format(now) else "phone clock · may be off by seconds", style = Tokens.Text.valueSmall.style(if (flood != null) Ink.textSecondary else Ink.muted).copy(fontSize = 11.5.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         val pill = RoundedCornerShape(Tokens.Radius.pill.dp)
         if (flood != null) BasicText("fed by ${fedBy(mode!!)} $err", style = Tokens.Text.valueSmall.style(Ink.text).copy(fontSize = 12.sp), maxLines = 1)
         else if (synced) Row(Modifier.heightIn(min = 26.dp).background(tint.copy(alpha = 0.08f), pill).border(1.dp, tint.copy(alpha = 0.7f), pill).padding(start = 8.dp, end = 11.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
@@ -184,14 +188,14 @@ internal fun TimeSourcesTile(state: BenchState, boot: Long, openSignals: () -> U
         }
     }
     val now = maxOf(boot, at)
-    val g = FlowTime.gps; val n = FlowTime.ntp; val p = FlowTime.peer; val mode = FlowTime.mode(now); val chosen = FlowTime.chosen
+    val g = FlowTime.gps; val n = FlowTime.ntp; val p = FlowTime.peer; val mode = FlowTime.shown(now); val chosen = FlowTime.chosen
     val sats = if (gps != null && gps.active) gps.sats else emptyList()
     val since = FlowTime.challengerSince
     val places = remember(NtpServers.mode, NtpServers.chosen, NtpServers.added) { val pool = NtpServers.pool().toHashSet(); placesOf(NtpServers.hosts, NtpServers.added).count { x -> x.hosts.any { it in pool } } }
     val lan = mesh?.peers?.filter { !it.station && it.path == "lan" }.orEmpty()
     val tiles = sourceTiles(SourceFacts(
         mode, chosen, g?.errAt(now), n?.errAt(now), p?.errAt(now), FlowTime.challenger, if (since > 0) (now - since) / 1e9 else 0.0, lost,
-        state.satellitesOn(ctx), FlowTime.gpsVetoed && n != null, FlowTime.gpsLive(now), sats.count { it.used }, sats.size, if (g != null) ((now - FlowTime.lastInputBoot(Source.GPS)) / 1e9).coerceAtLeast(0.0) else null,
+        state.satellitesOn(ctx), FlowTime.gpsVetoed && n != null, FlowTime.gpsSeen(now), sats.count { it.used }, sats.size, if (g != null) ((now - FlowTime.lastInputBoot(Source.GPS)) / 1e9).coerceAtLeast(0.0) else null,
         FlowTime.netUp, FlowTime.ntpLive(now), places, NtpClient.board?.takeIf { it.method != "none" }?.used, ntp?.rttMs?.takeIf { !it.isNaN() }, if (g != null && n != null) abs(g.utcAt(now) - n.utcAt(now)).toDouble() else null,
         mesh != null, FlowTime.peerNym?.let(::nymCase), lan.map { it.nym?.let(::nymCase) ?: "a phone nearby" }, if (chosen != null) (now - FlowTime.lastInputBoot(chosen)) / 1e9 else 0.0,
     ))

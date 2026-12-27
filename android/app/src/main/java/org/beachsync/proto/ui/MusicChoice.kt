@@ -60,7 +60,7 @@ internal fun MusicChoiceScreen(current: String, error: String, folderText: Strin
                 Box(Modifier.width(160.dp)) { PillButton("Change folder", false) { choose(SharedLibrary.FOLDER) } }
                 BasicText("Whatever you pick, the music goes in a Brocast folder inside it (Documents → Documents/Brocast).", style = Tokens.Text.small.style(Ink.muted))
             }
-            MusicOption(picked == SharedLibrary.ALL, "All files access",
+            if (!org.beachsync.proto.BuildConfig.PLAY) MusicOption(picked == SharedLibrary.ALL, "All files access",
                 "Stays when the app is removed and nothing to pick after a reinstall, but Brocast can see all your shared files.") { picked = SharedLibrary.ALL }
             MusicOption(picked == SharedLibrary.APP, "This app only",
                 "No permission needed. Removed with the app; a reinstall downloads everything again.") { picked = SharedLibrary.APP }

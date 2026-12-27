@@ -144,7 +144,7 @@ private fun joinFacts(ctx: Context, state: BenchState, out: AudioOutput, onIt: B
         // Sets left from the station before are on this phone too: they only count once this station's own list is here.
         music = m != null && ((m.stageS[2] != null && setList) || (m.musicOnPhone && (setList || onIt))),
         keepTrying = JoinFlow.keepTrying,
-        clock = if (FlowTime.fit() == null) null else FlowTime.mode(boot), clockMs = (FlowTime.fit()?.errAt(boot) ?: 0.0) / 1e6, clockWaitS = (now - shownAtMs) / 1000.0,
+        clock = if (FlowTime.fit() == null) null else FlowTime.shown(boot), clockMs = (FlowTime.fit()?.errAt(boot) ?: 0.0) / 1e6, clockWaitS = (now - shownAtMs) / 1000.0,
         satellites = state.satellites && state.locationAllowed(ctx), approximate = state.approximate && !state.locationAllowed(ctx),
         sound = when (out.kind) { OutputKind.HEADPHONES -> "Headphones"; OutputKind.PHONE_SPEAKER -> "This phone's speaker"; OutputKind.PORTABLE_SPEAKER -> "Speaker"; OutputKind.CAR -> "Car audio" },
         volume = if (am.isStreamMute(AudioManager.STREAM_MUSIC)) 0 else ceilPercent(am.getStreamVolume(AudioManager.STREAM_MUSIC), max),

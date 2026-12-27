@@ -3,7 +3,6 @@ package org.beachsync.proto
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Context
@@ -25,8 +24,6 @@ import java.util.Date
 import java.util.Locale
 
 /** The output a listener would hear, and the name Android gives it: for a Bluetooth headset, usually the name it reports. */
-enum class OutputKind(val label: String) { PHONE_SPEAKER("SPEAKER"), HEADPHONES("HEADPHONES"), PORTABLE_SPEAKER("PORTABLE SPEAKER"), CAR("CAR AUDIO") }
-
 /**
  * What the output is, for its picture and heading (hand-off 34). [named] is false for Bluetooth without the nearby devices permission: then its name
  * isn't shown or used, and all Bluetooth headphones share one lag. [codec] is Bluetooth's own report (Android 13 and later), else null.
@@ -81,13 +78,7 @@ private fun bluetoothDevice(ctx: Context, d: AudioDeviceInfo): BluetoothDevice? 
 
 /** The kind of Bluetooth audio device, from the class it declares. Some devices declare this wrongly or vaguely. */
 @SuppressLint("MissingPermission")
-private fun bluetoothKind(device: BluetoothDevice?): OutputKind {
-    return when (try { device?.bluetoothClass?.deviceClass } catch (_: Exception) { null }) {
-        BluetoothClass.Device.AUDIO_VIDEO_LOUDSPEAKER, BluetoothClass.Device.AUDIO_VIDEO_PORTABLE_AUDIO, BluetoothClass.Device.AUDIO_VIDEO_HIFI_AUDIO -> OutputKind.PORTABLE_SPEAKER
-        BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO -> OutputKind.CAR
-        else -> OutputKind.HEADPHONES
-    }
-}
+private fun bluetoothKind(device: BluetoothDevice?) = bluetoothKindOf(try { device?.bluetoothClass?.deviceClass } catch (_: Exception) { null })
 
 /**
  * One earcup test, on its own threads and its own audio objects: never during a run, so it can't touch the timing path.
@@ -140,9 +131,11 @@ class EarcupRun(private val ctx: Context, private val output: AudioOutput, val c
         val am = ctx.getSystemService(AudioManager::class.java)
         val speaker = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
         val mic = am.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
-        if (speaker == null || mic == null || output.device == null) { return EarcupOutcome.Problem("This phone's speaker or mic couldn't be found.") }
-        val rec = try { makeRecorder(am, mic) } catch (e: Exception) { return EarcupOutcome.Problem("The mic couldn't start: ${e.message}") }
-        val samples = FloatArray((2 * legSeconds() + 4).toInt() * Earcup.RATE)
+        // The output as it is now: a car or headset that has dropped out and come back since the page opened has another number.
+        val out = output.device?.let { o -> am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).let { l -> l.firstOrNull { it.type == o.type && it.address == o.address } ?: l.firstOrNull { it.type == o.type } } }
+        if (speaker == null || mic == null || out == null) return stopped(EarcupStop.NO_PARTS)
+        val rec = try { makeRecorder(am, mic) } catch (_: Exception) { return stopped(EarcupStop.NO_MIC) }
+        val samples = FloatArray((2 * (legSeconds() + ROUTE_WAIT_S) + 4).toInt() * Earcup.RATE)
         var filled = 0
         val reader = Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
@@ -159,16 +152,17 @@ class EarcupRun(private val ctx: Context, private val output: AudioOutput, val c
         reader.start()
         try {
             sleep(300)
-            val first = playLeg(speaker, rec, driftSpeaker)
+            val first = playLeg(speaker, rec, driftSpeaker, EarcupStop.PHONE_ROUTE, EarcupStop.PHONE_STAMP)
             if (cancelled) return null
+            if (first == null) return stopped(why)       // no point in the second half
             phase = Phase.HEADPHONES
-            val second = playLeg(output.device, rec, driftHeadphones)
+            val second = playLeg(out, rec, driftHeadphones, EarcupStop.OUTPUT_ROUTE, EarcupStop.OUTPUT_STAMP)
             recording = false
             reader.join(500)
             if (cancelled) return null
             phase = Phase.ANALYSING
-            val result = if (first == null || second == null) EarcupOutcome.Problem("Android wouldn't play through both the speaker and the headphones.")
-            else earcupVerdict(analyseLeg(samples, first), analyseLeg(samples, second))
+            if (second == null) return stopped(why)
+            val result = earcupVerdict(analyseLeg(samples, first, practice = Earcup.PRACTICE), analyseLeg(samples, second, practice = Earcup.PRACTICE))
             log(result)
             return result
         } catch (_: InterruptedException) {
@@ -183,6 +177,11 @@ class EarcupRun(private val ctx: Context, private val output: AudioOutput, val c
 
     private fun finish(o: EarcupOutcome) { outcome = o; phase = Phase.DONE }
 
+    /** Why [playLeg] gave up. */
+    @Volatile private var why = EarcupStop.WRITE
+
+    private fun stopped(w: EarcupStop): EarcupOutcome.Problem { why = w; return EarcupOutcome.Problem(w.words(output.name)).also { log(it) } }
+
     @SuppressLint("MissingPermission")
     @Volatile private var micSource = "?"
     /** How far the output time stamp's offset moved during a leg, in ms: from near the start to the middle stamp, and the middle to the end. Logged only. */
@@ -191,8 +190,12 @@ class EarcupRun(private val ctx: Context, private val output: AudioOutput, val c
 
     private fun makeRecorder(am: AudioManager, mic: AudioDeviceInfo): AudioRecord = micRecorder(am, mic).let { (r, source) -> micSource = source; r }
 
-    /** Built like Playout's track, so its output time stamp means the same thing. Returns where each click would be in the recording. */
-    private fun playLeg(device: AudioDeviceInfo, rec: AudioRecord, drift: DoubleArray): LongArray? {
+    /**
+     * Built like Playout's track, so its output time stamp means the same thing. Returns where each click would be in the recording, or null, with [why] set.
+     * The clicks wait, over the warm-up sound, until Android has moved the sound to [device]: a car or speaker that has dozed off can take seconds.
+     */
+    private fun playLeg(device: AudioDeviceInfo, rec: AudioRecord, drift: DoubleArray, noRoute: EarcupStop, noStamp: EarcupStop): LongArray? {
+        why = EarcupStop.WRITE
         val t = clickTrack()
         val ts = AudioTimestamp()
         val rs = AudioTimestamp()
@@ -204,39 +207,45 @@ class EarcupRun(private val ctx: Context, private val output: AudioOutput, val c
             t.preferredDevice = device
             t.play()
             val click = Earcup.click()
+            val warm = warmUp()   // under everything, so nothing dozes off
             val spacing = (Earcup.SPACING_S * Earcup.RATE).toInt()
-            val firstClick = (Earcup.PREROLL_S * Earcup.RATE).toInt()
-            val total = firstClick + Earcup.CLICKS * spacing + (Earcup.TAIL_S * Earcup.RATE).toInt()
-            val stampAt = firstClick + Earcup.CLICKS * spacing / 2
+            var firstClick = (Earcup.PREROLL_S * Earcup.RATE).toInt()
+            var total = firstClick + Earcup.ALL * spacing + (Earcup.TAIL_S * Earcup.RATE).toInt()
+            var stampAt = firstClick + (Earcup.PRACTICE + Earcup.CLICKS / 2) * spacing
             val buf = FloatArray(960)
             var frame = 0
             var stamped = false
             var routed = false
+            var lookAt = firstClick / 2
+            var waited = 0
             while (frame < total && !cancelled) {
-                java.util.Arrays.fill(buf, 0f)
                 val frames = minOf(480, total - frame)
-                for (c in 0 until Earcup.CLICKS) {
+                val gain = warmGain(frame.toLong())
+                for (i in 0 until frames) { val v = warm[(frame + i) % Earcup.RATE] * gain; buf[2 * i] = v; buf[2 * i + 1] = v }
+                for (c in 0 until Earcup.ALL) {
                     val start = firstClick + c * spacing
                     for (i in 0 until frames) {
                         val at = frame + i - start
-                        if (at >= 0 && at < click.size) { buf[2 * i] = click[at] * 0.8f; buf[2 * i + 1] = click[at] * 0.8f }
+                        if (at >= 0 && at < click.size) { buf[2 * i] += click[at] * 0.8f; buf[2 * i + 1] += click[at] * 0.8f }
                     }
                 }
                 if (t.write(buf, 0, frames * 2, AudioTrack.WRITE_BLOCKING) < 0) return null
                 frame += frames
-                if (!routed && frame > firstClick / 2) {
-                    if (t.routedDevice?.id != device.id) return null
-                    routed = true
+                if (!routed && frame > lookAt) {
+                    if (t.routedDevice?.id == device.id) routed = true
+                    else if (waited >= ROUTE_WAIT_S * Earcup.RATE) { why = noRoute; return null }
+                    else { val more = Earcup.RATE / 4; firstClick += more; total += more; stampAt += more; lookAt += more; waited += more }
                 }
                 if (!stamped && frame >= stampAt) stamped = t.getTimestamp(ts) && rec.getTimestamp(rs, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS
                 if (offStart.isNaN() && frame >= Earcup.RATE / 2 && t.getTimestamp(tsx) && tsx.framePosition > 0) offStart = offsetMs(tsx)
                 if (offEnd.isNaN() && total - frame <= 960 && t.getTimestamp(tsx) && tsx.framePosition > 0) offEnd = offsetMs(tsx)
             }
+            if (!stamped) why = noStamp
             if (!stamped || cancelled) return null
             val mid = offsetMs(ts)
             drift[0] = offStart - mid
             drift[1] = offEnd - mid
-            return LongArray(Earcup.CLICKS) { c ->
+            return LongArray(Earcup.ALL) { c ->
                 val start = firstClick + c * spacing
                 val outNs = ts.nanoTime + (start - ts.framePosition) * 1_000_000_000L / Earcup.RATE
                 rs.framePosition + (outNs - rs.nanoTime) * Earcup.RATE / 1_000_000_000L
@@ -250,28 +259,31 @@ class EarcupRun(private val ctx: Context, private val output: AudioOutput, val c
         val dir = ctx.getExternalFilesDir(null) ?: ctx.filesDir
         val f = File(dir, "earcup-results.csv")
         // Rows gained a column: an older file keeps its own header, so it moves aside rather than mixing the two.
-        if (f.exists() && !f.useLines { it.first() }.contains("headphones_drift_end_ms")) f.renameTo(File(dir, "earcup-results-old.csv"))
+        if (f.exists() && !f.useLines { it.first() }.endsWith(",why")) f.renameTo(File(dir, "earcup-results-old.csv"))
         val fresh = !f.exists()
         val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.UK).format(Date())
         val row = when (o) {
             is EarcupOutcome.Pass -> {
                 val a = summarise(o.speaker.readingsMs)
                 val b = summarise(o.headphones.readingsMs)
-                "pass,%.2f,%.2f,%.2f,%.2f,%.1f,%.1f,%.3f,%.3f,%.2f,%.2f,%d,%d,%s,%.3f,%.3f,%.3f,%.3f".format(Locale.ROOT, o.laterMs, o.speaker.peakMs, o.headphones.peakMs, o.scatterMs, o.speaker.strength, o.headphones.strength, o.speaker.level, o.headphones.level,
+                "pass,%.2f,%.2f,%.2f,%.2f,%.1f,%.1f,%.3f,%.3f,%.2f,%.2f,%d,%d,%s,%.3f,%.3f,%.3f,%.3f,%d,%.3f,%d,%.3f,".format(Locale.ROOT, o.laterMs, o.speaker.peakMs, o.headphones.peakMs, o.scatterMs, o.speaker.strength, o.headphones.strength, o.speaker.level, o.headphones.level,
                     a?.scatterMs ?: Double.NaN, b?.scatterMs ?: Double.NaN, o.speaker.readingsMs.size, o.headphones.readingsMs.size, micSource,
-                    driftSpeaker[0], driftSpeaker[1], driftHeadphones[0], driftHeadphones[1])
+                    driftSpeaker[0], driftSpeaker[1], driftHeadphones[0], driftHeadphones[1],
+                    o.speaker.practice, o.speaker.firstMs, o.headphones.practice, o.headphones.firstMs)
             }
-            is EarcupOutcome.Fail -> "${o.fault},,,,,,,,,,,,,,,,,"
-            is EarcupOutcome.Problem -> "problem,,,,,,,,,,,,,,,,,"
+            is EarcupOutcome.Fail -> "${o.fault}" + ",".repeat(22)
+            is EarcupOutcome.Problem -> "problem" + ",".repeat(22) + why.log
         }
         FileWriter(f, true).use {
-            if (fresh) it.write("time,phone,route,kind,output,result,later_ms,speaker_ms,headphones_ms,scatter_ms,speaker_strength,headphones_strength,speaker_level,headphones_level,speaker_scatter_ms,headphones_scatter_ms,speaker_clicks,headphones_clicks,mic_source,speaker_drift_start_ms,speaker_drift_end_ms,headphones_drift_start_ms,headphones_drift_end_ms\n")
+            if (fresh) it.write("time,phone,route,kind,output,result,later_ms,speaker_ms,headphones_ms,scatter_ms,speaker_strength,headphones_strength,speaker_level,headphones_level,speaker_scatter_ms,headphones_scatter_ms,speaker_clicks,headphones_clicks,mic_source,speaker_drift_start_ms,speaker_drift_end_ms,headphones_drift_start_ms,headphones_drift_end_ms,speaker_practice,speaker_first_ms,headphones_practice,headphones_first_ms,why\n")
             it.write("$time,${Build.MODEL},${output.route},${output.kind},\"${output.name.replace("\"", "'")}\",$row\n")
         }
     }
 
     companion object {
-        fun legSeconds() = Earcup.PREROLL_S + Earcup.CLICKS * Earcup.SPACING_S + Earcup.TAIL_S
+        /** How long the clicks wait for the sound to reach the right output. */
+        const val ROUTE_WAIT_S = 4
+        fun legSeconds() = Earcup.PREROLL_S + Earcup.ALL * Earcup.SPACING_S + Earcup.TAIL_S
     }
 }
 

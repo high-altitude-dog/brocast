@@ -13,7 +13,7 @@ import org.json.JSONObject
 /**
  * What the release list says to this version of the app (docs/release-list.md; pears/engine/releases.js, which checks its signatures): there's a newer
  * version, or this one was withdrawn, and which features to turn off. Kept, so a feature that is off is off from the next start on, before the engine
- * is up. It never stops the music, installs anything, or follows a link from the list: the only page it opens is the one in [PAGE].
+ * is up. It never stops the music, installs anything, or follows a link from the list: the only page it opens is the one in [PAGE] or [PLAY_PAGE].
  */
 object ReleaseNews {
     class News(val n: Long, val expired: Boolean, val newest: String?, val sha256: String?, val withdrawn: String?, val off: Set<String>)
@@ -26,6 +26,7 @@ object ReleaseNews {
     const val OWN_STATION = "own-station"
 
     private const val PAGE = "https://github.com/high-altitude-dog/brocast/releases"
+    private const val PLAY_PAGE = "https://play.google.com/store/apps/details?id="   // the Play edition: Play lets no app fetch its own update elsewhere
     private const val PREFS = "release"
 
     var news by mutableStateOf<News?>(null)
@@ -70,6 +71,6 @@ object ReleaseNews {
     fun off(feature: String): Boolean = news?.off?.contains(feature) == true
 
     fun openPage(ctx: Context) {
-        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PAGE)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(if (BuildConfig.PLAY) PLAY_PAGE + ctx.packageName else PAGE)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 }

@@ -529,6 +529,7 @@ object HoldAudit {
 class BrocastApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        StopNews.watch(this)
         try { HoldAudit.init(this) } catch (_: Exception) { }
     }
 }

@@ -162,7 +162,8 @@ interface BenchActions {
     fun cancelEarcup()
     fun resetEarcup()
     /** The speaker test with other phones: [lead] on the one that starts it, false on the ones that join. */
-    fun startSpeakers(lead: Boolean)
+    /** [phones]: how many the test is for, on the phone that leads. */
+    fun startSpeakers(lead: Boolean, phones: Int = 2)
     fun endSpeakers()
     fun setNudgeMode(mode: NudgeMode)
     fun setNudgePeriod(seconds: Double?)

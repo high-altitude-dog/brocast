@@ -17,6 +17,7 @@ import { Proofs } from './proofs.js'
 import { nymOfKey, nymText } from './nym.js'
 import { DialBack } from './dialback.js'
 import { guarded, shield } from './guard.js'
+import { Room } from './room.js'
 
 /** Everything a node needs, derived from its one secret seed, so one file backs it up. */
 export function keysFromSeed (seed) {
@@ -138,6 +139,7 @@ export class Mesh {
     // finds the peer: the asker gets the answerer's address and connection path from here, and the timed exchange itself is direct UDP,
     // stamped in the app at the socket. Messages carry no keys: the asker names the answerer by the derived nym of the key its connection proved.
     this.timeChannels = new Set()
+    this.room = new Room() // short messages between phones on one Wi-Fi: the app opens it for a test
     this.timePending = new Map() // token -> { ch, q, at }: a peer's question waiting for the app's answer
     this.timeAsked = new Map() // our question id -> when it went out; answers to anything else are dropped
     this.timeSeq = 0
@@ -307,6 +309,7 @@ export class Mesh {
       rc.open()
       this.reactChannels.add(rc)
     }
+    this.room.attach(conn)
     if (!this.relaySketch) return
     // sketch/2 ages. sketch/1's counts never did, so they aren't taken: an engine older than 26 Dec 2026 and this one count without each other.
     const link = new SketchLink()
@@ -411,7 +414,7 @@ export class Mesh {
     this.reactLast.set(k, { at: t, muted: 0 })
     const m = { k, e, t, h: 0, s: hex(crypto.sign(reactBody(k, e, t), this.keyPair.secretKey)) }
     this.reactSeen.set(k + ':' + t, t)
-    if (this.onreaction) this.onreaction(k, e, true)
+    if (this.onreaction) this.onreaction(k, e, true, { phones: this.reactChannels.size })
     for (const ch of this.reactChannels) ch.reactMsg.send(m)
     return true
   }
@@ -424,7 +427,7 @@ export class Mesh {
 
   _drop (reason, m, skew = null) {
     this.reactDrops[reason]++
-    if (this.ondrop) { try { this.ondrop(reason, typeof m?.k === 'string' ? m.k.slice(0, 8) : null, skew) } catch {} }
+    if (this.ondrop) { try { this.ondrop(reason, typeof m?.k === 'string' ? m.k.slice(0, 8) : null, skew, Number.isInteger(m?.e) ? m.e : null) } catch {} }
   }
 
   _reaction (m, from) {
@@ -443,7 +446,7 @@ export class Mesh {
     try { if (!crypto.verify(reactBody(m.k, m.e, m.t), b4a.from(String(m.s), 'hex'), b4a.from(m.k, 'hex'))) return this._drop('sig', m) } catch { return this._drop('sig', m) }
     this.reactLast.set(m.k, { at: t, sent: m.t, muted: 0 })
     if (this.reactLast.size > 4000) for (const [x, v] of this.reactLast) if (t - v.at > 120000) this.reactLast.delete(x)
-    if (this.onreaction) this.onreaction(m.k, m.e, false)
+    if (this.onreaction) this.onreaction(m.k, m.e, false, { hops: m.h, took: t - m.t })
     if (m.h < 3) for (const ch of this.reactChannels) if (ch !== from) ch.reactMsg.send({ ...m, h: m.h + 1 })
   }
 

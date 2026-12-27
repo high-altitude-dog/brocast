@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -277,7 +278,10 @@ private fun EditTile(
         }
         // The tile itself, still live; taps on it do nothing, and holding it lifts it.
         Box(Modifier.fillMaxWidth().heightIn(min = 24.dp)) {
-            preview(item)
+            // A tile with nothing to draw now (the beat counter while nothing plays) says what it is, not an empty frame (26 Dec 2026).
+            var drawn by remember(item.uid) { mutableStateOf(-1) }
+            Box(Modifier.fillMaxWidth().onSizeChanged { drawn = it.height }) { preview(item) }
+            if (drawn == 0 && t.blurb.isNotEmpty()) BasicText("${t.blurb} Nothing to show right now.", Modifier.padding(horizontal = 8.dp, vertical = 6.dp), Tokens.Text.small.style(Ink.textSecondary))
             Box(
                 Modifier.matchParentSize()
                     .pointerInput(item.uid) { detectDragGesturesAfterLongPress(onDragStart = { onLift() }, onDragEnd = onDrop, onDragCancel = onDrop) { c, d -> c.consume(); onDrag(d.y) } }

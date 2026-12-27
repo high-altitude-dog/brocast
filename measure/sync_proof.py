@@ -22,7 +22,9 @@ import beachsync_measure as bm  # noqa: E402
 import quicktest as q  # noqa: E402
 
 LOG = os.path.join(q.HERE, "sync-proof.csv")
+ENGINE = False   # --engine: start the Pears engine in a tick run too, so a phone set to Peer only on the test bench can borrow the time (BL-011)
 MAX_ERR_MS, HALF_MS, MOST_MS = 60.0, 5.0, 15.0
+MAX_HELD_MS = 3.0   # On internet time a phone is nearly always closing some gap after its last round, and a listener hears it, so it counts. A big one means it has only just started.
 
 
 def fail(text):
@@ -47,7 +49,7 @@ def start(s, role, name):
     q.adb(s, "shell", "am", "force-stop", "org.beachsync.proto")
     q.adb(s, "shell", "input", "keyevent", "KEYCODE_WAKEUP")
     q.adb(s, "shell", "wm", "dismiss-keyguard")
-    q.adb(s, "shell", "am", "start", "-W", "-n", "org.beachsync.proto/.AdbStart", "--es", "tickPattern", role)
+    q.adb(s, "shell", "am", "start", "-W", "-n", "org.beachsync.proto/.AdbStart", "--es", "tickPattern", role, *(["--es", "engine", "on"] if ENGINE else []))
     for i in range(12):
         q.adb(s, "shell", "uiautomator", "dump", "/sdcard/ui.xml")
         x = q.adb(s, "shell", "cat", "/sdcard/ui.xml")
@@ -72,7 +74,7 @@ def start(s, role, name):
 
 
 def ready(d):
-    return bool(d) and d["src"] in ("GPS", "NTP", "PEER") and d["err"] < MAX_ERR_MS and abs(d["held"]) < 0.02
+    return bool(d) and d["src"] in ("GPS", "NTP", "PEER") and d["err"] < MAX_ERR_MS and abs(d["held"]) < MAX_HELD_MS
 
 
 def clocks(phones, wait_s=150):
@@ -123,7 +125,7 @@ def self_test():
     assert a["ok"] and a["half"] < 0.4 and abs(a["spread"] - 0.8) < 1e-9
     assert not summary([-14.8, -14.2, -15.0, -14.6])["ok"], "without the delays the same phones fail"
     assert not summary([0, 0, 0, 0, 25.0])["ok"], "one bad round in five isn't hidden"
-    assert ready(dict(src="NTP", err=25.0, held=0.0)) and not ready(dict(src="HOLD", err=25.0, held=0.0)) and not ready(dict(src="NTP", err=25.0, held=3.0))
+    assert ready(dict(src="NTP", err=25.0, held=0.0)) and not ready(dict(src="HOLD", err=25.0, held=0.0)) and ready(dict(src="NTP", err=25.0, held=0.9)) and not ready(dict(src="NTP", err=25.0, held=9.0))
     print("self-test passed")
 
 
@@ -133,7 +135,10 @@ def main():
     p.add_argument("--prepare", action="store_true"); p.add_argument("--finish", action="store_true"); p.add_argument("--self-test", action="store_true")
     p.add_argument("--rounds", type=int, default=6); p.add_argument("--every", type=float, default=50.0); p.add_argument("--seconds", type=int, default=4)
     p.add_argument("--delay-a", type=float); p.add_argument("--delay-b", type=float)
+    p.add_argument("--engine", action="store_true")
     args = p.parse_args()
+    global ENGINE
+    ENGINE = args.engine
     if args.self_test:
         return self_test()
     phones = q.find_phones(args.a, args.b)
@@ -169,8 +174,8 @@ def main():
             if r:
                 gaps.append(r["gap"])
                 rows.append([time.strftime("%Y-%m-%d %H:%M:%S"), *names, f"{r['gap']:.3f}", "" if shift is None else f"{r['gap'] - shift:.3f}", f"{r['scatter']:.3f}", r["clicks"], f"{r['apart']:.2f}",
-                             *[v for d in st for v in ((d["src"], f"{d['err']:.2f}", d["under"]) if d else ("", "", ""))]])
-                print(f"round {i + 1}: raw {r['gap']:+.2f} ms" + ("" if shift is None else f", as heard {r['gap'] - shift:+.2f} ms") + f", {r['clicks']} pairs, microphones {r['apart']:.1f} ms apart, clocks " + " / ".join(q.describe(d).split(',')[0] for d in st), flush=True)
+                             *[v for d in st for v in ((d["src"], f"{d['err']:.2f}", d["under"], f"{d['held']:.3f}") if d else ("", "", "", ""))]])
+                print(f"round {i + 1}: raw {r['gap']:+.2f} ms" + ("" if shift is None else f", as heard {r['gap'] - shift:+.2f} ms") + f", {r['clicks']} pairs, microphones {r['apart']:.1f} ms apart, clocks " + " / ".join(q.describe(d).split(',')[0] + f", {d['held']:+.2f} ms still to close" for d in st if d), flush=True)
             else:
                 print(f"EARLY-WARN: round {i + 1}: too few clicks heard", flush=True)
             if i + 1 < args.rounds:
@@ -185,7 +190,7 @@ def main():
             with open(LOG, "a", newline="") as f:
                 w = csv.writer(f)
                 if new:
-                    w.writerow(["time", "phone_a", "phone_b", "raw_gap_ms", "heard_gap_ms", "scatter_ms", "pairs", "mics_apart_ms", "src_a", "err_a_ms", "underruns_a", "src_b", "err_b_ms", "underruns_b"])
+                    w.writerow(["time", "phone_a", "phone_b", "raw_gap_ms", "heard_gap_ms", "scatter_ms", "pairs", "mics_apart_ms", "src_a", "err_a_ms", "underruns_a", "still_to_close_a_ms", "src_b", "err_b_ms", "underruns_b", "still_to_close_b_ms"])
                 w.writerows(rows)
     s = summary(gaps, shift or 0.0)
     print(f"RESULT over {len(gaps)} rounds{'' if shift is not None else ' (raw, no speaker delays)'}: half within {s['half']:.2f} ms, 95 in 100 within {s['most']:.2f} ms, spread {s['spread']:.2f} ms: "

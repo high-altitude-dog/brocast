@@ -73,6 +73,7 @@ class LockedActivity : ComponentActivity() {
         ScreenPrefs.load(this); ReactPrefs.load(this)
         registerReceiver(unlocked, IntentFilter(Intent.ACTION_USER_PRESENT), RECEIVER_NOT_EXPORTED)
         // Empty while the screen is off: the picture is made when somebody looks.
+        org.beachsync.proto.ui.SharedStates.ready()
         setContent { if (awake) look?.let { LockedPage(it, set?.takeIf { s -> s.id == playing }, ::quiet, ::stop, { SessionService.satellites(this) }, ::openBrocast) } }
     }
 
@@ -196,7 +197,7 @@ class LockedActivity : ComponentActivity() {
             val by = i?.let { lib.artistOf(it.id) }
 
             val errMs = s.syncErrorNs(boot, if (s.s.lagPlusMinusMs.isNaN()) 0.0 else s.s.lagPlusMinusMs * 1e6) / 1e6
-            val mode = FlowTime.mode(boot)
+            val mode = FlowTime.shown(boot)
             val state = syncState(fit != null, s.clockCheckFailed, s.stream == null || s.stream.manifest != null, s.gps.active, mode, FlowTime.chosen)
             val sats = if (s.gps.active) s.gps.sats else emptyList()
             val located = checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED

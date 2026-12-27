@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, openCalibration: () -> Unit, openSatellites: () -> Unit, openSync: () -> Unit, openBeat: () -> Unit, openStereo: () -> Unit, openData: () -> Unit, openIdentity: (IdentityAt) -> Unit, openKept: () -> Unit, openWhereFrom: () -> Unit, openTestCard: () -> Unit = {}, openRealign: () -> Unit = {}, openDeveloper: () -> Unit = {}, openBassEq: () -> Unit = {}, openMoments: () -> Unit = {}, openTests: () -> Unit = {}, openFlood: () -> Unit = {}, openNews: () -> Unit = {}) {
     if (DefinitionsNav.open) { DefinitionsScreen { DefinitionsNav.open = false }; return }
     if (NtpServersNav.open) { if (TestFeatures.on) InternetTimePage { NtpServersNav.open = false } else NtpServersScreen { NtpServersNav.open = false }; return }   // BL-103: Internet time servers
+    if (LeavesPhone.open) { LeavesPhonePage(state) { LeavesPhone.open = false }; return }
     rememberTick(SETTINGS_TICK_MS).value    // the output's name can change during a run
     val s = state.session
     val wc = rememberWindowClass()
@@ -59,6 +60,7 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
                 SwitchRow("Send reactions", "Off hides the tray on Now playing", ReactPrefs.send) { ReactPrefs.set(ctx, send = it) }
                 if (TestFeatures.on) SwitchRow("Brocast on the lock screen", "There when you wake the phone · or tap the player", ScreenPrefs.lockPage) { ScreenPrefs.setLockPage(ctx, it) }
                 SwitchRow("Show my country", "Others may see it from your internet address · off by default", state.showCountry, actions::setShowCountry)
+                if (TestFeatures.on) NavRow("What leaves this phone", "Who sees your internet address, and what stays here") { LeavesPhone.open = true }
                 Column(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).clickable(role = Role.Button, onClick = openNews), Arrangement.Center) {
                     BasicText("News on the headphone button", style = Tokens.Text.bodyStrong.style())
                     BasicText(newsSummary(state.library), style = Tokens.Text.small.style(Ink.textSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -107,6 +109,8 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
                     NavRow("I hear an echo", "Two phones side by side: what's out, and how to fix it") { HomeCards.sheet = HomeSheet.ECHO }
                     NavRow("Bring someone in", "Your station's code, a link, or the app itself") { HomeCards.sheet = HomeSheet.BRING }
                 }
+                val stops = org.beachsync.proto.StopNews.all.orEmpty()
+                if (TestFeatures.on && stops.isNotEmpty()) NavRow("When Brocast stopped", if (stops.size == 1) "One report, on this phone only" else "${stops.size} reports, on this phone only") { org.beachsync.proto.StopNews.open = stops.first() }
                 NavRow("Definitions", "Plain-English meanings of the terms used here") { DefinitionsNav.open = true }
             }
         })
@@ -365,7 +369,7 @@ private fun InternetTimeCard(ntp: org.beachsync.proto.NtpClient?, actions: Bench
             else "$every min${if (every == 10) " (default)" else ""}: a round asks ${roundSize()}.",
             style = Tokens.Text.small.style(Ink.textSecondary),
         )
-        KeepWarmChoice(actions)
+        if (!org.beachsync.proto.BuildConfig.PLAY) KeepWarmChoice(actions)
         ClockSheetLink()   // hand-off 75: under the round interval
         if (TestFeatures.on) NavRow("Places", placesSummary()) { NtpServersNav.open = true }
         else NavRow("Internet time servers", ntpServersSummary()) { NtpServersNav.open = true }

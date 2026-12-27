@@ -53,6 +53,7 @@ enum class HomeTile(val label: String, val blurb: String, val group: String, val
     SYNC("Sync", "How close you are to the others.", "TIME", listOf(TileSize.LINE, TileSize.FULL)),
     REACT("React", "Reactions and Chat.", "PEOPLE", listOf(TileSize.SMALL, TileSize.FULL)),
     MESH("Mesh", "Who you get the music from.", "PEOPLE", listOf(TileSize.SMALL, TileSize.FULL)),
+    PARTY("Party here", "The people with Brocast in the same place as you.", "PEOPLE", listOf(TileSize.SMALL, TileSize.FULL)),   // Test features (user, 26 Dec)
     AHEAD("Ahead", "How much music is downloaded ahead.", "LISTENING", listOf(TileSize.SMALL, TileSize.FULL)),
     ONAIR("On air today", "Today's running order.", "PEOPLE"),
     RECEIVING("Receiving", "What is arriving, and how fast.", "LISTENING"),
@@ -61,7 +62,7 @@ enum class HomeTile(val label: String, val blurb: String, val group: String, val
 
     val removable get() = this != PLAY && this != STATION && this != SOURCES
     /** On offer now: Time and sky, or the two tiles that replace it. */
-    val offered get() = if (TestFeatures.on) this != TIME else this != LOCAL && this != SOURCES
+    val offered get() = if (TestFeatures.on) this != TIME else this != LOCAL && this != SOURCES && this != PARTY
     /** The size a tile gets when it is added or has none stored: the full form (Live picture: Short). */
     val defaultSize: TileSize get() = if (this == LIVE) TileSize.SHORT else TileSize.FULL
     fun sizeOrDefault(s: TileSize) = if (sizes.isEmpty()) TileSize.FULL else if (s in sizes) s else defaultSize
@@ -73,7 +74,7 @@ enum class HomeTile(val label: String, val blurb: String, val group: String, val
             HomeShape.ONE -> if (this == LIVE) -1 else 0
             HomeShape.SPLIT -> when (this) { LIVE -> -1; STATION, PLAY, BEAT -> 0; else -> 1 }
             // Medium: the station line spans both columns (HomeV2 draws it above the grid); Play and People-ish on the left, Time on the right.
-            HomeShape.TWO -> when (this) { STATION, PLAY, LIVE, BEAT, EVENT, REACT -> 0; else -> 1 }
+            HomeShape.TWO -> when (this) { STATION, PLAY, LIVE, BEAT, EVENT, REACT, PARTY -> 0; else -> 1 }
             // Expanded: Play, Time, People.
             HomeShape.THREE -> when (this) { STATION, PLAY, LIVE, BEAT -> 0; TIME, LOCAL, SOURCES, SYNC, EVENT, ONAIR, NEWS -> 1; else -> 2 }
         }
@@ -115,7 +116,7 @@ object HomeArrangement {
         HomeItem(HomeTile.EVENT), HomeItem(HomeTile.REACT), HomeItem(HomeTile.MESH), HomeItem(HomeTile.SYNC),
         HomeItem(HomeTile.RECEIVING), HomeItem(HomeTile.ONAIR), HomeItem(HomeTile.NEWS),
     )
-    private val SPLIT_TIME = timeTiles(DEFAULT, true)
+    private val SPLIT_TIME = timeTiles(DEFAULT, true).flatMap { if (it.tile == HomeTile.MESH && !it.small) listOf(HomeItem(HomeTile.PARTY), it) else listOf(it) }
 
     /** The default as edit mode starts from it: each tile once (the Full card wins over its glance tile), and Live picture only where it was shown. */
     fun editable(withLive: Boolean): List<HomeItem> {
@@ -128,7 +129,7 @@ object HomeArrangement {
         HomeTile.STATION -> 60; HomeTile.PLAY -> 340; HomeTile.LIVE -> if (i.size == TileSize.TALL) 340 else 196; HomeTile.BEAT -> 150
         HomeTile.LOCAL -> if (i.size == TileSize.LINE) 48 else 170; HomeTile.SOURCES -> 300
         HomeTile.TIME -> 260; HomeTile.SYNC -> if (i.size == TileSize.LINE) 60 else 260; HomeTile.REACT -> if (i.small) 24 else 120
-        HomeTile.MESH -> if (i.small) 24 else 200; HomeTile.AHEAD -> if (i.small) 24 else 70; HomeTile.ONAIR -> 180; HomeTile.RECEIVING -> 150
+        HomeTile.PARTY -> if (i.small) 24 else 160; HomeTile.MESH -> if (i.small) 24 else 200; HomeTile.AHEAD -> if (i.small) 24 else 70; HomeTile.ONAIR -> 180; HomeTile.RECEIVING -> 150
         HomeTile.NEWS -> 160; HomeTile.EVENT -> 60
     }
 

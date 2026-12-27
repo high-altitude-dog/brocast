@@ -153,8 +153,8 @@ object OwnStation {
                     .put("bytes", s.bytes).put("kept", s.kept).put("step", s.step.name).put("why", s.why ?: "").put("made", s.made).put("id", s.id ?: "").put("colour", s.colour ?: "").put("out", s.out)
             }))
         val t = File(dir(c), "draft.json.tmp")
-        t.writeText(j.toString())
-        t.renameTo(File(dir(c), "draft.json"))
+        // A full phone keeps the draft that was saved last, and the station page says that there's no room.
+        runCatching { t.writeText(j.toString()); t.renameTo(File(dir(c), "draft.json")) }.onFailure { Log.w(TAG, "Draft not saved: $it") }
     }
 
     @Synchronized

@@ -41,7 +41,7 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
     val name = "run-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.UK).format(Date())
     val startBoot = nowBoot()
     private val lagNs = (s.lagMs * 1e6).roundToLong()
-    private val statusLog = CsvLog(File(dir, "$name-status.csv"), STATUS_HEADER)
+    private val statusLog = CsvLog(File(dir, "$name-status.csv"), STATUS_HEADER, LogPlan.THIN_AFTER)
     private val gpsLog = CsvLog(File(dir, "$name-gps.csv"),
         "boot_ns,utc_minus_boot_ns,gold,bias_unc_ns,er_unc_ns,leap_s,leap_from_chip,resid_vs_fit_ns,hw_discontinuities,arrival_minus_stamp_ns,sats_used,tow_decoded,fit_published,gps_err_ns")
     private val ntpLog = CsvLog(File(dir, "$name-ntp.csv"),
@@ -53,7 +53,7 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
     private val gpsGuardLog = CsvLog(File(dir, "$name-gps-guard.csv"), "arrival_boot_ns,kind,arrival_minus_stamp_ns,band_ns,sats_used,tow_decoded,leap_from_chip,restarts,detail")
     private val orbitLog = if (OrbitStore.ON) CsvLog(File(dir, "$name-gps-orbits.csv"), OrbitTime.HEADER) else null   // BL-170: time from a few satellites and their orbits; logged only
     val gps = GpsTime(ctx, gpsLog, gnssDiagLog, gpsGuardLog, orbitLog).also { g -> g.onNote = { text, detail -> note(Lane.CLOCK, text, Kind.SATELLITE, detail) } }
-    val ntp = NtpClient(ntpLog)
+    val ntp = NtpClient(ntpLog) { HoldStore.saveRound(ctx.applicationContext) }
     // Logging only (7 Dec): TEL (phone wall clock) minus NTP and GPS, and its steps.
     private val telLog = CsvLog(File(dir, "$name-tel.csv"), TelTrack.HEADER).also { l -> TelTrack.log = l; TelTrack.onStep = { t, d -> note(Lane.CLOCK, t, Kind.SYNC, d) } }
     val stream = if (s.stream) StreamClient(if (s.library) LocalSupply(LibraryStore.get(ctx)) else HttpSupply(s.url), lagNs) else null
@@ -63,7 +63,7 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
     val folder: String = dir.absolutePath
     private val eventCsv = CsvLog(File(dir, "$name-events.csv"), "boot_ns,flow_utc_ns,lane,kind,text,detail")
     val events = EventLog { e -> eventCsv.row(e.boot, e.utc, e.lane, e.kind, quote(e.text), quote(e.detail)) }
-    private val detector = EventDetector()
+    private val detector = EventDetector(LatencyTable.pathMs(android.os.Build.MODEL))
     @Volatile private var watching = true
 
     /** Once a second, whether or not the screen is on: the event log and status.csv. */
@@ -109,7 +109,7 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
 
     fun start() {
         FlowTime.beginRun(s.policy)   // fits already running stay, so Play never leaves flowtime without a source
-        File(dir, "$name-info.txt").writeText(info())
+        runCatching { File(dir, "$name-info.txt").writeText(info()) }   // a full phone still plays
         note(Lane.CLOCK, "Run started: time source setting ${s.policy}, satellites ${if (satellitesOn) "on" else "off"}", Kind.YOU,
             "${Build.MANUFACTURER} ${Build.MODEL}, API ${Build.VERSION.SDK_INT}; GNSS chip ${gps.chip}, raw clocks ${gps.reportsRaw}; " +
                 "NTP: stratum 1 only, nearest first, clock filter then Marzullo intersection (IQR mean when no majority), every ${NtpSettings.intervalMin} min after a 4-round burst; " +
@@ -335,6 +335,7 @@ class Session(ctx: Context, val s: Settings, private val satellitesOn: Boolean) 
 
     /** True while GPS and internet time disagree beyond internet time's own error: one of them is wrong. */
     val clockCheckFailed get() = detector.clockCheckFailed
+    val pathOffMs get() = detector.pathOffMs
 
     /** The test bench's status grid, from the fields design/ui-spec.md names. */
     fun statusRows(boot: Long): List<StatusRow> {

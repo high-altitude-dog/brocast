@@ -209,7 +209,7 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
         Row(Modifier.fillMaxWidth().height(IntrinsicTile), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val gpsNow = s?.gps ?: state.idleGps
             val gold = when (gpsNow?.gold) { true -> "Gold · "; false -> "Silver · "; null -> "" }
-            Tile("SOURCE", FlowTime.mode(boot)?.name ?: "—", if (gpsNow != null && gpsNow.active) "$gold${gpsNow.used} sats" else "Satellites off", Modifier.weight(1f))
+            Tile("SOURCE", FlowTime.shown(boot)?.name ?: "—", if (gpsNow != null && gpsNow.active) "$gold${gpsNow.used} sats" else "Satellites off", Modifier.weight(1f))
             // Named for the output in use: this lag also applies to a phone's own speaker.
             OutputTile(out, cal, s?.lagInUseMs, Modifier.weight(1f), openCalibration)
             Tile("AHEAD", aheadText(lib != null && playing != null, everythingHere, ahead), if (everythingHere) "all downloaded" else "downloaded", Modifier.weight(1f).clickable(role = Role.Button, onClick = openBuffer))
@@ -429,7 +429,7 @@ private fun badge(s: Session?, boot: Long, lagUncNs: Double, downloadPct: Int?):
     val figure = if (err.isNaN()) "" else "±" + fmtDuration(err)
     val over = err.isNaN() || err > LIMIT_NS
     val grade = when (s.gps.gold) { true -> "GPS · Gold"; false -> "GPS · Silver"; null -> "GPS" }
-    val mode = FlowTime.mode(boot)
+    val mode = FlowTime.shown(boot)
     return when {
         FlowTime.fit() == null -> Badge("NOT IN SYNC", "✕", Ink.danger, "", "No time source")
         s.clockCheckFailed -> Badge("CLOCK CHECK FAILED", "✕", Ink.danger, figure, "GPS ≠ NTP")
@@ -467,7 +467,7 @@ private fun SyncBadge(s: Session?, boot: Long, lagUncNs: Double, downloadPct: In
         val fit = FlowTime.fit()
         if (!from.isNaN() && fit != null) TighteningLine(from, fit.errAt(boot))
         // On internet time the ± grows between rounds, so say how old the last round is (hand-off 69).
-        if (s != null && FlowTime.mode(boot) == ClockMode.NTP && s.ntp.lastRoundBootMs > 0) {
+        if (s != null && FlowTime.shown(boot) == ClockMode.NTP && s.ntp.lastRoundBootMs > 0) {
             val ago = ((android.os.SystemClock.elapsedRealtime() - s.ntp.lastRoundBootMs) / 60_000L).toInt()
             val every = org.beachsync.proto.NtpSettings.intervalMin
             val next = if (every > 0) " · next in ${(every - ago).coerceAtLeast(0)} min" else ""
@@ -558,7 +558,7 @@ private fun Tile(label: String, value: String, detail: String, modifier: Modifie
  */
 @Composable
 private fun SourceGlyph(gps: org.beachsync.proto.GpsTime?, boot: Long) {
-    val kind = when (FlowTime.mode(boot)) {
+    val kind = when (FlowTime.shown(boot)) {
         null -> "WAIT"   // the first second or two after the app opens, before internet time answers
         ClockMode.GPS -> "GPS"
         ClockMode.HOLD -> "HOLD"

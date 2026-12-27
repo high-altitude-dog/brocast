@@ -140,6 +140,8 @@ internal object SeamPortal {
 
 @Stable
 internal class SeamState(val still: Boolean) {
+    /** Play makes room for the lanes, so they land where the finger was: until this (elapsedRealtime, ms) a tap on them does nothing, since a quick second one means Stop (26 Dec 2026). */
+    var deafUntil = 0L
     var nodes by mutableStateOf(SeamPortal.cache)
     var flow by mutableDoubleStateOf(0.0)
     var bpm by mutableDoubleStateOf(0.0)      // from the set's beat grid at flow; 0 with no grid
@@ -321,6 +323,7 @@ internal fun rememberEnter(seam: SeamState, lib: LibraryStore?, open: () -> Unit
     val scope = rememberCoroutineScope()
     return enter@{
         val n = seam.nodes ?: return@enter
+        if (android.os.SystemClock.elapsedRealtime() < seam.deafUntil) return@enter
         if (seam.opening) return@enter
         seam.opening = true
         // The opening lasts until the next bar line that leaves it time to be seen.

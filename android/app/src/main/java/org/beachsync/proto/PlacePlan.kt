@@ -170,6 +170,7 @@ fun pickSpread(answered: List<Pair<Place, Long>>, n: Int = 12): List<Place> {
 
 /** The answer to Check and add (§4), and whether it can be added. [apartMs]: its time against this phone's, null if there's nothing to compare it with; [slackMs]: how far apart they could honestly be. */
 fun checkWords(p: HostProbe, apartMs: Double?, slackMs: Double): Pair<String, Boolean> = when {
+    p.dnsFailed -> "Can't find that name. Check the spelling, or your connection." to false
     !p.answered -> "No answer from it." to false
     p.stratum != 1 -> "It answered, but it isn't a primary time server." to false
     apartMs != null && abs(apartMs) > slackMs -> "It answered, but its time is ${abs(apartMs).let { if (it >= 1000) "${(it / 100).roundToLong() / 10.0} s" else "${it.roundToLong()} ms" }} off." to false

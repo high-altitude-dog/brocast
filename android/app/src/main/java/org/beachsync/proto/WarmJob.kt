@@ -42,6 +42,7 @@ object WarmJob {
      * without background location goes back to Off, so the screen never shows a warm-up that cannot run.
      */
     fun sync(ctx: Context) {
+        if (BuildConfig.PLAY) { NtpSettings.suspendWarm(); return }   // that edition has neither the permission nor the job
         val js = ctx.getSystemService(JobScheduler::class.java) ?: return
         var min = NtpSettings.storedWarm(ctx)   // not warmMin: an earlier suspension in this process must not outlast the grant
         if (min != 0 && !(hasFine(ctx) && hasBackground(ctx))) { NtpSettings.suspendWarm(); min = 0 }   // in memory only: the stored choice (or the default) comes back once the permission is granted

@@ -3,8 +3,6 @@ package org.beachsync.proto.ui
 import android.graphics.Paint
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -127,7 +125,9 @@ fun ChannelChip(ui: ChannelUi, channel: Int, headphones: Boolean, compact: Boole
                     val fill = scope.launch {
                         progress.snapTo(0f)
                         launch { delay(TICK_MS); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
-                        progress.animateTo(1f, tween(HOLD_MS, easing = LinearEasing))
+                        // By the clock, not an animation: with the phone's animations off an animation ends at once, and any touch opened the picker.
+                        val t0 = withFrameMillis { it }
+                        while (progress.value < 1f) progress.snapTo(withFrameMillis { ((it - t0) / HOLD_MS.toFloat()).coerceAtMost(1f) })
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         ui.picker = true
                     }

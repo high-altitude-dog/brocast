@@ -448,7 +448,7 @@ fun TimeSignalsScreen(state: BenchState, actions: BenchActions, openSatellites: 
                 BasicText("SOURCES", style = Tokens.Text.cardLabel.style())
                 val chosen = FlowTime.chosen
                 // HOLD once the source in charge goes stale (FlowTime.mode): the badge and the clock's glyph say the same.
-                val mode = FlowTime.mode(boot)
+                val mode = FlowTime.shown(boot)
                 BasicText(
                     if (chosen != null && fit != null) {
                         // Borrowed time names its peer by derived nym (option A, 2 Dec): "PEER (from <nym>) in charge".
@@ -501,7 +501,7 @@ private fun SourcesField(s: Session?, boot: Long, picked: Int?, state: BenchStat
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = resources.getFont(R.font.jetbrains_mono); textAlign = Paint.Align.CENTER } }
     val chosen = if (s != null) FlowTime.chosen else null
     // HOLD whenever the source in charge has gone stale, GPS or NTP (FlowTime.mode): the same word the badge and the status line use.
-    val holding = chosen != null && FlowTime.mode(boot) == org.beachsync.proto.ClockMode.HOLD
+    val holding = chosen != null && FlowTime.shown(boot) == org.beachsync.proto.ClockMode.HOLD
     val gps = FlowTime.gps?.takeIf { !(holding && chosen == Source.GPS) }?.errAt(boot)
     val hold = FlowTime.fit()?.takeIf { holding }?.errAt(boot)
     val ntp = FlowTime.ntp?.takeIf { !(holding && chosen == Source.NTP) }?.errAt(boot)
@@ -694,7 +694,7 @@ internal fun lastPosition(ctx: android.content.Context): Pair<Double, Double>? {
 @Composable
 private fun SourceSheet(which: Int, s: Session?, boot: Long, openSatellites: () -> Unit, close: () -> Unit) {
     val chosen = FlowTime.chosen   // the idle clock chooses too, with nothing playing
-    val holding = chosen != null && FlowTime.mode(boot) == org.beachsync.proto.ClockMode.HOLD
+    val holding = chosen != null && FlowTime.shown(boot) == org.beachsync.proto.ClockMode.HOLD
     val gpsFit = FlowTime.gps
     val ntpFit = FlowTime.ntp
     val gps = s?.gps
@@ -781,8 +781,8 @@ private fun ClockDiagnosis() {
     val gpsFit = FlowTime.gps
     val chosen = FlowTime.chosen
     val ntpLive = FlowTime.ntpLive(boot)
-    val gpsLive = FlowTime.gpsLive(boot)
-    val mode = FlowTime.mode(boot)
+    val gpsLive = FlowTime.gpsSeen(boot)
+    val mode = FlowTime.shown(boot)
     val holding = mode == org.beachsync.proto.ClockMode.HOLD
     val peer = mode == org.beachsync.proto.ClockMode.PEER
     // By name, so a new mode compiles and simply gets no reference.

@@ -224,9 +224,9 @@ internal fun rememberClockFlood(map: FloodMap?, round: Boolean, fps: Int, lookMs
     val power = remember { ctx.getSystemService(android.os.PowerManager::class.java) }
     return rememberFlood(map, round, fps, lookMs,
         still = { power.isPowerSaveMode || (gaps != null && (gaps.still || (gaps.count > 0 && SystemClock.elapsedRealtime() - gaps.sinceMs < 60_000))) },
-        lead = { FlowTime.mode(Session.nowBoot())?.let { Flood.kindOf(it) } },
+        lead = { FlowTime.shown(Session.nowBoot())?.let { Flood.kindOf(it) } },
         level = { Flood.level(FlowTime.fit()?.errAt(Session.nowBoot()) ?: Double.NaN) },
-    ) { boot -> for (s in Source.entries) at[s.ordinal] = FlowTime.lastInputBoot(s); watch.look(boot, FlowTime.mode(boot), at) }
+    ) { boot -> for (s in Source.entries) at[s.ordinal] = FlowTime.lastInputBoot(s); watch.look(boot, FlowTime.shown(boot), at) }
 }
 
 /** Fills this with the flood, under whatever it holds. [cornerDp] null: a circle. */
@@ -322,7 +322,7 @@ private fun TrialSource(run: FloodRun?, map: FloodMap, k: SourceKind, on: Boolea
 }
 
 @Composable
-private fun Pick(text: String, on: Boolean, go: () -> Unit) {
+internal fun Pick(text: String, on: Boolean, go: () -> Unit) {
     val shape = RoundedCornerShape(Tokens.Radius.pill.dp)
     BasicText(text, Modifier.heightIn(min = Tokens.Space.touchTarget.dp).background(if (on) Ink.text else Color.Transparent, shape).border(Tokens.Stroke.card.dp, if (on) Ink.text else Ink.grid, shape)
         .clickable(role = Role.RadioButton, onClick = go).semantics { selected = on; contentDescription = text }.padding(horizontal = 14.dp).wrapContentHeight(), Tokens.Text.body.style(if (on) Ink.bg else Ink.text))

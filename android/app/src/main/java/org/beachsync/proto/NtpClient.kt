@@ -17,7 +17,7 @@ import kotlin.math.roundToLong
  * The first round runs at once; a short burst of rounds follows so the fit can measure drift; then one round every
  * [NtpSettings.intervalMin] minutes. With Test features on, every answer and round goes to logcat under [TAG].
  */
-class NtpClient(private val log: CsvLog?) : Thread("ntp") {
+class NtpClient(private val log: CsvLog?, private val keepFit: () -> Unit = {}) : Thread("ntp") {
     @Volatile var running = true
     @Volatile var host = ""
     @Volatile var stratum = 0
@@ -172,6 +172,9 @@ class NtpClient(private val log: CsvLog?) : Thread("ntp") {
         TelTrack.sample("NTP", mid, mid + off)   // logging only (7 Dec): TEL minus NTP
         // 7 Dec: NTP's long-run rate, for GPS holdover (GpsFitter): only from a line over 10+ minutes.
         FlowTime.ntpRate = fitter.lastLine?.takeIf { it.span >= 600.0 }?.let { Rate(it.slope, it.slopeSe(), it.span) }
+        // 26 Dec: kept after every round, as satellite time is, not only when the app leaves the screen: a phone closed after hours in a pocket, and opened
+        // again with no network, came back with a time hours old. Changes no clock; written on this thread, at most once a round.
+        keepFit()
         val g = FlowTime.gps
         minusGpsUs = if (g != null) (off - (g.utcAt(mid) - mid)) / 1e3 else Double.NaN
         val kept = best.filterIndexed { i, _ -> res.fate[i] == NtpFate.KEPT }.ifEmpty { best }

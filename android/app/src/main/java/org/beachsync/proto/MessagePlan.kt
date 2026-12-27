@@ -5,16 +5,17 @@ package org.beachsync.proto
  * Plain Kotlin, tested in simtest.
  */
 
-/** A version that has a fault, a full phone, and a station that needs more room than it may have, in that order. */
-enum class Notice { FAULT, FULL, ROOM }
+/** A version that has a fault, Brocast having stopped by itself, a full phone, and a station that needs more room than it may have, in that order. */
+enum class Notice { FAULT, STOPPED, FULL, ROOM }
 
 /** [faultNoMs], [fullNo], [roomNoBytes]: what the listener has answered: when, whether, and how much music the station had then. */
-class NoticeFacts(val nowMs: Long, val withdrawn: Boolean, val faultNoMs: Long, val space: String?, val needBytes: Long, val fullNo: Boolean, val roomNoBytes: Long)
+class NoticeFacts(val nowMs: Long, val withdrawn: Boolean, val faultNoMs: Long, val space: String?, val needBytes: Long, val fullNo: Boolean, val roomNoBytes: Long, val stopped: Boolean = false)
 
 private const val DAY_MS = 24L * 3600 * 1000
 
 fun pickNotice(f: NoticeFacts): Notice? = when {
     f.withdrawn && (f.faultNoMs == 0L || f.nowMs - f.faultNoMs !in 0 until DAY_MS) -> Notice.FAULT   // a clock that was set back doesn't silence it
+    f.stopped -> Notice.STOPPED
     f.space == "full" && !f.fullNo -> Notice.FULL
     f.space == "limit" && (f.roomNoBytes == 0L || f.needBytes >= f.roomNoBytes / 2 * 3) -> Notice.ROOM
     else -> null

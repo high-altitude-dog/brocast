@@ -181,6 +181,7 @@ private fun Check(state: BenchState, actions: BenchActions, back: () -> Unit) {
     val k = TestPages.kind
     rememberTick(1000L).value   // looks again every second, so coming back from Android's settings is enough
     val rows = checksFor(k, TestRun.facts(ctx, state.satellites, state.session != null || state.earcup != null, state.library?.haveSets ?: 0, TestFeatures.on))
+        .filterNot { org.beachsync.proto.BuildConfig.PLAY && it.fix == TestFix.BACKGROUND }   // that edition can't have it
     val red = rows.count { it.light == Light.STOP }
     val start = { TestRun.start(ctx, k, rows) { dir -> actions.startTest(k, dir) } }
     Screen {

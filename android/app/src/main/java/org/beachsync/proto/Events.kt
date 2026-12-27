@@ -32,6 +32,10 @@ fun fmtMillis(ms: Double, digits: Int = 1): String {
     return "%.${digits}f ms".format(Locale.ROOT, ms)
 }
 
+/** Calibration results, always in whole µs (user, 26 Dec 2026): 18,490 µs. */
+fun fmtMicros(ms: Double): String =
+    if (ms.isNaN() || ms.isInfinite()) "—" else java.text.DecimalFormat("#,##0", java.text.DecimalFormatSymbols(Locale.ROOT)).format(Math.round(ms * 1000)) + " µs"
+
 /** The same, with a sign in front. */
 fun fmtSigned(ns: Double): String = when {
     ns.isNaN() || ns.isInfinite() -> "—"
@@ -211,7 +215,11 @@ fun blockDetail(a: AudioInfo?): String {
 }
 
 /** Turns successive readings into events: one for each change, not one for each second a state lasts. */
-class EventDetector {
+class EventDetector(usualPathMs: Double = Double.NaN) {
+    private val path = PathWatch(usualPathMs)
+    /** How far the way to this phone's speaker is from its usual length, ms ([PathWatch]); 0 when it's as usual or not known. The sound may be out by as much. */
+    @Volatile var pathOffMs = 0.0
+        private set
     private var source: Source? = null
     private var gpsSeen = false
     private var gpsLost = false
@@ -450,11 +458,17 @@ class EventDetector {
                 Kind.OUTPUT, (if (route != null) "Route change $route → ${r.route}. " else "") + outputDetail(r.out, r.route))
             route = r.route
         }
+        r.out?.let { o -> path.see(if (r.route?.startsWith("speaker") == true) o.aheadMs else Double.NaN, r.boot) }?.let { off ->
+            pathOffMs = off
+            val by = "%.0f ms".format(Locale.ROOT, abs(off))
+            add(Lane.OUTPUT, if (off == 0.0) "The way to this phone's speaker is its usual length again" else "The way to this phone's speaker is $by ${if (off < 0) "shorter" else "longer"} than usual, so its sound may be about $by ${if (off < 0) "late" else "early"}",
+                Kind.OUTPUT, "Playback writes ${ms1(r.out.aheadMs)} ahead of the output time stamps. Nothing is corrected for this. " + outputDetail(r.out, r.route))
+        }
         return out
     }
 
     private companion object {
-        const val GPS_LOST_NS = 5_000_000_000L
+        const val GPS_LOST_NS = FlowTime.GPS_BREAK_NS
         const val CHECK_MIN_NS = 50_000_000.0
         const val CHECK_HOLD_NS = 10_000_000_000L
         const val FRAMES_PER_MS = 48L

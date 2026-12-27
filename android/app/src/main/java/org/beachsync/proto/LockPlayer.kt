@@ -70,7 +70,7 @@ internal class LockPlayer(private val ctx: Context, private val media: MediaSess
         val named = playerWords(null, item?.title?.ifEmpty { null } ?: s.stream?.manifest?.source, item?.artist?.ifEmpty { null } ?: reg?.first).let { if (s.quiet) it.first to "Quiet, still in step" else it }
         val fit = FlowTime.fit()
         val errMs = s.syncErrorNs(boot, if (s.s.lagPlusMinusMs.isNaN()) 0.0 else s.s.lagPlusMinusMs * 1e6) / 1e6
-        val state = syncState(fit != null, s.clockCheckFailed, s.stream == null || s.stream.manifest != null, s.gps.active, FlowTime.mode(boot), FlowTime.chosen)
+        val state = syncState(fit != null, s.clockCheckFailed, s.stream == null || s.stream.manifest != null, s.gps.active, FlowTime.shown(boot), FlowTime.chosen)
         // The colour once its 2 s fade is over, not every shade on the way.
         val tint = if (lib == null || fit == null) colour else {
             val utc = fit.utcAt(boot)

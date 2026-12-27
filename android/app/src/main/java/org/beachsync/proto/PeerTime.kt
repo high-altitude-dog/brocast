@@ -216,6 +216,44 @@ object PeerTime {
     }
 
     /**
+     * How far another phone's flowtime is from this one's, for Party here: about [ASKS] quick questions to its time server, on the caller's thread, about
+     * 0.2 s. It only looks: nothing is borrowed and this phone's time stays as it is. Null without an answer, or without time here.
+     */
+    fun gapTo(ctx: Context, host: String, port: Int): PartyGap? {
+        if (!IPV4.matches(host) || port !in 1024..65535) return null
+        val w = wifi(ctx) ?: return null
+        val addr = InetAddress.getByName(host)   // a numeric literal, so no DNS lookup
+        if (!onSubnet(w.lp, addr)) return null
+        val mine = FlowTime.fit() ?: return null   // one fit for the whole exchange, whatever flowtime does meanwhile
+        val g = GapLimits()
+        val lock = wifiLock(ctx)
+        try {
+            lock?.acquire()
+            DatagramSocket().use { s ->
+                w.net.bindSocket(s); s.connect(addr, port); s.soTimeout = 40
+                val out = ByteArray(PeerWire.REQ_LEN); val buf = ByteArray(PeerWire.MAX_LEN); val pkt = DatagramPacket(buf, buf.size); val req = DatagramPacket(out, out.size)
+                repeat(2) { PeerWire.request(out, PeerWire.PRIME, it); s.send(req); Thread.sleep(PRIME_GAP_MS) }
+                for (q in 2000 until 2000 + ASKS) {
+                    PeerWire.request(out, PeerWire.TIMED, q)
+                    val t1 = SystemClock.elapsedRealtimeNanos()
+                    s.send(req)
+                    try {
+                        while (true) {
+                            pkt.length = buf.size; s.receive(pkt)
+                            val t4 = SystemClock.elapsedRealtimeNanos()
+                            val a = PeerWire.answer(buf, pkt.length, q) ?: continue
+                            g.add(mine.utcAt(t1), a.u2, a.u3, mine.utcAt(t4), a.err / 1e6)
+                            break
+                        }
+                    } catch (_: SocketTimeoutException) { }
+                    Thread.sleep(2)
+                }
+            }
+        } catch (_: java.io.IOException) { } finally { if (lock?.isHeld == true) lock.release() }
+        return g.gap(SystemClock.elapsedRealtime(), mine.errAt(SystemClock.elapsedRealtimeNanos()) / 1e6)
+    }
+
+    /**
      * A peer's question over the mesh: the answer ({ token, port, s }) offering this phone's UDP time port, or null when there's nothing to
      * lend (no fit, or borrowed) or no server bound. Holdover counts: its error bound already says how much it has grown.
      */
@@ -383,6 +421,7 @@ object PeerTime {
     /** Timed requests per exchange, one at a time, and the gap between them. */
     const val TIMED = 4
     private const val TIMED_GAP_MS = 5L
+    private const val ASKS = 24
     /** A timed answer later than this is lost (it would be over PEER_MAX_RTT_NS anyway). */
     private const val REPLY_TIMEOUT_MS = 100
     /** The server holds its low-latency lock this long after the last priming packet. */

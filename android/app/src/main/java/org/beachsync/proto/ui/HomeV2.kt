@@ -113,14 +113,15 @@ private val LOCAL_SS = DateTimeFormatter.ofPattern(":ss", Locale.ROOT)
 private val GMT_LINE = DateTimeFormatter.ofPattern("HH:mm:ss 'GMT · 'd MMM", Locale.UK).withZone(ZoneId.of("UTC"))
 
 @Composable
-fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNudge: () -> Unit, openBench: () -> Unit, openSettings: () -> Unit, openSignals: () -> Unit, openCalibration: () -> Unit, openSatellites: () -> Unit, openStereo: () -> Unit, openArtist: () -> Unit, openSwarm: () -> Unit, openBuffer: () -> Unit, openKept: () -> Unit = {}, openWhere: (String) -> Unit = {}, openFind: () -> Unit = {}, openVisual: () -> Unit = {}, openSetList: () -> Unit = {}) {
+fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNudge: () -> Unit, openBench: () -> Unit, openSettings: () -> Unit, openSignals: () -> Unit, openCalibration: () -> Unit, openSatellites: () -> Unit, openStereo: () -> Unit, openArtist: () -> Unit, openSwarm: () -> Unit, openBuffer: () -> Unit, openKept: () -> Unit = {}, openWhere: (String) -> Unit = {}, openParty: () -> Unit = {}, openFind: () -> Unit = {}, openVisual: () -> Unit = {}, openSetList: () -> Unit = {}) {
     val boot by rememberSecondTick()
     val s = state.session
     val listen = { if (s == null) { state.stream = true; actions.listen() } else actions.startOrStop() }
     val lockedByDownload = s == null && !org.beachsync.proto.PearsEngine.running && (state.library?.let { l -> playingAt(l.editions, l.dMs, System.currentTimeMillis() * 1_000_000L)?.let { !l.file(it.first.id).exists() } } ?: false)
     val out = actions.output()
     val cal = actions.savedCalibration(out) ?: actions.tableCalibration(out)
-    val lagUncNs = cal.plusMinusMs * 1e6
+    // With the way to the speaker off its usual length, the sound may be out by as much (PathWatch, 26 Dec 2026).
+    val lagUncNs = (cal.plusMinusMs + if (out.kind == org.beachsync.proto.OutputKind.PHONE_SPEAKER) kotlin.math.abs(s?.pathOffMs ?: 0.0) else 0.0) * 1e6
     val lib = state.library
     val utcNow = FlowTime.fit()?.utcAt(boot) ?: (System.currentTimeMillis() * 1_000_000L)
     val silentS = lib?.let { silentForSeconds(it.editions, it.dMs, utcNow) } ?: 0L
@@ -155,6 +156,7 @@ fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNu
     val glance: @Composable (HomeTile, Modifier, Boolean) -> Unit = { t, mod, oneColumn ->
         when (t) {
             HomeTile.MESH -> { val m = meshGlance(mesh); GlanceTile("MESH", m.first, m.second, mod, mono = true, valueTint = Ink.accent) { if (oneColumn && meshY >= 0f) scope.launch { scroll.animateScrollTo(meshY.toInt()) } else openSwarm() } }
+            HomeTile.PARTY -> { val g = partyGlance(); GlanceTile("HERE", g.first, g.second, mod, mono = true, valueTint = Ink.accent, onClick = openParty) }
             HomeTile.AHEAD -> {
                 val keptS = lib?.editions?.flatMap { it.items }?.distinctBy { it.id }?.filter { lib.file(it.id).exists() }?.sumOf { it.seconds } ?: 0L
                 GlanceTile("AHEAD", aheadGlance(lib != null && playing != null, everythingHere, ahead), if (everythingHere) "${keptS / 3600} h kept" else if (dueMissing) "arriving" else "downloading", mod, mono = true, onClick = openBuffer)
@@ -170,7 +172,7 @@ fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNu
     // One tile at its own size. useSize: the stored sizes count (an edited layout, or edit mode); the default keeps h86's picture rule.
     val renderOne: @Composable (HomeItem, Boolean, Boolean) -> Unit = { item, oneColumn, useSize ->
         when (item.tile) {
-            HomeTile.STATION -> {
+            HomeTile.STATION -> Column(verticalArrangement = Arrangement.spacedBy(wc.gap)) {   // a column: the card goes below the name, not over it
                 StationLineV2(mesh, openSwarm, openBench)
                 if (TestFeatures.on) HomeCards.recent(state.stationKey.trim().lowercase())?.let { WasLine(it) }
                 // Notices that come and go, as on the previous Home.
@@ -215,15 +217,16 @@ fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNu
                 if (TestFeatures.on) MeshCardCompact(it, lib, playing.takeIf { silentS == 0L }, s, boot, orderEndMs(lib), openSwarm, openNudge) else MeshCard(it, openSwarm, orderEndMs(lib))
             } }
             HomeTile.SYNC -> if (useSize && item.size == TileSize.LINE) SyncOneLine(hearNs, openSignals) else SyncCard(s, boot, lagUncNs, out.kind.label.lowercase(), out.external, openSignals)
+            HomeTile.PARTY -> PartyTile(openParty)
             HomeTile.RECEIVING -> ReceivingBox(lib, openSwarm, openWhere)
             HomeTile.ONAIR -> if (ScreenPrefs.showOnAirToday) OnAirToday(lib, playing?.first, openSetList)
-            HomeTile.NEWS -> { NewsCard(); PlayNewsBox() }
+            HomeTile.NEWS -> Column(verticalArrangement = Arrangement.spacedBy(wc.gap)) { NewsCard(); PlayNewsBox() }
         }
     }
     // A glance run in a row, or one tile; null content is skipped before the wrapper so it adds no gap.
     val renderGroup: @Composable (List<HomeItem>, Boolean) -> Unit = { g, oneColumn ->
         val first = g.first()
-        val empty = (first.tile == HomeTile.ONAIR && !ScreenPrefs.showOnAirToday) || (!first.small && (first.tile == HomeTile.REACT || first.tile == HomeTile.MESH) && mesh == null)
+        val empty = (first.tile == HomeTile.PARTY && !TestFeatures.on) || (first.tile == HomeTile.ONAIR && !ScreenPrefs.showOnAirToday) || (!first.small && (first.tile == HomeTile.REACT || first.tile == HomeTile.MESH) && mesh == null)
         if (!empty) {
             val hold = if (first.tile == HomeTile.STATION || first.tile == HomeTile.PLAY) Modifier else Modifier.holdLabelToEdit { haptic.performHapticFeedback(HapticFeedbackType.LongPress); editing = true }
             Box(hold) {
@@ -438,14 +441,12 @@ private fun TimeSkyCard(gps: GpsTime?, satellitesOn: Boolean, boot: Long, hearNs
     val zone = ZoneId.systemDefault()
     val offSec = zone.rules.getOffset(now ?: Instant.now()).totalSeconds
     val zoneLabel = run {
-        val id = zone.id
-        val city = id.substringAfterLast('/').replace('_', ' ')
-        if (id.contains('/') && city.isNotBlank() && !id.startsWith("Etc/")) city else {
+        zoneCity(zone) ?: run {
             val m = Math.abs(offSec) / 60
             if (offSec == 0) "GMT" else "GMT" + (if (offSec < 0) "\u2212" else "+") + (m / 60) + if (m % 60 != 0) ":%02d".format(Locale.ROOT, m % 60) else ""
         }
     }
-    val mode = FlowTime.mode(boot)
+    val mode = FlowTime.shown(boot)
     val (srcWord, srcTint) = when (mode) {
         ClockMode.GPS -> "GPS" to Ink.accent
         ClockMode.HOLD -> "HOLD" to Ink.warn
@@ -628,7 +629,7 @@ private fun EnterDock(seam: SeamState, lib: LibraryStore?, playing: Pair<Library
             Spacer(Modifier.width(12.dp))
             val (title, detail) = when {
                 TestFeatures.on && HomeCards.changing -> "Changing over" to "back in a moment"
-                running -> "Playing" to if (TestFeatures.on && StationQuiet.quiet) "from what you have" else "in step with everyone"
+                running -> "Playing" to if (TestFeatures.on && StationQuiet.quiet) "from what you have" else if (hearNs.isNaN()) "getting time" else if (hearNs > 5e6) "within ±${fmtDuration(hearNs)} of everyone" else "in step with everyone"
                 fit == null -> "Waiting for the clock" to "getting time"
                 lockedByDownload -> "Getting the next minute" to "set due now downloading"
                 seam.bpm > 0.0 -> "Enter the set" to "comes in on the next bar · in ${"%.1f".format(Locale.ROOT, seam.toBar)} s"

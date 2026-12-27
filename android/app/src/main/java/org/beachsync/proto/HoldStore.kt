@@ -42,6 +42,9 @@ object HoldStore {
             "ntp" to (n != null), "ntp_err_ms" to (n?.errAt(now)?.div(1e6) ?: Double.NaN), "restored_only" to restoredOnly)
     }
 
+    /** After a round of internet time. Not while a clock test has the clock cleared: the fits kept before it are the good ones. */
+    fun saveRound(ctx: Context) { if (!TestRun.clockCleared) save(ctx) }
+
     private val KEYS = listOf("boot0", "off0", "slope", "err0", "growth")
 
     /** BL-001: forgets the saved GPS fit (a stamp step was seen, so it may be from the bad link). The saved NTP fit stays. */

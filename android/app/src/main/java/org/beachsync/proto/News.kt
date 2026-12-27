@@ -447,7 +447,7 @@ object News {
         return cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
     }
 
-    private fun open(url: String): HttpURLConnection = (URL(url).openConnection() as HttpURLConnection).apply {
+    private fun open(url: String): HttpURLConnection = (URL(if (BuildConfig.PLAY) url.replaceFirst("http://", "https://") else url).openConnection() as HttpURLConnection).apply {   // the Play edition has no plain http
         connectTimeout = TIMEOUT_MS; readTimeout = TIMEOUT_MS; instanceFollowRedirects = true
         setRequestProperty("User-Agent", "Brocast")
     }

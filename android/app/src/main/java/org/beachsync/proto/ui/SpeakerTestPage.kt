@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -33,10 +34,11 @@ import org.beachsync.proto.CalSource
 import org.beachsync.proto.Calibration
 import org.beachsync.proto.GroupResult
 import org.beachsync.proto.OutputKind
+import org.beachsync.proto.Placing
 import org.beachsync.proto.SpeakerTest
 import org.beachsync.proto.SpeakerWire
 import org.beachsync.proto.Speakers
-import org.beachsync.proto.fmtMillis
+import org.beachsync.proto.fmtMicros
 import kotlin.math.abs
 import kotlin.math.ceil
 
@@ -45,7 +47,7 @@ import kotlin.math.ceil
  * Wi-Fi, so there is no code to type, and every phone gets its own answer to save. No signs: later or earlier, always in words.
  */
 @Composable
-fun SpeakerTestPage(state: BenchState, actions: BenchActions, back: () -> Unit) {
+fun SpeakerTestPage(state: BenchState, actions: BenchActions, start: Int = 2, openParty: () -> Unit = {}, back: () -> Unit) {
     rememberTick(250L).value
     val t = state.speakers
     CalPage {
@@ -53,21 +55,30 @@ fun SpeakerTestPage(state: BenchState, actions: BenchActions, back: () -> Unit) 
         val r = t?.result
         val stopped = t?.problem
         when {
-            t == null -> Choose(state, actions)
+            t == null -> Choose(state, actions, start)
             t.stage == SpeakerTest.Stage.CLICKING || t.stage == SpeakerTest.Stage.WORKING -> Turns(t, actions)
             stopped != null -> Card {
                 BasicText("▲ ${stopped.first}", Modifier.semantics { liveRegion = LiveRegionMode.Polite }, Tokens.Text.bodyStrong.style(Ink.warn))
                 BasicText(stopped.second, style = Tokens.Text.body.style())
                 BasicText("Nothing was saved.", style = Tokens.Text.small.style())
-                CalPill("Try again", true) { actions.endSpeakers(); actions.startSpeakers(t.lead) }
+                CalPill("Try again", true) { actions.endSpeakers(); actions.startSpeakers(t.lead, t.want) }
             }
-            r != null -> Result(t, r, actions)
+            r != null -> {
+                Result(t, r, actions)
+                val n = r.rows.count { it.ok }
+                if (n > 1) Card {
+                    BasicText("$n phones, one place", style = Tokens.Text.bodyStrong.style())
+                    BasicText("They heard each other, so they're a party now. See who's here and how close they are.", style = Tokens.Text.body.style())
+                    CalPill("Open Party here", false, onClick = openParty)
+                }
+            }
             t.lead -> Gather(t)
             else -> Card {
                 BasicText("2 · JOINED", style = Tokens.Text.cardLabel.style())
                 val who = t.leader
                 BasicText(if (who == null) "Looking for the phone that starts the test…" else "Joined $who. Start the test on that phone.", Modifier.semantics { liveRegion = LiveRegionMode.Polite }, Tokens.Text.bodyStrong.style())
                 OwnState(t)
+                if (who != null) PlacingGuide(Placing.PHONES, t.want, tips = false, names = t.lobby.mapIndexed { i, x -> if (i == t.place) "This phone" else x })
                 if (who == null) BasicText("On the other phone: Calibration, Speaker test, Start here. Both on the same Wi-Fi.", style = Tokens.Text.small.style(Ink.textSecondary))
             }
         }
@@ -76,7 +87,8 @@ fun SpeakerTestPage(state: BenchState, actions: BenchActions, back: () -> Unit) 
 }
 
 @Composable
-private fun Choose(state: BenchState, actions: BenchActions) {
+private fun Choose(state: BenchState, actions: BenchActions, start: Int) {
+    var phones by remember { mutableIntStateOf(start) }
     val stop = when {
         state.session != null -> "Stop playback first: the test needs the speaker to itself."
         actions.output().external -> "Disconnect your headphones first: this test is for the phone's own speaker."
@@ -84,18 +96,21 @@ private fun Choose(state: BenchState, actions: BenchActions) {
     }
     Card {
         BasicText("1 · CHOOSE", style = Tokens.Text.cardLabel.style())
-        BasicText("Put 2 to 8 phones together, about a hand apart, all on the same Wi-Fi. Turn their volume up.", style = Tokens.Text.body.style())
+        BasicText("How many phones?", style = Tokens.Text.bodyStrong.style())
+        Choices((2..Speakers.MAX_PHONES).toList(), phones, { "$it" }) { phones = it }
+        PlacingGuide(Placing.PHONES, phones)
+        BasicText("All on the same Wi-Fi. Choose the number on the phone you start on.", style = Tokens.Text.small.style(Ink.textSecondary))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Role("Start here", "On one phone", stop == null, Modifier.weight(1f)) { actions.startSpeakers(true) }
+            Role("Start here", "On one phone", stop == null, Modifier.weight(1f)) { actions.startSpeakers(true, phones) }
             Role("Join", "On all the others", stop == null, Modifier.weight(1f)) { actions.startSpeakers(false) }
         }
         if (stop != null) BasicText(stop, style = Tokens.Text.small.style(Ink.warn))
-        BasicText("The phones click in turn and all of them listen, three times over: about ${seconds(2)} s for two phones, ${seconds(3)} s for three.", style = Tokens.Text.small.style(Ink.textSecondary))
+        BasicText("The phones click in turn, high and low, and all of them listen, twice over: about ${seconds(phones)} s for $phones phones. If the two don't agree, they do it once more.", style = Tokens.Text.small.style(Ink.textSecondary))
     }
 }
 
 /** The whole test, with a second or so after each run to work it out. */
-private fun seconds(phones: Int) = ceil(Speakers.RUNS * (Speakers.runMs(phones) + 1500) / 1000).toInt()
+private fun seconds(phones: Int) = ceil((Speakers.RUNS - 1) * (Speakers.runMs(phones) + 1000) / 1000).toInt()
 
 @Composable
 private fun Role(title: String, detail: String, enabled: Boolean, modifier: Modifier, go: () -> Unit) {
@@ -126,14 +141,17 @@ private fun loudness(v: Int) = if (v < 50) "volume $v%, turn it up" else "ready,
 
 @Composable
 private fun OwnState(t: SpeakerTest) {
+    rememberTick(250L).value   // the test is one object whose fields change, so Compose would skip this without a tick of its own
     val w = why(t.ready()); val v = t.volume()
     PhoneLine("This phone", w ?: loudness(v), w == null && v >= 50)
 }
 
 @Composable
 private fun Gather(t: SpeakerTest) {
+    rememberTick(250L).value   // the test is one object whose fields change, so Compose would skip this without a tick of its own
     val here = t.found
-    val set = here.count { it.ready == SpeakerWire.Ready.YES && it.timed }.coerceAtMost(Speakers.MAX_PHONES - 1)
+    val team = here.filter { it.ready == SpeakerWire.Ready.YES && it.timed }.take(Speakers.MAX_PHONES - 1)
+    val set = team.size
     Card {
         BasicText("2 · PHONES HERE", style = Tokens.Text.cardLabel.style())
         OwnState(t)
@@ -141,36 +159,40 @@ private fun Gather(t: SpeakerTest) {
             val w = why(p.ready)
             PhoneLine(p.name, w ?: if (!p.timed) "comparing clocks…" else loudness(p.volume), w == null && (!p.timed || p.volume >= 50))
         }
+        PlacingGuide(Placing.PHONES, maxOf(t.want, here.size + 1), tips = false, names = listOf("This phone") + here.map { it.name })
         if (here.isEmpty()) BasicText("Looking for the others… On each one: Calibration, Speaker test, Join.", style = Tokens.Text.small.style(Ink.textSecondary))
-        CalPill(if (set == 0) "Waiting for another phone" else "Start with ${set + 1} phones", set > 0, set > 0 && t.ready() == SpeakerWire.Ready.YES) { t.go() }
+        val missing = t.want - 1 - set
+        if (missing > 0) CalPill("Waiting for $missing more", false, false) {} else CalPill("Start with ${set + 1} phones", true, t.ready() == SpeakerWire.Ready.YES) { t.go() }
+        if (missing > 0 && set > 0) CalPill("Test with ${set + 1} only", false, t.ready() == SpeakerWire.Ready.YES) { t.go() }
         if (set > 0) BasicText("They'll click for about ${seconds(set + 1)} s. Keep them still.", style = Tokens.Text.small.style(Ink.textSecondary))
     }
 }
 
 @Composable
 private fun Turns(t: SpeakerTest, actions: BenchActions) {
+    rememberTick(250L).value   // the test is one object whose fields change, so Compose would skip this without a tick of its own
     val n = t.names.size
     val since = (System.nanoTime() - t.firstClick) / 1e6
-    val turn = if (since < 0) -1 else (since / Speakers.SLOT_MS).toInt()
     Card {
         BasicText("3 · TAKING TURNS", style = Tokens.Text.cardLabel.style())
-        BasicText("Round ${t.runIndex + 1} of ${Speakers.RUNS}", style = Tokens.Text.bodyStrong.style())
+        BasicText(if (since < Speakers.dueMs(0, Speakers.PRACTICE, n)) "Warming up" else if (t.runIndex < Speakers.RUNS - 1) "Round ${t.runIndex + 1} of ${Speakers.RUNS - 1}" else "One more round, as the first two didn't agree", style = Tokens.Text.bodyStrong.style())
         t.names.forEachIndexed { i, name ->
             Row(Modifier.fillMaxWidth().heightIn(min = 30.dp), verticalAlignment = Alignment.CenterVertically) {
                 BasicText(if (i == t.slot) "This phone" else name, Modifier.weight(1f), Tokens.Text.body.style(if (i == t.slot) Ink.accent else Ink.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val done = (0 until Speakers.ROUNDS).count { it * n + i <= turn }
+                val done = (0 until Speakers.ROUNDS).count { Speakers.dueMs(i, it, n) <= since }
                 Canvas(Modifier.width(150.dp).height(16.dp).semantics { contentDescription = "$done of ${Speakers.ROUNDS} clicks" }) {
                     val step = size.width / Speakers.ROUNDS
                     for (k in 0 until Speakers.ROUNDS) {
                         val at = Offset(step * (k + 0.5f), size.height / 2)
-                        val now = k * n + i == turn
-                        if (k < done) drawCircle(if (i == t.slot) Ink.accent else Ink.text, if (now) 7.dp.toPx() else 4.5.dp.toPx(), at)
-                        else drawCircle(Ink.grid, 4.5.dp.toPx(), at, style = Stroke(1.5.dp.toPx()))
+                        val now = k == done - 1 && since - Speakers.dueMs(i, k, n) < 250.0
+                        val r = minOf(4.5.dp.toPx(), step * 0.36f)
+                        if (k < done) drawCircle(if (i == t.slot) Ink.accent else Ink.text, if (now) r * 1.5f else r, at)
+                        else drawCircle(Ink.grid, r, at, style = Stroke(1.5.dp.toPx()))
                     }
                 }
             }
         }
-        val left = (Speakers.RUNS - 1 - t.runIndex) * (Speakers.runMs(n) + 1500) + (Speakers.runMs(n) - Speakers.LEAD_MS - since).coerceAtLeast(0.0) + 1500
+        val left = (Speakers.RUNS - 2 - t.runIndex).coerceAtLeast(0) * (Speakers.runMs(n) + 1000) + (Speakers.runMs(n) - Speakers.LEAD_MS - since).coerceAtLeast(0.0) + 1000
         BasicText(if (since < 0) "Get ready: keep the phones still" else "Keep still · about ${ceil(left / 1000).toInt()} s left", style = Tokens.Text.small.style())
         CalPill("Cancel", false) { actions.endSpeakers() }
     }
@@ -196,18 +218,18 @@ private fun Result(t: SpeakerTest, r: GroupResult, actions: BenchActions) {
         )
         if (me.ok && !reference) {
             val (word, tint) = when { me.measuredMs < 5.0 -> "● GOOD" to Ink.accent; steady -> "▲ UNSTEADY" to Ink.warn; else -> "▲ TRY AGAIN" to Ink.warn }
-            BasicText("$word  ±" + fmtMillis(me.measuredMs), style = Tokens.Text.bodyStrong.style(tint))
+            BasicText("$word  ±" + fmtMicros(me.measuredMs), style = Tokens.Text.bodyStrong.style(tint))
         }
         Spread(r, t.slot)
         r.rows.forEachIndexed { i, x ->
             val who = if (i == t.slot) "This phone" else x.name
-            PhoneLine(who, when { !x.ok -> "not heard"; i == r.anchor -> "the one measured against"; else -> amount(x.laterMs) + " ±" + fmtMillis(x.measuredMs) }, x.ok)
+            PhoneLine(who, when { !x.ok -> "not heard"; i == r.anchor -> "the one measured against"; else -> amount(x.laterMs) + " ±" + fmtMicros(x.measuredMs) }, x.ok)
         }
         if (!r.anchorKnown) BasicText("None of these phones has a known delay, so this puts them in step with each other, not yet with everyone. Test again with a phone that's been measured, or a Pixel 10 Pro.", style = Tokens.Text.small.style(Ink.warn))
         if (me.ok && !reference && steady && out.kind == OutputKind.PHONE_SPEAKER && !out.external) {
             if (saved) BasicText("✓ Saved. It applies when playback next starts.", Modifier.semantics { liveRegion = LiveRegionMode.Polite }, Tokens.Text.bodyStrong.style(Ink.accent))
             else {
-                BasicText("Brocast will send this phone's sound ${if (me.lagMs >= 0) "${fmtMillis(me.lagMs)} early" else "${fmtMillis(-me.lagMs)} late"}, so the phones play together.", style = Tokens.Text.body.style())
+                BasicText("Brocast will send this phone's sound ${if (me.lagMs >= 0) "${fmtMicros(me.lagMs)} early" else "${fmtMicros(-me.lagMs)} late"}, so the phones play together.", style = Tokens.Text.body.style())
                 CalPill("Save on this phone", true) { actions.saveCalibration(out, Calibration(me.lagMs, me.plusMinusMs, CalSource.HANDSHAKE, System.currentTimeMillis())); saved = true }
             }
         }
@@ -216,7 +238,7 @@ private fun Result(t: SpeakerTest, r: GroupResult, actions: BenchActions) {
     }
 }
 
-private fun amount(ms: Double) = "${fmtMillis(abs(ms))} ${if (ms >= 0) "later" else "earlier"}"
+private fun amount(ms: Double) = "${fmtMicros(abs(ms))} ${if (ms >= 0) "later" else "earlier"}"
 
 /** The phones on one line of time: earlier to the left, later to the right, each with its ±. The one measured against is hollow. */
 @Composable

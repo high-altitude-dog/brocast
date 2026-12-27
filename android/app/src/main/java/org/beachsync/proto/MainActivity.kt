@@ -32,6 +32,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -245,7 +246,7 @@ class MainActivity : ComponentActivity(), BenchActions {
 
     private val askForMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val lead = speakersLead; speakersLead = null
-        if (granted) { if (lead != null) startSpeakers(lead) else earcupOutput?.let { beginEarcup(it) } }
+        if (granted) { if (lead != null) startSpeakers(lead, speakersPhones) else earcupOutput?.let { beginEarcup(it) } }
     }
 
     private val askForStart = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -315,6 +316,7 @@ class MainActivity : ComponentActivity(), BenchActions {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        org.beachsync.proto.Party.setUp(applicationContext, ::partyCard)
         registerReceiver(screenOff, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
         onRunStopped = runStopped
         PearsEngine.onSuccessor = successor
@@ -343,12 +345,14 @@ class MainActivity : ComponentActivity(), BenchActions {
         load()
         state.session = session
         val testScript = intent?.hasExtra("tickPattern") == true || (intent?.hasExtra("soloSlot") == true && intent?.hasExtra("library") != true)
-        if (!testScript) applyStation()
+        if (!testScript || adbExtra(intent, "engine") != null) applyStation()   // sync_proof.py --engine: borrowed time needs neighbours
         window.decorView.post(newsTicker)
         state.eventLog = eventLog
         org.beachsync.proto.ui.PassLink.parse(intent?.dataString)?.let { incomingPass = it }
         org.beachsync.proto.ui.TestFeatures.load(this)   // before the first page: which page a station's code opens depends on it
         if (savedInstanceState == null) { takeShared(intent); takeStation(intent) }
+        org.beachsync.proto.ui.SharedStates.ready()
+        if (org.beachsync.proto.ui.TestFeatures.on) StopNews.atStart(this)
         setContent {
             val fromTestScript = intent?.hasExtra("tickPattern") == true || intent?.hasExtra("soloSlot") == true
             val home = if (fromTestScript) Page.BENCH else Page.NOW
@@ -357,6 +361,8 @@ class MainActivity : ComponentActivity(), BenchActions {
             var from by remember { mutableStateOf(home) }   // where the event log and nudge screens go back to
             var logLane by remember { mutableStateOf<Lane?>(null) }
             var artistFrom by remember { mutableStateOf(home) }
+            var speakersFrom by remember { mutableStateOf(Page.CALIBRATION) }   // the speaker test goes back to Calibration or the party
+            var partySize by remember { mutableIntStateOf(2) }
             org.beachsync.proto.ui.StationColour.Driver(state.library)
             var passGive by remember { mutableStateOf<String?>(null) }
             var passFrom by remember { mutableStateOf(Page.KEPT) }   // Pass it on goes back to Kept or the Set list
@@ -394,13 +400,16 @@ class MainActivity : ComponentActivity(), BenchActions {
                 incomingStation = null
                 if (page == Page.EARCUP) cancelEarcup()
                 if (page == Page.SPEAKERS) endSpeakers()
-                page = when (page) { Page.LOG, Page.NUDGE -> from; Page.EARCUP, Page.SPEAKERS -> Page.CALIBRATION; Page.ADVANCED, Page.DATALOG -> Page.DATA; Page.SYNC_LINE -> Page.SYNC; Page.DATA, Page.IDENTITY, Page.CARD_SETUP, Page.NEWS, Page.FLOOD -> Page.SETTINGS; Page.CARD -> Page.CARD_SETUP; Page.PASS_GIVE -> passFrom; Page.KEPT -> keptFrom; Page.WHERE -> whereFrom; Page.WHERE_PICK, Page.BASS_EQ -> Page.SETTINGS; Page.VIS -> Page.BENCH; Page.MOMENTS -> momentsFrom; Page.BENCH -> if (benchFromSettings) Page.SETTINGS else home; Page.ARTIST -> if (artistFrom == Page.KEPT) Page.KEPT else home; else -> home }
+                page = when (page) { Page.LOG, Page.NUDGE -> from; Page.SPEAKERS -> speakersFrom; Page.EARCUP, Page.PLACING -> Page.CALIBRATION; Page.ADVANCED, Page.DATALOG -> Page.DATA; Page.SYNC_LINE -> Page.SYNC; Page.DATA, Page.IDENTITY, Page.CARD_SETUP, Page.NEWS, Page.FLOOD -> Page.SETTINGS; Page.CARD -> Page.CARD_SETUP; Page.PASS_GIVE -> passFrom; Page.KEPT -> keptFrom; Page.WHERE -> whereFrom; Page.WHERE_PICK, Page.BASS_EQ -> Page.SETTINGS; Page.VIS -> Page.BENCH; Page.MOMENTS -> momentsFrom; Page.BENCH -> if (benchFromSettings) Page.SETTINGS else home; Page.ARTIST -> if (artistFrom == Page.KEPT) Page.KEPT else home; else -> home }
             }
-            when (page) {
+            LaunchedEffect(Unit) { kotlinx.coroutines.delay(3000); if (org.beachsync.proto.ui.TestFeatures.on) StopNews.look(applicationContext); kotlinx.coroutines.delay(20_000); Logs.tidy(applicationContext, org.beachsync.proto.ui.TestFeatures.on) }   // after the first seconds, which are busy
+            val stop = StopNews.open
+            if (stop != null) org.beachsync.proto.ui.StopPage(stop) { StopNews.open = null }
+            else when (page) {
                 // Hand-off 84: the new Home by default; Settings › Screen › New home screen off brings back the previous one.
                 // Nothing to show yet: no station and no music on the phone (hand-off 91 §3).
                 Page.NOW -> if (org.beachsync.proto.ui.TestFeatures.on && state.stationKey.isBlank() && state.session == null && (state.library?.totalSets ?: 0) == 0) org.beachsync.proto.ui.WelcomeScreen(joining, { incomingPass = it }) { page = Page.SETTINGS }
-                    else if (org.beachsync.proto.ui.ScreenPrefs.newHome) org.beachsync.proto.ui.HomeV2(state, this, { logLane = null; from = Page.NOW; page = Page.LOG }, { from = Page.NOW; page = Page.NUDGE }, { benchFromSettings = false; page = Page.BENCH }, { page = Page.SETTINGS }, { page = Page.SIGNALS }, { page = Page.CALIBRATION }, { page = Page.SATELLITES }, { page = Page.STEREO }, { page = Page.ARTIST }, { page = Page.SWARM }, { page = Page.BUFFER }, { keptFrom = Page.NOW; page = Page.KEPT }, { id -> whereId = id; whereFrom = Page.NOW; page = Page.WHERE }, openFind = { page = Page.FIND }, openVisual = { visFromSeam = true; page = Page.VIS }) { page = Page.SET_LIST }
+                    else if (org.beachsync.proto.ui.ScreenPrefs.newHome) org.beachsync.proto.ui.HomeV2(state, this, { logLane = null; from = Page.NOW; page = Page.LOG }, { from = Page.NOW; page = Page.NUDGE }, { benchFromSettings = false; page = Page.BENCH }, { page = Page.SETTINGS }, { page = Page.SIGNALS }, { page = Page.CALIBRATION }, { page = Page.SATELLITES }, { page = Page.STEREO }, { page = Page.ARTIST }, { page = Page.SWARM }, { page = Page.BUFFER }, { keptFrom = Page.NOW; page = Page.KEPT }, { id -> whereId = id; whereFrom = Page.NOW; page = Page.WHERE }, openParty = { page = Page.PARTY }, openFind = { page = Page.FIND }, openVisual = { visFromSeam = true; page = Page.VIS }) { page = Page.SET_LIST }
                     else NowPlaying(state, this, { logLane = null; from = Page.NOW; page = Page.LOG }, { from = Page.NOW; page = Page.NUDGE }, { benchFromSettings = false; page = Page.BENCH }, { page = Page.SETTINGS }, { page = Page.SIGNALS }, { page = Page.CALIBRATION }, { page = Page.SATELLITES }, { page = Page.STEREO }, { page = Page.ARTIST }, { page = Page.SWARM }, { page = Page.BUFFER }, { keptFrom = Page.NOW; page = Page.KEPT }, { id -> whereId = id; whereFrom = Page.NOW; page = Page.WHERE }, openFind = { page = Page.FIND }, openVisual = { visFromSeam = true; page = Page.VIS }) { page = Page.SET_LIST }
                 Page.KEPT -> KeptScreen(state, { page = keptFrom }, { id -> artistFrom = Page.KEPT; artistItem = id; page = Page.ARTIST }, { id -> passGive = id; passFrom = Page.KEPT; page = Page.PASS_GIVE }) {
                     org.beachsync.proto.ui.scanPassCode(this) { link -> if (link != null) incomingPass = link else android.widget.Toast.makeText(this, "That isn't a Brocast code", android.widget.Toast.LENGTH_SHORT).show() }
@@ -408,8 +417,10 @@ class MainActivity : ComponentActivity(), BenchActions {
                 Page.PASS_GIVE -> passGive?.let { org.beachsync.proto.ui.PassGiveScreen(state.library, it, state.stationKey.trim().lowercase()) { page = passFrom } }
                 Page.SET_LIST -> org.beachsync.proto.ui.SetListScreen(state, { page = home }, { keptFrom = Page.SET_LIST; page = Page.KEPT }, { id -> whereId = id; whereFrom = Page.SET_LIST; page = Page.WHERE }, { id -> passGive = id; passFrom = Page.SET_LIST; page = Page.PASS_GIVE }, { visFromSeam = false; page = Page.VIS })
                 Page.PASS_RECEIVE -> incomingPass?.let { link -> org.beachsync.proto.ui.PassReceiveScreen(state.library, link, state.stationKey.trim().lowercase(), { st -> state.stationKey = st; save(); applyStation() }) { incomingPass = null; page = home } }
-                Page.CALIBRATION -> CalibrationPage(state, this, { page = home }, { resetEarcup(); page = Page.EARCUP }, { page = Page.SPEAKERS })
-                Page.SPEAKERS -> SpeakerTestPage(state, this) { endSpeakers(); page = Page.CALIBRATION }
+                Page.CALIBRATION -> CalibrationPage(state, this, { page = home }, { resetEarcup(); page = Page.EARCUP }, { partySize = 2; speakersFrom = Page.CALIBRATION; page = Page.SPEAKERS }, { page = Page.PLACING })
+                Page.PLACING -> org.beachsync.proto.ui.PlacingPage(state, this) { page = Page.CALIBRATION }
+                Page.SPEAKERS -> SpeakerTestPage(state, this, partySize, { endSpeakers(); page = Page.PARTY }) { endSpeakers(); page = speakersFrom }
+                Page.PARTY -> org.beachsync.proto.ui.PartyPage(state, this, { page = home }) { n -> partySize = n; speakersFrom = Page.PARTY; page = Page.SPEAKERS }
                 Page.EARCUP -> EarcupPage(state, this) { page = Page.CALIBRATION }
                 Page.SIGNALS -> TimeSignalsScreen(state, this, { page = Page.SATELLITES }) { page = home }
                 Page.SYNC -> SyncScope(state, this, { page = Page.SETTINGS }, { page = Page.SYNC_LINE }) { page = Page.CARD_SETUP }
@@ -771,11 +782,23 @@ class MainActivity : ComponentActivity(), BenchActions {
 
     override fun resetEarcup() { state.earcup = null }
 
-    override fun startSpeakers(lead: Boolean) {
+    private var speakersPhones = 2
+
+    override fun startSpeakers(lead: Boolean, phones: Int) {
         if (session != null || state.earcup != null || state.speakers != null) return
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { speakersLead = lead; askForMic.launch(Manifest.permission.RECORD_AUDIO); return }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { speakersLead = lead; speakersPhones = phones; askForMic.launch(Manifest.permission.RECORD_AUDIO); return }
         val mine = { currentOutput(this).let { savedCalibration(it) ?: tableCalibration(it) } }
-        state.speakers = SpeakerTest(applicationContext, lead, mine) { session != null }.also { it.start() }
+        state.speakers = SpeakerTest(applicationContext, lead, phones, mine) { session != null }.also { it.start() }
+    }
+
+    /** What Party here says of this phone; nothing while Brocast is neither on screen nor playing. On the party's own thread. */
+    private fun partyCard(): org.beachsync.proto.PartyCard? {
+        val playing = session != null && !TestRun.running
+        if (!onScreen && !playing) return null
+        val out = currentOutput(this); val cal = savedCalibration(out) ?: tableCalibration(out)
+        val kind = when (out.kind) { OutputKind.PHONE_SPEAKER -> org.beachsync.proto.PartyOut.SPEAKER; OutputKind.HEADPHONES -> org.beachsync.proto.PartyOut.HEADPHONES; OutputKind.PORTABLE_SPEAKER -> org.beachsync.proto.PartyOut.PORTABLE; OutputKind.CAR -> org.beachsync.proto.PartyOut.CAR }
+        val clock = FlowTime.fit()?.errAt(SystemClock.elapsedRealtimeNanos())?.div(1e6) ?: Double.NaN
+        return org.beachsync.proto.PartyCard(Build.MODEL, true, playing, kind, clock, if (cal.source == CalSource.NONE) Double.NaN else cal.plusMinusMs + kotlin.math.abs(if (kind == org.beachsync.proto.PartyOut.SPEAKER) session?.pathOffMs ?: 0.0 else 0.0), org.beachsync.proto.Party.test, org.beachsync.proto.PeerTime.serverPort)
     }
 
     override fun endSpeakers() {
@@ -851,11 +874,11 @@ class MainActivity : ComponentActivity(), BenchActions {
         if (state.library != null) applyStation()
     }
 
-    private enum class Page { NOW, TEST, MOMENTS, BENCH, LOG, NUDGE, SETTINGS, SIGNALS, CALIBRATION, EARCUP, SPEAKERS, SATELLITES, SYNC, SYNC_LINE, BEAT, STEREO, ARTIST, SWARM, BUFFER, DATA, ADVANCED, DATALOG, IDENTITY, KEPT, CARD_SETUP, CARD, NEWS, PASS_GIVE, PASS_RECEIVE, SET_LIST, WHERE, WHERE_PICK, VIS, FIND, JOIN, OWN, BASS_EQ, FLOOD }
+    private enum class Page { NOW, PARTY, TEST, MOMENTS, BENCH, LOG, NUDGE, SETTINGS, SIGNALS, CALIBRATION, EARCUP, SPEAKERS, SATELLITES, SYNC, SYNC_LINE, BEAT, STEREO, ARTIST, SWARM, BUFFER, DATA, ADVANCED, DATALOG, IDENTITY, KEPT, CARD_SETUP, CARD, NEWS, PASS_GIVE, PASS_RECEIVE, SET_LIST, WHERE, WHERE_PICK, VIS, FIND, JOIN, OWN, BASS_EQ, FLOOD, PLACING }
 
     companion object {
         /** Where the screen stays on. The visualiser, the sync view and the beat view see to it themselves. */
-        private val AWAKE = setOf(Page.JOIN, Page.VIS, Page.CALIBRATION, Page.EARCUP, Page.SPEAKERS, Page.CARD, Page.SYNC, Page.SYNC_LINE, Page.BEAT, Page.BENCH, Page.TEST)
+        private val AWAKE = setOf(Page.PARTY, Page.JOIN, Page.VIS, Page.CALIBRATION, Page.EARCUP, Page.SPEAKERS, Page.PLACING, Page.CARD, Page.SYNC, Page.SYNC_LINE, Page.BEAT, Page.BENCH, Page.TEST)
 
         /** What the measure scripts start the app with: those runs keep the screen on. */
         private val SCRIPT_EXTRAS = listOf("tickPattern", "soloSlot", "library", "testFeatures", "abAssist", "abNetAid", "abFewSat", "open")

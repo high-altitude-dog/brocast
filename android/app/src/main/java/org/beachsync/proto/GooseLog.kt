@@ -48,8 +48,9 @@ class VizMap private constructor(private val t: DoubleArray, private val bar: In
             if (file.size < 12 || String(file, 0, 4, Charsets.US_ASCII) != "BVIZ") return null
             val len = b.getInt(8)
             val head = String(file, 12, len, Charsets.UTF_8)
-            fun list(name: String) = Regex("\"$name\":\\s*\\[([^\\]]*)]").find(head)!!.groupValues[1]
-            fun things(name: String) = Regex("\\{[^}]*}").findAll(list(name)).map { it.value }
+            // Escape every }: Android's engine throws on a bare }, which hid every set's sections until 26 Dec 2026 (simtest, testPatterns).
+            fun list(name: String) = Regex("\"$name\":\\s*\\[([^\\]]*)\\]").find(head)!!.groupValues[1]
+            fun things(name: String) = Regex("\\{[^}]*\\}").findAll(list(name)).map { it.value }
             fun String.num(k: String) = Regex("\"$k\":\\s*(-?\\d+)").find(this)!!.groupValues[1].toInt()
             fun String.word(k: String) = Regex("\"$k\":\\s*\"([^\"]*)\"").find(this)!!.groupValues[1]
             val at = things("fields").associate { it.word("name") to 12 + len + it.num("offset") }

@@ -127,7 +127,10 @@ fun SatellitesScreen(state: BenchState, actions: BenchActions, back: () -> Unit,
         }
         val total = FlowTime.gps?.errAt(boot)?.div(1e6)?.takeIf { it.isFinite() } ?: (2 * max(stamp, max(signal, link)))
         // Under 1 ms in total: nothing is holding it back, so no row is tagged LIMIT (hand-off 13, "Very accurate").
-        val accurate = !noRaw && total < 1.0
+        // Nothing measured now: the sums would make "accurate to 20 µs" out of zeros, or blame the link for an old fix's age (26 Dec 2026).
+        val unheard = !noRaw && stamp == 0.0 && signal == 0.0
+        val heldMin = FlowTime.gps?.let { ((boot - it.boot0) / 60_000_000_000L).coerceAtLeast(0L) }
+        val accurate = !noRaw && !unheard && total < 1.0
         val sats = gps.sats
         // Each satellite's distance, once a second while this screen is open, for the rate on its card.
         remember(boot) { sats.forEach { s -> tracks.getOrPut(s.label) { RangeTrack() }.add(boot / 1e9, rangeOf(s)) } }
@@ -140,7 +143,7 @@ fun SatellitesScreen(state: BenchState, actions: BenchActions, back: () -> Unit,
             if (sats.isNotEmpty()) BasicText("satellites used, out of those in view", style = Tokens.Text.body.style(Ink.textSecondary))
         }
         val sky: @Composable (Modifier, Dp, Boolean) -> Unit = { skyMod, skySide, fill ->
-            if (flat) Column(if (fill) Modifier.fillMaxSize().padding(top = 48.dp) else Modifier) {
+            if (flat) Column(if (fill) rememberSafeInsets().let { Modifier.fillMaxSize().padding(start = it.left + 16.dp, top = it.top + 48.dp, end = 12.dp, bottom = it.bottom) } else Modifier) {
                 BasicText("Show in 3D", Modifier.clickable { setFlat(false) }.padding(vertical = 6.dp), Tokens.Text.body.style(Ink.accent))
                 Sky(sats, picked, { picked = it }, skyMod)
             } else Sky3D(sats, gps.position, picked, { picked = it }, barClock(state), flat = { setFlat(true) }, side = skySide, fill = fill)
@@ -155,17 +158,17 @@ fun SatellitesScreen(state: BenchState, actions: BenchActions, back: () -> Unit,
                 BasicText("WHAT LIMITS IT", Modifier.padding(top = 4.dp), Tokens.Text.cardLabel.style())
                 Card {
                     val top = max(stamp, max(signal, link)).coerceAtLeast(1e-6)
-                    LimitRow("Chip time stamp", "the chip's own declared uncertainty", stamp, top, !accurate && largest == Limit.CHIP)
-                    LimitRow("Satellite signal", "how well the satellites agree", signal, top, !accurate && largest == Limit.SIGNAL)
+                    LimitRow("Chip time stamp", "the chip's own declared uncertainty", stamp, top, !unheard && !accurate && largest == Limit.CHIP)
+                    LimitRow("Satellite signal", "how well the satellites agree", signal, top, !unheard && !accurate && largest == Limit.SIGNAL)
                     LimitRow(
                         "Link to the Brocast clock", if (gold == false) "Silver: stamped when the report arrives" else "Gold: stamped with the boot clock",
-                        link, top, !accurate && largest == Limit.LINK,
+                        if (unheard) 0.0 else link, top, !unheard && !accurate && largest == Limit.LINK,
                     )
-                    BasicText("The total, about ±${fmtMillis(total)}, is a 95% range; the chip stamp's ±${fmtMillis(stamp)} is one standard deviation.", style = Tokens.Text.small.style())
+                    if (!unheard) BasicText("The total, about ±${fmtMillis(total)}, is a 95% range; the chip stamp's ±${fmtMillis(stamp)} is one standard deviation.", style = Tokens.Text.small.style())
                 }
             }
             // One box for the verdict and whether more satellites help (user, 15 Nov): below the sky, after what limits it.
-            Verdict(largest, total, stamp, accurate)
+            Verdict(largest, total, stamp, accurate, unheard, heldMin)
             Card {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     BasicText(if (gold == false) "Silver link" else if (gold == true) "Gold link" else "Link", Modifier.weight(1f), Tokens.Text.bodyStrong.style())
@@ -211,15 +214,16 @@ fun SatellitesScreen(state: BenchState, actions: BenchActions, back: () -> Unit,
 }
 
 @Composable
-private fun Verdict(limit: Limit, total: Double, stamp: Double, accurate: Boolean) {
-    val signal = accurate || limit == Limit.SIGNAL
-    val title = if (accurate) "Your phone's GPS clock is accurate to about ±${fmtMillis(total)}." else when (limit) {
+private fun Verdict(limit: Limit, total: Double, stamp: Double, accurate: Boolean, unheard: Boolean, heldMin: Long?) {
+    val signal = !unheard && (accurate || limit == Limit.SIGNAL)
+    val title = if (unheard) (if (heldMin == null) "No satellite time yet." else "Holding the last satellite time: about ±${fmtMillis(total)}.") else if (accurate) "Your phone's GPS clock is accurate to about ±${fmtMillis(total)}." else when (limit) {
         Limit.CHIP -> "Your phone's GPS chip limits timing to about ±${fmtMillis(total)}."
         Limit.SIGNAL -> "Timing is limited by the satellite signal: about ±${fmtMillis(total)}."
         Limit.LINK -> "Your phone links GPS time to its clock less directly: about ±${fmtMillis(total)}."
         Limit.NO_RAW -> "This phone's GPS chip doesn't share its clock."
     }
-    val reason = if (accurate) "Nothing is holding it back, so more satellites aren't needed." else when (limit) {
+    val reason = if (unheard) "Too few satellites are heard clearly. Open sky is best; a window helps. " + (if (heldMin == null) "Until then Brocast uses the other time sources."
+            else "The last good time is ${if (heldMin < 1) "under a minute" else if (heldMin < 60) "$heldMin min" else "${heldMin / 60} h ${heldMin % 60} min"} old and loosens as it ages.") else if (accurate) "Nothing is holding it back, so more satellites aren't needed." else when (limit) {
         Limit.CHIP -> "The chip says each time stamp it gives the Brocast clock may be off by up to ${fmtMillis(stamp)}. More satellites won't help on this phone: with 9 or 15 it stays at about ±${fmtMillis(total)}. Open sky helps only when the signal is the limit."
         Limit.SIGNAL -> "More satellites or a clearer sky will help. Open sky is best."
         Limit.LINK -> "The link between the chip and the clock is the limit, so more satellites won't change it."
@@ -249,12 +253,12 @@ private fun LimitRow(title: String, detail: String, value: Double, top: Double, 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    BasicText(title, style = Tokens.Text.bodyStrong.style())
-                    if (limit) BasicText("LIMIT", Modifier.background(Ink.warn, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp), Tokens.Text.cardLabel.style(Ink.onAccent))
+                    BasicText(title, Modifier.weight(1f, fill = false), Tokens.Text.bodyStrong.style())   // gives way to the badge, which was squeezed to a bar
+                    if (limit) BasicText("LIMIT", Modifier.background(Ink.warn, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp), Tokens.Text.cardLabel.style(Ink.onAccent), maxLines = 1, softWrap = false)
                 }
                 BasicText(detail, style = Tokens.Text.small.style())
             }
-            BasicText("±${fmtMillis(value)}", style = Tokens.Text.valueSmall.style())
+            if (value > 0) BasicText("±${fmtMillis(value)}", style = Tokens.Text.valueSmall.style()) else BasicText("not yet", style = Tokens.Text.small.style(Ink.textSecondary))   // no report so far: never ±0
         }
         Box(Modifier.fillMaxWidth().height(6.dp).background(Ink.track, RoundedCornerShape(3.dp))) {
             Box(Modifier.fillMaxWidth((value / top).coerceIn(0.02, 1.0).toFloat()).height(6.dp).background(if (limit) Ink.warn else Ink.muted, RoundedCornerShape(3.dp)))
@@ -273,7 +277,7 @@ private fun Sky(sats: List<Sat>, picked: String?, pick: (String?) -> Unit, modif
             .pointerInput(sats) {
                 detectTapGestures { tap ->
                     val c = Offset(size.width / 2f, size.height / 2f)
-                    val r = size.width / 2f - 28.dp.toPx()
+                    val r = minOf(size.width, size.height) / 2f - 28.dp.toPx()
                     val hit = sats.minByOrNull { hypot(skyAt(it, c, r).x - tap.x, skyAt(it, c, r).y - tap.y) }
                     val near = hit != null && hypot(skyAt(hit, c, r).x - tap.x, skyAt(hit, c, r).y - tap.y) <= 22.dp.toPx()
                     pick(if (near) hit.label else null)
@@ -281,7 +285,7 @@ private fun Sky(sats: List<Sat>, picked: String?, pick: (String?) -> Unit, modif
             },
     ) {
         val c = Offset(size.width / 2f, size.height / 2f)
-        val r = size.width / 2f - 28.dp.toPx()
+        val r = minOf(size.width, size.height) / 2f - 28.dp.toPx()
         val thin = Stroke(1.dp.toPx())
         drawCircle(Ink.grid, r, c, style = thin)
         drawCircle(Ink.grid, r * 2f / 3f, c, style = Stroke(1.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4f, 6f))))

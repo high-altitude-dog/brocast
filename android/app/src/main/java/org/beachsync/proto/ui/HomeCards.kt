@@ -331,6 +331,7 @@ private fun EchoSheet(state: BenchState, actions: BenchActions, measure: () -> U
     val timeMs = FlowTime.fit()?.errAt(boot)?.div(1e6)
     val out = actions.output()
     val cal = actions.savedCalibration(out) ?: actions.tableCalibration(out)
+    val measured = cal.source == org.beachsync.proto.CalSource.EARCUP || cal.source == org.beachsync.proto.CalSource.HANDSHAKE
     val satellites = state.satellites && state.locationAllowed(ctx)
     val timeFirst = remember { timeMs == null || timeMs >= cal.plusMinusMs }   // they don't change places while they're read
     val loose = timeMs == null || timeMs > 5
@@ -340,13 +341,14 @@ private fun EchoSheet(state: BenchState, actions: BenchActions, measure: () -> U
         val time: @Composable () -> Unit = {
             Cause("The time", timeMs?.let { "±${ceil(it).toInt()} ms" } ?: "none yet", timeFirst, when {
                 satellites -> "Satellites are on. It gets tighter as they come in, best outdoors."
-                FlowTime.mode(boot) == ClockMode.PEER -> "It comes from a phone nearby, which is loose. Satellites are much tighter."
+                FlowTime.shown(boot) == ClockMode.PEER -> "It comes from a phone nearby, which is loose. Satellites are much tighter."
                 else -> "It comes from the internet, which is loose. Satellites are much tighter."
             }, if (satellites) null else "Use satellites" to { close(); HomeCards.useSatellites(actions) })
         }
         if (loose && timeFirst) time()
-        Cause(when (out.kind) { OutputKind.HEADPHONES -> "Your headphones"; OutputKind.PHONE_SPEAKER -> "This phone's speaker"; else -> "Your speaker" }, "±${ceil(cal.plusMinusMs).toInt()} ms", !loose || !timeFirst,
-            if (out.icon.bluetooth) "Bluetooth plays late. Brocast allows for a typical delay; measuring yours takes a minute." else "Brocast allows for a typical delay; measuring yours takes a minute.", "Measure mine" to measure)
+        Cause(when (out.kind) { OutputKind.HEADPHONES -> "Your headphones"; OutputKind.PHONE_SPEAKER -> "This phone's speaker"; OutputKind.CAR -> "Your car"; else -> "Your speaker" }, "±${ceil(cal.plusMinusMs).toInt()} ms", !loose || !timeFirst,
+            if (measured) "You measured it. If something has changed since, measure it again; it takes a minute."
+            else if (out.icon.bluetooth) "Bluetooth plays late. Brocast allows for a typical delay; measuring yours takes a minute." else "Brocast allows for a typical delay; measuring yours takes a minute.", (if (measured) "Measure again" else "Measure mine") to measure)
         if (loose && !timeFirst) time()
         BasicText("Still an echo after this? Try the same on the other phone: it may be the one that's out.", style = Tokens.Text.small.style(Ink.textSecondary))
         PillButton("Close", false, close)

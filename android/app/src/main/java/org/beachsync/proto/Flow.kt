@@ -101,7 +101,16 @@ object FlowTime {
         return when (c) { Source.GPS -> ClockMode.GPS; Source.NTP -> ClockMode.NTP; Source.PEER -> ClockMode.PEER }
     }
 
+    /** How many are listening to satellites now (GpsTime). */
+    @Volatile var gpsListening = 0
+    /** Satellite reports for the screens: some phones pass them on in bursts (the Pixel in a car: breaks of 5 to 29 s, 129 of them in an hour, and the time as good as ever). */
+    fun gpsSeen(boot: Long) = gpsLive(boot) || gpsListening > 0 && gpsSampleBoot > 0 && boot - gpsSampleBoot <= GPS_BREAK_NS
+    /** [mode] for the screens: a break in the satellites' reports isn't yet a hold. Never use it to choose a clock. */
+    fun shown(boot: Long): ClockMode? = shownMode(mode(boot), chosen, gpsSeen(boot))
+
     const val GPS_STALE_NS = 3_000_000_000L
+    /** Without a satellite report for this long, the screens and the event log say they're lost. */
+    const val GPS_BREAK_NS = 30_000_000_000L
     /** A GPS fit restored from HoldStore whose last sample is older than this is not used (7 Dec moto: a 19:24 fit restored for hours). */
     const val MAX_RESTORED_GPS_AGE_NS = 3_600_000_000_000L
     /** True when a GPS fit restored at [now] is recent enough to hold over from: its anchor is in the past and within [MAX_RESTORED_GPS_AGE_NS]. */

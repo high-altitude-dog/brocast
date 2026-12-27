@@ -92,7 +92,7 @@ object Goosebumps {
     }
 
     fun write(ctx: Context, lib: LibraryStore, row: GooseRow) = later("write") {
-        if (map?.first != row.setId) map = row.setId to lib.visFile(row.setId, "viz").takeIf { it.exists() }?.readBytes()?.let { VizMap.parse(it) }
+        if (map?.first != row.setId) map = row.setId to lib.visFile(row.setId, "viz").takeIf { it.exists() }?.readBytes()?.let { VizMap.parse(it) ?: run { android.util.Log.w("Brocast", "this set's .viz can't be read"); null } }
         row.place = map?.second?.at(row.setMs)
         val f = file(ctx)
         if (f.length() == 0L) f.writeText(GooseRow.HEADER + "\n")

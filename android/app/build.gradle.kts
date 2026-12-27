@@ -9,12 +9,12 @@ plugins {
 
 android {
     namespace = "org.beachsync.proto"
-    compileSdk = 36   // bare-kit-kotlin needs it; targetSdk stays 35
+    compileSdk = 36   // bare-kit-kotlin needs it
 
     defaultConfig {
         applicationId = "org.beachsync.proto"
         minSdk = 31          // Android 12: full-tracking GNSS requests without fallbacks
-        targetSdk = 35
+        targetSdk = 36       // Play wants it for new apps; passed on two phones, 26 Dec 2026
         // Goes up with every release (version.properties, tools/sign-release.sh): without that, an old APK installs over a newer one.
         val version = Properties().apply { rootProject.file("version.properties").inputStream().use { load(it) } }
         versionCode = version.getProperty("code").trim().toInt()
@@ -24,12 +24,15 @@ android {
         val local = Properties().apply { rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
         buildConfigField("String", "NEWS_BBC_URL", "\"" + (local.getProperty("news.bbc.url") ?: "") + "\"")
         // The web player's address for Share (hand-off 74), e.g. https://<host>/ ; from local.properties like the news feed, so the host stays out of git.
+        // -Pplay builds the Google Play edition: fewer permissions (src/play/AndroidManifest.xml), and what needs them is hidden.
+        buildConfigField("boolean", "PLAY", "${hasProperty("play")}")
         buildConfigField("String", "WEB_PLAYER_URL", "\"" + (local.getProperty("web.player.url") ?: "") + "\"")
     }
 
     // The Pears engine's native add-ons and the C++ runtime they need, made by the tasks below.
     sourceSets["main"].jniLibs.srcDirs("src/main/addons", "src/main/libcxx")
-    packaging { jniLibs { useLegacyPackaging = false } }
+    // Packed native code: the APK is 32 MB, not 86 (with shrinking), which counts for a download or for the app sent phone to phone. Installed, it takes a little more room.
+    packaging { jniLibs { useLegacyPackaging = true } }
 
     // Release key for public APKs. It lives outside the repo; its path and password come from ~/.gradle/gradle.properties
     // (brocastReleaseStore, brocastReleaseAlias, brocastReleasePassword). Without them a release build stops, unless it's asked for unsigned with
@@ -51,12 +54,15 @@ android {
 
     buildTypes {
         release {
-            // No R8 yet: the engine's JNI, bare-kit and the reflection in the Bluetooth codec read are untested under shrinking.
-            isMinifyEnabled = false
+            // Takes unused code out, renames and rewrites nothing (shrink.pro). -PnoShrink builds without, to see if a fault comes from it.
+            isMinifyEnabled = !hasProperty("noShrink")
+            proguardFiles(getDefaultProguardFile("proguard-android.txt"), "shrink.pro")
             isShrinkResources = false
             signingConfig = if (unsignedRelease) null else signingConfigs.findByName("release")
         }
     }
+
+    if (hasProperty("play")) sourceSets["release"].manifest.srcFile("src/play/AndroidManifest.xml")
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

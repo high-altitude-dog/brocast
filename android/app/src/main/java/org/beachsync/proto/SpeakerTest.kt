@@ -26,10 +26,10 @@ import kotlin.math.roundToLong
 
 /**
  * The speaker test on one phone, for 2 to 8 phones side by side ([Speakers] has the how and the sums). One phone leads: it finds the others
- * on the same Wi-Fi, compares clocks with each all the way through, sends out the timetable, collects what everyone heard and works out the
+ * on the same Wi-Fi (they ask each other both over it and through Pears, as some Wi-Fis drop one or the other), compares clocks with each all the way through, sends out the timetable, collects what everyone heard and works out the
  * answer. The others join and only ever reply. Its own threads and audio objects, and never while music plays, so it can't touch the timing path.
  */
-class SpeakerTest(private val ctx: Context, val lead: Boolean, private val mine: () -> Calibration, private val playing: () -> Boolean) : Thread("speaker-test") {
+class SpeakerTest(private val ctx: Context, val lead: Boolean, phones: Int, private val mine: () -> Calibration, private val playing: () -> Boolean) : Thread("speaker-test") {
     enum class Stage { FINDING, CLICKING, WORKING, DONE }
 
     /** A phone that has joined, as the leader sees it. [timed]: its clock has been compared often enough to start. */
@@ -38,6 +38,10 @@ class SpeakerTest(private val ctx: Context, val lead: Boolean, private val mine:
     // Read by the screen, four times a second.
     @Volatile var stage = Stage.FINDING; private set
     @Volatile var found: List<Found> = emptyList(); private set
+    /** How many phones the test is for, as chosen on the phone that leads; and who's here, in order, that phone first. The same on every phone. */
+    @Volatile var want = phones.coerceIn(2, Speakers.MAX_PHONES); private set
+    @Volatile var lobby: List<String> = listOf(Build.MODEL); private set
+    @Volatile var place = 0; private set
     /** The phone that leads, once this one has joined it. */
     @Volatile var leader: String? = null; private set
     @Volatile var names: List<String> = emptyList(); private set
@@ -81,10 +85,14 @@ class SpeakerTest(private val ctx: Context, val lead: Boolean, private val mine:
             hear.acquire(); quick?.acquire()
             socket = DatagramSocket(null).apply { reuseAddress = true; if (lead) broadcast = true; bind(InetSocketAddress(if (lead) 0 else SpeakerWire.PORT)) }
             wifi.net.bindSocket(socket)
+            PearsEngine.roomListen(ear)
+            Party.hush = true
             if (lead) try { leading() } finally { stopAll() } else joining()
         } catch (e: Exception) {
             if (!stopping) { problem = "The test stopped" to "The phones lost touch over the Wi-Fi. Check they're all on the same one, then try again."; stage = Stage.DONE }
         } finally {
+            PearsEngine.roomLeave(ear)
+            Party.hush = false
             turn?.cancel()
             if (::socket.isInitialized) socket.close()
             if (quick?.isHeld == true) quick.release()
@@ -95,32 +103,84 @@ class SpeakerTest(private val ctx: Context, val lead: Boolean, private val mine:
     private val inBuf = ByteArray(SpeakerWire.MAX_LEN)
     private val inPkt = DatagramPacket(inBuf, inBuf.size)
     private var arrived = 0L
+    private var from = InetSocketAddress(0)
+    private val inRoom = java.util.concurrent.ConcurrentLinkedQueue<ByteArray>()
+    private val ear: (ByteArray, RoomFrom) -> Unit = { b, _ -> if (inRoom.size < 200) inRoom.offer(b) }
+    private val own: ByteArray by lazy { wifi.lp.linkAddresses.first { it.address is Inet4Address }.address.address }
+
+    /** The next message that came through Pears, if any is for this phone and from this Wi-Fi. */
+    private fun fromRoom(): SpeakerWire.Msg? {
+        while (true) {
+            val w = SpeakerWire.unwrap(inRoom.poll() ?: return null) ?: continue
+            val who = InetAddress.getByAddress(w.from)
+            if (!(w.forAll || w.to.contentEquals(own)) || w.from.contentEquals(own) || !PeerTime.onSubnet(wifi.lp, who)) continue
+            val m = SpeakerWire.read(w.packet, w.packet.size) ?: continue
+            arrived = System.nanoTime(); from = InetSocketAddress(who, w.port)
+            return m
+        }
+    }
 
     /** The next good packet from this Wi-Fi, or null at [until]. [arrived] is stamped as it comes in. */
     private fun receive(until: Long): SpeakerWire.Msg? {
         while (!stopping) {
+            fromRoom()?.let { return it }
             val left = (until - System.nanoTime()) / 1_000_000
             if (left <= 0) return null
-            socket.soTimeout = left.toInt().coerceAtLeast(1)
+            socket.soTimeout = left.toInt().coerceIn(1, 40)   // looks in on Pears between
             inPkt.length = inBuf.size
-            try { socket.receive(inPkt) } catch (_: SocketTimeoutException) { return null }
+            try { socket.receive(inPkt) } catch (_: SocketTimeoutException) { continue }
             arrived = System.nanoTime()
             if (!PeerTime.onSubnet(wifi.lp, inPkt.address)) continue
+            from = inPkt.socketAddress as InetSocketAddress
             return SpeakerWire.read(inBuf, inPkt.length) ?: continue
         }
         return null
     }
 
-    private fun send(b: ByteArray, to: InetSocketAddress) { try { socket.send(DatagramPacket(b, b.size, to)) } catch (_: java.io.IOException) { } }   // a lost packet is asked for again
+    /** Straight over the Wi-Fi, and through Pears too unless it's timed. A lost packet is asked for again, and one that comes twice does no harm. */
+    private fun send(b: ByteArray, to: InetSocketAddress, all: Boolean = false) {
+        try { socket.send(DatagramPacket(b, b.size, to)) } catch (_: java.io.IOException) { }
+        if (SpeakerWire.typeOf(b) != SpeakerWire.PING && SpeakerWire.typeOf(b) != SpeakerWire.PONG) PearsEngine.roomSend(SpeakerWire.wrap(if (all) null else to.address.address, own, socket.localPort, b))
+    }
 
     // ---- Leading ----
 
-    private inner class Peer(val addr: InetSocketAddress) {
-        var here: SpeakerWire.Here? = null
-        var seen = 0L
+    /** This phone's clock against one other's. */
+    private open inner class Between {
         val wifi = ClockPair()
         /** The same comparison through satellite time, when both phones have it. */
         val gps = ClockPair()
+
+        /** An answer to this phone's own question. */
+        fun heard(m: SpeakerWire.Msg) {
+            val a = SpeakerWire.asPong(m) ?: return
+            if (pingSeq - m.seq !in 0..1000) return
+            wifi.add(pingAt[m.seq and 1023], a.t2, a.t3, arrived)
+            val mine = FlowTime.gps
+            if (mine != null && a.errNs > 0) {   // NaN without a satellite fit
+                val boot = arrived + monoToBoot
+                gps.known(arrived, ((mine.utcAt(boot) - arrived) - (a.utc - a.t3)).toDouble(), mine.errAt(boot) + a.errNs)
+            }
+        }
+    }
+
+    private fun ask(session: Int, to: InetSocketAddress) {
+        val b = SpeakerWire.plain(SpeakerWire.PING, session, ++pingSeq)
+        pingAt[pingSeq and 1023] = System.nanoTime()
+        send(b, to)
+    }
+
+    private fun answer(session: Int, m: SpeakerWire.Msg, to: InetSocketAddress) {
+        val at = arrived
+        val gps = FlowTime.gps
+        val t3 = System.nanoTime()
+        val boot = t3 + monoToBoot
+        send(SpeakerWire.pong(session, m.seq, at, t3, gps?.utcAt(boot) ?: 0L, gps?.errAt(boot) ?: Double.NaN), to)
+    }
+
+    private inner class Peer(val addr: InetSocketAddress) : Between() {
+        var here: SpeakerWire.Here? = null
+        var seen = 0L
         var goOk = -1
         var report: ClickReport? = null
         var gotResult = false
@@ -143,20 +203,24 @@ class SpeakerTest(private val ctx: Context, val lead: Boolean, private val mine:
         while (!stopping) {
             val now = System.nanoTime()
             if (now >= until) return
-            if (now >= nextLook) { nextLook = now + 500_000_000L; everyone()?.let { send(SpeakerWire.look(session, Build.MODEL), it) } }
+            if (now >= nextLook) {
+                nextLook = now + 500_000_000L
+                val here = peers.values.filter { it.fresh(now) && it.here != null }.take(Speakers.MAX_PHONES - 1)
+                val names = listOf(Build.MODEL) + here.map { it.here!!.name }
+                want = maxOf(want, names.size); lobby = names
+                everyone()?.let { send(SpeakerWire.look(session, SpeakerWire.Look(want, -1, names)), it, all = true) }
+                here.forEachIndexed { i, p -> send(SpeakerWire.look(session, SpeakerWire.Look(want, i + 1, names)), p.addr) }   // each learns its place
+            }
             if (now >= nextPing) {
-                nextPing = now + 25_000_000L
+                nextPing = now + 10_000_000L   // small and often: the more tries, the tighter the comparison
                 val p = peers.values.filter { it.fresh(now) }
                 if (p.isNotEmpty()) {
-                    val to = p[pingTurn++ % p.size]
-                    val b = SpeakerWire.plain(SpeakerWire.PING, session, ++pingSeq)
-                    pingAt[pingSeq and 1023] = System.nanoTime()
-                    send(b, to.addr)
+                    ask(session, p[pingTurn++ % p.size].addr)
                 }
             }
             val m = receive(minOf(until, nextPing, nextLook)) ?: continue
             if (m.session != session) continue
-            val from = inPkt.socketAddress as InetSocketAddress
+            val from = from
             if (m.type == SpeakerWire.HERE) {
                 val h = SpeakerWire.asHere(m) ?: continue
                 val p = peers[from] ?: if (peers.size < 32) Peer(from).also { peers[from] = it } else continue
@@ -165,18 +229,8 @@ class SpeakerTest(private val ctx: Context, val lead: Boolean, private val mine:
             }
             val p = peers[from] ?: continue
             when (m.type) {
-                SpeakerWire.PONG -> {
-                    val a = SpeakerWire.asPong(m) ?: continue
-                    if (pingSeq - m.seq !in 0..1000) continue
-                    val t1 = pingAt[m.seq and 1023]
-                    p.wifi.add(t1, a.t2, a.t3, arrived)
-                    p.seen = arrived
-                    val mine = FlowTime.gps
-                    if (mine != null && a.errNs > 0) {   // NaN without a satellite fit
-                        val boot = arrived + monoToBoot
-                        p.gps.known(arrived, ((mine.utcAt(boot) - arrived) - (a.utc - a.t3)).toDouble(), mine.errAt(boot) + a.errNs)
-                    }
-                }
+                SpeakerWire.PONG -> { p.seen = arrived; p.heard(m) }
+                SpeakerWire.PING -> answer(session, m, from)
                 SpeakerWire.GO_OK -> p.goOk = m.seq
                 SpeakerWire.REPORT -> if (p.report == null && m.seq == runIndex) p.report = SpeakerWire.asReport(m, phonesNow)
                 SpeakerWire.RESULT_OK -> p.gotResult = true
@@ -218,6 +272,7 @@ class SpeakerTest(private val ctx: Context, val lead: Boolean, private val mine:
         val n = team.size + 1
         val phones = listOf(GroupPhone(Build.MODEL, mine())) + team.map { GroupPhone(it.here!!.name, it.here!!.now) }
         phonesNow = n; names = phones.map { it.name }; slot = 0
+        val mates = listOf(own) + team.map { it.addr.address.address }
         val runs = ArrayList<GroupRun>()
         var levels = FloatArray(n)
         var loose = 0.0
@@ -239,7 +294,7 @@ class SpeakerTest(private val ctx: Context, val lead: Boolean, private val mine:
                     problem = "${team.first { it.goOk != r }.here!!.name} didn't answer" to "Check it's still on the same Wi-Fi with the test open, then try again."
                     return
                 }
-                for (i in team.indices) if (team[i].goOk != r) send(SpeakerWire.go(session, SpeakerWire.Go(r, i + 1, n, team[i].startNs, names)), team[i].addr)
+                for (i in team.indices) if (team[i].goOk != r) send(SpeakerWire.go(session, SpeakerWire.Go(r, i + 1, n, team[i].startNs, names, mates)), team[i].addr)
                 pump(System.nanoTime() + 100_000_000L)
             }
             val end = start + ((Speakers.runMs(n) - Speakers.LEAD_MS) * 1e6).toLong()
@@ -252,28 +307,25 @@ class SpeakerTest(private val ctx: Context, val lead: Boolean, private val mine:
                 pump(System.nanoTime() + 150_000_000L)
             }
             if (stopping) return
-            // Each phone's timetable against this one's, through whichever comparison is tighter: the Wi-Fi's or the satellites'.
-            val clock = DoubleArray(n)
-            val apart = DoubleArray(n) { Double.NaN }
-            val shift = ArrayList<DoubleArray>().apply { add(DoubleArray(Speakers.ROUNDS)) }
-            val reports = arrayListOf(own.report)
-            team.forEachIndexed { i, p ->
-                val w = p.wifi.fit(t0, end)
-                val g = p.gps.fit(t0, end)
-                if (w != null && g != null) apart[i + 1] = (g.offset(start) - w.offset(start)) / 1e6
-                val c = listOfNotNull(w, g).minByOrNull { it.plusMinusMs }
-                clock[i + 1] = c?.plusMinusMs ?: Double.NaN
-                val usable = c != null && c.plusMinusMs <= Speakers.MAX_CLOCK_MS
-                if (!usable) loose = maxOf(loose, c?.plusMinusMs ?: 0.0)
-                reports.add(p.report.takeIf { usable })
-                shift.add(DoubleArray(Speakers.ROUNDS) { k ->
-                    if (c == null) Double.NaN else { val t = start + (Speakers.dueMs(i + 1, k, n) * 1e6).toLong(); ((p.startNs - start) - c.offset(t)) / 1e6 }
-                })
-            }
+            // Every phone's clock against every other's, from the Wi-Fi and, where they fit inside its limits, the satellites: on 26 Dec 2026 the Pixel's were
+            // 27 ms out while claiming ±0.2. Then, for the record, the same from this phone's own comparisons alone.
+            val reports = listOf(own.report) + team.map { it.report }
+            val mid = start + (end - start) / 2
+            val fits = team.map { it.wifi.fit(t0, end) }
+            val skies = team.map { it.gps.fit(t0, end) }
+            val apart = DoubleArray(n) { i -> val w = fits.getOrNull(i - 1); val g = skies.getOrNull(i - 1); if (w != null && g != null) (g.offset(mid) - w.offset(mid)) / 1e6 else Double.NaN }
+            val starts = LongArray(n) { if (it == 0) start else team[it - 1].startNs }
+            val wifiSeen = listOf(listOf(null) + fits.map { it?.seenAt(mid) }) + team.map { it.report?.wifi ?: emptyList() }
+            val gpsSeen = listOf(listOf(null) + skies.map { it?.seenAt(mid) }) + team.map { it.report?.gps ?: emptyList() }
+            val clocks = settleClocks(starts, wifiSeen, gpsSeen)
+            val alone = settleClocks(starts, wifiSeen.take(1), gpsSeen.take(1))
+            for (i in 1 until n) if (!clocks.usable(0, i)) loose = maxOf(loose, clocks.pmMs[0][i].let { if (it.isFinite()) it else 0.0 })
+            val shift = List(n) { i -> val slope = fits.getOrNull(i - 1)?.slope ?: 0.0; DoubleArray(Speakers.ROUNDS) { k -> -slope * (Speakers.dueMs(i, k, n) - (mid - start) / 1e6) } }
             levels = FloatArray(n) { maxOf(levels[it], reports[it]?.level ?: 0f) }
-            val solved = solveGroup(reports, shift, clock)
+            val solved = solveGroup(reports, shift, clocks)
             runs.add(solved)
-            log(r, phones, solved, clock, apart, reports)
+            log(r, phones, solved, clocks, alone, apart, reports)
+            if (enough(runs)) break
             if (r == Speakers.RUNS - 2 && groupResult(phones, runs) == null && runs.all { x -> x.laterMs.count { !it.isNaN() } < 2 }) break   // two silent runs: a third can't save it
         }
         val got = groupResult(phones, runs)
@@ -283,6 +335,7 @@ class SpeakerTest(private val ctx: Context, val lead: Boolean, private val mine:
             return
         }
         result = got
+        Party.heardTogether(session)
         val until = System.nanoTime() + 2_500_000_000L
         team.forEach { it.gotResult = false }
         while (!stopping && System.nanoTime() < until && team.any { !it.gotResult && it.fresh(System.nanoTime()) }) {
@@ -299,8 +352,19 @@ class SpeakerTest(private val ctx: Context, val lead: Boolean, private val mine:
         var bossSeen = 0L
         var started = 0L
         var runNow = -1
+        var mates = emptyList<InetSocketAddress?>()   // in order; none for this phone's own place
+        var between = emptyList<Between>()
+        var began = 0L; var end = 0L; var every = 0L
+        var told: ClickReport? = null
         while (!stopping) {
-            val m = receive(System.nanoTime() + 200_000_000L)
+            val t = System.nanoTime()
+            val asking = boss != null && t < end && mates.any { it != null }
+            if (asking && t >= nextPing) {
+                nextPing = t + every
+                while (mates[pingTurn % mates.size] == null) pingTurn++
+                mates[pingTurn++ % mates.size]?.let { ask(theirs, it) }
+            }
+            val m = receive(if (asking) nextPing else t + 200_000_000L)
             val now = System.nanoTime()
             if (stage == Stage.CLICKING && turn?.report != null) stage = Stage.WORKING
             if (boss != null && now - bossSeen > 6_000_000_000L) {
@@ -308,24 +372,23 @@ class SpeakerTest(private val ctx: Context, val lead: Boolean, private val mine:
                 if (stage != Stage.DONE) stage = Stage.FINDING
             }
             if (m == null) continue
-            val from = inPkt.socketAddress as InetSocketAddress
+            val from = from
             if (m.type == SpeakerWire.LOOK) {
                 if (boss != null && boss != from) continue   // already with another phone
                 val who = SpeakerWire.asLook(m) ?: continue
-                boss = from; theirs = m.session; leader = who; bossSeen = now
+                boss = from; theirs = m.session; leader = who.names.first(); bossSeen = now
+                want = who.want; lobby = who.names; if (who.you >= 0) place = who.you
                 send(SpeakerWire.here(theirs, SpeakerWire.Here(Build.MODEL, if (stage == Stage.CLICKING) SpeakerWire.Ready.BUSY else ready(), volume(), mine())), from)
                 continue
             }
-            if (from != boss || m.session != theirs) continue
+            if (m.session != theirs) continue
+            val mate = if (boss == null) -1 else mates.indexOf(from)
+            if (m.type == SpeakerWire.PONG) { between.getOrNull(mate)?.heard(m); if (from == boss) bossSeen = now; continue }
+            if (m.type == SpeakerWire.PING && mate > 0) { answer(theirs, m, from); continue }
+            if (from != boss) continue
             bossSeen = now
             when (m.type) {
-                SpeakerWire.PING -> {
-                    val at = arrived
-                    val gps = FlowTime.gps
-                    val t3 = System.nanoTime()
-                    val boot = t3 + monoToBoot
-                    send(SpeakerWire.pong(theirs, m.seq, at, t3, gps?.utcAt(boot) ?: 0L, gps?.errAt(boot) ?: Double.NaN), from)
-                }
+                SpeakerWire.PING -> answer(theirs, m, from)
                 SpeakerWire.GO -> {
                     val g = SpeakerWire.asGo(m) ?: continue
                     if (g.startNs != started) {
@@ -335,13 +398,24 @@ class SpeakerTest(private val ctx: Context, val lead: Boolean, private val mine:
                         result = null; problem = null
                         names = g.names; slot = g.slot; runIndex = g.run; firstClick = g.startNs
                         turn = ClickTurn(ctx, g.startNs, g.slot, g.phones).also { it.start() }
+                        mates = g.mates.mapIndexed { i, b -> if (i == 0) from else if (i == g.slot) null else InetAddress.getByAddress(b).takeIf { PeerTime.onSubnet(wifi.lp, it) }?.let { InetSocketAddress(it, SpeakerWire.PORT) } }
+                        between = List(g.phones) { Between() }; told = null
+                        began = now; end = g.startNs + ((Speakers.runMs(g.phones) - Speakers.LEAD_MS) * 1e6).toLong()
+                        every = 10_000_000L * maxOf(3, g.phones) / 3   // about the same traffic in all, however many phones
                         stage = Stage.CLICKING
                     }
                     send(SpeakerWire.plain(SpeakerWire.GO_OK, theirs, g.run), from)
                 }
-                SpeakerWire.GET -> send(SpeakerWire.report(theirs, m.seq, turn?.report.takeIf { m.seq == runNow }), from)
+                SpeakerWire.GET -> {
+                    if (told == null && m.seq == runNow) turn?.report?.let { r ->
+                        val mid = started + (end - started) / 2
+                        told = ClickReport(r.emitMs, r.heardMs, r.level, between.map { it.wifi.fit(began, end)?.seenAt(mid) }, between.map { it.gps.fit(began, end)?.seenAt(mid) }, r.pathMs)
+                    }
+                    send(SpeakerWire.report(theirs, m.seq, told.takeIf { m.seq == runNow }), from)
+                }
                 SpeakerWire.RESULT -> {
                     val (you, r) = SpeakerWire.asResult(m) ?: continue
+                    if (result == null) Party.heardTogether(theirs)
                     slot = you; result = r; stage = Stage.DONE
                     send(SpeakerWire.plain(SpeakerWire.RESULT_OK, theirs), from)
                 }
@@ -352,15 +426,19 @@ class SpeakerTest(private val ctx: Context, val lead: Boolean, private val mine:
     }
 
     /** One row for each phone in each run, on the phone that led. */
-    private fun log(r: Int, phones: List<GroupPhone>, g: GroupRun, clock: DoubleArray, apart: DoubleArray, reports: List<ClickReport?>) = runCatching {
-        val f = File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "speaker-test.csv")
+    private fun log(r: Int, phones: List<GroupPhone>, g: GroupRun, clocks: GroupClocks, alone: GroupClocks, apart: DoubleArray, reports: List<ClickReport?>) = runCatching {
+        val dir = ctx.getExternalFilesDir(null) ?: ctx.filesDir
+        val f = File(dir, "speaker-test.csv")
+        if (f.exists() && !f.useLines { it.first() }.contains("path_ms")) f.renameTo(File(dir, "speaker-test-until-${System.currentTimeMillis() / 1000}.csv"))   // rows gained columns
         val fresh = !f.exists()
         val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.UK).format(Date())
         FileWriter(f, true).use { w ->
-            if (fresh) w.write("time,run,phone,model,later_ms,plus_minus_ms,clock_ms,gps_minus_wifi_ms,level,heard_by_slot\n")
+            if (fresh) w.write("time,run,phone,model,later_ms,plus_minus_ms,clock_ms,gps_minus_wifi_ms,level,heard_by_slot,first_ms,settle_ms,pitch1_ms,pitch2_ms,pitch3_ms,pitch4_ms,clock_by,clock_alone_ms,others_moved_ms,own_ms,path_ms\n")
             phones.forEachIndexed { i, p ->
                 val heard = reports[i]?.heardMs?.joinToString("/") { row -> row.count { !it.isNaN() }.toString() } ?: "none"
-                w.write("%s,%d,%d,%s,%.3f,%.3f,%.3f,%.3f,%.3f,%s\n".format(Locale.ROOT, time, r + 1, i + 1, p.name.replace(',', ' '), g.laterMs[i], g.plusMinusMs[i], clock[i], apart[i], reports[i]?.level ?: 0f, heard))
+                w.write("%s,%d,%d,%s,%.4f,%.4f,%.4f,%.4f,%.3f,%s,%.4f,%.4f,%s,%s,%.4f,%.4f,%.4f,%.2f\n".format(Locale.ROOT, time, r + 1, i + 1, p.name.replace(',', ' '), g.laterMs[i], g.plusMinusMs[i], clocks.pmMs[0][i], apart[i], reports[i]?.level ?: 0f, heard,
+                    reports[i]?.let { firstMs(it, i, phones.size) } ?: Double.NaN, g.settleMs[i], g.pitchMs[i].joinToString(",") { "%.4f".format(Locale.ROOT, it) },
+                    if (i == 0) "itself" else if (clocks.satellites) "wifi+satellites" else "wifi", alone.pmMs[0][i], clocks.aheadMs[0][i] - alone.aheadMs[0][i], reports[i]?.let { ownMs(it, i) } ?: Double.NaN, reports[i]?.pathMs ?: Double.NaN))
             }
         }
     }
@@ -406,10 +484,12 @@ class ClickTurn(private val ctx: Context, private val startNs: Long, private val
             }
         }, "speaker-mic")
         reader.start()
-        val click = Earcup.click()
+        val sounds = Array(Speakers.PITCHES) { Speakers.sound(it) }
+        val warm = warmUp()
         val starts = LongArray(Speakers.ROUNDS)
         val stampFrame = LongArray(8192)
         val stampOff = DoubleArray(8192)
+        val path = DoubleArray(8192)
         var stamps = 0
         val rs = AudioTimestamp()
         var micStamped = false
@@ -421,15 +501,19 @@ class ClickTurn(private val ctx: Context, private val startNs: Long, private val
             var frame = 0L
             var placed = false
             while (!cancelled) {
-                java.util.Arrays.fill(buf, 0f)
-                if (placed) for (s in starts) for (i in 0 until 480) {
-                    val at = frame + i - s
-                    if (at >= 0 && at < click.size) { val v = click[at.toInt()] * 0.8f; buf[2 * i] = v; buf[2 * i + 1] = v }
+                val gain = warmGain(frame)
+                for (i in 0 until 480) { val v = warm[((frame + i) % Speakers.RATE).toInt()] * gain; buf[2 * i] = v; buf[2 * i + 1] = v }
+                if (placed) for (r in starts.indices) {
+                    val s = starts[r]
+                    if (frame + 480 <= s || frame >= s + sounds[0].size) continue
+                    val click = sounds[Speakers.pitch(slot, r, phones)]
+                    for (i in 0 until 480) { val at = frame + i - s; if (at >= 0 && at < click.size) { val v = click[at.toInt()] * 0.8f; buf[2 * i] += v; buf[2 * i + 1] += v } }
                 }
                 if (track.write(buf, 0, 960, AudioTrack.WRITE_BLOCKING) < 0) return null
                 frame += 480
                 if (stamps < stampFrame.size && track.getTimestamp(ts) && ts.framePosition > 0 && (stamps == 0 || ts.framePosition != stampFrame[stamps - 1])) {
                     stampFrame[stamps] = ts.framePosition
+                    path[stamps] = (frame - ts.framePosition) * 1000.0 / Speakers.RATE - (System.nanoTime() - ts.nanoTime) / 1e6
                     stampOff[stamps++] = ts.nanoTime - ts.framePosition * 1e9 / Speakers.RATE
                 }
                 val now = System.nanoTime()
@@ -457,12 +541,13 @@ class ClickTurn(private val ctx: Context, private val startNs: Long, private val
             if (near.isEmpty()) Double.NaN else (near[near.size / 2] + starts[r] * 1e9 / Speakers.RATE - due(slot, r)) / 1e6
         }
         val got = filled
+        val ear = Hearing(samples, got)
         val heard = Array(phones) { s -> DoubleArray(Speakers.ROUNDS) { r ->
             if (cancelled) return null
-            findClick(samples, got, rs.framePosition + ((due(s, r) - rs.nanoTime) * (Speakers.RATE / 1e9)).roundToLong(), click)
+            ear.at(rs.framePosition + ((due(s, r) - rs.nanoTime) * (Speakers.RATE / 1e9)).roundToLong(), Speakers.pitch(s, r, phones))
         } }
         var level = 0f
         for (i in (rs.framePosition - Speakers.RATE).coerceIn(0, got.toLong()).toInt() until got) level = maxOf(level, abs(samples[i]))
-        return ClickReport(emit, heard, level)
+        return ClickReport(emit, heard, level, pathMs = summarise(path.copyOf(stamps))?.medianMs ?: Double.NaN)
     }
 }

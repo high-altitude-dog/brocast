@@ -188,14 +188,14 @@ class LibraryStore private constructor(ctx: Context) : Thread("library") {
             val sp = g.bars?.spans?.firstOrNull { it.metre == beats && w in g.windowOf(it.from.toDouble())..g.windowOf(it.to.toDouble()) } ?: return
             val a = g.windowOf(sp.from.toDouble()); val b = g.windowOf(sp.to.toDouble())
             g.fixes = g.fixes.filter { it.beats != beats || it.toW < a || it.fromW > b } + (if (shift != 0) listOf(SetBeats.Fix(a, b, shift, beats)) else emptyList())
-            File(dir, "$id.barfix").writeText(fixText(g.fixes))
+            saveFixes(id, fixText(g.fixes))
             return
         }
         val g = beats(id, fresh = true) ?: return
         val seg = g.segmentOf(w)
         val list = g.fixes.filter { it.beats != 4 || it.toW < seg.first || it.fromW > seg.last } + (if (shift != 0) listOf(SetBeats.Fix(seg.first, seg.last, shift)) else emptyList())
         g.fixes = list
-        File(dir, "$id.barfix").writeText(fixText(list))
+        saveFixes(id, fixText(list))
         android.util.Log.i("SetBeats", "bar fix $id: windows ${seg.first}..${seg.last}, bar 1 on grid beat ${shift + 1}")
         // Shared through the station (user, 15 Nov): every phone gets it, and it's kept to tune the bar finder.
         if (url.isNotEmpty() && meshKey.isEmpty()) Thread({
@@ -229,12 +229,15 @@ class LibraryStore private constructor(ctx: Context) : Thread("library") {
         } finally { c.disconnect() }
     }
 
+    /** On a full phone a correction holds until Brocast closes, and nothing stops. */
+    private fun saveFixes(id: String, text: String) { runCatching { File(dir, "$id.barfix").writeText(text) }.onFailure { android.util.Log.w("SetBeats", "bar fix $id not saved: $it") } }
+
     /** After a set's grid changes version: this phone's corrections re-expressed on the new grid, so each keeps the beat it marked. */
     fun carryBarFixes(id: String, old: SetBeats, new: SetBeats) {
         val before = readFixes(id)
         if (before.isEmpty()) return
         val after = SetBeats.carryFixes(before, old, new)
-        File(dir, "$id.barfix").writeText(fixText(after))
+        saveFixes(id, fixText(after))
         beatCache.remove(id)
         android.util.Log.i("SetBeats", "bar fixes $id carried to ${SetBeats.HEADER}: ${before.size} -> ${after.size} (the rest now agree)")
     }

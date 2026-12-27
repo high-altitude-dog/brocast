@@ -21,7 +21,7 @@ class PickedFile(val title: String, val artist: String, val seconds: Long, val m
 /** Why a picked file can't be a set. [code] goes with the engine's own codes (docs/phone-station.md). */
 class SetMakerError(val code: String, message: String) : IOException(message)
 
-private val YOUTUBE_ID = Regex("""\s*\[[A-Za-z0-9_-]{11}]$""")
+private val YOUTUBE_ID = Regex("""\s*\[[A-Za-z0-9_-]{11}\]$""")
 
 /** A title from a file's name: no extension, no underscores, no video ID (14 Nov rule). */
 fun titleOf(fileName: String): String = fileName.substringBeforeLast('.').replace('_', ' ').trim().replace(YOUTUBE_ID, "").trim().ifEmpty { "Untitled" }

@@ -57,7 +57,7 @@ private fun benchNow(state: BenchState, satellitesOn: Boolean): Bench {
     val now = Session.nowBoot(); val mesh = PearsEngine.view
     fun w(s: Source, f: ClockFit?) = Witness(f, FlowTime.live(s, now), FlowTime.lastInputBoot(s))
     return Bench(
-        now, FlowTime.policy, FlowTime.chosen, FlowTime.mode(now), w(Source.GPS, FlowTime.gps), w(Source.NTP, FlowTime.ntp), w(Source.PEER, FlowTime.peer),
+        now, FlowTime.policy, FlowTime.chosen, FlowTime.shown(now), w(Source.GPS, FlowTime.gps), w(Source.NTP, FlowTime.ntp), w(Source.PEER, FlowTime.peer),
         FlowTime.gpsVetoed, FlowTime.challenger, FlowTime.challengerSince, satellitesOn, FlowTime.netUp, mesh != null,
         FlowTime.peerNym?.let(::nymCase), mesh?.peers?.filter { !it.station && it.path == "lan" }.orEmpty().map { it.nym?.let(::nymCase) ?: "a phone nearby" },
         NtpClient.board?.takeIf { it.method != "none" }?.used,

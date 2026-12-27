@@ -389,7 +389,7 @@ private fun LiveSwarm(back: () -> Unit) {
             val sentence = when {
                 peers.isEmpty() && stationOffline == null -> null
                 peers.size == 1 -> peers[0].let { p -> if (p.lan) "${p.name} is on your Wi-Fi: music between you never leaves the building." else "${p.name} is also listening, ${if (p.relayed) "connected through a relay" else "directly connected"}." }
-                peers.size == 2 -> "${peers[0].key.take(4)} and ${peers[1].key.take(4)} are also listening."
+                peers.size == 2 -> "${peers[0].name} and ${peers[1].name} are also listening."
                 else -> null
             }
             if (peers.isEmpty()) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -496,15 +496,29 @@ private fun CameFromCard(live: org.beachsync.proto.MeshView) {
 /** "GREY RASPBERRY LAPWING" as "Grey Raspberry Lapwing". */
 internal fun nymCase(nym: String) = nym.lowercase().split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
 
+/** Every colour word a nym can have (pears/engine/nym-words.json), light enough for dark letters on a dark page. */
+private val NAMED = mapOf(
+    "amber" to 0xFFE3B341, "aqua" to 0xFF4FD8D8, "ash" to 0xFFA9ADB0, "azure" to 0xFF4A9DF5, "beige" to 0xFFD9C9A3, "blush" to 0xFFF2A7B0, "brass" to 0xFFC2A14A,
+    "bronze" to 0xFFB87B45, "buff" to 0xFFE0C08A, "cerise" to 0xFFE0457B, "charcoal" to 0xFF6B737C, "chrome" to 0xFFC3CCD4, "cobalt" to 0xFF3F6BD8, "copper" to 0xFFC9743F,
+    "coral" to 0xFFFF7F66, "cream" to 0xFFF3E6BF, "crimson" to 0xFFD93A52, "cyan" to 0xFF56D4DD, "denim" to 0xFF5B7FB5, "ebony" to 0xFF6E655E, "emerald" to 0xFF3FBF7F,
+    "fawn" to 0xFFCFA878, "flax" to 0xFFE8D58A, "frost" to 0xFFCFE8F2, "gold" to 0xFFD4A72C, "green" to 0xFF57AB5A, "grey" to 0xFF8B949E, "hazel" to 0xFFA98252,
+    "indigo" to 0xFF6E7BF2, "ivory" to 0xFFF2EEDC, "jade" to 0xFF3DB38A, "khaki" to 0xFFB8AE72, "lilac" to 0xFFC3A3E8, "magenta" to 0xFFE052C9, "maroon" to 0xFFA8434F,
+    "mauve" to 0xFFB58AB5, "mint" to 0xFF9BE8C0, "moss" to 0xFF82985A, "navy" to 0xFF4A69AD, "ochre" to 0xFFCC8E35, "onyx" to 0xFF737880, "opal" to 0xFFCFE3DE,
+    "pewter" to 0xFF979EA6, "pink" to 0xFFF778BA, "rose" to 0xFFF47067, "ruby" to 0xFFD6335C, "russet" to 0xFFA85A3A, "rust" to 0xFFC0592F, "saffron" to 0xFFF2B632,
+    "sage" to 0xFFA3B899, "sand" to 0xFFDEC592, "scarlet" to 0xFFEE4B3A, "sepia" to 0xFFA1805A, "silver" to 0xFFB1BAC4, "sky" to 0xFF86C9F5, "slate" to 0xFF7A8A9C,
+    "smoke" to 0xFFAAB2B8, "snow" to 0xFFEEF3F7, "steel" to 0xFF8BA3B8, "taupe" to 0xFFA8998A, "teal" to 0xFF39C5BB, "topaz" to 0xFFF0B45A, "umber" to 0xFF94694A,
+    "violet" to 0xFF9A6EF5,
+)
+
+/** The nym's colour word as a colour; grey without a nym. */
+internal fun nymColour(nym: String?): Color =
+    nym?.lowercase()?.substringBefore(' ')?.takeIf { it.isNotEmpty() }?.let { w -> NAMED[w]?.let { Color(it) } ?: Color.hsv((w.hashCode() and 0x7fffffff) % 360f, 0.55f, 0.9f) } ?: Ink.muted
+
 /** A round avatar in the nym's colour word, with the animal's initial; grey with "?" when there's no nym. */
 @Composable
 internal fun NymAvatar(nym: String?, size: androidx.compose.ui.unit.Dp) {
     val words = nym?.lowercase()?.split(' ').orEmpty()
-    val named = mapOf("red" to 0xFFE5534B, "coral" to 0xFFFF7F66, "orange" to 0xFFF0883E, "amber" to 0xFFE3B341, "gold" to 0xFFD4A72C, "yellow" to 0xFFE3D341,
-        "lime" to 0xFFB5E853, "green" to 0xFF57AB5A, "teal" to 0xFF39C5BB, "cyan" to 0xFF56D4DD, "blue" to 0xFF539BF5, "navy" to 0xFF3C5A99,
-        "indigo" to 0xFF6E7BF2, "violet" to 0xFF9A6EF5, "purple" to 0xFFB083F0, "pink" to 0xFFF778BA, "rose" to 0xFFF47067, "grey" to 0xFF8B949E,
-        "silver" to 0xFFB1BAC4, "white" to 0xFFE6EDF3, "black" to 0xFF545D68, "brown" to 0xFFA0785A)
-    val colour = words.firstOrNull()?.let { w -> named[w]?.let { Color(it) } ?: Color.hsv((w.hashCode() and 0x7fffffff) % 360f, 0.55f, 0.9f) } ?: Ink.muted
+    val colour = nymColour(nym)
     Box(Modifier.size(size).background(colour, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
         BasicText(words.lastOrNull()?.firstOrNull()?.uppercase() ?: "?", style = Tokens.Text.bodyStrong.style(Color(0xFF101418)).copy(fontSize = (size.value * 0.42f).sp))
     }

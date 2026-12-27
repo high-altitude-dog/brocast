@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the Google Play edition leaves out (R11), on top of the ordinary manifest: ./gradlew assembleRelease -Pplay. BuildConfig.PLAY hides what needs it. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Play gives All files access to file managers and the like, not for keeping music. Documents/Brocast works without it. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:node="remove" />
+    <!-- Only "Keep satellites warm" needs it. -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" tools:node="remove" />
+
+    <application android:usesCleartextTraffic="false" tools:replace="android:usesCleartextTraffic">
+        <!-- For our own test scripts over adb. -->
+        <activity-alias android:name="org.beachsync.proto.AdbStart" tools:node="remove" />
+        <receiver android:name=".TickWindowReceiver" tools:node="remove" />
+        <receiver android:name=".BassTestReceiver" tools:node="remove" />
+        <receiver android:name=".OutputLatencyReceiver" tools:node="remove" />
+        <!-- Runs only with location "all the time". -->
+        <service android:name=".WarmJobService" tools:node="remove" />
+    </application>
+</manifest>

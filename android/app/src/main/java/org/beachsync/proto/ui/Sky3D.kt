@@ -16,6 +16,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -354,6 +355,39 @@ internal fun Sky3D(sats: List<Sat>, position: Pair<Double, Double>?, picked: Str
     val slop = LocalViewConfiguration.current.touchSlop
     val boxHeight by animateDpAsState(if (zoom < 0.5f) 470.dp else 420.dp, if (reduceMotion) snap() else tween(300), label = "box")
 
+    // The level chip and the scale note, then the tour caption: under the box, or on the picture when it fills a pane (hand-off 86 §7).
+    val captions: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth().padding(top = if (fill) 0.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            BasicText(LEVELS[level], style = Tokens.Text.cardLabel.style(Ink.text))
+            for (i in 0..2) Box(Modifier.padding(start = if (i == 0) 8.dp else 3.dp).size(if (i == level) 14.dp else 6.dp, 6.dp).background(if (i == level) Ink.accent else Ink.muted, RoundedCornerShape(3.dp)))
+            BasicText(if (zoom < 0.5f) "Dome not to scale · distances are real" else "True scale", Modifier.weight(1f), Tokens.Text.small.style(Ink.textSecondary).copy(textAlign = androidx.compose.ui.text.style.TextAlign.End, fontSize = 11.sp))
+        }
+        if (hintEndedAt != null && !gestureUsed && now - hintEndedAt!! < 20_000) Row(verticalAlignment = Alignment.CenterVertically) {
+            BasicText("◯◯", style = Tokens.Text.small.style(Ink.textSecondary))
+            BasicText("Drag to rotate · two fingers: pinch to zoom, slide to tilt · or use − +", Modifier.padding(start = 8.dp), Tokens.Text.small.style(Ink.textSecondary))
+        }
+        if (position == null) BasicText("The map is drawn without a fix, centred on 0°, 0°; it turns to you, and the paths appear, once there is a fix. Your position stays on this phone.", style = Tokens.Text.small.style(Ink.textSecondary))
+        else if (picked == null) Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!reduceMotion) Canvas(Modifier.size(16.dp)) {
+                drawCircle(Ink.track, size.minDimension / 2 - 1.dp.toPx(), style = Stroke(2.dp.toPx()))
+                drawArc(Ink.accent, -90f, 360f * (if (bars != null) cycleLeft else 1f - (sinceSwitch.coerceAtMost(TOUR_MS) / TOUR_MS.toFloat())), false, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+            }
+            val left = ((TOUR_MS - sinceSwitch.coerceAtMost(TOUR_MS)) / 1000 + 1).coerceAtMost(6)
+            BasicText(
+                if (reduceMotion) "Showing ${tour ?: "—"}, the highest · tap a satellite to show another"
+                else if (bars != null && waitingBars > 0) "First path in $waitingBars bar${if (waitingBars > 1) "s" else ""} · tap a satellite to keep one"
+                else if (bars != null) "Showing ${tour ?: "—"} · next on bar 1 · tap a satellite to keep one" else "Showing ${tour ?: "—"} · next in $left s · tap a satellite to keep one",
+                Modifier.padding(start = 8.dp), Tokens.Text.small.style(Ink.textSecondary),
+            )
+        }
+    }
+    val ins = if (fill) rememberSafeInsets() else null
+    val modes: @Composable (Modifier) -> Unit = { m ->
+        Row(m.background(Color(0xCC0B0F14), RoundedCornerShape(10.dp)).border(1.dp, Ink.border, RoundedCornerShape(10.dp)).padding(3.dp)) {
+            Seg("3D", true) {}
+            Seg("Flat", false, flat)
+        }
+    }
     // Edge to edge: wider than the screen's column by its side padding (hand-off 45), hairlines top and bottom.
     Box(
         Modifier.layout { m, c ->
@@ -582,43 +616,22 @@ internal fun Sky3D(sats: List<Sat>, position: Pair<Double, Double>?, picked: Str
         }
         if (stillCard) GestureHelperCard("◯◯", listOf("Drag to rotate", "Pinch to zoom · slide two fingers to tilt"), Modifier.align(Alignment.Center)) { stillCard = false; hintEndedAt = now }
         // Controls stay in the box, all 44 dp.
-        Row(Modifier.align(Alignment.TopStart).padding(10.dp).background(Color(0xCC0B0F14), RoundedCornerShape(10.dp)).border(1.dp, Ink.border, RoundedCornerShape(10.dp)).padding(3.dp)) {
-            Seg("3D", true) {}
-            Seg("Flat", false, flat)
+        // Filling a pane, the page's title has the top left corner, so these go to the bottom with the captions.
+        if (ins == null) modes(Modifier.align(Alignment.TopStart).padding(10.dp))
+        else Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = ins.left + 12.dp, end = 116.dp, bottom = ins.bottom + 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            modes(Modifier)
+            Column(Modifier.background(Color(0xB305070A), RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) { captions() }
         }
-        Row(Modifier.align(Alignment.TopEnd).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.align(Alignment.TopEnd).padding(10.dp).padding(top = ins?.top ?: 0.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OverlayButton("Face north", { CompassGlyph(heading) }) { heading = 0f }
             OverlayButton("Recentre", { BasicText("⌖", style = Tokens.Text.bodyStrong.style().copy(fontSize = 20.sp)) }) { heading = 0f; tilt = TILT0; zoomTarget = 0f }
         }
-        Row(Modifier.align(Alignment.BottomEnd).padding(10.dp).background(Color(0xCC0B0F14), RoundedCornerShape(10.dp)).border(1.dp, Ink.border, RoundedCornerShape(10.dp))) {
+        Row(Modifier.align(Alignment.BottomEnd).padding(10.dp).padding(bottom = ins?.bottom ?: 0.dp).background(Color(0xCC0B0F14), RoundedCornerShape(10.dp)).border(1.dp, Ink.border, RoundedCornerShape(10.dp))) {
             OverlayButton("Zoom out", { BasicText("−", style = Tokens.Text.bodyStrong.style().copy(fontSize = 20.sp)) }, plain = true) { zoomTarget = (zoomTarget.roundToInt() + 1).coerceAtMost(2).toFloat() }
             OverlayButton("Zoom in", { BasicText("+", style = Tokens.Text.bodyStrong.style().copy(fontSize = 20.sp)) }, plain = true) { zoomTarget = (zoomTarget.roundToInt() - 1).coerceAtLeast(0).toFloat() }
         }
     }
-    // Under the box: the level chip and the scale note, then the tour caption.
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        BasicText(LEVELS[level], style = Tokens.Text.cardLabel.style(Ink.text))
-        for (i in 0..2) Box(Modifier.padding(start = if (i == 0) 8.dp else 3.dp).size(if (i == level) 14.dp else 6.dp, 6.dp).background(if (i == level) Ink.accent else Ink.muted, RoundedCornerShape(3.dp)))
-        BasicText(if (zoom < 0.5f) "Dome not to scale · distances are real" else "True scale", Modifier.weight(1f), Tokens.Text.small.style(Ink.textSecondary).copy(textAlign = androidx.compose.ui.text.style.TextAlign.End, fontSize = 11.sp))
-    }
-    if (hintEndedAt != null && !gestureUsed && now - hintEndedAt!! < 20_000) Row(verticalAlignment = Alignment.CenterVertically) {
-        BasicText("◯◯", style = Tokens.Text.small.style(Ink.textSecondary))
-        BasicText("Drag to rotate · two fingers: pinch to zoom, slide to tilt · or use − +", Modifier.padding(start = 8.dp), Tokens.Text.small.style(Ink.textSecondary))
-    }
-    if (position == null) BasicText("The map is drawn without a fix, centred on 0°, 0°; it turns to you, and the paths appear, once there is a fix. Your position stays on this phone.", style = Tokens.Text.small.style(Ink.textSecondary))
-    else if (picked == null) Row(verticalAlignment = Alignment.CenterVertically) {
-        if (!reduceMotion) Canvas(Modifier.size(16.dp)) {
-            drawCircle(Ink.track, size.minDimension / 2 - 1.dp.toPx(), style = Stroke(2.dp.toPx()))
-            drawArc(Ink.accent, -90f, 360f * (if (bars != null) cycleLeft else 1f - (sinceSwitch.coerceAtMost(TOUR_MS) / TOUR_MS.toFloat())), false, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
-        }
-        val left = ((TOUR_MS - sinceSwitch.coerceAtMost(TOUR_MS)) / 1000 + 1).coerceAtMost(6)
-        BasicText(
-            if (reduceMotion) "Showing ${tour ?: "—"}, the highest · tap a satellite to show another"
-            else if (bars != null && waitingBars > 0) "First path in $waitingBars bar${if (waitingBars > 1) "s" else ""} · tap a satellite to keep one"
-            else if (bars != null) "Showing ${tour ?: "—"} · next on bar 1 · tap a satellite to keep one" else "Showing ${tour ?: "—"} · next in $left s · tap a satellite to keep one",
-            Modifier.padding(start = 8.dp), Tokens.Text.small.style(Ink.textSecondary),
-        )
-    }
+    if (!fill) captions()
 }
 
 @Composable

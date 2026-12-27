@@ -35,6 +35,9 @@ import kotlin.math.roundToLong
 /** One reaction as the engine saw it: the sender's short key, the emoji (0–5), how long ago in ms, and whether it was this phone's. */
 class Reaction(val key8: String, val emoji: Int, val agoMs: Long, val mine: Boolean)
 
+/** Who sent a room message: the key its connection proved, the derived nym of that key, and its address on this Wi-Fi. */
+class RoomFrom(val key: String, val nym: String?, val host: String)
+
 class MeshPeer(
     val key: String, val station: Boolean, val path: String?, val toYouKbps: Int, val fromYouKbps: Int, val country: String? = null, val rxBytes: Long = 0L,
     // Swarm listener details (hand-off 46): their nym once its signature checks out, versions and holding from their hello, round trip, when they connected.
@@ -367,6 +370,7 @@ object PearsEngine {
     private fun onEvent(ev: Int, body: ByteArray) {
         // Borrowed flowtime: the boot clock first, before anything else, so t2 and t4 sit as close as possible to the message's arrival.
         if (ev == EV_TIME_REQUEST || ev == EV_TIME_ANSWER) { onTime(ev, body); return }
+        if (ev == EV_ROOM) { runCatching { val j = JSONObject(String(body)); val b = android.util.Base64.decode(j.getString("b"), android.util.Base64.DEFAULT); val who = RoomFrom(j.optString("k"), j.optString("nym").takeIf { !j.isNull("nym") && it.isNotEmpty() }, j.optString("h").removePrefix("::ffff:")); roomEars.forEach { f -> runCatching { f(b, who) } } }; return }
         val text = String(body)
         when (ev) {
             EV_STATUS -> JSONObject(text).let { s -> lastAliveAt = android.os.SystemClock.uptimeMillis(); status = s; pushClockOffset(); pushDue(); blossom = BlossomView.of(s.optJSONObject("blossom")); askTime(s); view = MeshView.of(s, sharing, counted, moments(s)); library?.meshProgress(s); app?.let { a -> view?.let { v -> KeptLedger.update(a, v, library); org.beachsync.proto.ui.StationQuiet.tick(a, key, v) } } }
@@ -388,6 +392,7 @@ object PearsEngine {
                     onSuccessor?.invoke(from, to, j.optBoolean("foretold"))
                 }
             }
+            EV_REACTION -> ReactLog.heard(app, JSONObject(text))
             EV_WARNING -> {
                 Log.w("BeachSync", "Mesh: $text")
                 // Conn trace lines (peer, path, outcome) and edition sources go to the events CSV as well as logcat.
@@ -551,6 +556,18 @@ object PearsEngine {
         val peers = s.optJSONObject("swarm")?.optJSONArray("peers")?.length() ?: 0
         PeerTime.tick(peers) { id -> call(CMD_TIME_ASK, JSONObject().put("id", id)) {} }
     }
+
+    /**
+     * Phones on one Wi-Fi doing something together (engine/room.js: the speaker test, Party here). While anyone listens, short messages from phones connected
+     * straight to this one come on the engine's thread, with the key the connection proved and its derived nym. They're a stranger's bytes: check them. Never for timing.
+     */
+    private val roomEars = java.util.concurrent.CopyOnWriteArrayList<(ByteArray, RoomFrom) -> Unit>()
+
+    fun roomListen(f: (ByteArray, RoomFrom) -> Unit) { roomEars.addIfAbsent(f); roomOpen() }
+    fun roomLeave(f: (ByteArray, RoomFrom) -> Unit) { roomEars.remove(f); if (roomEars.isEmpty() && worklet != null) call(CMD_ROOM, JSONObject().put("on", false)) {} }
+    /** Again now and then, as an engine that started since has it shut. */
+    fun roomOpen() { if (worklet != null && roomEars.isNotEmpty()) call(CMD_ROOM, JSONObject().put("on", true)) {} }
+    fun roomSend(b: ByteArray) { if (worklet != null && roomEars.isNotEmpty()) call(CMD_ROOM, JSONObject().put("on", true).put("b", android.util.Base64.encodeToString(b, android.util.Base64.NO_WRAP))) {} }
 
     /** The mesh only finds the lender: an answer is an offer (address, path, UDP port), timed by PeerTime over direct UDP. */
     private fun onTime(ev: Int, body: ByteArray) {
@@ -768,6 +785,7 @@ object PearsEngine {
     private const val CMD_LOOK_NOW = 13
     private const val CMD_FIND = 14
     private const val CMD_MINE = 15
+    private const val CMD_ROOM = 16
     private const val MINE_MS = 45_000L   // a publish asks the mesh first, up to 10 s
     private const val HOST_HTTP = 200
     private const val EV_STATUS = 100
@@ -784,6 +802,8 @@ object PearsEngine {
     private const val EV_MINE = 112
     private const val EV_RELEASE = 113
     private const val EV_ORBITS = 114
+    private const val EV_ROOM = 115
+    private const val EV_REACTION = 116
     private const val WATCH_MS = 15_000L
     private const val STALE_MS = 30_000L       // status comes at 1 Hz once subscribed
     private const val START_MS = 60_000L       // hello, or start after the folder move, unanswered this long

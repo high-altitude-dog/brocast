@@ -39,10 +39,10 @@ import { order, ahead, firstBlock } from '../engine/order.js'
 import { BlossomFetcher, blossomInfo } from '../engine/blossom-fetch.js'
 import { ROUND_S } from '../engine/blossom.js'
 
-const CMD = { hello: 1, start: 2, subscribe: 3, status: 4, stop: 5, block: 6, prefs: 7, react: 8, want: 9, timeAsk: 10, timeAnswer: 11, network: 12, lookNow: 13, find: 14, mine: 15 }
+const CMD = { hello: 1, start: 2, subscribe: 3, status: 4, stop: 5, block: 6, prefs: 7, react: 8, want: 9, timeAsk: 10, timeAnswer: 11, network: 12, lookNow: 13, find: 14, mine: 15, room: 16 }
 // Requests the worklet sends to the app (PearsEngine.kt answers them): Blossom's HTTPS GET/HEAD, done by the app's own HTTPS client.
 const HOST = { http: 200 }
-const EV = { status: 100, built: 102, warning: 103, fatal: 104, catalog: 105, visual: 106, photo: 107, timeRequest: 108, timeAnswer: 109, successor: 110, stations: 111, mine: 112, release: 113, orbits: 114 }
+const EV = { status: 100, built: 102, warning: 103, fatal: 104, catalog: 105, visual: 106, photo: 107, timeRequest: 108, timeAnswer: 109, successor: 110, stations: 111, mine: 112, release: 113, orbits: 114, room: 115, reaction: 116 }
 
 const t0 = Date.now()
 const now = () => Date.now() - t0
@@ -215,6 +215,10 @@ rpc = new RPC(Bare.IPC, async (req) => {
     case CMD.timeAnswer: // the app's answer to a peer's question: its UDP time port (the timed exchange is direct UDP, stamped in the app)
       if (!run) refuse('NOT_STARTED', 'start first')
       return reply({ sent: run.mesh.answerTime(body.token, body) })
+    case CMD.room: // phones on one Wi-Fi testing together: open or close the room, or send one message (base64) to those connected straight to this one
+      if (!run) refuse('NOT_STARTED', 'start first')
+      if (typeof body.on === 'boolean') run.mesh.room.on = body.on
+      return reply({ sent: typeof body.b === 'string' ? run.mesh.room.send(b4a.from(body.b, 'base64')) : 0 })
     case CMD.network: // the phone's default network changed (PearsEngine.kt): rebind the swarm's sockets and look again
       run?.networkChanged(String(body.why || 'network change'))
       return reply({})
@@ -401,17 +405,21 @@ class Run {
     this.mesh.setBlocked(blocked)
     // Silent reactions (hand-off 53): the last minute's, summed per emoji; the newest few with their sender's short key, for Swarm's pulses.
     this.reactions = []
-    this.mesh.onreaction = (k, e, mine) => { this.reactions.push({ k: k.slice(0, 8), e, at: Date.now(), mine }); if (this.reactions.length > 5000) this.reactions.splice(0, 1000) }
+    // Each one also goes to the app's own log (ReactLog.kt): how many phones it was sent to, or how it came.
+    this.mesh.onreaction = (k, e, mine, how) => { emit(EV.reaction, { what: mine ? 'sent' : 'seen', e, nym: mine ? null : keyNym(k), ...how }); this.reactions.push({ k: k.slice(0, 8), e, at: Date.now(), mine }); if (this.reactions.length > 5000) this.reactions.splice(0, 1000) }
     // Borrowed flowtime: questions and answers go straight to the app; answers carry the peer's address, path and UDP time port.
     this.mesh.ontimerequest = (token) => emit(EV.timeRequest, { token })
     this.mesh.ontimeanswer = (a) => emit(EV.timeAnswer, a)
+    // From whom: the key the connection proved, and the nym worked out from it (never sent).
+    this.mesh.room.onmessage = (b, k, h) => { const key = b4a.toString(k, 'hex'); emit(EV.room, { b: b4a.toString(b, 'base64'), k: key, nym: keyNym(key), h }) }
     // A refused reaction is traced (at most once a minute per reason and sender), so a wrong phone clock shows in logcat.
     this.dropTraced = new Map()
-    this.mesh.ondrop = (reason, k, skew) => {
+    this.mesh.ondrop = (reason, k, skew, e) => {
       const id = reason + ':' + k; const t = Date.now()
       if (t - (this.dropTraced.get(id) || 0) < 60000) return
       this.dropTraced.set(id, t)
       if (this.dropTraced.size > 500) this.dropTraced.clear()
+      emit(EV.reaction, { what: 'refused', e, nym: null, took: skew, why: reason })
       trace('reaction dropped ' + JSON.stringify({ reason, from: k, skewMs: skew, clockOffsetMs: this.mesh.clockOffsetMs }))
     }
     // Where blocks come from (engine/cost.js): this phone's own link, each peer's kind, how fast each has been, and who is waited for.

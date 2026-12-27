@@ -84,3 +84,6 @@ fun sourceTalk(t: SourceTile): String {
     val err = t.errNs?.let { ", plus or minus " + if (it >= 1e6) "${"%.1f".format(java.util.Locale.ROOT, it / 1e6)} milliseconds" else "${Math.round(it / 1e3)} microseconds" } ?: ""
     return "${t.kind.label}, ${t.word.text.lowercase()}$err, ${t.detail.replace(" · ", ", ")}${t.second?.takeIf { t.word != SourceWord.TAKING_OVER }?.let { ", " + it.replace(" · ", ", ").removeSuffix(" ›") } ?: ""}. Opens ${if (t.kind == SourceKind.SATELLITES) "Satellites" else "Time signals"}."
 }
+
+/** What the screens call the clock: satellites that have only paused are still in charge. */
+fun shownMode(mode: ClockMode?, chosen: Source?, gpsSeen: Boolean) = if (mode == ClockMode.HOLD && chosen == Source.GPS && gpsSeen) ClockMode.GPS else mode

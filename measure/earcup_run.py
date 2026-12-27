@@ -104,12 +104,19 @@ def main():
             print(n, flush=True)
             time.sleep(1)
         print("0: clicks start", flush=True)
+        _, old = last_app_row(a.serial)
         tap(a.serial, start)
-        time.sleep(22)
+        # Two halves of about 10 s, each of which may first wait 4 s for the sound to reach its output.
+        head, row, until = None, None, time.time() + 40
+        while time.time() < until:
+            time.sleep(2)
+            head, row = last_app_row(a.serial)
+            if row is not None and row != old:
+                break
+            row = None
         after = bluetooth(a.serial)
-        head, row = last_app_row(a.serial)
         if row is None:
-            print("No result row on the phone.")
+            print("EARLY-FAIL: the phone wrote no result within 40 s.")
             continue
         app = dict(zip(head, row))
         out = {

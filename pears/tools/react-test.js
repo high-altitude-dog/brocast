@@ -13,7 +13,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'react-'))
 const node = (n) => new Mesh({ dir: path.join(tmp, n), seed: crypto.randomBytes(32), bootstrap: testnet.bootstrap })
 const [a, b, c] = ['a', 'b', 'c'].map(node)
 const got = { a: [], b: [], c: [] }
-for (const [n, m] of [['a', a], ['b', b], ['c', c]]) m.onreaction = (k, e, mine) => got[n].push({ k: k.slice(0, 4), e, mine })
+for (const [n, m] of [['a', a], ['b', b], ['c', c]]) m.onreaction = (k, e, mine, how) => got[n].push({ k: k.slice(0, 4), e, mine, how })
 // A line: A only knows B, C only knows B (each joins a pair topic).
 const ab = crypto.randomBytes(32); const bc = crypto.randomBytes(32)
 const both = { server: true, client: true }
@@ -27,6 +27,9 @@ await wait(500)
 ok(got.b.length === 1 && got.b[0].e === 2, 'B gets it once')
 ok(got.c.length === 1 && got.c[0].k === hex(a.keyPair.publicKey).slice(0, 4), 'C gets it through B, from A')
 ok(!a.react(1), 'a second within 3 s is refused')
+ok(got.a[0]?.how.phones === 1, 'A knows it went to one phone')
+ok(got.b[0]?.how.hops === 0 && got.c[0]?.how.hops === 1, 'B got it straight, C after one passing on')
+ok(got.c[0]?.how.took >= 0 && got.c[0].how.took < 2000, 'and C knows how long it took (' + got.c[0]?.how.took + ' ms)')
 c.setBlocked([hex(a.keyPair.publicKey)])
 await wait(3100)
 ok(a.react(0), 'A sends again after 3 s')

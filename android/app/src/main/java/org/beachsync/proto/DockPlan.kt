@@ -142,6 +142,17 @@ fun dockBlock(clockMs: Double, soundMs: Double, measured: Boolean, sound: String
     else -> null
 }
 
+/**
+ * How close this phone is while it plays. It only claims to be in step when it is: on 26 Dec 2026 a phone said so under a chip that read "sync error above 5 ms". An output nobody
+ * measured is said as Desktop words it (h98). [hearMs]: the ± of clock and sound together, as text in [within].
+ */
+fun dockStep(clockMs: Double, hearMs: Double, measured: Boolean, sound: String, within: String): String = when {
+    clockMs.isNaN() || hearMs.isNaN() -> "getting time"
+    clockMs <= DOCK_WAIT_MS && !measured -> "on time · $sound not set"
+    hearMs > 5.0 -> "within $within of everyone"
+    else -> "in step with everyone"
+}
+
 /** The header, in the words of the visualiser's dock. [bar] from 0, or null with no bars here. */
 fun dockHead(state: DockState, bar: Long?, beats: Int, bpm: Double): String {
     val first = when (state) { DockState.PLAYING -> "NOW"; DockState.ENTERING -> "ENTERING"; else -> "LIVE" }

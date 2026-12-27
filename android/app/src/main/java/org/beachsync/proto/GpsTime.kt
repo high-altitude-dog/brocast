@@ -303,7 +303,7 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
         }
         lastBoot = 0L
         gen++
-        active = true
+        active = true; FlowTime.gpsListening++
         val req = GnssMeasurementRequest.Builder().setFullTracking(true).build()
         lm.registerGnssMeasurementsCallback(req, exec, measurements)
         lm.registerGnssStatusCallback(exec, satellites)
@@ -321,7 +321,7 @@ class GpsTime(ctx: Context, private val log: CsvLog?, private val diagLog: CsvLo
     /** Stops the GPS engine straight away. FlowTime keeps the last fit, which carries on as the holdover clock. */
     fun stop() {
         if (!active) return
-        active = false
+        active = false; FlowTime.gpsListening--
         gen++
         lm.unregisterGnssMeasurementsCallback(measurements)
         lm.unregisterGnssStatusCallback(satellites)

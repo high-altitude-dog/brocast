@@ -123,9 +123,9 @@ internal fun EnterTheSet(seam: SeamState, lib: LibraryStore?, playing: Pair<Libr
         }
     }
     val still = seam.still
-    val input = rememberUpdatedState(listOf(s, set, locked, dueMissing, hearNs, mesh, item))
+    val input = rememberUpdatedState(listOf(s, set, locked, dueMissing, hearNs, mesh, item, cal.source != org.beachsync.proto.CalSource.NONE, sound))
     // About 20 times a second, and only while the screen is on: the playhead moves some 5 dp a second.
-    LaunchedEffect(lib) { while (true) { withFrameNanos { }; val i = input.value; look(v, lib, i[0] as Session?, i[1] as DockSet?, i[2] as Boolean, i[3] as Boolean, i[4] as Double, i[5] as MeshView?, i[6] as LibraryItem?); delay(45) } }
+    LaunchedEffect(lib) { while (true) { withFrameNanos { }; val i = input.value; look(v, lib, i[0] as Session?, i[1] as DockSet?, i[2] as Boolean, i[3] as Boolean, i[4] as Double, i[5] as MeshView?, i[6] as LibraryItem?, i[7] as Boolean, i[8] as String); delay(45) } }
 
     val enter = rememberEnter(seam, lib, openVisual)
     val shape = RoundedCornerShape(18.dp)
@@ -142,19 +142,20 @@ internal fun EnterTheSet(seam: SeamState, lib: LibraryStore?, playing: Pair<Libr
                 else -> dockBlock(if (hearNs.isNaN()) Double.NaN else clockMs(), cal.plusMinusMs, cal.source != org.beachsync.proto.CalSource.NONE, sound)
             }
             val fixable = cal.source == org.beachsync.proto.CalSource.NONE && blocked?.endsWith("not measured") == true
-            if (blocked != null) BasicText(blocked, Modifier.clickable(enabled = fixable, role = Role.Button, onClickLabel = "Measure the $sound", onClick = openCalibration).border(Tokens.Stroke.control.dp, Ink.warn.copy(alpha = 0.6f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp), Tokens.Text.valueSmall.style(Ink.warn).copy(fontSize = 10.5.sp), maxLines = 1)
+            if (blocked != null && !(fixable && state == DockState.PLAYING)) BasicText(blocked, Modifier.padding(start = 8.dp).clickable(enabled = fixable, role = Role.Button, onClickLabel = "Measure the $sound", onClick = openCalibration).border(Tokens.Stroke.control.dp, Ink.warn.copy(alpha = 0.6f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp), Tokens.Text.valueSmall.style(Ink.warn).copy(fontSize = 10.5.sp), maxLines = 1)
         }
         // Each sound where it is, scrolling with the music. The 32-bar roll of hand-off 80 lit a whole bar for one sound in it: worse and inaccurate (user, 26 Dec).
         LiveSeam(seam, lib, openVisual)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             DockButton(s != null, state, locked, v, still) {
+                if (s == null) seam.deafUntil = android.os.SystemClock.elapsedRealtime() + 800
                 listen()
                 if (s == null && (set?.bars?.size ?: 0) > 0) MainActivity.session?.let { EntryFade.begin(it) }
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f).clickable(enabled = seam.nodes != null, role = Role.Button, onClickLabel = "Open the visualiser", onClick = enter), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 BasicText(v.title, style = Tokens.Text.bodyStrong.style().copy(fontSize = 16.sp, fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                BasicText(v.detail, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 11.5.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BasicText(v.detail, if (v.detail.endsWith("not set")) Modifier.clickable(role = Role.Button, onClickLabel = "Measure the $sound", onClick = openCalibration) else Modifier, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 11.5.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (v.time.isNotEmpty()) Column(Modifier.padding(start = 8.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 BasicText(v.time, style = Tokens.Text.value.style().copy(fontSize = 15.sp), maxLines = 1)
@@ -165,7 +166,7 @@ internal fun EnterTheSet(seam: SeamState, lib: LibraryStore?, playing: Pair<Libr
 }
 
 /** Everything the dock says at this moment. UI thread; reads only. */
-private fun look(v: DockView, lib: LibraryStore?, s: Session?, set: DockSet?, locked: Boolean, dueMissing: Boolean, hearNs: Double, mesh: MeshView?, item: LibraryItem?) {
+private fun look(v: DockView, lib: LibraryStore?, s: Session?, set: DockSet?, locked: Boolean, dueMissing: Boolean, hearNs: Double, mesh: MeshView?, item: LibraryItem?, measured: Boolean, sound: String) {
     val boot = Session.nowBoot()
     val ear = lib?.let { earAt(it, boot) }?.takeIf { it.first.id == item?.id }
     val at = ear?.second
@@ -205,7 +206,7 @@ private fun look(v: DockView, lib: LibraryStore?, s: Session?, set: DockSet?, lo
     }
     v.detail = when {
         changing -> "back in a moment"
-        state == DockState.PLAYING -> if (StationQuiet.quiet) "from what you have" else at?.let { set?.map?.at((it * 1000).toLong())?.section?.ifEmpty { null } }?.uppercase() ?: "in step with everyone"
+        state == DockState.PLAYING -> if (StationQuiet.quiet) "from what you have" else (if (!measured && clock <= org.beachsync.proto.DOCK_WAIT_MS) null else at)?.let { set?.map?.at((it * 1000).toLong())?.section?.ifEmpty { null } }?.uppercase() ?: org.beachsync.proto.dockStep(clock, hearNs / 1e6, measured, sound, "±" + fmtDuration(hearNs))
         state == DockState.ENTERING -> if (from == 0L) "getting the music ready" else "${tenths((from - boot) / 1e9)} s · fading in over 1 bar"
         state == DockState.WAITING -> if (clock.isNaN()) "getting time" else "you'd be ±${fmtDuration(clock * 1e6)} out"
         state == DockState.DOWNLOADING -> if (mesh == null) "the set due now is downloading" else dockWait(mesh.listenerPeers.count { it.toYouKbps > 0 }, mesh.stations.any { it.toYouKbps > 0 },
