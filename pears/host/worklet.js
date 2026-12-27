@@ -38,13 +38,14 @@ import { Space, setBytes, freeBytes } from '../engine/space.js'
 import { order, ahead, firstBlock, limitS, METERED_S } from '../engine/order.js'
 import { net4, inNets } from '../engine/net.js'
 import { sendStop } from '../engine/stops.js'
+import { Giver, Taker } from '../engine/handover.js'
 import { BlossomFetcher, blossomInfo } from '../engine/blossom-fetch.js'
 import { ROUND_S } from '../engine/blossom.js'
 
 const CMD = { hello: 1, start: 2, subscribe: 3, status: 4, stop: 5, block: 6, prefs: 7, react: 8, want: 9, timeAsk: 10, timeAnswer: 11, network: 12, lookNow: 13, find: 14, mine: 15, room: 16, stopReport: 17 }
 // Requests the worklet sends to the app (PearsEngine.kt answers them): Blossom's HTTPS GET/HEAD, done by the app's own HTTPS client.
 const HOST = { http: 200 }
-const EV = { status: 100, built: 102, warning: 103, fatal: 104, catalog: 105, visual: 106, photo: 107, timeRequest: 108, timeAnswer: 109, successor: 110, stations: 111, mine: 112, release: 113, orbits: 114, room: 115, reaction: 116 }
+const EV = { status: 100, built: 102, warning: 103, fatal: 104, catalog: 105, visual: 106, photo: 107, timeRequest: 108, timeAnswer: 109, successor: 110, stations: 111, mine: 112, release: 113, orbits: 114, room: 115, reaction: 116, handover: 117 }
 
 const t0 = Date.now()
 const now = () => Date.now() - t0
@@ -271,6 +272,13 @@ async function mine (b) {
   const bad = (code, text) => { const e = new Error(text); e.code = code; return e }
   if (!run) throw bad('NOT_STARTED', 'start first')
   if (b.op === 'open') { await run.openMine(String(b.secret)); return run.mine.status() }
+  switch (b.op) { // a co-host's phone gets the station's key (engine/handover.js); what happens comes as events
+    case 'give': return await run.give(String(b.secret), b.about)
+    case 'giveStop': run.giver.stop(); return
+    case 'take': if (!run.takeFrom(String(b.link))) throw bad('LINK', 'not a co-host code'); return
+    case 'digits': return { sent: run.taker.digits(b.digits) }
+    case 'takeStop': run.taker.stop(); return
+  }
   const m = run.mine
   if (!m) throw bad('NOT_OPEN', 'open the station first')
   switch (b.op) {
@@ -510,6 +518,16 @@ class Run {
     this.peerSeen = new Map() // peer key -> { at: when it last knew the station live, up: connected to it now }
     this.mesh.onhello = (k, m) => this.heard(k, m)
     this.mesh.swarm.on('connection', (conn) => { if (this.isStation(hex(conn.remotePublicKey))) this.sawStation() })
+    const told = (from) => (m) => { emit(EV.handover, { from, ...m }); trace('handover, ' + from + ': ' + m.state + (m.why ? ', ' + m.why : '')) } // never the digits or the key
+    const me = this.mesh.keyPair.publicKey
+    this.giver = new Giver({ me: hex(me), nymOf: keyNym, told: told('give') })
+    this.taker = new Taker({
+      connect: (k) => { this.mesh.swarm.joinPeer(b4a.from(k, 'hex')); for (const conn of this.mesh.swarm.connections) this.taker.attach(conn) },
+      leave: (k) => { if (!this.isStation(k)) this.mesh.swarm.leavePeer(b4a.from(k, 'hex')) },
+      keyOf: (secret) => hex(keysFromSeed(b4a.from(secret, 'hex')).keyPair.publicKey),
+      told: (m) => told('take')(m.state === 'reaching' ? { ...m, me: keyNym(hex(me)) } : m)
+    })
+    this.mesh.swarm.on('connection', (conn) => { if (!conn.destroying) { this.giver.attach(conn); this.taker.attach(conn) } })
     this.watchdog = setInterval(() => this.watch(), 5000)
     this.lookup()
     await Promise.race([this.recordFound, new Promise((resolve) => { this._stopped = resolve })])
@@ -614,6 +632,15 @@ class Run {
     if (tuned) await this.mine.resume()
     if (this.sharesNear) this.mine.catalog.ready().then(() => { if (this.mine) this.giveOut(this.mine.catalog) }, () => {})
   }
+
+  /** A code for a co-host's phone: { link, ms }. This phone has to be one that can be reached, also when it only receives. */
+  async give (secret, about) {
+    if (!/^[0-9a-f]{64}$/.test(secret)) { const e = new Error('a station secret is 64 hex digits'); e.code = 'SECRET'; throw e }
+    await this.mesh.swarm.listen()
+    return this.giver.start({ secret, about, key: hex(keysFromSeed(b4a.from(secret, 'hex')).keyPair.publicKey) })
+  }
+
+  takeFrom (link) { return this.taker.start(link) }
 
   async closeMine () {
     const m = this.mine
@@ -1640,6 +1667,8 @@ class Run {
   async stop () {
     if (state.stopping) return
     state.stopping = true
+    this.giver?.stop()
+    this.taker?.stop()
     await this.closeMine().catch(() => {})
     clearInterval(this.pump)
     clearInterval(this.spaceTimer)

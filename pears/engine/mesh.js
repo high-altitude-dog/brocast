@@ -352,10 +352,10 @@ export class Mesh {
     return [...s.peers].filter(([k, p]) => p.topics.length && !p.banned && !live.has(k)).map(([k]) => k)
   }
 
-  /** This node's hello: { shuffle, proof (hex), app, engine, heldPct }. Sent to every peer now and to each new one. */
   /** The connections that have core [core] open are told afresh whether it's given out: [mute] would say something else now. */
   retell (core) { for (const p of core.replicator?.peers ?? []) { try { p.sendSync() } catch {} } }
 
+  /** This node's hello: { shuffle, proof (hex), app, engine, heldPct }. Sent to every peer now and to each new one. */
   setHello (hello) {
     this.hello = hello
     this._sendHellos()

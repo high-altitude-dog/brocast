@@ -47,6 +47,8 @@ Reserved for later: `publishHeadsetResult` (design §7).
 
 **Storage (BL-195, 26 Dec, `pears/engine/space.js`).** `start` and `prefs` take `storageLimitBytes`: how much of this station's library the phone may hold (default 8 GB). Below 500 MB free nothing more is kept, whatever the limit; the block being played is still fetched and then dropped. Nothing already on the phone is deleted.
 
+**A co-host (question 20, 27 Dec, `pears/engine/handover.js`, `docs/phone-station.md`).** `mine` takes `give` `{ secret, about: { n, l, t, c } }`, answered with `{ link, ms }`, `giveStop`, `take` `{ link }`, `digits` `{ digits }`, answered with `{ sent }`, and `takeStop`. Event 117 says how it goes: `{ from: "give", state: "digits"|"done"|"ended", digits, nym, left, why }` and `{ from: "take", state: "reaching"|"ask"|"have"|"ended", me, key, about, left, secret, why }`. **`have` holds the station's secret: never log this event.**
+
 **On a hotspot (question 15, 27 Dec, `docs/source-cost.md`).** With `share: false`, `start` takes `near`: the networks of the Wi-Fi this phone is on or gives, `["192.168.43.0/24"]`. It then shares with phones there and nobody else; the status says `sharesNear: true`. Ignored in Privacy mode.
 
 **Sources (BL-045, 26 Dec, `pears/engine/cost.js`, `docs/source-cost.md`).** `start` takes `metered`: whether this phone is on mobile data (or anything Android calls metered). The hello tells neighbours, so they ask it last. In Privacy mode it isn't told.

@@ -164,6 +164,7 @@ class MainActivity : ComponentActivity(), BenchActions {
 
     /** A station's code from outside, in a link or an extra. */
     private fun takeStation(i: Intent?) {
+        if (Handover.open(this, i?.dataString, false)) return
         (org.beachsync.proto.ui.StationCode.parse(i?.dataString) ?: i?.takeIf { adbExtra(it, "station") == null }?.getStringExtra("station")?.let { org.beachsync.proto.ui.StationCode.parse(it) })
             ?.let { incomingStation = it }
     }
@@ -379,6 +380,7 @@ class MainActivity : ComponentActivity(), BenchActions {
             var whereFrom by remember { mutableStateOf(home) }
             var identityAt by remember { mutableStateOf(org.beachsync.proto.ui.IdentityAt.NAME) }   // which page of it Settings › You opens
             LaunchedEffect(sharedFiles) { if (sharedFiles > 0) page = Page.OWN }
+            LaunchedEffect(Handover.take?.code) { if (Handover.take != null) page = Page.OWN }   // a co-host's code
             LaunchedEffect(incomingPass) { if (incomingPass != null) page = Page.PASS_RECEIVE }
             var testFrom by remember { mutableStateOf(Page.SETTINGS) }
             LaunchedEffect(page) { if (page != Page.TEST) TestRun.leave() }   // a test never runs on behind another page
@@ -479,7 +481,7 @@ class MainActivity : ComponentActivity(), BenchActions {
                 Page.FIND -> if (NewLook.on) org.beachsync.proto.ui.look.LookFind(state, this, { key -> incomingStation = null; state.stationKey = key; save(); applyStation(); page = home }, { link -> incomingPass = link }, { page = Page.OWN }, incomingStation, joining) { incomingStation = null; page = home }
                     else org.beachsync.proto.ui.FindStationScreen(state, state.stationKey.trim().lowercase(), { key -> incomingStation = null; state.stationKey = key; save(); applyStation(); page = home }, { link -> incomingPass = link }, { page = Page.OWN }, incomingStation, joining) { incomingStation = null; page = home }
                 Page.JOIN -> org.beachsync.proto.ui.JoiningScreen(state, this, { page = Page.FIND }) { if (page == Page.JOIN) page = home }
-                Page.OWN -> org.beachsync.proto.ui.OwnStationScreen({ key -> if (state.stationKey.trim().lowercase() != key) { state.stationKey = key; save(); applyStation() } }, { page = upOr(Page.SETTINGS) }) { page = upOr(Page.FIND) }
+                Page.OWN -> org.beachsync.proto.ui.OwnStationScreen(state.stationKey.isNotBlank(), { key -> if (state.stationKey.trim().lowercase() != key) { state.stationKey = key; save(); applyStation() } }, { page = upOr(Page.SETTINGS) }) { page = upOr(Page.FIND) }
                 Page.VIS -> androidx.compose.runtime.key(visRequest) { org.beachsync.proto.ui.VisualiserScreen(state, visRequest.second, visFromSeam, { momentsFrom = Page.VIS; page = Page.MOMENTS }) { leaveVisual() } }
                 Page.MOMENTS -> org.beachsync.proto.ui.MomentsScreen(state) { page = upOr(momentsFrom) }
                 Page.LOG -> if (NewLook.on) org.beachsync.proto.ui.look.LookLog(state, logLane) { page = upOr(from) } else EventLogScreen(state, logLane) { page = upOr(from) }

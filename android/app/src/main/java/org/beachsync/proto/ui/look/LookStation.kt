@@ -230,7 +230,7 @@ internal fun LookAir(done: Boolean, leftMs: Long, sets: List<OwnSet>, share: () 
 // -- The station itself --
 
 @Composable
-internal fun LookStationHome(state: String, air: Boolean, tuned: Boolean, news: @Composable () -> Unit, share: () -> Unit, poster: () -> Unit, off: () -> Unit, leave: () -> Unit, toSets: () -> Unit, toName: () -> Unit, toWords: () -> Unit, toReview: () -> Unit, toAir: () -> Unit, back: () -> Unit, over: @Composable BoxScope.() -> Unit) {
+internal fun LookStationHome(state: String, air: Boolean, tuned: Boolean, news: @Composable () -> Unit, share: () -> Unit, poster: () -> Unit, coHost: () -> Unit, off: () -> Unit, leave: () -> Unit, toSets: () -> Unit, toName: () -> Unit, toWords: () -> Unit, toReview: () -> Unit, toAir: () -> Unit, back: () -> Unit, over: @Composable BoxScope.() -> Unit) {
     val sets = OwnStation.sets; val out = sets.filter { it.out }; val fresh = sets.count { it.step == Step.READY && !it.out }; var who by rememberSaveable { mutableStateOf(false) }
     val busy = OwnStation.going != Going.NO && OwnStation.going != Going.DONE
     LookPage(null, back, over = over, foot = { if (busy) LookButton("See how it’s going", onClick = toAir) else if (fresh > 0) LookButton("Publish ${setCount(fresh)} more", onClick = toReview) else if (OwnStation.changed) LookButton("Publish the changes", onClick = toReview) else LookButton("Share it", onClick = share) }) {
@@ -249,6 +249,7 @@ internal fun LookStationHome(state: String, air: Boolean, tuned: Boolean, news: 
         val room = out.sumOf { it.bytes }; if (room > 0) LookRow("The files you published", "Kept on this phone", figure = setRoom(room))
         if (fresh > 0 || busy || OwnStation.changed) LookRow("Share it", "A code, a link, or a nearby phone", onClick = share)
         LookRow("Make a poster", "Place, time and what to bring, for social media or a wall", onClick = poster)
+        LookRow("Add a co-host", if (OwnStation.given.isEmpty()) "Somebody who publishes with you, from their own phone" else null, word = CoHostPlan.given(OwnStation.given.size).ifEmpty { null }, onClick = coHost)
         if (!busy) LookRow("Publish again", "A new order, name or colour goes out then", onClick = toReview)
         if (air) LookRow("Take it off the air", "For an hour, until tomorrow, or longer", onClick = off)
         LookRow("Take it off this phone", "Its 24 words bring it back, here or on another", onClick = leave, whatLines = 2)

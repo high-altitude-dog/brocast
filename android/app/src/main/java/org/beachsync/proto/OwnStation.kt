@@ -87,6 +87,9 @@ object OwnStation {
     /** Published from this phone, or restored: from then on it's a station, not a draft. */
     var published by mutableStateOf(false)
         private set
+    /** The phones this one gave the station to, by their three words, and when. Only what this phone did: the key itself doesn't know who has it. */
+    var given by mutableStateOf<List<Pair<String, Long>>>(emptyList())
+        private set
     /** This phone has a station but its Keystore can't open the secret any more: only the 24 words bring it back. */
     var lost by mutableStateOf(false)
         private set
@@ -142,6 +145,7 @@ object OwnStation {
             val j = JSONObject(f.readText())
             name = j.optString("name"); line = j.optString("line"); colour = j.optString("colour").ifEmpty { null }; nym = j.optString("nym")
             picture = picOf(j.optJSONObject("picture")); sent = j.optString("sent")
+            given = j.optJSONArray("given")?.let { a -> (0 until a.length()).map { a.getJSONObject(it).let { g -> g.getString("who") to g.getLong("at") } } }.orEmpty()
             tags = strings(j.optJSONArray("tags")); suggested = strings(j.optJSONArray("suggested"))
             backedUp = j.optBoolean("backedUp"); published = j.optBoolean("published"); nextNo = j.optInt("nextNo", 1)
             gone = strings(j.optJSONArray("gone")).mapNotNull { it.toIntOrNull() }.toSet()
@@ -177,7 +181,7 @@ object OwnStation {
     private fun save() {
         val c = app ?: return
         val j = JSONObject().put("name", name).put("line", line).put("tags", JSONArray(tags)).put("colour", colour ?: "").put("suggested", JSONArray(suggested)).put("nym", nym)
-            .put("backedUp", backedUp).put("published", published).put("nextNo", nextNo).put("picture", json(picture)).put("sent", sent).put("gone", JSONArray(gone.map { it.toString() }))
+            .put("backedUp", backedUp).put("published", published).put("nextNo", nextNo).put("picture", json(picture)).put("sent", sent).put("given", JSONArray(given.map { JSONObject().put("who", it.first).put("at", it.second) })).put("gone", JSONArray(gone.map { it.toString() }))
             .put("sets", JSONArray(sets.map { s ->
                 JSONObject().put("no", s.no).put("uri", s.uri).put("file", s.fileName).put("title", s.title).put("artist", s.artist).put("seconds", s.seconds).put("format", s.format).put("kbps", s.kbps)
                     .put("bytes", s.bytes).put("kept", s.kept).put("step", s.step.name).put("why", s.why ?: "").put("made", s.made).put("id", s.id ?: "").put("colour", s.colour ?: "").put("out", s.out).put("pic", json(s.pic))
@@ -366,7 +370,7 @@ object OwnStation {
         scope.launch {
             job?.cancel(); going = Going.NO
             val old = sets
-            synchronized(this@OwnStation) { sets = emptyList(); gone = emptySet(); name = ""; line = ""; tags = emptyList(); colour = null; suggested = emptyList(); backedUp = false; nym = ""; picture = null; sent = "" }
+            synchronized(this@OwnStation) { sets = emptyList(); gone = emptySet(); name = ""; line = ""; tags = emptyList(); colour = null; suggested = emptyList(); backedUp = false; nym = ""; picture = null; sent = ""; given = emptyList() }
             for (s in old) s.engineNo?.let { tell("remove", JSONObject().put("no", it)) }
             tell("close", JSONObject())
             StationSecret.forget(c)
@@ -387,7 +391,7 @@ object OwnStation {
             if (engine?.leading == true && engine?.off == false) { tell("off", JSONObject()); delay(4000) }   // so that the mesh hears of it
             tell("close", JSONObject())
             StationSecret.forget(c)
-            synchronized(this@OwnStation) { sets = emptyList(); gone = emptySet(); name = ""; line = ""; tags = emptyList(); colour = null; suggested = emptyList(); backedUp = false; nym = ""; picture = null; sent = "" }
+            synchronized(this@OwnStation) { sets = emptyList(); gone = emptySet(); name = ""; line = ""; tags = emptyList(); colour = null; suggested = emptyList(); backedUp = false; nym = ""; picture = null; sent = ""; given = emptyList() }
             key = null; published = false; engine = null
             dir(c).listFiles()?.forEach { it.delete() }
             withContext(Dispatchers.Main) { done() }
@@ -405,7 +409,7 @@ object OwnStation {
             job?.cancel(); going = Going.NO
             tell("close", JSONObject())
             StationSecret.setAside(c)
-            synchronized(this@OwnStation) { sets = emptyList(); gone = emptySet(); name = ""; line = ""; tags = emptyList(); colour = null; suggested = emptyList(); backedUp = false; nym = ""; picture = null; sent = "" }
+            synchronized(this@OwnStation) { sets = emptyList(); gone = emptySet(); name = ""; line = ""; tags = emptyList(); colour = null; suggested = emptyList(); backedUp = false; nym = ""; picture = null; sent = ""; given = emptyList() }
             key = null; lost = false; published = false; engine = null
             File(c.filesDir, "own-station").let { d -> val old = File(c.filesDir, "own-station-before"); old.deleteRecursively(); d.renameTo(old) }
             withContext(Dispatchers.Main) { done() }
@@ -441,17 +445,47 @@ object OwnStation {
 
     fun wordsChecked() { backedUp = true; scope.launch { save() } }
 
+    /** Another station's key takes the draft's place: the engine kept the draft's sets under the old one, so they're made ready again from their files. */
+    private fun anew() { for (s in sets) if (s.step != Step.FAILED) change(s.no) { it.copy(step = Step.WAITING, pct = 0, why = null, made = false, engineNo = null, id = null, out = false, holders = null) } }
+
     /** A station from its 24 words, on this phone. Throws with code WORDS (the words are wrong) or HAVE_ONE (this phone has another station). */
     suspend fun restore(ctx: Context, words: String) = withContext(Dispatchers.IO) {
         load(ctx)
         val c = ctx.applicationContext
         val r = PearsEngine.mine(c, "secret", JSONObject().put("words", words))
         if (published && !lost && key != null && key != r.getString("key")) throw Rpc.RpcException("HAVE_ONE", "this phone already has a station")
-        if (key != null && key != r.getString("key")) tell("close", JSONObject())
+        if (key != null && key != r.getString("key")) { tell("close", JSONObject()); anew() }
         keep(c, r)
         backedUp = true; published = true
         save()
         open()
+        work()
+    }
+
+    // A co-host (Handover.kt).
+
+    /** A code for a co-host's phone: { link, ms }. Throws when the engine isn't running or the secret can't be opened. */
+    suspend fun give(ctx: Context): JSONObject = withContext(Dispatchers.IO) {
+        load(ctx)
+        val s = StationSecret.load(ctx.applicationContext) ?: throw Rpc.RpcException("LOST", "the station's secret can't be opened")
+        PearsEngine.mine(ctx, "give", JSONObject().put("secret", s.first).put("about", JSONObject().put("n", name).put("l", line).put("t", JSONArray(tags)).put("c", colour ?: "")))
+    }
+
+    fun gave(who: String) { given = given + (who to System.currentTimeMillis()); scope.launch { save() } }
+
+    /** A friend's station is on this phone too. [about]: what it says of itself, so that publishing from here doesn't change it. Sets picked here before stay, not published. */
+    suspend fun takeOver(ctx: Context, secret: String, about: JSONObject?) = withContext(Dispatchers.IO) {
+        load(ctx)
+        val c = ctx.applicationContext
+        val r = PearsEngine.mine(c, "key", JSONObject().put("secret", secret))
+        if (published && key != r.getString("key")) throw Rpc.RpcException("HAVE_ONE", "this phone already has a station")
+        if (key != null && key != r.getString("key")) { tell("close", JSONObject()); anew() }
+        name = about?.optString("n").orEmpty().take(OwnStationPlan.NAME_MAX); line = about?.optString("l").orEmpty().take(80); tags = strings(about?.optJSONArray("t")).take(5)
+        colour = about?.optString("c")?.takeIf { it.isNotEmpty() }; picture = null; given = emptyList(); backedUp = false; published = true
+        keep(c, r)
+        sent = mark(); save()
+        open()
+        work()
     }
 
     /** For the engine's start: the station is open from then on, and on air again if it was. Reads the Keystore: not on the main thread. */

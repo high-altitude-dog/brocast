@@ -1,7 +1,7 @@
 // Desktop tests of the app's pure timing code: NTP parsing, the GPS and NTP fits, and the playout loop.
 // Needs the Kotlin compiler (kotlinc) and the Android SDK's android.jar. From the app folder:
 //   P=android/app/src/main/java/org/beachsync/proto; J=$ANDROID_HOME/platforms/android-35/android.jar
-//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/JumboPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
+//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/CoHostPlan.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/JumboPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
 //   java -cp /tmp/simtest:$J:<kotlinc folder>/lib/kotlin-stdlib.jar SimTestKt   (kotlinc 2.4.20 is at ~/kotlinc-2.4.20/kotlinc, 5 Dec 2026)
 import org.beachsync.proto.*
 import kotlin.math.abs
@@ -2576,6 +2576,22 @@ fun testLockFace() {
     check(dayArcs(0, emptyList(), true).isEmpty(), "nothing after this: no arcs")
 }
 
+fun testCoHost() {
+    val link = "brocast://cohost/" + "_-8AAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0" + "/AAECAwQFBgcICQoLDA0ODw/" + "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+    val c = CoHostCode.parse(" $link\n")
+    check(c != null && c.phone.startsWith("ffef000102") && c.station == (0..31).joinToString("") { "%02x".format(it) } && c.link == link, "a co-host's code: which phone, and whose station")
+    check(listOf(null, "", "brocast://station/" + "ab".repeat(32), link + "A", link.dropLast(1), link.replace("cohost", "pass"), "https://x/$link").all { CoHostCode.parse(it) == null }, "nothing else is taken for one")
+    val give = Giving.entries.flatMap { at -> listOf(null, "Teal Plum Otter").flatMap { who -> listOf(null, "late", "tries", "stopped").map { CoHostPlan.giving(at, "Pier Nine", who, 3, it) } } }
+    val take = Taking.entries.flatMap { at -> listOf("away", "late", "taken", "tries", "stopped", "wrong", "HAVE_ONE", "SAME", "SAVE").map { CoHostPlan.taking(at, "Pier Nine", "Teal Plum Otter", 3, it) } }
+    val all = give + take
+    check(all.all { it.happened.split(' ').size <= 6 && it.about.isNotBlank() && it.means.endsWith(".") }, "each page: six words at most for what happened, and what it means")
+    check(all.none { s -> listOf("error", "peer", "mesh", "seed", "private", "Keystore").any { it in (s.about + s.happened + s.means) } }, "in plain words")
+    check(CoHostPlan.giving(Giving.DIGITS, "", "Teal Plum Otter", 2, null).means == "Those weren’t the digits. Two tries left." && CoHostPlan.taking(Taking.ASK, "", null, 1, null).means == "Not that one. One try left.", "how many tries are left, on both")
+    check("Teal Plum Otter" in CoHostPlan.giving(Giving.DIGITS, "", "Teal Plum Otter", 3, null).run { about + means } && "Teal Plum Otter" in CoHostPlan.taking(Taking.ASK, "", "Teal Plum Otter", 3, null).means, "both name the new phone, to compare")
+    check(CoHostPlan.clock(120_000) == "2:00" && CoHostPlan.clock(59_001) == "1:00" && CoHostPlan.clock(9_000) == "0:09" && CoHostPlan.clock(-5) == "0:00" && CoHostPlan.apart("0417") == "0 4 1 7", "the time that's left, and digits read one by one")
+    check(CoHostPlan.given(0) == "" && CoHostPlan.given(1) == "1 phone" && CoHostPlan.given(3) == "3 phones", "how many phones got it")
+}
+
 fun testMeshAir() {
     fun ip(s: String) = s.split('.').map { it.toInt().toByte() }.toByteArray()
     check(wifiNet(ip("192.168.43.17"), 24) == "192.168.43.0/24" && wifiNet(ip("10.119.4.200"), 20) == "10.119.0.0/20" && wifiNet(ip("172.20.10.3"), 28) == "172.20.10.0/28", "a hotspot's network, whatever address the phone has on it")
@@ -3203,6 +3219,7 @@ fun main() {
     testMeshFace()
     testRunATest()
     testGooseLog()
+    testCoHost()
     testMeshAir()
     testNoise()
     testOwnStation()

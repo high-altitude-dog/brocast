@@ -120,7 +120,7 @@ internal fun LookFind(state: BenchState, actions: BenchActions, join: (String) -
     LaunchedEffect(key) { delay(400); past = withContext(Dispatchers.IO) { StationHistory.load(ctx) } }
     var search by remember { mutableStateOf("") }; var open by remember { mutableStateOf<String?>(null) }; var showing by remember { mutableStateOf<StationEntry?>(null) }
     val keet = rememberKeetChat()
-    fun scan() = QrScan.start({ StationCode.parse(it) != null || PassLink.parse(it) != null }) { raw -> StationCode.parse(raw)?.let(scanned) ?: PassLink.parse(raw)?.let(openPass) }
+    fun scan() = QrScan.start(::ours) { raw -> takeCode(ctx, raw, scanned, openPass) }
     // Its relay (if its link had one) goes back to the engine's setting, as a scan would do.
     fun again(e: StationEntry) { ctx.getSharedPreferences("proto", Context.MODE_PRIVATE).edit().putString("relay", e.relay ?: "").apply(); join(e.key) }
     val before = past.filter { it.key != key }; val others = listed.filter { o -> !o.key.equals(key, true) && before.none { it.key == o.key } }

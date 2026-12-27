@@ -57,7 +57,6 @@ A set that can't be used says why: `NOT_OPUS`, `CUT_SHORT`, `FRAMES` (not 20 ms)
 - From hand-off 72: trimming silence, countries, changing or removing artwork, and the news button. Photos go to the listeners since 27 Dec: one for each set and one for the station, in the three crops of `engine/photos.js`, with a ring to say what stays in view (`ui/OwnPictures.kt`; a face is found by itself). Beats are found by each phone, as now.
 - An editor for a running order that has a co-host's sets in it: this phone's new sets go last.
 - Artist photos and countries, visuals, beat reports and Blossom for a phone's station.
-- **Handing the key to a co-host by QR and a 4-digit code (hand-off 60).** A 4-digit code can't protect a key inside a QR: whoever photographs it can try all 10,000 in hours or less, and a picture doesn't expire. The QR should only start a connection, and the key should cross once the code is checked, with three tries. Until then a co-host uses the 24 words.
 - Staying on air while the owner listens to another station.
 
 ## Tests, not run yet
@@ -74,3 +73,19 @@ A set that can't be used says why: `NOT_OPUS`, `CUT_SHORT`, `FRAMES` (not 20 ms)
 - **Before inviting people**, the poster page says whether another phone has every set. What else can keep a station on air: `docs/keeping-a-station-on-air.md`.
 - **A private test network:** build with `-Pdht=host:port` and run a small DHT there. Such a build must not stay on a phone. After it, a phone passes the test station's listing on for up to 48 hours: take the station off the phone first, so that it says "off".
 - **Off for good:** a station that's off with no time to come back isn't in the list of stations.
+
+## A co-host
+
+Settings › Your station › **Add a co-host** (question 20, 27 December 2026). Desktop's hand-off 60 had the station's key inside the code, locked with four digits. A photograph of that could be cracked in minutes, so it works differently now:
+
+1. The phone that has the station shows a code. In it: which phone to connect to, a word that is good once, and whose station it is. No key.
+2. The other phone scans it, in Brocast or with its own camera, and connects straight to the first. Only then does the first phone show four digits, with the three-word name of the phone that scanned.
+3. The digits are typed on the other phone and checked on the first. Right: the key crosses, encrypted between the two phones, with the station's name, line, tags and colour. Three wrong tries, or 2 minutes, and the code is dead.
+
+So somebody with a photograph of the code has 3 chances in 10,000, once, and the giver sees a name that isn't their friend's.
+
+**What it can't prevent:** a friend who scans a stranger's code instead of yours and types the digits you read out to them. Both screens show the friend's three words, to compare.
+
+A co-host has the whole station and can pass it on. It can't be taken back. They need to write down the 24 words before they publish. If their phone has no station to listen to yet, it tunes in to this one.
+
+Code: `pears/engine/handover.js` (both sides), `Handover.kt`, `CoHostPlan.kt` (the words), `ui/CoHostPages.kt` (the same pages in every look). Tests: `pears/tools/handover-test.js`, `testCoHost` in simtest. **Not tried on phones yet.**

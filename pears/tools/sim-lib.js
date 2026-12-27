@@ -17,7 +17,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** work: a folder for this run; kids: a Set the phones' processes are kept in, for the test to end; early(why): how the test gives up; el(): time so far. */
 export function simulator ({ work, testnet, kids, early, el }) {
-  const EV = { 100: 'status', 102: 'built', 103: 'warning', 104: 'fatal', 105: 'catalog', 111: 'stations', 112: 'mine' }
+  const EV = { 100: 'status', 102: 'built', 103: 'warning', 104: 'fatal', 105: 'catalog', 111: 'stations', 112: 'mine', 117: 'handover' }
   function phone (name, stationKey, { seed = crypto.randomBytes(32).toString('hex'), profile = 'light', idle = false, ...start } = {}) {
     const dir = path.join(work, 'phone-' + name); fs.mkdirSync(path.join(dir, 'music'), { recursive: true })
     const p = spawn('node', [path.resolve('tools/phone-sim.js')], { stdio: ['ignore', 'inherit', 'inherit', 'pipe'] }); kids.add(p)

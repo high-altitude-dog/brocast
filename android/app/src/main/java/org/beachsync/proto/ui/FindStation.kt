@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.asImageBitmap
+import org.beachsync.proto.Handover
 import org.beachsync.proto.StationEntry
 import org.beachsync.proto.StationHistory
 import androidx.compose.ui.geometry.Offset
@@ -146,8 +147,8 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
         history = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { StationHistory.load(ctx) }
     }
     // With the new scanner a wrong code is said there, and the camera stays on.
-    fun scan() = QrScan.start({ scanned == null || StationCode.parse(it) != null || PassLink.parse(it) != null }) { raw ->
-        if (raw != null) {
+    fun scan() = QrScan.start({ scanned == null || ours(it) }) { raw ->
+        if (raw != null && !Handover.open(ctx, raw, true)) {
             val code = StationCode.parse(raw)
             when {
                 // Nothing is saved until the person says Listen (hand-off 91 §1).

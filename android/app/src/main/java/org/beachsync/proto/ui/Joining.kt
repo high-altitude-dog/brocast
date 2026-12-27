@@ -390,8 +390,12 @@ internal fun PhoneRing(size: Dp, filled: Boolean) {
     }
 }
 
+/** Whether a scanned code is one of Brocast's: a station's, a set's or a co-host's. */
+internal fun ours(raw: String) = StationCode.parse(raw) != null || PassLink.parse(raw) != null || CoHostCode.parse(raw) != null
+
 /** What someone pasted: a station's link opens Joining, a set's link opens Pass it on. False: it's neither. */
-internal fun takeCode(raw: String?, station: (StationCode) -> Unit, set: (PassLink) -> Unit): Boolean {
+internal fun takeCode(ctx: Context, raw: String?, station: (StationCode) -> Unit, set: (PassLink) -> Unit): Boolean {
+    if (Handover.open(ctx, raw, true)) return true   // MainActivity opens its page
     StationCode.parse(raw)?.let { station(it); return true }
     PassLink.parse(raw?.trim())?.let { set(it); return true }
     return false
@@ -407,8 +411,8 @@ internal fun pasted(ctx: Context): String? = runCatching {
 fun WelcomeScreen(station: (StationCode) -> Unit, set: (PassLink) -> Unit, openSettings: () -> Unit) {
     val ctx = LocalContext.current
     var bad by remember { mutableStateOf(false) }
-    val scan = { bad = false; QrScan.start({ StationCode.parse(it) != null || PassLink.parse(it) != null }) { raw -> takeCode(raw, station, set) } }
-    val paste = { bad = !takeCode(pasted(ctx), station, set) }
+    val scan = { bad = false; QrScan.start(::ours) { raw -> takeCode(ctx, raw, station, set) } }
+    val paste = { bad = !takeCode(ctx, pasted(ctx), station, set) }
     BoxWithConstraints(Modifier.fillMaxSize().background(Ink.bg).safeDrawingPadding()) {
         val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
         val ring = minOf(260.dp, maxHeight - (400 * scale).dp)

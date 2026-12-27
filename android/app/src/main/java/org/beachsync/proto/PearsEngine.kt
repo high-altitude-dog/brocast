@@ -388,6 +388,7 @@ object PearsEngine {
                 runCatching { library?.fromMesh(l.toString()); listFor = key; app?.let { a -> library?.let { StationNames.take(a, key, it.stationName) } } }.onFailure { log("The station's set list couldn't be read", it.toString(), Kind.ERROR); Log.w("Brocast", "Mesh: library list refused: $it") }
             } }
             EV_MINE -> OwnStation.take(JSONObject(text))
+            EV_HANDOVER -> app?.let { Handover.event(it, JSONObject(text)) }
             EV_RELEASE -> app?.let { ReleaseNews.take(it, JSONObject(text)) }
             EV_ORBITS -> app?.let { OrbitStore.take(it, android.util.Base64.decode(JSONObject(text).getString("body"), android.util.Base64.DEFAULT)) }
             EV_STATIONS -> if (finding) StationList.take(JSONObject(text))
@@ -846,6 +847,7 @@ object PearsEngine {
     private const val EV_ORBITS = 114
     private const val EV_ROOM = 115
     private const val EV_REACTION = 116
+    private const val EV_HANDOVER = 117
     private const val WATCH_MS = 15_000L
     private const val STALE_MS = 30_000L       // status comes at 1 Hz once subscribed
     private const val START_MS = 60_000L       // hello, or start after the folder move, unanswered this long

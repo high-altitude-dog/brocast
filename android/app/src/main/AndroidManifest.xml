@@ -81,6 +81,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="brocast" android:host="station" />
             </intent-filter>
+            <!-- A co-host's code (question 20). It asks before it connects to anybody. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="brocast" android:host="cohost" />
+            </intent-filter>
         </activity>
         <!-- Start a station (hand-off 72): music files shared from another app. Off until the features under test are on (TestFeatures). -->
         <activity-alias

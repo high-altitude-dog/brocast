@@ -54,6 +54,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.beachsync.proto.CoHostPlan
+import org.beachsync.proto.Handover
 import org.beachsync.proto.OwnStation
 import org.beachsync.proto.OwnStation.Going
 import org.beachsync.proto.OwnStation.OwnSet
@@ -78,7 +80,7 @@ import java.util.Locale
  * Start a station, music first (hand-off 72), and Your station (hand-off 59) with what exists so far: pick files, the sets, name and colour, review, the 24
  * words, going on air. All state is in [OwnStation], so leaving half-way loses nothing. [tune] makes a station the one this phone listens to.
  */
-internal enum class OwnAt { PICK, SETS, NAME, REVIEW, WORDS, CHECK, AIR, HOME, RESTORE, POSTER }
+internal enum class OwnAt { PICK, SETS, NAME, REVIEW, WORDS, CHECK, AIR, HOME, RESTORE, POSTER, GIVE }
 
 private val CUT = TextOverflow.Ellipsis
 internal fun setLasts(s: Long) = if (s >= 3600) "${s / 3600} h ${s % 3600 / 60} m" else if (s >= 60) "${s / 60} m" else "$s s"
@@ -87,7 +89,7 @@ internal fun hourOf(ms: Long) = SimpleDateFormat("HH:mm", Locale.getDefault()).f
 internal fun stationTint(hex: String?) = StationColour.parse(hex) ?: StationColour.PALETTE.getValue("Sky").let { Color(it) }
 
 @Composable
-fun OwnStationScreen(tune: (String) -> Unit, openSettings: () -> Unit, back: () -> Unit) {
+fun OwnStationScreen(tuned: Boolean, tune: (String) -> Unit, openSettings: () -> Unit, back: () -> Unit) {
     val ctx = LocalContext.current
     var loaded by remember { mutableStateOf(false) }
     var at by remember { mutableStateOf(OwnAt.PICK) }
@@ -116,13 +118,15 @@ fun OwnStationScreen(tune: (String) -> Unit, openSettings: () -> Unit, back: () 
             OwnAt.CHECK -> at = OwnAt.WORDS
             OwnAt.AIR -> if (OwnStation.going == Going.DONE) at = OwnAt.HOME else back()
             OwnAt.RESTORE -> at = if (OwnStation.published) OwnAt.HOME else OwnAt.PICK
-            OwnAt.POSTER -> at = OwnAt.HOME
+            OwnAt.POSTER, OwnAt.GIVE -> at = OwnAt.HOME
         }
     }
     BackHandler { goBack() }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> -> if (uris.isNotEmpty()) { OwnStation.add(ctx, uris); at = OwnAt.SETS } }
     val choose = { pick.launch(arrayOf("audio/*", "application/ogg")) }
     if (!loaded) { Box(Modifier.fillMaxSize().background(Ink.bg)); return }
+    // A co-host's code, scanned or opened: first that, whatever was going on here.
+    Handover.take?.let { t -> TakePage(t, tuned, tune, { at = OwnAt.HOME }, back); return }
     fun publish() { OwnStation.publish(startMs, tune); at = OwnAt.AIR }
     if (NewLook.on && LookStation(at, { at = it }, goBack, choose, startMs, { startMs = it }, ::publish)) return
     when (at) {
@@ -132,9 +136,10 @@ fun OwnStationScreen(tune: (String) -> Unit, openSettings: () -> Unit, back: () 
         OwnAt.REVIEW -> ReviewPage(goBack, startMs) { if (OwnStation.backedUp) publish() else at = OwnAt.WORDS }
         OwnAt.WORDS, OwnAt.CHECK -> WordsPages(goBack, at == OwnAt.CHECK, { at = OwnAt.CHECK }) { if (OwnStation.published) at = OwnAt.HOME else { OwnStation.wordsChecked(); publish() } }
         OwnAt.AIR -> AirPage(goBack, { publish() }, { at = OwnAt.SETS }, { OwnStation.cancel(); out() }, openSettings, { at = OwnAt.POSTER }) { at = OwnAt.HOME }
-        OwnAt.HOME -> HomePage(goBack, tune, { at = OwnAt.SETS }, { at = OwnAt.NAME }, { at = OwnAt.WORDS }, { at = OwnAt.RESTORE }, { OwnStation.startOver { at = OwnAt.PICK } }, openSettings, { at = OwnAt.REVIEW }, { at = OwnAt.PICK }, { at = OwnAt.POSTER }) { at = OwnAt.AIR }
+        OwnAt.HOME -> HomePage(goBack, tune, { at = OwnAt.SETS }, { at = OwnAt.NAME }, { at = OwnAt.WORDS }, { at = OwnAt.RESTORE }, { OwnStation.startOver { at = OwnAt.PICK } }, openSettings, { at = OwnAt.REVIEW }, { at = OwnAt.PICK }, { at = OwnAt.POSTER }, { at = OwnAt.GIVE }) { at = OwnAt.AIR }
         OwnAt.RESTORE -> RestorePage(goBack) { at = OwnAt.HOME }
         OwnAt.POSTER -> PosterPage(goBack)
+        OwnAt.GIVE -> GivePage(goBack) { at = OwnAt.WORDS }
     }
 }
 
@@ -752,7 +757,7 @@ private fun StationNews(e: OwnStation.Engine?, tune: (String) -> Unit, toSets: (
 internal fun NotOutYet(look: () -> Unit) { if (OwnStation.changed && (OwnStation.going == Going.NO || OwnStation.going == Going.DONE)) MessageCard("Changed on this phone", "Your changes aren’t out yet", "Listeners get them at a change of set, 10 minutes or more after you publish.", Tone.FIX, Act("Look it over", Look.OUTLINE, go = look)) }
 
 @Composable
-private fun HomePage(back: () -> Unit, tune: (String) -> Unit, toSets: () -> Unit, toName: () -> Unit, toWords: () -> Unit, toRestore: () -> Unit, startOver: () -> Unit, openSettings: () -> Unit, toReview: () -> Unit, startOverAfter: () -> Unit, toPoster: () -> Unit, toAir: () -> Unit) {
+private fun HomePage(back: () -> Unit, tune: (String) -> Unit, toSets: () -> Unit, toName: () -> Unit, toWords: () -> Unit, toRestore: () -> Unit, startOver: () -> Unit, openSettings: () -> Unit, toReview: () -> Unit, startOverAfter: () -> Unit, toPoster: () -> Unit, toGive: () -> Unit, toAir: () -> Unit) {
     if (OwnStation.lost) { KeyGone(back, toRestore, startOver); return }
     val e = OwnStation.engine
     val sets = OwnStation.sets
@@ -770,7 +775,7 @@ private fun HomePage(back: () -> Unit, tune: (String) -> Unit, toSets: () -> Uni
     }
     if (NewLook.on) {
         if (stopping) { BackHandler { stopping = false }; LookOffAir { stopping = false }; return }
-        LookStationHome(state, air, e?.tuned == true, { StationNews(e, tune, toSets, openSettings) }, { share = true }, toPoster, { stopping = true }, { leaving = true }, toSets, toName, toWords, toReview, toAir, back) { if (share) ShareOwn { share = false } }
+        LookStationHome(state, air, e?.tuned == true, { StationNews(e, tune, toSets, openSettings) }, { share = true }, toPoster, toGive, { stopping = true }, { leaving = true }, toSets, toName, toWords, toReview, toAir, back) { if (share) ShareOwn { share = false } }
         return
     }
     Box {
@@ -797,6 +802,7 @@ private fun HomePage(back: () -> Unit, tune: (String) -> Unit, toSets: () -> Uni
                 PlainRow("Name, picture and colour", go = toName)
                 PlainRow("Share your station") { share = true }
                 PlainRow("Make a poster", "for social media, or a wall", go = toPoster)
+                PlainRow("Add a co-host", CoHostPlan.given(OwnStation.given.size).ifEmpty { "publish it together" }, go = toGive)
                 PlainRow("The 24 words", if (OwnStation.backedUp) "" else "not yet", Ink.warn, toWords)
                 PlainRow("Publish again", go = toReview)
                 if (air) PlainRow("Take it off the air") { stopping = true }
