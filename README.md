@@ -170,6 +170,8 @@ MIT. See [LICENSE](LICENSE).
 
 The app's IP-to-country table (`android/app/src/main/assets/countries-v4.bin`, built by `pears/tools/country-table.js`) comes from [IP Geolocation by DB-IP](https://db-ip.com), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
+The marks of Instagram, TikTok, Facebook, Reddit and Meetup are drawings from [Simple Icons](https://simpleicons.org) (CC0 1.0), and the share sign is from Material Icons (Apache 2.0). The marks belong to their owners.
+
 ## Install and build
 
 ### Download and install the APK

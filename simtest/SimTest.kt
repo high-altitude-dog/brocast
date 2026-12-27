@@ -1,7 +1,7 @@
 // Desktop tests of the app's pure timing code: NTP parsing, the GPS and NTP fits, and the playout loop.
 // Needs the Kotlin compiler (kotlinc) and the Android SDK's android.jar. From the app folder:
 //   P=android/app/src/main/java/org/beachsync/proto; J=$ANDROID_HOME/platforms/android-35/android.jar
-//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/CoHostPlan.kt $P/CarPlan.kt $P/HidePlan.kt $P/MovePlan.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/EventPlan.kt $P/PostPlan.kt $P/JumboPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
+//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/CoHostPlan.kt $P/CarPlan.kt $P/HidePlan.kt $P/MovePlan.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/EventPlan.kt $P/PostPlan.kt $P/SharePlan.kt $P/JumboPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
 //   java -cp /tmp/simtest:$J:<kotlinc folder>/lib/kotlin-stdlib.jar SimTestKt   (kotlinc 2.4.20 is at ~/kotlinc-2.4.20/kotlinc, 5 Dec 2026)
 import org.beachsync.proto.*
 import kotlin.math.abs
@@ -2772,6 +2772,61 @@ fun testPosting() {
     check(said.none { Regex("(?i)\\b(error|keys?|mesh|peers?)\\b").containsMatchIn(it) }, "plain words only")
 }
 
+/** The sharing tile: its steps, how far a pull goes, where the strips stand, the shade, and what's kept. */
+fun testSharing() {
+    println("sharing an event, app by app")
+    val post = ShareShape.POST; val story = ShareShape.STORY; val event = ShareShape.EVENT; val site = listOf(ShareStep.NAME, ShareStep.WHEN, ShareStep.PLACE, ShareStep.WORDS, ShareStep.UP)
+    check(SharePlan.steps(ShareApp.INSTAGRAM, post) == listOf(ShareStep.PICTURE, ShareStep.WORDS, ShareStep.UP) && SharePlan.steps(ShareApp.TIKTOK, story) == SharePlan.steps(ShareApp.FACEBOOK, post) && SharePlan.steps(ShareApp.INSTAGRAM, story) == listOf(ShareStep.PICTURE, ShareStep.UP) && SharePlan.steps(ShareApp.OTHER, post) == listOf(ShareStep.PICTURE, ShareStep.UP) &&
+        SharePlan.steps(ShareApp.REDDIT, post) == listOf(ShareStep.PICTURE, ShareStep.TITLE, ShareStep.UP) && SharePlan.steps(ShareApp.FACEBOOK, event) == site && SharePlan.steps(ShareApp.MEETUP, post) == site && SharePlan.steps(ShareApp.NOMADS, post) == site, "the steps of each app")
+    fun shape(a: ShareApp, s: ShareAt, has: Boolean = true) = SharePlan.shape(a, s, has)
+    check(shape(ShareApp.INSTAGRAM, ShareAt()) == post && shape(ShareApp.INSTAGRAM, ShareAt(shape = story)) == story && shape(ShareApp.INSTAGRAM, ShareAt(shape = event)) == post && shape(ShareApp.TIKTOK, ShareAt()) == story && shape(ShareApp.FACEBOOK, ShareAt(shape = post), false) == event && shape(ShareApp.REDDIT, ShareAt(shape = story)) == post, "the shape: the one picked if the app has it; without its app Facebook only has events")
+    check(ShareApp.entries.filter { SharePlan.absent(it, false) } == listOf(ShareApp.INSTAGRAM, ShareApp.TIKTOK, ShareApp.REDDIT) && ShareApp.entries.none { SharePlan.absent(it, true) }, "what needs its app")
+    check(SharePlan.look(ShareAt(), true) == ShareLook.PHOTO && SharePlan.look(ShareAt(look = ShareLook.PHOTO), false) == ShareLook.RINGS && SharePlan.look(ShareAt(look = ShareLook.COLOUR), true) == ShareLook.COLOUR, "the photo first, and rings without one")
+    // Every way through, there and back.
+    check(ShareApp.entries.all { a -> listOf(true, false).all { has -> SharePlan.shapes(a, has).ifEmpty { listOf(shape(a, ShareAt())) }.all { z ->
+        val n = SharePlan.steps(a, z).size; var s = SharePlan.next(a, z, ShareAt(left = true), false); var ok = s == ShareAt(1); val lit = ArrayList<Float>()
+        repeat(n) { lit.add(SharePlan.lit(a, z, s.at)); ok = ok && SharePlan.step(a, z, s.at) == SharePlan.steps(a, z)[it]; s = SharePlan.next(a, z, s, true) }
+        ok = ok && SharePlan.isOut(s) && lit == List(n) { it / n.toFloat() } && SharePlan.lit(a, z, s.at) == 1f && SharePlan.step(a, z, s.at) == null
+        s = SharePlan.back(a, z, s, false); ok = ok && SharePlan.step(a, z, s.at) == ShareStep.UP
+        repeat(n) { s = SharePlan.back(a, z, s, true) }; ok && s.at == 0 && SharePlan.back(a, z, s, true) == s && SharePlan.back(a, z, s, false).left && SharePlan.back(a, z, SharePlan.back(a, z, s, false), false) == s
+    } } }, "each app: opened, step by step to out, lit by its share, and back again; at rest it's left out and brought back")
+    check(SharePlan.next(ShareApp.MEETUP, post, ShareAt(3), false) == ShareAt(3), "opened again it goes on where it was")
+    fun leaves(a: ShareApp, z: ShareShape) = SharePlan.steps(a, z).indices.map { SharePlan.leaves(a, z, it + 1, true) }
+    check(leaves(ShareApp.INSTAGRAM, post) == listOf(false, true, false) && leaves(ShareApp.INSTAGRAM, story) == listOf(true, false) && leaves(ShareApp.REDDIT, post) == listOf(false, true, false) && leaves(ShareApp.NOMADS, post) == listOf(true, true, true, true, false) && !SharePlan.leaves(ShareApp.NOMADS, post, 2, false), "which pulls open another app")
+    check(SharePlan.need(true) == .42f && SharePlan.need(false) == .26f && SharePlan.rubber(2000f) in 43.9f..44f && SharePlan.rubber(-2000f) in -44f..-43.9f && SharePlan.rubber(0f) == 0f, "how far a pull has to go, and how little one gives that can't")
+    // The strips.
+    val none = List(7) { false }; fun strips(left: List<Boolean>, open: Int?, room: Float) = SharePlan.strips(left, open, 390f, 186f, room, 64f, 12f)
+    fun whole(l: List<ShareStrip>, room: Float) = l.first().top == 186f && l.zipWithNext().all { (a, b) -> abs(a.top + a.high - b.top) < .01f } && abs(l.last().top + l.last().high - 186f - room) < .01f && l.all { it.x == 0f && it.wide == 390f }
+    check(strips(none, null, 588f).let { l -> whole(l, 588f) && l.all { abs(it.high - 84f) < .01f && it.row == it.high } }, "at rest all seven are as high as each other")
+    check(strips(none.mapIndexed { i, _ -> i == 1 || i == 4 }, null, 588f).let { l -> whole(l, 588f) && l[1].high == 44f && l[4].high == 44f && l[0].high == 100f }, "the ones left out are thin")
+    check(strips(none, 2, 720f).let { l -> whole(l, 720f) && l[2].high == 648f && l[2].row == 64f && l.filterIndexed { i, _ -> i != 2 }.all { it.high == 12f } }, "the open one has the screen, the others are bars")
+    check((100..900).all { r -> listOf(none, none.map { true }, none.mapIndexed { i, _ -> i % 2 == 0 }).all { l -> strips(l, null, r.toFloat()).all { it.high >= SharePlan.THIN } } }, "never less than a finger, whatever the room")
+    check(strips(none, null, 240f).let { l -> l.take(4).all { it.x == 0f } && l.drop(4).all { it.x == 195f && it.wide == 195f } && l[3].top + l[3].high <= 426.01f && l.all { it.high == 60f } } && strips(none, null, 322f).all { it.x == 0f && it.high == 46f }, "half a screen: 46 each, and in two columns where there's less")
+    // The counts.
+    val all = ShareApp.entries.toSet(); val here = all - ShareApp.TIKTOK; val out = ShareAt(SharePlan.OUT); val some = mapOf(ShareApp.REDDIT to out, ShareApp.MEETUP to ShareAt(3))
+    check(SharePlan.count(some, here) == 1 to 6 && SharePlan.countWord(1 to 6) == "1 of 6 out" && SharePlan.countWord(SharePlan.count(emptyMap(), all)) == "None of 7 out yet" && SharePlan.count(emptyMap(), emptySet()) == 0 to 4, "how many are out, of those that are here")
+    val done = here.associateWith { out } + (ShareApp.NOMADS to ShareAt(left = true))
+    check(SharePlan.whole(SharePlan.count(done, here)) && SharePlan.wholeWord(SharePlan.count(done, here).first) == "Out in 5 places" && !SharePlan.whole(SharePlan.count(done, all)) && !SharePlan.whole(SharePlan.count(some, here)) && !SharePlan.whole(SharePlan.count(all.associateWith { ShareAt(left = true) }, all)), "the photo stands whole when every app that's here and not left out is out")
+    // The words.
+    check(SharePlan.talk(ShareApp.INSTAGRAM, post, ShareAt(), true) == "Instagram, Not started" && SharePlan.talk(ShareApp.TIKTOK, story, ShareAt(), false) == "TikTok, Not on this phone" && SharePlan.talk(ShareApp.MEETUP, post, ShareAt(3), true) == "Meetup, Place next" && SharePlan.talk(ShareApp.REDDIT, post, out, true) == "Reddit, Out" && SharePlan.talk(ShareApp.OTHER, post, ShareAt(left = true), true) == "Another app, Left out", "what a screen reader says of a strip")
+    check(SharePlan.action(ShareApp.INSTAGRAM, post, 1, true) == "Next, the words" && SharePlan.action(ShareApp.INSTAGRAM, post, 2, true) == "Copy the words, open Instagram" && SharePlan.action(ShareApp.INSTAGRAM, story, 1, true) == "Open Instagram" && SharePlan.action(ShareApp.OTHER, post, 1, true) == "Open the list" && SharePlan.action(ShareApp.MEETUP, post, 0, false) == "The name" && SharePlan.action(ShareApp.REDDIT, post, 3, true) == "It’s out", "what a pull does, in words")
+    val e = StationEvent(7, "a".repeat(64), "Low Tide", "English Bay", 1_798_513_200_000L, null, "America/Vancouver", true, false); val p = EventPlan.poster(e, "Tidal", "", "", "brocast://station/x", java.util.Locale.UK)
+    check(SharePlan.bring(p) == "Bring a phone and headphones" && SharePlan.bring(p.copy(speaker = true)) == "Bring a phone, and headphones or a small speaker" && SharePlan.bring(p.copy(headphones = false)) == "Bring a phone" && SharePlan.find(p) == "Get Brocast, then find “Tidal”", "what stands at the picture's foot")
+    val said = ShareApp.entries.flatMap { a -> listOf(post, story, event).flatMap { z -> SharePlan.steps(a, z).flatMapIndexed { i, s -> listOfNotNull(SharePlan.action(a, z, i + 1, true), SharePlan.said(a, z, s), s.label) } } } + listOf(SharePlan.UP, SharePlan.PULL, SharePlan.NONE, SharePlan.NAME)
+    check(said.none { Regex("(?i)\\b(error|keys?|mesh|peers?)\\b").containsMatchIn(it) }, "plain words only")
+    // White words on a white photo.
+    fun lin(v: Double) = if (v <= .04045) v / 12.92 else Math.pow((v + .055) / 1.055, 2.4)
+    fun dark(l: List<Pair<Float, Float>>, y: Float): Float { val i = l.indexOfLast { it.first <= y }.coerceIn(0, l.size - 2); val (a, b) = l[i] to l[i + 1]; return if (b.first > a.first) a.second + (b.second - a.second) * (y - a.first) / (b.first - a.first) else b.second }
+    fun far(l: List<Pair<Float, Float>>, y: Float) = 1.05 / (lin(1.0 - dark(l, y) * .955) + .05)
+    check((10..60).all { t -> (62..95).all { f -> val top = t / 100f; val foot = f / 100f; val l = SharePlan.shade(top, foot); l.zipWithNext().all { (a, b) -> b.first >= a.first } && (0..50).all { far(l, top * it / 50f) >= 4.5 && far(l, foot + (1f - foot) * it / 50f) >= 4.5 } } } && dark(SharePlan.shade(.3f, .85f), .6f) == 0f, "white words stand out 4.5 to 1 on a white photo, and between them it's as it was")
+    // Kept.
+    val kept = LinkedHashMap<Pair<Long, ShareApp>, ShareAt>(); for (id in 1L..40L) for ((i, a) in ShareApp.entries.withIndex()) kept[id to a] = ShareAt(listOf(0, 1, 2, 3, 4, 5, SharePlan.OUT)[(id.toInt() + i) % 7], (listOf(null) + ShareShape.entries)[(id.toInt() * 3 + i) % 4], (listOf(null) + ShareLook.entries)[(id.toInt() + i * 5) % 4], (id + i) % 5 == 0L)
+    check(SharePlan.read(SharePlan.write(kept)) == kept.filterValues { it != ShareAt() }, "it comes back as it was, without what never began")
+    val good = "7\tREDDIT\t2\tPOST\tRINGS\t0"; val bad = listOf("", "nonsense", "$good\t1", good.replace("REDDIT", "MYSPACE"), good.replace("\t2\t", "\t7\t"), good.replace("\t2\t", "\t-1\t"), good.replace("POST", "?"), good.replace("RINGS", ""), good.dropLast(1) + "x", good.replaceFirst("7", "-7"), "x$good")
+    check(SharePlan.read(bad.joinToString("\n") + "\n" + good) == mapOf((7L to ShareApp.REDDIT) to ShareAt(2, post, ShareLook.RINGS)) && SharePlan.read(null).isEmpty(), "a spoiled line is left out, and only that")
+    check(SharePlan.tidy(kept, setOf(3L, 9L)).keys.map { it.first }.distinct() == listOf(3L, 9L), "it goes with its event")
+}
+
 fun testOwnStation() {
     println("Own station")
     check(OwnStationPlan.names(listOf("Ana", "", "Bo", "Ana"), "Amber Fig Heron", "Low Water") == listOf("Ana Radio", "Amber Fig Heron FM", "Low Water"), "names from the artist played most, the nym and the first set")
@@ -3067,7 +3122,7 @@ fun testLookPlan() {
     println("The new look: Home's order, sizes and words (h99, h100)")
     val home = LookPlan.HOME
     check(LookPlan.groups(home).map { it.size } == listOf(1, 1, 1, 3, 6), "the Clean Home: the beat, the clock, the sources, three figures in a row, then one line for each other thing")
-    check(LookPiece.entries.all { p -> p == LookPiece.LIVE || p == LookPiece.SKY || p == LookPiece.PLACES || p == LookPiece.COURT || home.any { it.piece == p } } && LookPlan.tidy(home) == home, "nothing the old Home showed on a phone is missing")
+    check(LookPiece.entries.all { p -> p == LookPiece.LIVE || p == LookPiece.SKY || p == LookPiece.PLACES || p == LookPiece.COURT || p == LookPiece.SHARE || home.any { it.piece == p } } && LookPlan.tidy(home) == home, "nothing the old Home showed on a phone is missing")
     check(LookPlan.read(LookPlan.store(home)) == home && LookPlan.store(home) == "HOME" && LookPlan.read(LookPlan.store(home.reversed())) == home.reversed(), "a layout reads back as it was stored; the one it comes with stays the one it comes with")
     check(LookPlan.read("BEAT:FULL,CLOCK:FULL,SOURCES:FULL,CONNECTED:SMALL,AHEAD:SMALL,REACTIONS:SMALL,PARTY:LINE,ONAIR:LINE,ARRIVING:LINE,NEWS:LINE,EVENT:LINE") == home, "the short Home of 26 Dec, saved as it came, becomes the full one")
     check(LookPlan.read(null) == null && LookPlan.read("") == null && LookPlan.read("NOPE:FULL,?") == null, "nothing readable: no layout")
@@ -3298,7 +3353,7 @@ fun main() {
     testMeshAir()
     testNoise()
     testOwnStation()
-    testJumbo(); testPoster(); testMyEvents(); testPosting()
+    testJumbo(); testPoster(); testMyEvents(); testPosting(); testSharing()
     testNtpShare()
     testNtpSites()
     testLibrary()

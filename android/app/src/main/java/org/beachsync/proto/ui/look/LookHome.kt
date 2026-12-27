@@ -432,6 +432,7 @@ private fun Pieces(g: List<LookItem>, state: BenchState, l: Listening, v: DockVi
             LookPiece.SKY -> SkyTile(state, nav.satellites)
             LookPiece.PLACES -> JumboPlaces(state) { NtpServersNav.open = true }
             LookPiece.COURT -> JumboCourt(state, nav.signals)
+            LookPiece.SHARE -> ShareTile(state.stationKey, l.lib?.colour?.hex)
             LookPiece.SOURCES -> JumboSources(state, l.boot, nav.signals, nav.satellites)
             LookPiece.CONNECTED -> JumboSwarm(state, l, nav.swarm)
             LookPiece.AHEAD -> JumboAhead(l, nav.ahead)

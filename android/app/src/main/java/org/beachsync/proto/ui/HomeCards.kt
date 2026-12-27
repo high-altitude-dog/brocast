@@ -44,7 +44,7 @@ class NameChange(val from: String, val to: String, val foretold: Boolean, val at
     }
 }
 
-enum class HomeSheet { ECHO, BRING, NEW_CODE }
+enum class HomeSheet { ECHO, BRING, NEW_CODE, EVENTS }
 
 /** The card slot's state (hand-off 91 §5, BL-190; CardPlan.kt decides), kept on this phone. Used only while Test features are on. */
 object HomeCards {
@@ -316,6 +316,7 @@ fun HomeCardSheets(state: BenchState, actions: BenchActions, openCalibration: ()
         HomeSheet.ECHO -> EchoSheet(state, actions, { close(); openCalibration() }, close)
         HomeSheet.BRING -> if (org.beachsync.proto.ui.look.NewLook.on) org.beachsync.proto.ui.look.LookShare(state, actions, close) else BringSheet(StationEntry(key, relay, StationHistory.nym(ctx, key), "", ""), close)
         HomeSheet.NEW_CODE -> ShareQrSheet(StationEntry(key, relay, StationHistory.nym(ctx, key), "", ""), close)
+        HomeSheet.EVENTS -> EventPages(key.ifEmpty { org.beachsync.proto.OwnStation.key.orEmpty() }, state.library?.colour?.hex, close)
         null -> {}
     }
     if (state.satelliteSheet) LocationSheet(FlowTime.fit()?.errAt(SystemClock.elapsedRealtimeNanos())?.div(1e6), { state.satelliteSheet = false; HomeCards.notNow(ctx, HomeCard.SATELLITES) }) { actions.allowSatellites() }

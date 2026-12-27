@@ -31,6 +31,7 @@ enum class LookPiece(val label: String, val what: String, val kind: LookKind, va
     SKY("Satellites in 3D", "The Earth and what flies over you, on a screen of its own", LookKind.TIME, listOf(LookSize.JUMBO)),
     PLACES("Internet time", "The world from where you are, and who your time comes from", LookKind.TIME, listOf(LookSize.JUMBO)),
     COURT("Who sets the time", "How far each source could be out, now and in six hours", LookKind.TIME, listOf(LookSize.JUMBO)),
+    SHARE("Share an event", "Your next event, to one app after another", LookKind.PEOPLE, listOf(LookSize.JUMBO)),
     SYNC("Sync", "How close you are to the others, and why", LookKind.TIME, listOf(LookSize.FULL, LookSize.LINE, LookSize.JUMBO));
 
     val removable get() = this != SOURCES

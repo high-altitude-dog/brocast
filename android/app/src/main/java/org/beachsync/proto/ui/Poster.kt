@@ -257,8 +257,8 @@ internal fun pickHour(ctx: Context, from: Int, set: (Int) -> Unit) = TimePickerD
 internal fun copyWords(ctx: Context, text: String) = ctx.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Brocast", text))
 
 /** Beside the old one and then in its place, so an app that's still reading that one gets it whole. A JPEG made from a bitmap holds nothing but the picture. */
-internal fun writePicture(ctx: Context, b: Bitmap, s: PosterShape) = runCatching {
-    val to = AppFile.poster(ctx, s); val new = java.io.File(to.path + ".new")
+internal fun writePicture(ctx: Context, b: Bitmap, s: PosterShape, tile: Boolean = false) = runCatching {
+    val to = AppFile.poster(ctx, s, tile); val new = java.io.File(to.path + ".new")
     new.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 93, it) } && new.renameTo(to)
 }.getOrDefault(false)
 

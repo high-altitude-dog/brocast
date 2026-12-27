@@ -91,6 +91,8 @@ internal object EventDraft {
 
     /** Another photo, or none. It comes first among the looks, so that's where the pictures begin again. */
     fun setPhoto(jpeg: ByteArray?) { photo = if (jpeg == null) 0L else EventPlan.newPhoto(photo, System.currentTimeMillis()); picked = jpeg; look = 0 }
+    /** The sharing tile has saved [e] with another photo: a draft of it left open mustn't bring the old one back. */
+    fun photoKept(e: StationEvent) { if (id == e.id) { photo = e.photo; picked = null; look = 0 } }
     fun saved(e: StationEvent) { id = e.id; if (photo == e.photo) picked = null }
 
     fun open(e: StationEvent) {
@@ -111,11 +113,11 @@ internal object EventDraft {
 /** What reading a photo came to. */
 private class Photo(val b: Bitmap?)
 
-private enum class EventAt { LIST, EDIT, DELETE, POST, FORM }
+private enum class EventAt { LIST, EDIT, DELETE, POST, AS_LIST, FORM }
 
 private fun isOwn(key: String) = OwnStation.published && key == OwnStation.key
-private fun nameOf(ctx: Context, key: String) = if (isOwn(key)) OwnStation.name.ifBlank { "Our station" } else stationName(ctx, key)
-private fun say(ctx: Context, t: String) = android.widget.Toast.makeText(ctx, t, android.widget.Toast.LENGTH_SHORT).show()
+internal fun nameOf(ctx: Context, key: String) = if (isOwn(key)) OwnStation.name.ifBlank { "Our station" } else stationName(ctx, key)
+internal fun say(ctx: Context, t: String) = android.widget.Toast.makeText(ctx, t, android.widget.Toast.LENGTH_SHORT).show()
 
 /** All of it, over whichever page asked. [station]: the one a new event is for. [colour]: that station's, if it's known. */
 @Composable
@@ -133,7 +135,8 @@ internal fun EventPages(station: String, colour: String?, close: () -> Unit) {
             EventAt.LIST -> close()
             EventAt.EDIT -> if (EventStore.all.isEmpty()) close() else at = EventAt.LIST
             EventAt.DELETE, EventAt.POST -> at = EventAt.EDIT
-            EventAt.FORM -> at = EventAt.POST
+            EventAt.AS_LIST -> at = EventAt.POST
+            EventAt.FORM -> at = EventAt.AS_LIST
         }
     }
     BackHandler(onBack = back)
@@ -155,7 +158,8 @@ internal fun EventPages(station: String, colour: String?, close: () -> Unit) {
                     busy = true
                     scope.launch { val ok = EventStore.delete(ctx, EventDraft.id); busy = false; if (ok) { EventDraft.forget(); if (EventStore.all.isEmpty()) close() else at = EventAt.LIST } else say(ctx, "It couldn’t be deleted. Is the phone full?") }
                 }, second = Act("Keep it", Look.WORD, go = back))
-            EventAt.POST, EventAt.FORM -> if (kept != null) {
+            EventAt.POST -> if (kept != null) SharePage(kept, key, colour, back) { at = EventAt.AS_LIST }
+            EventAt.AS_LIST, EventAt.FORM -> if (kept != null) {
                 val p = remember(kept, OwnStation.name, OwnStation.line, OwnStation.published) { posterOf(ctx, kept) }
                 // The photo first: it's the first of the looks, and one that can't be read is none.
                 val photo by produceState(if (kept.photo == 0L) Photo(null) else null, kept.id, kept.photo) { if (kept.photo != 0L) value = Photo(EventStore.photo(ctx, kept)) }
@@ -165,14 +169,14 @@ internal fun EventPages(station: String, colour: String?, close: () -> Unit) {
     }
 }
 
-private fun posterOf(ctx: Context, e: StationEvent): Poster {
+internal fun posterOf(ctx: Context, e: StationEvent): Poster {
     val own = isOwn(e.key); val nym = if (own) OwnStation.nym else StationHistory.nym(ctx, e.key).orEmpty()
     // No relay in the code: the picture is for anyone, and the app has its own way to one.
     return EventPlan.poster(e, nameOf(ctx, e.key), if (own) OwnStation.line else "", nym.lowercase().split(' ').filter { it.isNotEmpty() }.joinToString(" · "), StationEntry(e.key, null, null, "", "").link)
 }
 
 /** The station's colour if this phone knows it, else the one every station begins with. */
-private fun tintOf(key: String, here: String, colour: String?): Int {
+internal fun tintOf(key: String, here: String, colour: String?): Int {
     if (isOwn(key)) return stationTint(OwnStation.colour).toArgb()
     val known = StationColour.parse(colour).takeIf { key == here } ?: StationList.view?.stations?.firstOrNull { it.key.equals(key, true) }?.rgb?.let { Color(it or 0xFF000000.toInt()) }
     return (known ?: Color(StationColour.PALETTE.getValue("Lime"))).toArgb()
@@ -275,9 +279,9 @@ private fun EditPage(kept: StationEvent?, busy: Boolean, back: () -> Unit, delet
 // ---- Post it ----
 
 /** Which of the apps are here, and which of their screens take a picture. */
-private class Here(val apps: Set<String>, val taking: List<PostPlan.Screen>)
+internal class Here(val apps: Set<String>, val taking: List<PostPlan.Screen>)
 
-private fun here(ctx: Context): Here {
+internal fun here(ctx: Context): Here {
     val pm = ctx.packageManager; val names = PostTarget.entries.flatMap { it.packages }.toSet()
     // Samsung puts an app that hasn't been opened for a while to sleep, as "disabled until used". It's here all the same, and opening it wakes it.
     val apps = names.filter { runCatching { pm.getApplicationInfo(it, 0).enabled || pm.getApplicationEnabledSetting(it) == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED }.getOrDefault(false) }.toSet()

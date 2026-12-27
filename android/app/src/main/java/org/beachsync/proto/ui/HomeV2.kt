@@ -218,6 +218,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
             HomeTile.PLACES -> JumboPlaces(state) { NtpServersNav.open = true }
             HomeTile.COURT -> JumboCourt(state, openSignals)
             HomeTile.EVENT -> JumboEvents(state, l, openLog)
+            HomeTile.SHARE -> ShareTile(state.stationKey, lib?.colour?.hex)
             HomeTile.LIVE -> JumboLive(state, l, openVisual)
             else -> {}
         } else when (item.tile) {
@@ -248,6 +249,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
             HomeTile.SKY -> SkyTile(state, openSatellites)
             HomeTile.PLACES -> FullPage { InternetTimeTile(state) { NtpServersNav.open = true } }
             HomeTile.COURT -> FullPage { AdjudicationTile(state, "Who sets the time") }
+            HomeTile.SHARE -> {}   // only as a screen of its own, above
             HomeTile.TIME -> {}   // Local time and Time sources take its place ([HomeArrangement.timeTiles])
             HomeTile.AHEAD -> if (item.size == TileSize.LINE) LineTile("AHEAD", if (everythingHere) "All of it is here" else aheadGlance(lib != null && playing != null, everythingHere, ahead), aheadMore, open = openBuffer)
             else if (item.size == TileSize.LARGE) CleanFigure("Ahead", if (everythingHere) "All here" else l.ahead.joinToString(" "), if (everythingHere) "$aheadMore, it plays with no network" else "of music already on this phone, $aheadMore", openBuffer)

@@ -75,7 +75,8 @@ A set that can't be used says why: `NOT_OPUS`, `CUT_SHORT`, `FRAMES` (not 20 ms)
   - An event can have a photo of its own, for any station: it's then the first of the pictures. A copy without place, time or camera is kept in `event-photos/`, and goes with the event.
   - The place and the photo stay on the phone, are never logged, and go only where the user posts them. Times read in the event's own time zone.
   - Brocast hands the picture to Instagram, TikTok, Facebook or Reddit with Android's plain sharing: no account, no app id, no network. It can't see whether it was posted. Meetup, Nomads.com and Facebook events have a page to copy from.
-- **Before inviting people**, the page Post it says whether another phone has every set. What else can keep a station on air: `docs/keeping-a-station-on-air.md`.
+  - **The sharing tile** (`ui/ShareTile.kt`) is what Post it opens, and a full-screen tile for Home: a strip for each app, dark until its post is out. Pull left for the next step, right for the one before, or at rest to leave that app out. How far each got is kept in `shares.txt` and goes with the event. Its pictures are its own (`ui/SharePicture.kt`), not the list's.
+- **Before inviting people**, the page Post it, As a list, says whether another phone has every set. What else can keep a station on air: `docs/keeping-a-station-on-air.md`.
 - **A private test network:** build with `-Pdht=host:port` and run a small DHT there. Such a build must not stay on a phone. After it, a phone passes the test station's listing on for up to 48 hours: take the station off the phone first, so that it says "off".
 - **Off for good:** a station that's off with no time to come back isn't in the list of stations.
 

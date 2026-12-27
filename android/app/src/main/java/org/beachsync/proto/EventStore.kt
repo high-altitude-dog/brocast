@@ -47,7 +47,7 @@ object EventStore {
 
     /** False if the phone couldn't keep it: then all is as it was. [photo]: a new one, from [readPhoto]. */
     suspend fun save(ctx: Context, e: StationEvent, photo: ByteArray? = null) = keep(ctx, { app -> val name = EventPlan.photoFile(e); if (photo != null && name != null) { photos(app).mkdirs(); write(File(photos(app), name), photo) } }) { EventPlan.put(it, e) }
-    suspend fun delete(ctx: Context, id: Long) = keep(ctx, {}) { EventPlan.without(it, id) }
+    suspend fun delete(ctx: Context, id: Long) = keep(ctx, {}) { EventPlan.without(it, id) }.also { if (it) ShareStore.forget(ctx, id) }
 
     /** A picked photo, upright and no larger than it needs to be, as a JPEG; null if it can't be read. Drawn anew, so nothing hidden in the file comes along: no place, time or camera. */
     suspend fun readPhoto(ctx: Context, from: Uri): ByteArray? = withContext(Dispatchers.IO) {

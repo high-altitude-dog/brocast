@@ -16,13 +16,13 @@ import java.io.FileNotFoundException
  * Send the app itself (hand-off 91 §5, BL-192): this phone's own copy of Brocast's installer, for Android's share sheet, so it goes phone to phone with no
  * internet. Read from where Android keeps it, never copied. The other files are the copy of Your moments (hand-off 94 §5) and the saved tests (hand-off 79 §6),
  * made when they're asked for.
- * An event's picture has a file for each shape, so that making one never spoils the other while an app still reads it.
+ * An event's picture has a file for each shape, and others for the sharing tile's own picture, so that making one never spoils the other while an app still reads it.
  * Only the app that was picked in the share sheet may read either.
  */
 class AppFile : ContentProvider() {
     private fun apk(): File? = context?.applicationInfo?.takeIf { it.splitSourceDirs.isNullOrEmpty() }?.let { File(it.sourceDir) }?.takeIf { it.isFile }
     private fun file(uri: Uri): File? = when (uri.path) { "/$NAME" -> apk(); "/$MOMENTS" -> context?.let { File(org.beachsync.proto.ui.Goosebumps.pictures(it), MOMENTS) }?.takeIf { it.isFile }
-        "/$TESTS" -> context?.let { SavedTests.zipFile(it) }?.takeIf { it.isFile }; else -> shapeOf(uri)?.let { s -> context?.let { poster(it, s) } }?.takeIf { it.isFile } }
+        "/$TESTS" -> context?.let { SavedTests.zipFile(it) }?.takeIf { it.isFile }; else -> shapeOf(uri)?.let { (s, tile) -> context?.let { poster(it, s, tile) } }?.takeIf { it.isFile } }
 
     override fun onCreate() = true
     override fun getType(uri: Uri) = when (uri.path) { "/$NAME" -> TYPE; "/$MOMENTS", "/$TESTS" -> "application/zip"; else -> if (shapeOf(uri) != null) PICTURE else null }
@@ -45,11 +45,11 @@ class AppFile : ContentProvider() {
         private const val MOMENTS = "goosebumps.zip"
         private const val TESTS = "brocast-tests.zip"
         private const val PICTURE = "image/jpeg"
-        private fun name(s: PosterShape) = "brocast-${s.name.lowercase(java.util.Locale.ROOT)}.jpg"
-        private fun shapeOf(uri: Uri) = PosterShape.entries.firstOrNull { uri.path == "/" + name(it) }
+        private fun name(s: PosterShape, tile: Boolean) = "brocast-${if (tile) "share-" else ""}${s.name.lowercase(java.util.Locale.ROOT)}.jpg"
+        private fun shapeOf(uri: Uri) = PosterShape.entries.flatMap { listOf(it to false, it to true) }.firstOrNull { (s, tile) -> uri.path == "/" + name(s, tile) }
 
-        /** The last picture that was made in this shape (ui/Poster.kt), in the cache: Android clears it when it needs the room. */
-        fun poster(ctx: Context, s: PosterShape) = File(ctx.cacheDir, name(s))
+        /** The last picture that was made in this shape (ui/Poster.kt), in the cache: Android clears it when it needs the room. [tile]: the sharing tile's (ui/SharePicture.kt). */
+        fun poster(ctx: Context, s: PosterShape, tile: Boolean = false) = File(ctx.cacheDir, name(s, tile))
 
         /** Android's share sheet with the app in it. False if this install can't be sent whole. */
         fun send(ctx: Context): Boolean {
@@ -64,11 +64,11 @@ class AppFile : ContentProvider() {
         fun sendTests(ctx: Context) = share(ctx, TESTS, "application/zip", "Share")
 
         /** Android's share sheet with the poster, and the words to post with it for the apps that take both. */
-        fun sendPoster(ctx: Context, s: PosterShape, words: String) = share(ctx, name(s), PICTURE, "Share the picture", words)
+        fun sendPoster(ctx: Context, s: PosterShape, words: String, tile: Boolean = false) = share(ctx, name(s, tile), PICTURE, "Share the picture", words)
 
         /** The picture straight to one app, and to its [screen] if that's known. Only the picture: no words, no app id. */
-        fun post(ctx: Context, s: PosterShape, app: String, screen: String?): Boolean {
-            val to = sending(ctx, name(s), PICTURE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        fun post(ctx: Context, s: PosterShape, app: String, screen: String?, tile: Boolean = false): Boolean {
+            val to = sending(ctx, name(s, tile), PICTURE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (screen != null) to.setClassName(app, screen) else to.setPackage(app)
             return runCatching { ctx.startActivity(to) }.isSuccess
         }
