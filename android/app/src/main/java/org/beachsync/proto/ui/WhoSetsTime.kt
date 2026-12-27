@@ -141,7 +141,7 @@ internal fun JumboCourt(state: BenchState, open: () -> Unit) {
                 }
             }
         }
-        FootText(if (c.whatIf) c.why else if (c.ahead) "Draw a finger across to look ahead. Tap a source to silence it." else c.why, lines = if (low) 2 else 3)
+        FootText(if (c.whatIf) c.why else if (c.ahead) (if (low) "Draw across to look ahead, tap one to silence it." else "Draw a finger across to look ahead. Tap a source to silence it.") else c.why, lines = if (low) 2 else 3)
     }) { cl ->
         Canvas(Modifier.fillMaxSize().semantics {
             contentDescription = "Look ahead"; stateDescription = aheadTalk(aheadAt(knob)); progressBarRangeInfo = ProgressBarRangeInfo(knob, 0f..1f); setProgress { go(it.coerceIn(0f, 1f)); true }
@@ -158,7 +158,7 @@ internal fun JumboCourt(state: BenchState, open: () -> Unit) {
             val small = Tokens.Text.valueSmall.style(muted).copy(fontSize = 10.5.sp, shadow = LIFT)
             for ((ns, w) in listOf(1e5 to "0.1 ms", 1e6 to "1 ms", 1e7 to "10 ms", 1e8 to "100 ms")) {
                 val out = ns == 1e8; drawLine((if (out) warn else Color.White).copy(alpha = if (out) 0.55f else 0.09f), Offset(left, y(ns)), Offset(right, y(ns)), 1.dp.toPx(), pathEffect = if (out) androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 5.dp.toPx())) else null)
-                val m = text.measure(if (out) "100 ms, too far out to stay in step" else w, if (out) small.copy(color = warn) else small); drawText(m, topLeft = Offset(right - m.size.width, y(ns) - m.size.height - 2.dp.toPx()))
+                val m = text.measure(if (out && wide > 260.dp.toPx()) "100 ms, too far out to stay in step" else w, if (out) small.copy(color = warn) else small); drawText(m, topLeft = Offset(right - m.size.width, y(ns) - m.size.height - 2.dp.toPx()))
             }
             fun path(v: List<Double?>, from: Int = 0, to: Int = n) = androidx.compose.ui.graphics.Path().apply { var on = false; for (i in from..to) { val e = v[i]; if (e == null) on = false else { val x = left + wide * i / n; if (on) lineTo(x, y(e)) else { moveTo(x, y(e)); on = true } } } }
             // The ground under whoever is in charge, in its colour, changing hands where it would.
@@ -173,7 +173,7 @@ internal fun JumboCourt(state: BenchState, open: () -> Unit) {
             // Where the finger is.
             val x = left + wide * knob; drawLine(Color.White, Offset(x, top), Offset(x, foot), 1.6.dp.toPx()); drawCircle(Color.White, 8.dp.toPx(), Offset(x, foot))
             for (s in own) errThen(b, s, quiet, aheadAt(knob))?.let { e -> drawCircle(GROUND, 7.dp.toPx(), Offset(x, y(e))); drawCircle(hue.getValue(s), 5.dp.toPx(), Offset(x, y(e))) }
-            for ((w, f) in MARKS) { val m = text.measure(w, small); drawText(m, topLeft = Offset((left + wide * f - m.size.width / 2).coerceIn(left, right - m.size.width), foot + 11.dp.toPx())) }
+            for ((w, f) in MARKS) if (f == 0f || f == 1f || wide * f > 60.dp.toPx()) { val m = text.measure(w, small); drawText(m, topLeft = Offset((left + wide * f - m.size.width / 2).coerceIn(left, right - m.size.width), foot + 11.dp.toPx())) }
         }
     }
 }

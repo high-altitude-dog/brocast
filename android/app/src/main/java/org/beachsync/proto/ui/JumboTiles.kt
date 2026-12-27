@@ -753,6 +753,7 @@ private fun HoldPane(m: Modifier, shown: Float, busy: Boolean, say: String, fire
 internal fun JumboEvents(state: BenchState, l: Listening, open: () -> Unit) {
     val log = state.eventLog; val list = remember(log?.total) { log?.recent(400).orEmpty().filter { !it.text.startsWith("Mesh: ") }.take(14) }; val last = list.firstOrNull()
     Jumbo("Last event", if (last == null) "Nothing yet" else JumboPlan.ago(((l.boot - last.boot) / 1_000_000_000L).coerceAtLeast(0)).replaceFirstChar { it.uppercase() }, if (last == null) "what the app notices shows here" else "what the app noticed, newest first", open, "open the event log") { c ->
+        if (last == null) { JumboNobody(c); return@Jumbo }
         val sizes = listOf(27f, 21f, 18f, 16f, 15f, 14f)
         Column(Modifier.padding(start = c.start, end = c.end, top = c.top + 14.dp, bottom = c.bottom).fillMaxSize().clipToBounds().semantics(mergeDescendants = true) {}) {
             list.forEachIndexed { i, e -> key(e.boot, e.text) {
