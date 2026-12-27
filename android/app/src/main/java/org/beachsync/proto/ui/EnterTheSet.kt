@@ -215,7 +215,8 @@ private fun look(v: DockView, lib: LibraryStore?, s: Session?, set: DockSet?, lo
     v.ring = if (state != DockState.ENTERING) 0f else if (from == 0L) 1f else ((from - boot).toDouble() / (from - entry!!.asked)).coerceIn(0.0, 1.0).toFloat()
     val number = (if (state == DockState.ENTERING) line else i)?.let { bars!!.number[it] }
     val bpm = i?.let { v.beats * 60.0 / (bars!!.to[it] - bars.from[it]) } ?: 0.0
-    v.head = dockHead(state, number, v.beats, bpm)
+    val starts = startsAt(lib)
+    v.head = if (starts != null) "ON AIR AT $starts" else dockHead(state, number, v.beats, bpm)
     v.bar = i?.let { bars!!.number[it] + 1 } ?: 0L
     v.beat = i?.let { floor((v.place - it) * v.beats).toInt().coerceIn(0, v.beats - 1) + 1 } ?: 0
     v.bpm = bpm
@@ -239,6 +240,7 @@ private fun look(v: DockView, lib: LibraryStore?, s: Session?, set: DockSet?, lo
         state == DockState.DOWNLOADING -> if (mesh == null) "the set due now is downloading" else dockWait(mesh.listenerPeers.count { it.toYouKbps > 0 }, mesh.stations.any { it.toYouKbps > 0 },
             item?.let { if (it.seconds > 0) it.bytes * 60 / it.seconds else 0L } ?: 0L, mesh.peers.sumOf { it.toYouKbps })
         line != null && at != null -> "comes in on bar ${bars!!.number[line] + 1} · in ${tenths(bars.from[line] - at)} s"
+        starts != null -> "it starts by itself at $starts"
         else -> "within ±${if (hearNs.isNaN()) "—" else fmtDuration(hearNs)} of everyone"
     }
     v.time = at?.let { setTime(it.toLong()) } ?: ""
@@ -247,6 +249,13 @@ private fun look(v: DockView, lib: LibraryStore?, s: Session?, set: DockSet?, lo
         (item?.seconds ?: 0) > 0 -> "of ${setTime(item!!.seconds)}"
         else -> ""
     }
+}
+
+/** When the station's first sound is heard, on this phone's clock, while nothing is on air yet; null once it's on. Play waits for it by itself. */
+internal fun startsAt(lib: LibraryStore?): String? {
+    val utc = FlowTime.fit()?.utcAt(Session.nowBoot()) ?: (System.currentTimeMillis() * 1_000_000L)
+    val s = lib?.let { org.beachsync.proto.silentForSeconds(it.editions, it.dMs, utc) } ?: 0L
+    return if (s > 0) hhmm(utc + s * 1_000_000_000L) else null
 }
 
 /** Flowtime's own ± now, in ms; NaN with no clock. */

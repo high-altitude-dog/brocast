@@ -171,7 +171,7 @@ internal fun PlayLine(seam: SeamState, lib: LibraryStore?, item: LibraryItem?, s
     Row(Modifier.tile(null).padding(8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         SetPhoto(lib, item, 56.dp, 10.dp, openArtist)
         Column(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = if (pictures) "open the visuals" else "open the set list", onClick = if (pictures) enter else openSetList).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(2.dp)) {
-            BasicText(item?.let { setName(it.title, artist) } ?: "Brocast Radio", style = Tokens.Text.bodyStrong.style().copy(fontSize = 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicText(item?.let { setName(it.title, artist) } ?: org.beachsync.proto.PearsEngine.STATION_NAME, style = Tokens.Text.bodyStrong.style().copy(fontSize = 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 reg?.second?.firstOrNull()?.let { FlagRect(it, 16.dp, 12.dp) }
                 BasicText(if (silentS > 0) "Starts in ${silentS / 60}:${"%02d".format(java.util.Locale.ROOT, silentS % 60)}" else artist, Modifier.weight(1f, false), Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 12.5.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)

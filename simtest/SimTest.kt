@@ -1,7 +1,7 @@
 // Desktop tests of the app's pure timing code: NTP parsing, the GPS and NTP fits, and the playout loop.
 // Needs the Kotlin compiler (kotlinc) and the Android SDK's android.jar. From the app folder:
 //   P=android/app/src/main/java/org/beachsync/proto; J=$ANDROID_HOME/platforms/android-35/android.jar
-//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
+//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
 //   java -cp /tmp/simtest:$J:<kotlinc folder>/lib/kotlin-stdlib.jar SimTestKt   (kotlinc 2.4.20 is at ~/kotlinc-2.4.20/kotlinc, 5 Dec 2026)
 import org.beachsync.proto.*
 import kotlin.math.abs
@@ -2606,6 +2606,36 @@ fun testNoise() {
     check(lowBits(byteArrayOf(0x71, 0x42, 0x33, 0x04), 2, 10).toList() == listOf(0b01101100.toByte()) && lowBits(byteArrayOf(0x71, 9, 0x42, 9), 4, 10, 2).toList() == listOf(0x12.toByte()), "only the lowest bits are kept")
 }
 
+fun testPoster() {
+    println("the poster for your own station")
+    val p = Poster("Quiet Test", "By the sea", "Kits Beach", "Sat 2 Jan", "20:00", true, true, "rust · grape · mole", "brocast://station/" + "a".repeat(64))
+    check(PosterPlan.bring(p) == "Bring your phone, and headphones or a small speaker." && PosterPlan.bring(p.copy(speaker = false)) == "Bring your phone and headphones." &&
+        PosterPlan.bring(p.copy(headphones = false)) == "Bring your phone and a small speaker." && PosterPlan.bring(p.copy(headphones = false, speaker = false)) == "Bring your phone.", "what to bring, in a sentence")
+    check(PosterPlan.things(p) == listOf("your phone", "headphones", "or a small speaker") && PosterPlan.things(p.copy(headphones = false)) == listOf("your phone", "a small speaker"), "and beside its drawings")
+    val c = PosterPlan.caption(p)
+    check(c.contains("Kits Beach\nSat 2 Jan, 20:00") && c.contains("Quiet Test\nBy the sea") && c.contains(p.link) && c.contains("rust · grape · mole"), "the words to post with it")
+    check(!PosterPlan.caption(p.copy(place = " ", line = "")).contains("\n\n\n"), "no gap where there's no place")
+    val m = { t: String -> t.length * 10f }
+    check(PosterPlan.wrap("one two three four", 90f, 3, m) == (listOf("one two", "three", "four") to true), "lines break between words")
+    check(PosterPlan.wrap("one two three four", 90f, 2, m) == (listOf("one two", "three…") to false), "what's left over ends in dots")
+    check(PosterPlan.wrap("abcdefghijkl", 50f, 3, m) == (listOf("abcde", "fghij", "kl") to false), "a word too long for a line is broken")
+    val sizes = listOf(100f, 80f, 60f, 40f, 20f); val mz = { t: String, z: Float -> t.length * z * .5f }
+    val f = PosterPlan.fit("Quiet Test", 260f, 400f, 1f, 3, sizes, mz)
+    check(f.size == 100f && f.lines == listOf("Quiet", "Test"), "the name as large as it goes")
+    var bad = 0
+    val r = java.util.Random(5)
+    repeat(3000) {
+        val t = (1..1 + r.nextInt(8)).joinToString(" ") { "x".repeat(1 + r.nextInt(14)) }; val w = 100f + r.nextInt(900); val h = 60f + r.nextInt(600)
+        val g = PosterPlan.fit(t, w, h, 1f, 3, sizes, mz)
+        if (g.lines.size > 3 || g.lines.any { mz(it, g.size) > w + .01f && it.length > 1 } || (g.lines.size > 1 && g.lines.size * g.size > h + .01f)) bad++
+        if (g.whole && g.lines.joinToString(" ") != t) bad++
+    }
+    check(bad == 0, "3000 names fit their place, whole or with dots ($bad don't)")
+    val z = java.util.TimeZone.getTimeZone("America/Edmonton"); val cal = java.util.Calendar.getInstance(z)
+    fun at(d: Int, h: Int, mi: Int) = java.util.Calendar.getInstance(z).apply { clear(); set(2026, 11, d, h, mi) }.timeInMillis
+    check(PosterPlan.firstTime(at(27, 12, 0), 0, cal) == at(27, 20, 0) && PosterPlan.firstTime(at(27, 19, 30), 0, cal) == at(28, 20, 0) && PosterPlan.firstTime(at(27, 12, 0), at(27, 12, 9), cal) == at(27, 12, 9), "the time to begin with")
+}
+
 fun testOwnStation() {
     println("Own station")
     check(OwnStationPlan.names(listOf("Ana", "", "Bo", "Ana"), "Amber Fig Heron", "Low Water") == listOf("Ana Radio", "Amber Fig Heron FM", "Low Water"), "names from the artist played most, the nym and the first set")
@@ -2624,7 +2654,10 @@ fun testOwnStation() {
     check(OwnStationPlan.ring(listOf(3600, 7200)).let { it[1].second > 1.9f * it[0].second }, "the ring: twice as long, twice the stretch")
     check(OwnStationPlan.ring(emptyList()).isEmpty() && OwnStationPlan.ring(listOf(0, 0)).isEmpty(), "the ring: nothing to show without a length")
     check(OwnStationPlan.timesADay(37_200) == "about twice a day" && OwnStationPlan.timesADay(3600) == "about 24 times a day" && OwnStationPlan.timesADay(80_000) == "about once a day", "how often a round comes by")
+    check(OwnStationPlan.beforeInviting(listOf()).second && OwnStationPlan.beforeInviting(listOf(3, 0)).second && !OwnStationPlan.beforeInviting(listOf(1, 1)).second && "2 other phones" in OwnStationPlan.beforeInviting(listOf(2, 4)).first, "a warning before people are invited to a station only one phone holds")
     check("Only this phone" in OwnStationPlan.heldSaid(listOf(0, 0)) && OwnStationPlan.heldSaid(listOf(3, 0)).startsWith("One set is only on this phone") && "only one other phone" in OwnStationPlan.heldSaid(listOf(1, 4)) && OwnStationPlan.heldSaid(listOf(2, 4)) == "Your music plays on even if this phone goes away.", "who holds the sets, in words")
+    check(OwnStationPlan.nameFrom(" Quiet\n  Test\u202E\u200B ") == "Quiet Test" && OwnStationPlan.nameFrom("") == "" && OwnStationPlan.nameFrom("x".repeat(900)).length == 40 &&
+        OwnStationPlan.nameFrom("\uD83C\uDF0A".repeat(50)).let { it.codePointCount(0, it.length) == 40 }, "a station's own name, made safe to show")
     check(OwnStationPlan.initials("Pier Nine") == "PN" && OwnStationPlan.initials("Low") == "LO" && OwnStationPlan.initials("") == "··", "the tile's letters")
     check(OwnStationPlan.needBytes(listOf(3600, 1800)) == 5400L * 20_000 * 2 + 3600L * 20_000, "room needed: two copies of each, and the longest once more")
     check(OwnStationPlan.order(listOf("b", "a"), listOf("a", "b")) == listOf("b", "a"), "this phone's own list is the order")
@@ -3112,6 +3145,7 @@ fun main() {
     testMeshAir()
     testNoise()
     testOwnStation()
+    testPoster()
     testNtpShare()
     testNtpSites()
     testLibrary()

@@ -69,6 +69,13 @@ object OrderNews {
         val dNs = lib.dMs * 1_000_000L
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val nowMs = SystemClock.elapsedRealtime()
+        // Another station's order isn't a change of this one's: start again with it, and say nothing.
+        val station = org.beachsync.proto.PearsEngine.listFor
+        if (station.isNotEmpty() && p.getString("station", null) != station) {
+            val first = p.getString("station", null) == null   // before the station was kept here: the same one as always, as far as anyone knows
+            p.edit().putString("station", station).apply { if (!first) { remove("live"); remove("announced") } }.apply()
+            if (!first) { upcoming = null; calledOff = null; toast = null }
+        }
         fun note(text: String) = log?.add(Event(boot, utc, Lane.NET, text))
 
         val up = upcomingEdition(eds, lib.dMs, utc)

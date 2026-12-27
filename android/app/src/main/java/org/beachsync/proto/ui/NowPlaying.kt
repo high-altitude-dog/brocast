@@ -159,7 +159,7 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
                 ArtistThumb(lib, playing?.first, 96.dp, playing?.first?.let { lib.artistOf(it.id)?.second }.orEmpty(), openArtist)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f).fillMaxHeight()) {
-                    ScrollingName(playing?.first?.title?.ifEmpty { null } ?: s?.stream?.manifest?.source?.ifEmpty { null } ?: "Brocast Radio", Tokens.Text.screenTitle.style().copy(fontSize = 20.sp))
+                    ScrollingName(playing?.first?.title?.ifEmpty { null } ?: s?.stream?.manifest?.source?.ifEmpty { null } ?: org.beachsync.proto.PearsEngine.STATION_NAME, Tokens.Text.screenTitle.style().copy(fontSize = 20.sp))
                     if (silentS > 0) BasicText("Starts in ${silentS / 60}:${"%02d".format(silentS % 60)}", style = Tokens.Text.small.style(Ink.accent).copy(fontSize = 13.sp), maxLines = 1)
                     else playing?.first?.let { item ->
                         val reg = lib.artistOf(item.id)
@@ -283,7 +283,7 @@ private fun Masthead(key: String, s: Session?, openBench: () -> Unit, openSwarm:
     // Live from the Pears engine when a station key is set.
     val live = org.beachsync.proto.PearsEngine.view
     // The station's name, as on the other Homes (user, 27 Dec 2026).
-    val ctx = LocalContext.current; val nym = if (key.isEmpty()) "Brocast" else remember(key, live != null) { stationName(ctx, key) }
+    val nym = if (key.isEmpty()) "Brocast" else stationNamed(key, live != null)
     val listening = if (key.isEmpty()) "no station yet" else live?.let { listenerWords(it) } ?: "not connected yet"
     // Hand-off 62, for everyone (a fresh install has Test features off and still needs Find): row 1 Settings top left, Time signals, Headphone lag, Archive, spacer, Find top right; row 2 the names.
     run {

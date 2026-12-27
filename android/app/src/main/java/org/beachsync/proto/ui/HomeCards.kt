@@ -186,7 +186,11 @@ fun HomeCardsDriver(state: BenchState, visible: Boolean) {
     LaunchedEffect(Unit) { while (true) { Notices.tick(ctx, state.stationKey.trim().lowercase()); if (TestFeatures.on) HomeCards.tick(ctx, state, onHome && Notices.card == null); delay(1000) } }
 }
 
-internal fun stationName(ctx: Context, key: String) = StationHistory.nym(ctx, key)?.let(::nymCase) ?: "Station ${keyShort(key)}"
+internal fun stationName(ctx: Context, key: String) = org.beachsync.proto.StationNames.of(key) ?: StationHistory.nym(ctx, key)?.let(::nymCase) ?: "Station ${keyShort(key)}"
+
+/** The same for a screen: it follows when the station's name comes or changes. */
+@Composable
+internal fun stationNamed(key: String, again: Any? = null): String { val ctx = LocalContext.current; return org.beachsync.proto.StationNames.of(key) ?: remember(key, again) { stationName(ctx, key) } }
 
 /** The slot itself, under Home's station line. */
 @Composable

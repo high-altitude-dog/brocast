@@ -218,7 +218,7 @@ class LockedActivity : ComponentActivity() {
                 clock = clock(wall), zoneSeconds = Instant.ofEpochMilli(wall).atZone(zone).toLocalTime().toSecondOfDay(),
                 tint = if (lib == null) Ink.accent else StationColour.at(lib, utc), battery = battery, sync = state, syncLook = lookOf(state, errMs),
                 figure = if (errMs.isNaN()) "—" else "±" + fmtMillis(errMs),
-                title = i?.title?.ifEmpty { null } ?: "Brocast Radio", artist = i?.artist?.ifEmpty { null } ?: by?.first ?: "", country = by?.second?.firstOrNull(),
+                title = i?.title?.ifEmpty { null } ?: org.beachsync.proto.PearsEngine.STATION_NAME, artist = i?.artist?.ifEmpty { null } ?: by?.first ?: "", country = by?.second?.firstOrNull(),
                 setMs = setMs, totalMs = totalMs, quiet = s.quiet,
                 source = sourceLine(FlowTime.chosen.takeIf { fit != null }, mode, s.gps.active, sats.count { it.used }, sats.size),
                 satellites = s.gps.active.takeIf { located }, sats = sats, leads = FlowTime.chosen == Source.GPS && mode != ClockMode.HOLD,

@@ -78,7 +78,7 @@ import java.util.Locale
  * Start a station, music first (hand-off 72), and Your station (hand-off 59) with what exists so far: pick files, the sets, name and colour, review, the 24
  * words, going on air. All state is in [OwnStation], so leaving half-way loses nothing. [tune] makes a station the one this phone listens to.
  */
-internal enum class OwnAt { PICK, SETS, NAME, REVIEW, WORDS, CHECK, AIR, HOME, RESTORE }
+internal enum class OwnAt { PICK, SETS, NAME, REVIEW, WORDS, CHECK, AIR, HOME, RESTORE, POSTER }
 
 private val CUT = TextOverflow.Ellipsis
 internal fun setLasts(s: Long) = if (s >= 3600) "${s / 3600} h ${s % 3600 / 60} m" else if (s >= 60) "${s / 60} m" else "$s s"
@@ -116,6 +116,7 @@ fun OwnStationScreen(tune: (String) -> Unit, openSettings: () -> Unit, back: () 
             OwnAt.CHECK -> at = OwnAt.WORDS
             OwnAt.AIR -> if (OwnStation.going == Going.DONE) at = OwnAt.HOME else back()
             OwnAt.RESTORE -> at = if (OwnStation.published) OwnAt.HOME else OwnAt.PICK
+            OwnAt.POSTER -> at = OwnAt.HOME
         }
     }
     BackHandler { goBack() }
@@ -130,9 +131,10 @@ fun OwnStationScreen(tune: (String) -> Unit, openSettings: () -> Unit, back: () 
         OwnAt.NAME -> NamePage(goBack, startMs, { startMs = it }) { at = OwnAt.REVIEW }
         OwnAt.REVIEW -> ReviewPage(goBack, startMs) { if (OwnStation.backedUp) publish() else at = OwnAt.WORDS }
         OwnAt.WORDS, OwnAt.CHECK -> WordsPages(goBack, at == OwnAt.CHECK, { at = OwnAt.CHECK }) { if (OwnStation.published) at = OwnAt.HOME else { OwnStation.wordsChecked(); publish() } }
-        OwnAt.AIR -> AirPage(goBack, { publish() }, { at = OwnAt.SETS }, { OwnStation.cancel(); out() }, openSettings) { at = OwnAt.HOME }
-        OwnAt.HOME -> HomePage(goBack, tune, { at = OwnAt.SETS }, { at = OwnAt.NAME }, { at = OwnAt.WORDS }, { at = OwnAt.RESTORE }, { OwnStation.startOver { at = OwnAt.PICK } }, openSettings, { at = OwnAt.REVIEW }, { at = OwnAt.PICK }) { at = OwnAt.AIR }
+        OwnAt.AIR -> AirPage(goBack, { publish() }, { at = OwnAt.SETS }, { OwnStation.cancel(); out() }, openSettings, { at = OwnAt.POSTER }) { at = OwnAt.HOME }
+        OwnAt.HOME -> HomePage(goBack, tune, { at = OwnAt.SETS }, { at = OwnAt.NAME }, { at = OwnAt.WORDS }, { at = OwnAt.RESTORE }, { OwnStation.startOver { at = OwnAt.PICK } }, openSettings, { at = OwnAt.REVIEW }, { at = OwnAt.PICK }, { at = OwnAt.POSTER }) { at = OwnAt.AIR }
         OwnAt.RESTORE -> RestorePage(goBack) { at = OwnAt.HOME }
+        OwnAt.POSTER -> PosterPage(goBack)
     }
 }
 
@@ -643,7 +645,7 @@ internal fun airTrouble(code: String?): String = when (code) {
 }
 
 @Composable
-private fun AirPage(back: () -> Unit, retry: () -> Unit, toSets: () -> Unit, giveUp: () -> Unit, openSettings: () -> Unit, home: () -> Unit) {
+private fun AirPage(back: () -> Unit, retry: () -> Unit, toSets: () -> Unit, giveUp: () -> Unit, openSettings: () -> Unit, poster: () -> Unit, home: () -> Unit) {
     val going = OwnStation.going
     val e = OwnStation.engine
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -651,6 +653,7 @@ private fun AirPage(back: () -> Unit, retry: () -> Unit, toSets: () -> Unit, giv
     var share by remember { mutableStateOf(false) }
     val done = going == Going.DONE
     val left = OwnStation.onAirMs - nowMs
+    val again = OwnStation.editionNo > 1
     val sets = OwnStation.sets.filter { it.step == Step.READY }
     // What has to be settled, or waited for, has the page to itself (hand-off 97).
     val stop = Act("Stop publishing", Look.WORD, go = giveUp)
@@ -666,11 +669,11 @@ private fun AirPage(back: () -> Unit, retry: () -> Unit, toSets: () -> Unit, giv
         Going.FAILED -> { MessagePage(OwnStation.name.ifBlank { "Your station" }, "Nothing went out", airTrouble(OwnStation.goingCode), back, first = Act("Try again", go = retry), second = Act("Back to your sets", Look.WORD, go = giveUp)); return }
         else -> {}
     }
-    if (NewLook.on) { LookAir(done, left, sets, { share = true }, giveUp, openSettings, home, back) { if (share) ShareOwn { share = false } }; return }
+    if (NewLook.on) { LookAir(done, left, sets, { share = true }, poster, giveUp, openSettings, home, back) { if (share) ShareOwn { share = false } }; return }
     Box {
         Page(if (done) "Your station" else "Leave it working", 3, back, {
             when (going) {
-                Going.DONE -> { PillButton("Share your station", true) { share = true }; PillButton("Go to my station", false, home) }
+                Going.DONE -> { PillButton("Share your station", true) { share = true }; PillButton("Make a poster", false, poster); PillButton("Go to my station", false, home) }
                 Going.NO -> PillButton("Go to my station", false, home)
                 else -> PillButton("Stop publishing", false, giveUp)
             }
@@ -684,15 +687,15 @@ private fun AirPage(back: () -> Unit, retry: () -> Unit, toSets: () -> Unit, giv
                             drawArc(c, -90f, 360f * (1f - (left / 600_000f).coerceIn(0f, 1f)), false, style = Stroke(4.dp.toPx(), cap = StrokeCap.Round))
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            BasicText(if (left > 0) "ON AIR IN" else "ON AIR", style = Tokens.Text.cardLabel.style(Ink.textSecondary).copy(fontSize = 9.sp))
+                            BasicText(if (left > 0 && again) "CHANGES IN" else if (left > 0) "ON AIR IN" else "ON AIR", style = Tokens.Text.cardLabel.style(Ink.textSecondary).copy(fontSize = 9.sp))
                             if (left > 0) BasicText(if (left >= 3_600_000) hourOf(OwnStation.onAirMs) else "%d:%02d".format(left / 60_000, left / 1000 % 60), style = Tokens.Text.valueSmall.style().copy(fontSize = 20.sp))
                         }
                     }
                     Spacer(Modifier.width(16.dp))
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    BasicText(if (done) "${OwnStation.name} is published" else "Publishing ${OwnStation.name}", style = Tokens.Text.screenTitle.style())
-                    if (done) BasicText(if (left > 0) "Starts at ${hourOf(OwnStation.onAirMs)}. Share it now so people are listening when it starts." else "Your station is on air.", style = Tokens.Text.body.style(Ink.textSecondary))
+                    BasicText(if (done && again) "Your changes are out" else if (done) "${OwnStation.name} is published" else "Publishing ${OwnStation.name}", style = Tokens.Text.screenTitle.style())
+                    if (done) BasicText(if (left > 0 && again) "Listeners hear them from ${hourOf(OwnStation.onAirMs)}. Until then your station plays on as it was." else if (left > 0) "Starts at ${hourOf(OwnStation.onAirMs)}. Share it now so people are listening when it starts." else "Your station is on air.", style = Tokens.Text.body.style(Ink.textSecondary))
                 }
             }
             Card {
@@ -749,7 +752,7 @@ private fun StationNews(e: OwnStation.Engine?, tune: (String) -> Unit, toSets: (
 internal fun NotOutYet(look: () -> Unit) { if (OwnStation.changed && (OwnStation.going == Going.NO || OwnStation.going == Going.DONE)) MessageCard("Changed on this phone", "Your changes aren’t out yet", "Listeners get them at a change of set, 10 minutes or more after you publish.", Tone.FIX, Act("Look it over", Look.OUTLINE, go = look)) }
 
 @Composable
-private fun HomePage(back: () -> Unit, tune: (String) -> Unit, toSets: () -> Unit, toName: () -> Unit, toWords: () -> Unit, toRestore: () -> Unit, startOver: () -> Unit, openSettings: () -> Unit, toReview: () -> Unit, startOverAfter: () -> Unit, toAir: () -> Unit) {
+private fun HomePage(back: () -> Unit, tune: (String) -> Unit, toSets: () -> Unit, toName: () -> Unit, toWords: () -> Unit, toRestore: () -> Unit, startOver: () -> Unit, openSettings: () -> Unit, toReview: () -> Unit, startOverAfter: () -> Unit, toPoster: () -> Unit, toAir: () -> Unit) {
     if (OwnStation.lost) { KeyGone(back, toRestore, startOver); return }
     val e = OwnStation.engine
     val sets = OwnStation.sets
@@ -767,7 +770,7 @@ private fun HomePage(back: () -> Unit, tune: (String) -> Unit, toSets: () -> Uni
     }
     if (NewLook.on) {
         if (stopping) { BackHandler { stopping = false }; LookOffAir { stopping = false }; return }
-        LookStationHome(state, air, e?.tuned == true, { StationNews(e, tune, toSets, openSettings) }, { share = true }, { stopping = true }, { leaving = true }, toSets, toName, toWords, toReview, toAir, back) { if (share) ShareOwn { share = false } }
+        LookStationHome(state, air, e?.tuned == true, { StationNews(e, tune, toSets, openSettings) }, { share = true }, toPoster, { stopping = true }, { leaving = true }, toSets, toName, toWords, toReview, toAir, back) { if (share) ShareOwn { share = false } }
         return
     }
     Box {
@@ -793,6 +796,7 @@ private fun HomePage(back: () -> Unit, tune: (String) -> Unit, toSets: () -> Uni
                 PlainRow("Sets and running order", setCount(sets.count { it.step == Step.READY }), go = toSets)
                 PlainRow("Name, picture and colour", go = toName)
                 PlainRow("Share your station") { share = true }
+                PlainRow("Make a poster", "for social media, or a wall", go = toPoster)
                 PlainRow("The 24 words", if (OwnStation.backedUp) "" else "not yet", Ink.warn, toWords)
                 PlainRow("Publish again", go = toReview)
                 if (air) PlainRow("Take it off the air") { stopping = true }

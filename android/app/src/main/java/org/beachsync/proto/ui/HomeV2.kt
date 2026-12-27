@@ -415,7 +415,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
 @Composable
 private fun StationLineV2(key: String, mesh: MeshView?, openSwarm: () -> Unit, openBench: () -> Unit) {
     // The station's name, as the count after it is of its listeners; this phone's own is in Settings, You (user, 27 Dec 2026).
-    val ctx = LocalContext.current; val nym = if (key.isEmpty()) "Brocast" else remember(key, mesh != null) { stationName(ctx, key) }
+    val nym = if (key.isEmpty()) "Brocast" else stationNamed(key, mesh != null)
     val listening = if (key.isEmpty()) "no station yet" else mesh?.let { listenerWords(it) } ?: "not connected yet"
     val quiet = TestFeatures.on && StationQuiet.quiet   // a count from a day ago says nothing (hand-off 95 §5)
     // FROM STATION while a station seed is connected, FROM LISTENERS on listeners alone, LOOKING with neither (h81's chip).
@@ -460,7 +460,7 @@ private fun NowPlayingCompact(state: BenchState, lib: LibraryStore?, item: Libra
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 // Wraps to two lines rather than scrolling or cutting (user, 6 Dec); ellipsis only past two.
-                BasicText(item?.let { org.beachsync.proto.setName(it.title, it.artist.ifEmpty { lib?.artistOf(it.id)?.first.orEmpty() }) }?.ifEmpty { null } ?: s?.stream?.manifest?.source?.ifEmpty { null } ?: "Brocast Radio", Modifier.semantics { heading() }, Tokens.Text.screenTitle.style().copy(fontSize = 17.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                BasicText(item?.let { org.beachsync.proto.setName(it.title, it.artist.ifEmpty { lib?.artistOf(it.id)?.first.orEmpty() }) }?.ifEmpty { null } ?: s?.stream?.manifest?.source?.ifEmpty { null } ?: org.beachsync.proto.PearsEngine.STATION_NAME, Modifier.semantics { heading() }, Tokens.Text.screenTitle.style().copy(fontSize = 17.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (silentS > 0) BasicText("Starts in ${silentS / 60}:${"%02d".format(silentS % 60)}", style = Tokens.Text.small.style(Ink.accent).copy(fontSize = 13.sp), maxLines = 1)
                 else if (item != null && lib != null) {
                     val reg = lib.artistOf(item.id)
@@ -690,7 +690,7 @@ private object TextStyleCache {
 @Composable
 private fun EnterDock(seam: SeamState, lib: LibraryStore?, playing: Pair<LibraryItem, Long>?, running: Boolean, lockedByDownload: Boolean, dueMissing: Boolean, hearNs: Double, listen: () -> Unit, openVisual: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
-    val fit = FlowTime.fit()
+    val fit = FlowTime.fit(); val starts = startsAt(lib)
     Column(
         Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xFF161B22), Color(0xFF0E1217))), shape).border(Tokens.Stroke.card.dp, Ink.cardBorder, shape)
             .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
@@ -699,7 +699,7 @@ private fun EnterDock(seam: SeamState, lib: LibraryStore?, playing: Pair<Library
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val bpm = seam.bpm
             val head = buildList {
-                add(if (running) "NOW" else "LIVE")
+                add(if (starts != null) "ON AIR AT $starts" else if (running) "NOW" else "LIVE")
                 if (bpm > 0.0) { add("4/4"); add("${bpm.toInt()} BPM") }
             }.joinToString(" · ")
             BasicText(head, Modifier.weight(1f), Tokens.Text.valueSmall.style(if (running) Ink.accent else Ink.textSecondary).copy(fontSize = 10.5.sp, letterSpacing = 0.12.em), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -720,6 +720,7 @@ private fun EnterDock(seam: SeamState, lib: LibraryStore?, playing: Pair<Library
                 running -> "Playing" to if (TestFeatures.on && StationQuiet.quiet) "from what you have" else if (hearNs.isNaN()) "getting time" else if (hearNs > 5e6) "within ±${fmtDuration(hearNs)} of everyone" else "in step with everyone"
                 fit == null -> "Waiting for the clock" to "getting time"
                 lockedByDownload -> "Getting the next minute" to "set due now downloading"
+                starts != null -> "Enter the set" to "it starts by itself at $starts"
                 seam.bpm > 0.0 -> "Enter the set" to "comes in on the next bar · in ${"%.1f".format(Locale.ROOT, seam.toBar)} s"
                 else -> "Enter the set" to "within ±${if (hearNs.isNaN()) "—" else fmtDuration(hearNs)} of everyone"
             }

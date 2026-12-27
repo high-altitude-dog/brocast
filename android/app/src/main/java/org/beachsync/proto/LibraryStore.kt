@@ -81,6 +81,10 @@ class LibraryStore private constructor(ctx: Context) : Thread("library") {
     @Volatile var meshKey = ""
 
     /** The station's library list from its catalog: the same format as the server's library.json. */
+    /** What the station calls itself, as its list says it; empty where it doesn't. Show it through [StationNames]. */
+    @Volatile var stationName = ""
+        private set
+
     fun fromMesh(text: String) {
         read(text)
         val temp = File(dir, "library.json.tmp")
@@ -142,7 +146,7 @@ class LibraryStore private constructor(ctx: Context) : Thread("library") {
     fun photosArrived() { photoRev.intValue++ }
 
     /** The registry's names for the set's artists, joined, or null if it has none. */
-    fun artistNames(id: String): String? = setArtists[id]?.mapNotNull { artists[it]?.first }?.takeIf { it.isNotEmpty() }?.joinToString(" & ")
+    fun artistNames(id: String): String? = setArtists[id]?.mapNotNull { artists[it]?.first?.ifBlank { null } }?.takeIf { it.isNotEmpty() }?.joinToString(" & ")
 
     /** Which peer sent each block (h58), written by the engine; read with [BlockSources.read]. */
     fun sourcesFile(id: String) = File(dir, "$id.src")
@@ -262,6 +266,7 @@ class LibraryStore private constructor(ctx: Context) : Thread("library") {
         require(ids.all(::safeName)) { "the list has an id that isn't a plain file name" }
         dMs = j.optLong("D_ms", 60000L)
         editions = eds
+        stationName = j.optString("name")
         colour = j.optJSONObject("color")?.let { StationColourSpec(it.optString("hex"), it.optString("prev"), it.optLong("at_ns"), it.optBoolean("tell")) }
         news = j.optJSONObject("news")?.let { StationNews(it.optString("choice"), it.optString("name"), it.optString("url")) }
         calledOff = j.optJSONArray("called_off")?.let { c -> (0 until c.length()).map { c.getJSONObject(it).optLong("start_ns") }.toSet() }.orEmpty()

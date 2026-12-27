@@ -56,7 +56,7 @@ internal fun LookShare(state: BenchState, actions: BenchActions, close: () -> Un
     val own = StationEntry(key, relay, null, "", "").link
     var forApp by remember { mutableStateOf(false) }; var full by remember { mutableStateOf(false) }
     val link = if (web != null && !forApp) web else own; val open = web != null && !forApp
-    val station = remember(key, l.mesh?.stations?.size) { StationHistory.nym(ctx, key)?.let(::nymCase) } ?: PearsEngine.STATION_NAME
+    val station = org.beachsync.proto.ui.stationNamed(key, l.mesh?.stations?.size)
     Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }) {
         if (full) { FullCode(link, station) { full = false }; return@Box }
         LookPage("Share", close, lead = when { !joined -> "Join a station first, and its code shows here."; open -> "Anyone who opens this hears what you hear, at the same moment. No app needed."; else -> "Anyone with Brocast who scans this hears what you hear, at the same moment." }, foot = if (!joined) null else ({
@@ -131,14 +131,14 @@ internal fun LookFind(state: BenchState, actions: BenchActions, join: (String) -
         if (STATION_KEY.matches(key) && q.isEmpty()) {
             val here = listed.firstOrNull { it.key.equals(key, true) }; val nym = l.mesh?.stations?.firstOrNull { it.key.equals(key, true) }?.nym ?: past.firstOrNull { it.key == key }?.nym ?: here?.nym
             val now = l.playing?.first?.takeIf { l.silentS <= 0 }; val n = l.mesh?.others?.plus(1) ?: 0
-            LookRow(nym?.let(::nymCase) ?: here?.name ?: PearsEngine.STATION_NAME, listOfNotNull(now?.let { setName(it.title, it.artist) }, if (n > 1) "$n listening" else null).joinToString(" · ").ifEmpty { here?.line }, word = "you're here", wordTint = Ink.accent,
+            LookRow(org.beachsync.proto.StationNames.of(key) ?: here?.name ?: nym?.let(::nymCase) ?: PearsEngine.STATION_NAME, listOfNotNull(now?.let { setName(it.title, it.artist) }, if (n > 1) "$n listening" else null).joinToString(" · ").ifEmpty { here?.line }, word = "you're here", wordTint = Ink.accent,
                 lead = { Box(Modifier.size(44.dp).border(2.dp, Ink.accent, CircleShape), Alignment.Center) { NymAvatar(nym, 36.dp) } }) { open = if (open == key) null else key }
             if (open == key) About(key, null, keet, state)
         }
         if (beforeHits.isNotEmpty()) LookGroup("You've listened before")
         for (e in beforeHits) key(e.key) {
             val on = listed.firstOrNull { it.key == e.key }
-            StationRow(e.nym, e.nym?.let(::nymCase) ?: "Station ${keyShort(e.key)}", if (on != null) airSaid(on) else "Last heard ${StationHistory.lastWords(e.last).removePrefix("last ")}", on?.onAir != false, open == e.key, { open = if (open == e.key) null else e.key }) { again(e) }
+            StationRow(e.nym, org.beachsync.proto.ui.stationNamed(e.key), if (on != null) airSaid(on) else "Last heard ${StationHistory.lastWords(e.last).removePrefix("last ")}", on?.onAir != false, open == e.key, { open = if (open == e.key) null else e.key }) { again(e) }
             if (open == e.key) {
                 e.was.firstOrNull()?.let { w -> remember(w.first) { StationHistory.nym(ctx, w.first) }?.let { BasicText("It was called ${nymCase(it)} before.", Modifier.padding(start = 56.dp), whatStyle) } }
                 Row(Modifier.padding(start = 48.dp), Arrangement.spacedBy(6.dp)) {

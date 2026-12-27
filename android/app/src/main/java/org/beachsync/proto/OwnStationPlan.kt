@@ -34,6 +34,11 @@ object OwnStationPlan {
     /** Where to look first in a new picture: faces are in the upper part of a tall one. */
     fun lookAt(w: Int, h: Int): Pair<Float, Float> = 0.5f to if (h > w * 1.15f) 0.38f else 0.5f
 
+    /** A station's name as its list gives it, made safe to show: one line, nothing hidden or turned round in it, 40 characters at most. Empty means none. */
+    fun nameFrom(text: String): String = text.take(400).map { if (it.isWhitespace()) ' ' else it }
+        .filter { it == ' ' || (!it.isISOControl() && Character.getType(it).toByte() != Character.FORMAT && it.code != 0xFFFC) }
+        .joinToString("").replace(Regex(" +"), " ").trim().let { t -> if (t.codePointCount(0, t.length) > 40) t.substring(0, t.offsetByCodePoints(0, 40)).trim() else t }
+
     /** Two letters for the station's tile: "Pier Nine" is PN, "Low" is LO. */
     fun initials(name: String): String {
         val w = name.split(' ').map { x -> x.filter { it.isLetterOrDigit() } }.filter { it.isNotEmpty() }
@@ -94,9 +99,21 @@ object OwnStationPlan {
         return when {
             none == held.size -> "Only this phone has your music, as far as it can see. Leave it on Wi-Fi until a few listeners have it."
             none > 0 -> "${if (none == 1) "One set is" else "$none sets are"} only on this phone, as far as it can see. Leave it on Wi-Fi until a few listeners have ${if (none == 1) "it" else "them"}."
-            least == 1 -> "Your music plays on if this phone goes away, but only one other phone has some of it."
+            held.max() == 1 -> "Your music plays on if this phone goes away, but it’s on only one other phone."
+            least == 1 -> "Your music plays on if this phone goes away, but some of it is on only one other phone."
             else -> "Your music plays on even if this phone goes away."
         }
+    }
+
+    /**
+     * The same before people are invited (the user, 27 Dec 2026: "there is a risk of someone advertising an event, but then failing to seed the station"):
+     * what to say, and whether to say it as a warning. [out]: the sets that are on air.
+     */
+    fun beforeInviting(held: List<Int>): Pair<String, Boolean> = when {
+        held.isEmpty() -> "Your station isn’t out yet. Publish it before you invite anyone." to true
+        held.min() == 0 -> "Before you invite people: only this phone has all your music. If it goes off, nobody new can listen. Let a second phone listen on Wi-Fi until it has every set." to true
+        held.max() == 1 || held.min() == 1 -> "One other phone has your music too. If both go off, nobody new can listen, so leave them on Wi-Fi and charging." to false
+        else -> "At least ${held.min()} other phones have every set, so your station doesn’t hang on this one." to false
     }
 
     /** Three different places of 24, in order, and for each the right word among [choices] others from the list of 24, shuffled. */

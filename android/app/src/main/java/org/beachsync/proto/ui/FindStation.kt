@@ -192,7 +192,7 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        BasicText(listed.firstOrNull { it.key.equals(currentKey, true) }?.name ?: "Brocast Radio", style = Tokens.Text.bodyStrong.style(), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        BasicText(org.beachsync.proto.StationNames.of(currentKey) ?: listed.firstOrNull { it.key.equals(currentKey, true) }?.name ?: "Brocast Radio", style = Tokens.Text.bodyStrong.style(), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         // The station's nym once its hello has checked out (user, 25 Nov: every device shows it).
                         val stationNym = org.beachsync.proto.PearsEngine.view?.stations?.firstOrNull { it.key.equals(currentKey, true) }?.nym
                         BasicText(if (currentKey.isEmpty()) "From the server" else (stationNym?.let { "${nymCase(it)} · " } ?: "") + "Station code ${keyShort(currentKey)}", style = Tokens.Text.small.style(Ink.textSecondary))
@@ -290,7 +290,7 @@ private fun ListedRow(s: org.beachsync.proto.ListedStation, listen: () -> Unit) 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(48.dp).background(tint.copy(alpha = 0.3f), RoundedCornerShape(Tokens.Radius.tile.dp)).border(Tokens.Stroke.card.dp, tint.copy(alpha = 0.7f), RoundedCornerShape(Tokens.Radius.tile.dp)), Alignment.Center) {
-            BasicText(words.take(2).joinToString("") { it.take(1) }.uppercase().ifEmpty { "··" }, style = Tokens.Text.badge.style(Ink.text))
+            BasicText(org.beachsync.proto.OwnStationPlan.initials(s.name), style = Tokens.Text.badge.style(Ink.text))
         }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             BasicText(s.name, style = Tokens.Text.bodyStrong.style(), maxLines = 1, overflow = cut)
@@ -321,12 +321,13 @@ private fun HistoryRow(e: StationEntry, here: Boolean, openStation: () -> Unit, 
             .clickable(role = Role.Button, onClick = openStation).padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val name = stationNamed(e.key)
         val words = (e.nym ?: "").lowercase().split(' ').filter { it.isNotEmpty() }
         Box(Modifier.size(48.dp).background(tint.copy(alpha = 0.15f), RoundedCornerShape(Tokens.Radius.tile.dp)).border(Tokens.Stroke.card.dp, tint.copy(alpha = 0.4f), RoundedCornerShape(Tokens.Radius.tile.dp)), Alignment.Center) {
-            BasicText(words.take(2).joinToString("") { it.take(1) }.uppercase().ifEmpty { "··" }, style = Tokens.Text.badge.style(tint))
+            BasicText(org.beachsync.proto.OwnStationPlan.initials(name), style = Tokens.Text.badge.style(tint))
         }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            BasicText(if (e.nym != null) nymCase(e.nym) else "Station ${keyShort(e.key)}", style = Tokens.Text.bodyStrong.style(), maxLines = 1)
+            BasicText(name, style = Tokens.Text.bodyStrong.style(), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             if (words.isNotEmpty()) BasicText(words.joinToString(" · "), style = Tokens.Text.valueSmall.style(tint).copy(fontSize = 11.sp), maxLines = 1)
             if (TestFeatures.on) e.was.firstOrNull()?.let { w -> val ctx = LocalContext.current; remember(w.first) { StationHistory.nym(ctx, w.first) }?.let { BasicText("was ${nymCase(it)}", style = Tokens.Text.small.style(Ink.textSecondary), maxLines = 1) } }
             BasicText(if (here) "now" else "last " + StationHistory.lastWords(e.last).removePrefix("last "), style = Tokens.Text.small.style(Ink.muted))
@@ -362,13 +363,14 @@ internal fun ShareQrSheet(e: StationEntry, close: () -> Unit) {
         onDispose { w?.attributes = w?.attributes?.also { it.screenBrightness = before } }
     }
     Sheet(close, container = androidx.compose.ui.graphics.Color.White) {
+        val name = stationNamed(e.key)
         val words = (e.nym ?: "").lowercase().split(' ').filter { it.isNotEmpty() }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(48.dp).background(Ink.accent.copy(alpha = 0.25f), RoundedCornerShape(Tokens.Radius.tile.dp)), Alignment.Center) {
-                BasicText(words.take(2).joinToString("") { it.take(1) }.uppercase().ifEmpty { "··" }, style = Tokens.Text.badge.style(ink))
+                BasicText(org.beachsync.proto.OwnStationPlan.initials(name), style = Tokens.Text.badge.style(ink))
             }
             Column(Modifier.padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                BasicText(if (e.nym != null) nymCase(e.nym) else "A station", style = Tokens.Text.screenTitle.style(ink))
+                BasicText(name, style = Tokens.Text.screenTitle.style(ink))
                 if (words.isNotEmpty()) BasicText(words.joinToString(" · "), style = Tokens.Text.valueSmall.style(dim))
             }
         }

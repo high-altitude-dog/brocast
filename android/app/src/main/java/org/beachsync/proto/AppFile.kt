@@ -21,10 +21,10 @@ import java.io.FileNotFoundException
 class AppFile : ContentProvider() {
     private fun apk(): File? = context?.applicationInfo?.takeIf { it.splitSourceDirs.isNullOrEmpty() }?.let { File(it.sourceDir) }?.takeIf { it.isFile }
     private fun file(uri: Uri): File? = when (uri.path) { "/$NAME" -> apk(); "/$MOMENTS" -> context?.let { File(org.beachsync.proto.ui.Goosebumps.pictures(it), MOMENTS) }?.takeIf { it.isFile }
-        "/$TESTS" -> context?.let { SavedTests.zipFile(it) }?.takeIf { it.isFile }; else -> null }
+        "/$TESTS" -> context?.let { SavedTests.zipFile(it) }?.takeIf { it.isFile }; "/$POSTER" -> context?.let { poster(it) }?.takeIf { it.isFile }; else -> null }
 
     override fun onCreate() = true
-    override fun getType(uri: Uri) = when (uri.path) { "/$NAME" -> TYPE; "/$MOMENTS", "/$TESTS" -> "application/zip"; else -> null }
+    override fun getType(uri: Uri) = when (uri.path) { "/$NAME" -> TYPE; "/$MOMENTS", "/$TESTS" -> "application/zip"; "/$POSTER" -> "image/jpeg"; else -> null }
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         if (mode != "r") throw FileNotFoundException("$uri")
         return ParcelFileDescriptor.open(file(uri) ?: throw FileNotFoundException("$uri"), ParcelFileDescriptor.MODE_READ_ONLY)
@@ -43,6 +43,10 @@ class AppFile : ContentProvider() {
         private const val TYPE = "application/vnd.android.package-archive"
         private const val MOMENTS = "goosebumps.zip"
         private const val TESTS = "brocast-tests.zip"
+        private const val POSTER = "poster.jpg"
+
+        /** The last poster that was made (ui/Poster.kt), in the cache: Android clears it when it needs the room. */
+        fun poster(ctx: Context) = File(ctx.cacheDir, POSTER)
 
         /** Android's share sheet with the app in it. False if this install can't be sent whole. */
         fun send(ctx: Context): Boolean {
@@ -56,9 +60,13 @@ class AppFile : ContentProvider() {
         /** Android's share sheet with the zip that [SavedTests.zip] made. */
         fun sendTests(ctx: Context) = share(ctx, TESTS, "application/zip", "Share")
 
-        private fun share(ctx: Context, name: String, type: String, title: String): Boolean {
+        /** Android's share sheet with the poster, and the words to post with it for the apps that take both. */
+        fun sendPoster(ctx: Context, words: String) = share(ctx, POSTER, "image/jpeg", "Share the poster", words)
+
+        private fun share(ctx: Context, name: String, type: String, title: String, words: String? = null): Boolean {
             val uri = Uri.Builder().scheme("content").authority(ctx.packageName + ".app").path(name).build()
             val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (words != null) send.putExtra(Intent.EXTRA_TEXT, words)
             send.clipData = android.content.ClipData.newRawUri(name, uri)
             return runCatching { ctx.startActivity(Intent.createChooser(send, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
         }

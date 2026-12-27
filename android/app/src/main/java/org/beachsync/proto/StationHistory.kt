@@ -134,3 +134,27 @@ object StationHistory {
         }.start()
     }
 }
+
+/**
+ * What stations call themselves, by key: from their own signed set lists, so only the station can have said it. A station that says nothing goes by the name
+ * its key gives it. Kept, so that the name is there before the list has come.
+ */
+object StationNames {
+    private val names = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    private var read = false
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("stationNames", Context.MODE_PRIVATE)
+
+    /** Once, on the main thread before the first screen. */
+    fun load(ctx: Context) { if (!read) { read = true; prefs(ctx).all.forEach { (k, v) -> if (v is String && v.isNotEmpty()) names[k] = v } } }
+
+    fun of(key: String): String? = names[key.trim().lowercase()]
+
+    /** From any thread. */
+    fun take(ctx: Context, key: String, said: String) {
+        val name = OwnStationPlan.nameFrom(said)
+        if (key.isEmpty() || names[key].orEmpty() == name) return
+        prefs(ctx).edit().apply { if (name.isEmpty()) remove(key) else putString(key, name) }.apply()
+        if (name.isEmpty()) names.remove(key) else names[key] = name
+    }
+}

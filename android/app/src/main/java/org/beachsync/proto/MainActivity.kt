@@ -361,6 +361,7 @@ class MainActivity : ComponentActivity(), BenchActions {
         org.beachsync.proto.ui.TestFeatures.load(this)   // before the first page: which page a station's code opens depends on it
         if (savedInstanceState == null) { takeShared(intent); takeStation(intent) }
         org.beachsync.proto.ui.SharedStates.ready()
+        StationNames.load(this)
         NewLook.load(this)   // before the first page, so the old Home never shows for a moment
         if (org.beachsync.proto.ui.TestFeatures.on) StopNews.atStart(this)
         setContent {

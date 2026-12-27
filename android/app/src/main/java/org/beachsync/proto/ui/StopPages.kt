@@ -44,7 +44,7 @@ internal fun StopPage(s: Stop, back: () -> Unit) {
     val ctx = LocalContext.current
     val text = remember(s) { StopNews.text(ctx, s) }
     LaunchedEffect(s) { StopNews.answered(ctx) }
-    val station = org.beachsync.proto.PearsEngine.stationKeyNow?.let { remember(it) { stationName(ctx, it) } }
+    val station = org.beachsync.proto.PearsEngine.stationKeyNow?.let { stationNamed(it) }
     val sent = remember(s, StopNews.moved) { StopNews.sent(ctx, s) }
     BackHandler(onBack = back)
     MessagePage(

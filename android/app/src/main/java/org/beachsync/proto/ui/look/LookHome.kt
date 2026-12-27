@@ -201,7 +201,7 @@ private fun LookNote(text: String, what: String, modifier: Modifier) = Row(modif
 private fun StationLine(key: String, mesh: MeshView?, nav: LookNav, buttons: Boolean, share: () -> Unit) {
     val ctx = LocalContext.current
     // The station by name, as its listeners know it; the old line had this phone's own name there (Settings, You).
-    val nym = if (key.isEmpty()) "Brocast" else remember(key, mesh != null) { stationName(ctx, key) }
+    val nym = if (key.isEmpty()) "Brocast" else org.beachsync.proto.ui.stationNamed(key, mesh != null)
     // A count from a day ago says nothing (hand-off 95 §5). Without a station seed the music comes from listeners alone, and without either nobody is reached yet.
     val who = when { key.isEmpty() -> "no station yet"; mesh == null -> "not connected yet"; TestFeatures.on && StationQuiet.quiet -> "quiet for now"; mesh.peers.isEmpty() -> "looking for the others"; else -> listenerWords(mesh).replace("≈ ", "about ") + if (mesh.stations.isNotEmpty()) ", from the station" else ", from listeners" }
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -221,7 +221,7 @@ internal fun Player(state: BenchState, l: Listening, seam: SeamState, v: DockVie
     val item = l.playing?.first; val lib = l.lib; val s = l.s
     val enter = rememberEnter(seam, lib, nav.visualsFromHome)
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
-        val title = item?.let { setName(it.title, it.artist.ifEmpty { lib?.artistOf(it.id)?.first.orEmpty() }) }?.ifEmpty { null } ?: s?.stream?.manifest?.source?.ifEmpty { null } ?: "Brocast Radio"
+        val title = item?.let { setName(it.title, it.artist.ifEmpty { lib?.artistOf(it.id)?.first.orEmpty() }) }?.ifEmpty { null } ?: s?.stream?.manifest?.source?.ifEmpty { null } ?: org.beachsync.proto.PearsEngine.STATION_NAME
         // 92 high whatever the title, so nothing below moves from one set to the next.
         Row(Modifier.fillMaxWidth().heightIn(min = 92.dp), Arrangement.spacedBy(12.dp), Alignment.Bottom) {
             Column(Modifier.weight(1f), Arrangement.spacedBy(8.dp)) {

@@ -379,7 +379,7 @@ object PearsEngine {
             EV_STATUS -> JSONObject(text).let { s -> lastAliveAt = android.os.SystemClock.uptimeMillis(); status = s; pushClockOffset(); pushDue(); app?.let(StopNews::carry); blossom = BlossomView.of(s.optJSONObject("blossom")); askTime(s); view = MeshView.of(s, sharing, counted, moments(s)); library?.meshProgress(s); app?.let { a -> view?.let { v -> KeptLedger.update(a, v, library); org.beachsync.proto.ui.StationQuiet.tick(a, key, v) } } }
             EV_CATALOG -> { Log.i("Brocast", "Mesh: catalog edition ${JSONObject(text).opt("edition")}"); chat = chatLink(JSONObject(text).optString("chat")); stationBlossom = StationBlossom.of(JSONObject(text).optJSONObject("blossom")); JSONObject(text).optJSONObject("library")?.let { l ->
                 // A station's malformed list must not take the app down: the catalog is kept on the phone, so it would do so again at every open.
-                runCatching { library?.fromMesh(l.toString()); listFor = key }.onFailure { log("The station's set list couldn't be read", it.toString(), Kind.ERROR); Log.w("Brocast", "Mesh: library list refused: $it") }
+                runCatching { library?.fromMesh(l.toString()); listFor = key; app?.let { a -> library?.let { StationNames.take(a, key, it.stationName) } } }.onFailure { log("The station's set list couldn't be read", it.toString(), Kind.ERROR); Log.w("Brocast", "Mesh: library list refused: $it") }
             } }
             EV_MINE -> OwnStation.take(JSONObject(text))
             EV_RELEASE -> app?.let { ReleaseNews.take(it, JSONObject(text)) }
@@ -780,7 +780,8 @@ object PearsEngine {
     private const val FIRST_MUSIC_S = 5L
     private const val OFFLINE_AFTER_MS = 10_000L
     /** The station's name until the directory (hand-off 33) gives each station its own. */
-    const val STATION_NAME = "Brocast Radio"
+    /** The station you're on, by the name its own list gives it. */
+    val STATION_NAME: String get() = stationKeyNow?.let(StationNames::of) ?: "Brocast Radio"
     private const val CMD_HELLO = 1
     private const val CMD_START = 2
     private const val CMD_SUBSCRIBE = 3

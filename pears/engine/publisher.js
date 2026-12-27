@@ -365,6 +365,7 @@ export class Publisher {
     const was = cur.ed?.library?.color?.hex ?? color
     const { library, edition } = publishOrder(cur.ed?.library ?? null, this.order.map((id) => all.get(id).line), { nowMs, atMs, message })
     if (color) library.color = { hex: color, prev: was, at_ns: was === color ? cur.ed?.library?.color?.at_ns ?? 0 : edition.start_ns + library.D_ms * 1e6, tell: false }
+    library.name = this.about.name // what its listeners' phones call it
     if (this.about.news) library.news = this.about.news
     // Every set of every edition still to be heard, not only of the new one: phones are playing the old order until the new one starts.
     const ids = [...new Set(library.editions.flatMap((e) => e.items.map((i) => i.id)))].filter((id) => all.has(id))
