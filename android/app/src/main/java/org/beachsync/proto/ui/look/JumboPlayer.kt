@@ -37,7 +37,7 @@ internal fun JumboPlayer(state: BenchState, l: Listening, seam: SeamState, v: Do
         var tall by remember { mutableIntStateOf(0) }
         Canvas(Modifier.fillMaxSize()) {
             val high = room.calculateTopPadding().toPx() + 96.dp.toPx()
-            drawRect(Brush.verticalGradient(0f to Color(0xCC05070A), 0.6f to Color(0x8005070A), 1f to Color.Transparent, endY = high), Offset.Zero, Size(size.width, high))
+            drawRect(Brush.verticalGradient(0f to Color(0xD905070A), 0.68f to Color(0xB805070A), 1f to Color.Transparent, endY = high), Offset.Zero, Size(size.width, high))
             val words = size.height - foot.toPx() - tall; val from = words - 72.dp.toPx()
             drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.5f to Color(0xB805070A), 1f to Color(0xF205070A), startY = from, endY = from + 144.dp.toPx()), Offset(0f, from), Size(size.width, size.height - from))
         }
