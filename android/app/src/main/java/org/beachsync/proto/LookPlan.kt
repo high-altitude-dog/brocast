@@ -26,7 +26,7 @@ enum class LookPiece(val label: String, val what: String, val kind: LookKind, va
     ARRIVING("Arriving", "What is coming in, piece by piece, and how fast", LookKind.MUSIC, listOf(LookSize.FULL, LookSize.LINE, LookSize.JUMBO)),
     NEWS("News", "Play the latest bulletin over the music", LookKind.MUSIC, listOf(LookSize.FULL, LookSize.LINE, LookSize.JUMBO)),
     EVENT("Last event", "The latest thing the app noticed", LookKind.TIME, listOf(LookSize.LINE, LookSize.JUMBO)),
-    LIVE("Live picture", "The visualiser, in a tile", LookKind.MUSIC, listOf(LookSize.FULL, LookSize.TALL)),
+    LIVE("Live picture", "The visualiser, in a tile", LookKind.MUSIC, listOf(LookSize.FULL, LookSize.TALL, LookSize.JUMBO)),
     BEAT("Beat", "Bar, beat and tempo, while music plays", LookKind.MUSIC, listOf(LookSize.FULL, LookSize.LINE, LookSize.JUMBO)),
     SKY("Satellites in 3D", "The Earth and what flies over you, on a screen of its own", LookKind.TIME, listOf(LookSize.JUMBO)),
     PLACES("Internet time", "The world from where you are, and who your time comes from", LookKind.TIME, listOf(LookSize.JUMBO)),
@@ -76,13 +76,34 @@ object LookPlan {
         listOfNotNull(p.sizes.firstOrNull { it != LookSize.SMALL }, p.sizes.firstOrNull { it == LookSize.SMALL }).map { LookItem(p, it) }.filter { a -> list.none { it.piece == p && it.small == a.small } }
     }
 
+    // -- the player, which isn't a piece: always there, always first, with a style of its own --
+
+    /** The styles the player has, the usual one first. */
+    val PLAYER = listOf(LookSize.FULL, LookSize.JUMBO)
+    private const val PLAYS = "PLAYER:JUMBO,"
+    /** Stands in front of the stored list only when it isn't the usual style, so a version that doesn't know it reads the rest as ever. */
+    fun store(list: List<LookItem>, player: LookSize): String = (if (player == LookSize.JUMBO) PLAYS else "") + store(list)
+    fun player(s: String?): LookSize = if (s?.startsWith(PLAYS) == true) LookSize.JUMBO else LookSize.FULL
+    /** The style it can have where it stands: half a low screen has no room for it with large text, and the usual one can be as high as it needs. */
+    fun playerAt(chosen: LookSize, half: Boolean, fontScale: Float): LookSize = if (half && fontScale > 1.3f) LookSize.FULL else chosen
+    /**
+     * Which parts of the player find a place, one above another, [gap] apart, in [room]: [high] is how high each is, and [gives] the ones that may go, the first to go first.
+     * Any unit. A part with no height takes no gap.
+     */
+    fun playerKeeps(room: Int, gap: Int, high: List<Int>, gives: List<Int>): List<Boolean> {
+        val keep = high.map { it > 0 }.toMutableList()
+        fun tall() = high.indices.filter { keep[it] }.let { k -> k.sumOf { high[it] } + gap * (k.size - 1).coerceAtLeast(0) }
+        for (g in gives) { if (tall() <= room) break; keep[g] = false }
+        return keep
+    }
+
     fun store(list: List<LookItem>) = if (list == HOME) AS_IT_COMES else list.joinToString(",") { "${it.piece.name}:${it.size.name}" }
 
     /** A stored list, or null when there is none that can be read. A piece this version doesn't know is left out. */
-    fun read(s: String?): List<LookItem>? = if (s == AS_IT_COMES || s == WAS || s == "BEAT:FULL,$WAS") HOME else s?.split(',')?.mapNotNull { t ->
+    fun read(stored: String?): List<LookItem>? { val s = stored?.removePrefix(PLAYS); return if (s == AS_IT_COMES || s == WAS || s == "BEAT:FULL,$WAS") HOME else s?.split(',')?.mapNotNull { t ->
         val (p, z) = t.split(':').let { it[0] to it.getOrNull(1) }
         LookPiece.entries.firstOrNull { it.name == p }?.let { piece -> LookItem(piece, LookSize.entries.firstOrNull { it.name == z } ?: piece.sizes.first()) }
-    }?.takeIf { it.isNotEmpty() }?.let(::tidy)
+    }?.takeIf { it.isNotEmpty() }?.let(::tidy) }
 
     /** A layout arranged on the Home as it was ("MESH:small,…" by tile and size), in its own order (h100 §1). */
     fun fromOld(old: List<Pair<String, String>>): List<LookItem> {

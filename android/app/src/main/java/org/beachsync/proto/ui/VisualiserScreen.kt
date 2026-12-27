@@ -57,6 +57,41 @@ private val LIB_FILE = Regex("[0-9a-f]{32}\\.(viz|nodes|ft\\.nodes)")
 
 private class FlowLine(val id: String, val s: Double, val boot: Long, val rate: Double)
 
+/** Tells a page where the ear is, and again only when that has moved by more than 0.5 ms from what it was told (a new fit). UI thread. */
+internal class FlowSender {
+    private var line: FlowLine? = null
+    fun forget() { line = null }
+    fun send(w: WebView, id: String, s: Double, boot: Long) {
+        val rate = 1.0 + (FlowTime.fit()?.slope ?: 0.0)
+        val l = line
+        if (l == null || l.id != id || abs(l.s + (boot - l.boot) / 1e9 * l.rate - s) > 0.0005 || abs(l.rate - rate) > 1e-7) {
+            line = FlowLine(id, s, boot, rate)
+            w.evaluateJavascript("window.setFlowtimeBoot&&setFlowtimeBoot(${"%.6f".format(s)},$boot,${"%.9f".format(rate)})", null)
+        }
+    }
+}
+
+/** The page's address for set [id], [s] seconds in. */
+internal fun visualiserUrl(id: String, title: String, s: Double, query: String): String {
+    val t = java.net.URLEncoder.encode(title, "UTF-8")
+    return "$ORIGIN/vis/looks/index.html?clock=app&set=$id&title=$t&viz=/lib/$id.viz&nodes=/lib/$id.nodes&t=${"%.3f".format(s)}" + if (query.isEmpty()) "" else "&$query"
+}
+
+/** A WebView set up for the page, with nothing loaded yet. */
+@SuppressLint("SetJavaScriptEnabled")
+internal fun visualiserView(c: android.content.Context, lib: LibraryStore?, bridge: Bridge): WebView {
+    WebView.setWebContentsDebuggingEnabled(true)
+    return WebView(c).apply {
+        setBackgroundColor(android.graphics.Color.BLACK)
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true // the page remembers which Effects are switched on
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
+        addJavascriptInterface(bridge, "Brocast")
+        webViewClient = VisualiserFiles(c, lib)
+    }
+}
+
 /** The page from the app's assets and the sets' data from the library folder; anything else is "not found", so nothing goes over a network. */
 internal open class VisualiserFiles(private val c: android.content.Context, private val lib: LibraryStore?) : WebViewClient() {
     private fun none() = WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), "".byteInputStream())
@@ -75,7 +110,7 @@ internal open class VisualiserFiles(private val c: android.content.Context, priv
     }
 }
 
-private class Bridge(private val logFile: File, private val ctx: android.content.Context) {
+internal class Bridge(private val logFile: File, private val ctx: android.content.Context) {
     @Volatile var ready = false
     /** Set by the screen; the page calls on the bridge thread, so these post to the UI thread. */
     @Volatile var onShowBars: (Boolean) -> Unit = {}
@@ -111,7 +146,6 @@ internal fun earAt(lib: LibraryStore, boot: Long): Pair<org.beachsync.proto.Libr
     return item to block + (ear - n * 1_000_000_000L) / 1e9
 }
 
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun VisualiserScreen(state: BenchState, query: String, fromSeam: Boolean = false, openMoments: () -> Unit = {}, back: () -> Unit) {
     val lib = state.library
@@ -128,7 +162,7 @@ fun VisualiserScreen(state: BenchState, query: String, fromSeam: Boolean = false
     var shownId by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf("Waiting for flowtime") }
     var missing by remember { mutableStateOf(false) }
-    val sent = remember { object { var line: FlowLine? = null } }
+    val sent = remember { FlowSender() }
     // h88: immersive on entry; the page's "Show the phone's bars" switch is remembered so the bars don't flash on the next visit.
     val prefs = remember { ctx.getSharedPreferences("visualiser", 0) }
     var showBars by remember { mutableStateOf(prefs.getBoolean("showBars", false)) }
@@ -178,12 +212,11 @@ fun VisualiserScreen(state: BenchState, query: String, fromSeam: Boolean = false
             val id = item.id
             val w = view ?: return@withFrameNanos
             if (id != shownId) {
-                shownId = id; sent.line = null; displaySent = false; bridge.ready = false; missing = false; chrome = true; drawing = false; sheet = false
+                shownId = id; sent.forget(); displaySent = false; bridge.ready = false; missing = false; chrome = true; drawing = false; sheet = false
                 val title = item.title.ifEmpty { id }
                 if (!lib.visFile(id, "nodes").exists() || !lib.visFile(id, "viz").exists()) { if (fromSeam) leave(); missing = true; note = "No visual for $title yet: $id.viz and .nodes go in the library folder"; w.loadUrl("about:blank"); return@withFrameNanos }
                 note = ""
-                val t = java.net.URLEncoder.encode(title, "UTF-8")
-                w.loadUrl("$ORIGIN/vis/looks/index.html?clock=app&set=$id&title=$t&viz=/lib/$id.viz&nodes=/lib/$id.nodes&t=${"%.3f".format(s)}" + if (query.isEmpty()) "" else "&$query")
+                w.loadUrl(visualiserUrl(id, title, s, query))
                 return@withFrameNanos
             }
             if (missing) return@withFrameNanos
@@ -194,27 +227,14 @@ fun VisualiserScreen(state: BenchState, query: String, fromSeam: Boolean = false
                 displaySent = true; displayOut.push(); shell(w); drawing = true
                 w.evaluateJavascript("$GOOSE_PROBE(${Goosebumps.on})", null)
             }
-            val rate = 1.0 + (FlowTime.fit()?.slope ?: 0.0)
-            val l = sent.line
-            if (l == null || l.id != id || abs(l.s + (boot - l.boot) / 1e9 * l.rate - s) > 0.0005 || abs(l.rate - rate) > 1e-7) {
-                sent.line = FlowLine(id, s, boot, rate)
-                w.evaluateJavascript("window.setFlowtimeBoot&&setFlowtimeBoot(${"%.6f".format(s)},$boot,${"%.9f".format(rate)})", null)
-            }
+            sent.send(w, id, s, boot)
         }
     }
 
     // h88 §2: the picture fills the window, under the cutout and the bars; the page keeps its controls inside the safe area.
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(modifier = Modifier.fillMaxSize(), factory = { c ->
-            WebView.setWebContentsDebuggingEnabled(true)
-            WebView(c).apply {
-                setBackgroundColor(android.graphics.Color.BLACK)
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true // the page remembers which Effects are switched on
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                addJavascriptInterface(bridge, "Brocast")
-                webViewClient = VisualiserFiles(c, lib)
+            visualiserView(c, lib, bridge).apply {
                 view = this
                 post { requestFocus() }   // so key and D-pad presses reach the page
             }

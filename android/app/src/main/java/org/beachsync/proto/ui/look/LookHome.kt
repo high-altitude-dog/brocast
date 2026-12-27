@@ -88,10 +88,12 @@ object LookLayout {
     /** Somebody put it in an order of their own. */
     val arranged get() = items != LookPlan.HOME
     val items: List<LookItem> get() = stored ?: HomeLayoutPrefs.stored?.let { old -> LookPlan.fromOld(old.map { it.tile.name to it.size.name }) } ?: LookPlan.HOME
-    fun load(ctx: Context) { HomeLayoutPrefs.load(ctx); stored = LookPlan.read(NewLook.prefs(ctx).getString("lookLayout", null)) }
-    fun save(ctx: Context, list: List<LookItem>) {
-        stored = LookPlan.tidy(list)
-        NewLook.prefs(ctx).edit().putString("lookLayout", LookPlan.store(stored!!)).apply()
+    /** The style of the player: as it always was, or a screen of its own. */
+    var player by mutableStateOf(LookSize.FULL); private set
+    fun load(ctx: Context) { HomeLayoutPrefs.load(ctx); val s = NewLook.prefs(ctx).getString("lookLayout", null); stored = LookPlan.read(s); player = LookPlan.player(s) }
+    fun save(ctx: Context, list: List<LookItem>, play: LookSize) {
+        stored = LookPlan.tidy(list); player = play
+        NewLook.prefs(ctx).edit().putString("lookLayout", LookPlan.store(stored!!, play)).apply()
     }
 }
 
@@ -142,12 +144,20 @@ internal fun LookHome(state: BenchState, actions: BenchActions, nav: LookNav) {
     @Composable fun station(buttons: Boolean) = StationLine(state.stationKey.trim().lowercase(), l.mesh, nav, buttons) { HomeCards.sheet = HomeSheet.BRING }
     val live = !LookLayout.arranged && l.playing != null && l.lib?.visFile(l.playing.first.id, "nodes")?.exists() == true
     @Composable fun player() = Player(state, l, seam, dock, keet, nav, listen, l.s != null && LookItem(LookPiece.BEAT) in LookLayout.items, l.mesh != null && LookItem(LookPiece.REACTIONS) in LookLayout.items) { sound = true }
+    // The same player from edge to edge, with the station's line on the photo where nothing else has it.
+    @Composable fun wide(top: @Composable () -> Unit) = JumboPlayer(state, l, seam, dock, keet, nav, listen, l.s != null && LookItem(LookPiece.BEAT) in LookLayout.items, l.mesh != null && LookItem(LookPiece.REACTIONS) in LookLayout.items, { sound = true }, top)
+    @Composable fun slot() = MessageSlot(state, actions, l, nav)
+    // A screen of its own has no room below it: a message then stands on the photo, under the station's line. Play stays where it is.
+    fun playUnit(style: LookSize, buttons: Boolean, usual: @Composable () -> Unit) =
+        if (style == LookSize.JUMBO) HomeUnit("CLEAN-PLAY", listOf("JUMBO"), listOf(0f), listOf(700), main = true, full = true) { wide { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { station(buttons); slot() } } }
+        else HomeUnit("CLEAN-PLAY", listOf(""), listOf(0f), listOf(300), main = true) { usual() }
     @Composable fun below(groups: List<List<LookItem>>) { for (g in groups) key(g.first().piece, g.first().small) {
         // Holding a piece by its name opens Arrange Home, as before; the beat's own hold marks bar 1.
         Box(if (g.first().piece == LookPiece.BEAT) Modifier else Modifier.holdLabelToEdit { haptic.performHapticFeedback(HapticFeedbackType.LongPress); arranging = true }, propagateMinConstraints = true) { Pieces(g, state, l, dock, nav, seam.nodes) }
     } }
-    if (arranging) { LookArrange(::player, { if (it.size == LookSize.JUMBO) JumboSmall { Pieces(listOf(it), state, l, dock, nav, seam.nodes) } else Pieces(listOf(it), state, l, dock, nav, seam.nodes) }) { arranging = false }; return }
-    @Composable fun slot() = MessageSlot(state, actions, l, nav)
+    if (arranging) { LookArrange({ if (it == LookSize.JUMBO) JumboSmall { wide { station(true) } } else player() }, { if (it.size == LookSize.JUMBO) JumboSmall { Pieces(listOf(it), state, l, dock, nav, seam.nodes) } else Pieces(listOf(it), state, l, dock, nav, seam.nodes) }) { arranging = false }; return }
+    // Where Home isn't cut into screens it is a high card, like any other tile made for one.
+    @Composable fun usual() = if (LookLayout.player == LookSize.JUMBO) wide {} else player()
     @Composable fun arrange() = Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Word("Arrange this screen", Ink.muted) { arranging = true }; Word("Settings", Ink.muted, nav.settings) }
 
     Box(Modifier.fillMaxSize().background(Ink.bg)) {
@@ -157,35 +167,38 @@ internal fun LookHome(state: BenchState, actions: BenchActions, nav: LookNav) {
             val wc = rememberWindowClass()
             val shape = homeShape(wc, maxWidth - pad.calculateLeftPadding(LayoutDirection.Ltr) - pad.calculateRightPadding(LayoutDirection.Ltr), 24.dp)
             val top = i.calculateTopPadding(); val bottom = 30.dp + i.calculateBottomPadding()
+            // The player on a screen of its own has the station's line on its photo, which reaches up under the phone's bar.
+            val big = SnapPrefs.on && LookLayout.player == LookSize.JUMBO
             // Half the screen each on its side, when a piece is made for the screen: the player's stack on the left, the other half of the pieces on the right, each swiped by itself (user, 27 Dec 2026).
-            if (side && SnapPrefs.on && LookLayout.items.any { it.size == LookSize.JUMBO }) {
+            if (side && (big || SnapPrefs.on && LookLayout.items.any { it.size == LookSize.JUMBO })) {
+                val style = LookPlan.playerAt(LookLayout.player, true, LocalDensity.current.fontScale)
                 val (on, off) = org.beachsync.proto.JumboPlan.halves(rest); val from = pad.calculateLeftPadding(LayoutDirection.Ltr); val to = pad.calculateRightPadding(LayoutDirection.Ltr); val down = 14.dp + i.calculateBottomPadding()
                 fun stack(gs: List<List<LookItem>>, out: ArrayList<HomeUnit>) { for (g in gs) { val f = g.first(); out.add(if (f.size == LookSize.JUMBO) HomeUnit("CLEAN-${f.piece.name}", listOf("JUMBO"), listOf(0f), listOf(360), full = true) { below(listOf(g)) } else HomeUnit("CLEAN-" + g.joinToString("+") { it.piece.name }, listOf(f.size.name), listOf(0f), listOf(200)) { below(listOf(g)) }) } }
                 Row(Modifier.fillMaxSize()) {
                     // The player and its line stand with the first of the two; the right half begins with the first piece.
-                    val left = ArrayList<HomeUnit>(); left.add(HomeUnit("CLEAN-PLAY", listOf(""), listOf(0f), listOf(300), main = true) { Column { station(false); player() } }); left.add(HomeUnit("CLEAN-SLOT", listOf(""), listOf(0f), listOf(0), top = false) { Column { slot() } }); stack(off, left)
+                    val left = ArrayList<HomeUnit>(); left.add(playUnit(style, false) { Column { station(false); player() } }); if (style != LookSize.JUMBO) left.add(HomeUnit("CLEAN-SLOT", listOf(""), listOf(0f), listOf(0), top = false) { Column { slot() } }); stack(off, left)
                     val right = ArrayList<HomeUnit>(); stack(on, right); right.add(HomeUnit("CLEAN-FOOT", listOf(""), listOf(0f), listOf(44), top = false) { arrange() })
                     SnapHome(snap, left, PaddingValues(start = from, end = 16.dp, top = top, bottom = down), 20.dp, { PlayLine(seam, l.lib, l.playing?.first, l.silentS, l.s, dock, l.locked, listen, { l.playing?.first?.let { nav.aSet(it.id) } }, nav.visualsFromHome, nav.setList) }, Modifier.weight(1f))
                     SnapHome(snapRight, right, PaddingValues(start = 16.dp, end = to, top = top, bottom = down), 20.dp, null, Modifier.weight(1f))
                 }
             }
-            else if (shape == HomeShape.ONE) Column(Modifier.widthIn(max = 600.dp).fillMaxSize().align(Alignment.TopCenter).padding(top = top)) {
-                Box(Modifier.padding(pad)) { station(!side) }
+            else if (shape == HomeShape.ONE) Column(Modifier.widthIn(max = 600.dp).fillMaxSize().align(Alignment.TopCenter).padding(top = if (big) 0.dp else top)) {
+                if (!big) Box(Modifier.padding(pad)) { station(!side) }
                 if (SnapPrefs.on) {
                     val units = ArrayList<HomeUnit>()
-                    units.add(HomeUnit("CLEAN-PLAY", listOf(""), listOf(0f), listOf(300), main = true) { player() }); units.add(HomeUnit("CLEAN-SLOT", listOf(""), listOf(0f), listOf(0), top = false) { Column { slot() } })
+                    units.add(playUnit(LookLayout.player, !side) { player() }); if (!big) units.add(HomeUnit("CLEAN-SLOT", listOf(""), listOf(0f), listOf(0), top = false) { Column { slot() } })
                     for (g in rest) { val first = g.first(); if (first.size == LookSize.JUMBO) { units.add(HomeUnit("CLEAN-${first.piece.name}", listOf("JUMBO"), listOf(0f), listOf(700), full = true) { below(listOf(g)) }); continue }; val line = first.size == LookSize.FULL && LookSize.LINE in first.piece.sizes; val high = when (first.size) { LookSize.SMALL -> 90; LookSize.LINE -> 12 + 56 * g.size; else -> 200 }
                         units.add(HomeUnit("CLEAN-" + g.joinToString("+") { it.piece.name }, listOfNotNull(first.size.name, if (line) "LINE" else null), listOfNotNull(0f, if (line) 3f else null), listOfNotNull(high, if (line) 62 else null), grows = if (first.piece == LookPiece.CLOCK && line) 120 else 0) { z -> below(listOf(if (z == 0) g else listOf(first.copy(size = LookSize.LINE)))) }) }
                     units.add(HomeUnit("CLEAN-FOOT", listOf(""), listOf(0f), listOf(44), top = false) { arrange() })
-                    SnapHome(snap, units, PaddingValues(start = pad.calculateLeftPadding(LayoutDirection.Ltr), end = pad.calculateRightPadding(LayoutDirection.Ltr), top = 10.dp, bottom = 14.dp + i.calculateBottomPadding()), 20.dp, { PlayLine(seam, l.lib, l.playing?.first, l.silentS, l.s, dock, l.locked, listen, { l.playing?.first?.let { nav.aSet(it.id) } }, nav.visualsFromHome, nav.setList) }, Modifier.weight(1f))
-                } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(pad).padding(top = 10.dp, bottom = bottom), Arrangement.spacedBy(20.dp)) { player(); slot(); below(rest); arrange() }
+                    SnapHome(snap, units, PaddingValues(start = pad.calculateLeftPadding(LayoutDirection.Ltr), end = pad.calculateRightPadding(LayoutDirection.Ltr), top = if (big) top + 10.dp else 10.dp, bottom = 14.dp + i.calculateBottomPadding()), 20.dp, { PlayLine(seam, l.lib, l.playing?.first, l.silentS, l.s, dock, l.locked, listen, { l.playing?.first?.let { nav.aSet(it.id) } }, nav.visualsFromHome, nav.setList) }, Modifier.weight(1f))
+                } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(pad).padding(top = 10.dp, bottom = bottom), Arrangement.spacedBy(20.dp)) { usual(); slot(); below(rest); arrange() }
             }
             // Wider: the set on the left, the clock and the rest beside it; with room for three, the lines and people have their own column (h104 §5).
             else Column(Modifier.fillMaxSize().padding(top = top)) {
                 if (!side || shape == HomeShape.THREE) Box(Modifier.padding(pad)) { station(true) }
                 val cut = if (shape == HomeShape.THREE) rest.indexOfFirst { it.first().size == LookSize.SMALL || it.first().size == LookSize.LINE }.let { if (it < 0) rest.size else it } else rest.size
                 Row(Modifier.weight(1f).padding(pad), Arrangement.spacedBy(36.dp)) {
-                    Column(Modifier.weight(if (shape == HomeShape.THREE) 1.3f else 1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = 10.dp, bottom = bottom), Arrangement.spacedBy(20.dp)) { if (side && shape != HomeShape.THREE) station(false); player(); if (live && shape != HomeShape.SPLIT) LivePictureTile(square = shape == HomeShape.TWO, nav.visualsFromHome); slot() }
+                    Column(Modifier.weight(if (shape == HomeShape.THREE) 1.3f else 1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = 10.dp, bottom = bottom), Arrangement.spacedBy(20.dp)) { if (side && shape != HomeShape.THREE) station(false); usual(); if (live && shape != HomeShape.SPLIT) LivePictureTile(square = shape == HomeShape.TWO, nav.visualsFromHome); slot() }
                     Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = bottom), Arrangement.spacedBy(20.dp)) { below(rest.take(cut)); if (cut == rest.size) arrange() }
                     if (cut < rest.size) Column(Modifier.weight(0.9f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = 10.dp, bottom = bottom), Arrangement.spacedBy(20.dp)) { below(rest.drop(cut)); arrange() }
                 }
@@ -229,69 +242,99 @@ private fun StationLine(key: String, mesh: MeshView?, nav: LookNav, buttons: Boo
 /** The set, Play, the lanes, where the music is, and four words. */
 @Composable
 internal fun Player(state: BenchState, l: Listening, seam: SeamState, v: DockView, keet: KeetChat, nav: LookNav, listen: () -> Unit, counter: Boolean, emoji: Boolean, sound: () -> Unit) {
-    val ctx = LocalContext.current
-    val item = l.playing?.first; val lib = l.lib; val s = l.s
+    val item = l.playing?.first; val lib = l.lib
     val enter = rememberEnter(seam, lib, nav.visualsFromHome)
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
-        val title = item?.let { setName(it.title, it.artist.ifEmpty { lib?.artistOf(it.id)?.first.orEmpty() }) }?.ifEmpty { null } ?: s?.stream?.manifest?.source?.ifEmpty { null } ?: org.beachsync.proto.PearsEngine.STATION_NAME
+        val title = playerTitle(l)
         // 92 high whatever the title, so nothing below moves from one set to the next.
         Row(Modifier.fillMaxWidth().heightIn(min = 92.dp), Arrangement.spacedBy(12.dp), Alignment.Bottom) {
             Column(Modifier.weight(1f), Arrangement.spacedBy(8.dp)) {
                 FitTitle(title, LookPlan.titleSp(title))
-                if (l.silentS > 0) BasicText("Starts in ${l.silentS / 60}:${"%02d".format(Locale.ROOT, l.silentS % 60)}", style = L.name.style(Ink.accent).copy(fontSize = 16.sp))
-                else if (item != null && lib != null) Artist(lib, item, country = true)
+                PlayerWho(l)
             }
             SetPhoto(lib, item, 92.dp, 14.dp) { item?.let { nav.aSet(it.id) } }
         }
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-            PlayButton(s != null, l.locked, v, seam.still) {
-                pressPlay(seam, s, v, listen)
-            }
-            val clock = clockMs(); val fix = !l.measured && clock <= DOCK_WAIT_MS
-            val say = when {
-                HomeCards.changing -> "Changing over"
-                v.state == DockState.PLAYING -> if (s?.quiet == true) "Quiet" else "Playing"
-                v.state == DockState.ENTERING -> "Coming in"
-                v.state == DockState.WAITING -> "Waiting for the clock"
-                v.state == DockState.DOWNLOADING -> "Getting the music"
-                else -> "Stopped"
-            }
-            val within = "±" + fmtDuration(l.hearNs)
-            val under = when {
-                HomeCards.changing -> "back in a moment"
-                v.state == DockState.PLAYING -> if (StationQuiet.quiet) "from what you have" else LookPlan.step(clock, l.hearNs / 1e6, l.measured, l.sound, within)
-                v.state == DockState.READY -> when { fix -> "on time · ${l.sound} not set"; v.joinBar > 0 -> LookPlan.plain(v.detail); l.hearNs.isNaN() -> "tap to join in step"; else -> "tap to join, within $within" }
-                v.state == DockState.DOWNLOADING -> "the next minute, ${(lib?.partPct ?: 0).coerceAtLeast(0)} % here" + (if (l.mesh == null) "" else ", " + LookPlan.plain(v.detail))
-                else -> LookPlan.plain(v.detail)
-            }
-            val opens = fix && (v.state == DockState.PLAYING || v.state == DockState.READY)
-            Column(Modifier.weight(1f).then(if (opens) Modifier.clickable(role = Role.Button, onClickLabel = "measure the ${l.sound}", onClick = nav.calibration) else Modifier).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(2.dp)) {
-                BasicText(say, style = large(L.head, 24f).copy(fontWeight = androidx.compose.ui.text.font.FontWeight(400)), maxLines = 2)
-                BasicText(under, style = textStyle.copy(fontSize = 14.sp, lineHeight = 18.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            if (v.time.isNotEmpty()) Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                BasicText(v.time, style = monoStyle.copy(fontSize = 15.sp), maxLines = 1)
-                if ((item?.seconds ?: 0) > 0) BasicText("of ${setTime(item!!.seconds)}", style = L.mono.style(Ink.muted).copy(fontSize = 12.sp), maxLines = 1)
-            }
-        }
+        PlayerPlay(l, seam, v, nav, listen)
         Lanes(seam, lib, item, enter)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            BasicText(if (counter) v.section?.let { LookPlan.place(it, 0, 0) }.orEmpty() else LookPlan.place(v.section, v.bar, v.beat, v.beats).ifEmpty { if (item != null) "No beat found here" else "" }, Modifier.weight(1f), whatStyle.copy(color = Ink.textSecondary), maxLines = 1)
-            if (v.bpm > 0 && !counter) BasicText("${v.bpm.roundToInt()} BPM", style = whatStyle, maxLines = 1)
+        PlayerPlace(v, item, counter)
+        PlayerWords(state, l, keet, nav, emoji, sound)
+    }
+}
+
+// The player's parts, which the usual one and the one on a screen of its own (JumboPlayer.kt) are both made of.
+
+/** The set's name, or the station's while nothing is known of it. */
+internal fun playerTitle(l: Listening): String = l.playing?.first?.let { setName(it.title, it.artist.ifEmpty { l.lib?.artistOf(it.id)?.first.orEmpty() }) }?.ifEmpty { null } ?: l.s?.stream?.manifest?.source?.ifEmpty { null } ?: PearsEngine.STATION_NAME
+
+/** The artist and where from, or how long until the first set. */
+@Composable
+internal fun PlayerWho(l: Listening) {
+    val item = l.playing?.first; val lib = l.lib
+    if (l.silentS > 0) BasicText("Starts in ${l.silentS / 60}:${"%02d".format(Locale.ROOT, l.silentS % 60)}", style = L.name.style(Ink.accent).copy(fontSize = 16.sp))
+    else if (item != null && lib != null) Artist(lib, item, country = true)
+}
+
+/** Play in its ring, how it stands in words, and the time. */
+@Composable
+internal fun PlayerPlay(l: Listening, seam: SeamState, v: DockView, nav: LookNav, listen: () -> Unit) {
+    val item = l.playing?.first; val lib = l.lib; val s = l.s
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        PlayButton(s != null, l.locked, v, seam.still) {
+            pressPlay(seam, s, v, listen)
         }
-        Box {
-            FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(22.dp)) {
-                val total = lib?.totalSets ?: 0; val here = lib?.haveSets ?: 0
-                Word(if (total == 0) "Set list" else if (here < total) "Set list, $here of $total here" else "Set list, $total ${if (total == 1) "set" else "sets"}", go = nav.setList)
-                if (!emoji && (ReactPrefs.send || ReactPrefs.show)) Word("React", go = nav.react)
-                if (PearsEngine.chat != null) Word("Chat") { openChat(ctx, keet, !state.counted) }
-                // Which part this phone plays, when it isn't both.
-                val part = when { l.out.kind == OutputKind.HEADPHONES && state.channel != Renderer.WOOFER -> null; state.channel == Renderer.LEFT -> "left"; state.channel == Renderer.RIGHT -> "right"; state.channel == Renderer.WOOFER -> "bass"; else -> null }
-                Word(if (part != null) "Sound, $part" else "Sound", go = sound)
-                Word("Kept", go = nav.kept)
-            }
-            if (!emoji) l.mesh?.let { ReactFloats(it, lib, Modifier.matchParentSize()) }
+        val clock = clockMs(); val fix = !l.measured && clock <= DOCK_WAIT_MS
+        val say = when {
+            HomeCards.changing -> "Changing over"
+            v.state == DockState.PLAYING -> if (s?.quiet == true) "Quiet" else "Playing"
+            v.state == DockState.ENTERING -> "Coming in"
+            v.state == DockState.WAITING -> "Waiting for the clock"
+            v.state == DockState.DOWNLOADING -> "Getting the music"
+            else -> "Stopped"
         }
+        val within = "±" + fmtDuration(l.hearNs)
+        val under = when {
+            HomeCards.changing -> "back in a moment"
+            v.state == DockState.PLAYING -> if (StationQuiet.quiet) "from what you have" else LookPlan.step(clock, l.hearNs / 1e6, l.measured, l.sound, within)
+            v.state == DockState.READY -> when { fix -> "on time · ${l.sound} not set"; v.joinBar > 0 -> LookPlan.plain(v.detail); l.hearNs.isNaN() -> "tap to join in step"; else -> "tap to join, within $within" }
+            v.state == DockState.DOWNLOADING -> "the next minute, ${(lib?.partPct ?: 0).coerceAtLeast(0)} % here" + (if (l.mesh == null) "" else ", " + LookPlan.plain(v.detail))
+            else -> LookPlan.plain(v.detail)
+        }
+        val opens = fix && (v.state == DockState.PLAYING || v.state == DockState.READY)
+        Column(Modifier.weight(1f).then(if (opens) Modifier.clickable(role = Role.Button, onClickLabel = "measure the ${l.sound}", onClick = nav.calibration) else Modifier).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(2.dp)) {
+            BasicText(say, style = large(L.head, 24f).copy(fontWeight = androidx.compose.ui.text.font.FontWeight(400)), maxLines = 2)
+            BasicText(under, style = textStyle.copy(fontSize = 14.sp, lineHeight = 18.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (v.time.isNotEmpty()) Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            BasicText(v.time, style = monoStyle.copy(fontSize = 15.sp), maxLines = 1)
+            if ((item?.seconds ?: 0) > 0) BasicText("of ${setTime(item!!.seconds)}", style = L.mono.style(Ink.muted).copy(fontSize = 12.sp), maxLines = 1)
+        }
+    }
+}
+
+/** Where the music is: its part, bar and beat, and the tempo. */
+@Composable
+internal fun PlayerPlace(v: DockView, item: LibraryItem?, counter: Boolean) =
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        BasicText(if (counter) v.section?.let { LookPlan.place(it, 0, 0) }.orEmpty() else LookPlan.place(v.section, v.bar, v.beat, v.beats).ifEmpty { if (item != null) "No beat found here" else "" }, Modifier.weight(1f), whatStyle.copy(color = Ink.textSecondary), maxLines = 1)
+        if (v.bpm > 0 && !counter) BasicText("${v.bpm.roundToInt()} BPM", style = whatStyle, maxLines = 1)
+    }
+
+/** The words below: the set list, React, Chat, Sound and Kept. */
+@Composable
+internal fun PlayerWords(state: BenchState, l: Listening, keet: KeetChat, nav: LookNav, emoji: Boolean, sound: () -> Unit) {
+    val ctx = LocalContext.current; val lib = l.lib
+    Box {
+        FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(22.dp)) {
+            val total = lib?.totalSets ?: 0; val here = lib?.haveSets ?: 0
+            Word(if (total == 0) "Set list" else if (here < total) "Set list, $here of $total here" else "Set list, $total ${if (total == 1) "set" else "sets"}", go = nav.setList)
+            if (!emoji && (ReactPrefs.send || ReactPrefs.show)) Word("React", go = nav.react)
+            if (PearsEngine.chat != null) Word("Chat") { openChat(ctx, keet, !state.counted) }
+            // Which part this phone plays, when it isn't both.
+            val part = when { l.out.kind == OutputKind.HEADPHONES && state.channel != Renderer.WOOFER -> null; state.channel == Renderer.LEFT -> "left"; state.channel == Renderer.RIGHT -> "right"; state.channel == Renderer.WOOFER -> "bass"; else -> null }
+            Word(if (part != null) "Sound, $part" else "Sound", go = sound)
+            Word("Kept", go = nav.kept)
+        }
+        if (!emoji) l.mesh?.let { ReactFloats(it, lib, Modifier.matchParentSize()) }
     }
 }
 
@@ -342,7 +385,7 @@ private fun PlayButton(running: Boolean, locked: Boolean, v: DockView, still: Bo
 
 /** The live strip without a box, its lanes named small and in lower case. Its room is always there, so Play never moves. The drawing is the one of LiveSeam.kt. */
 @Composable
-private fun Lanes(seam: SeamState, lib: LibraryStore?, item: LibraryItem?, enter: () -> Unit) {
+internal fun Lanes(seam: SeamState, lib: LibraryStore?, item: LibraryItem?, enter: () -> Unit) {
     val n = seam.nodes
     Row(
         Modifier.fillMaxWidth().height(if (n == null) 24.dp else LS.strip.dp).then(if (n == null || n.plain) Modifier else Modifier.onGloballyPositioned { seam.bounds = it.boundsInRoot() }
@@ -399,6 +442,7 @@ private fun Pieces(g: List<LookItem>, state: BenchState, l: Listening, v: DockVi
             LookPiece.NEWS -> JumboNews(nav.news)
             LookPiece.EVENT -> JumboEvents(state, l, nav.log)
             LookPiece.BEAT -> JumboBeat(state, l, sounds, nav.beat)
+            LookPiece.LIVE -> JumboLive(state, l, nav.visualsFromHome)
             LookPiece.SYNC -> JumboSync(state, l, nav.signals, nav.calibration)
             else -> {}
         } else if (LocalRoom.current == null) ClockCard(l, nav.signals)

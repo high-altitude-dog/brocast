@@ -156,6 +156,49 @@ object JumboPlan {
     /** What stands in the left half and in the right one: the player first on the left, then by turns, so that the first two tiles are side by side. */
     fun <T> halves(items: List<T>): Pair<List<T>, List<T>> = items.filterIndexed { i, _ -> i % 2 == 0 } to items.filterIndexed { i, _ -> i % 2 == 1 }
 
+    // -- Live picture: when the real one runs --
+
+    /** Whether there is a page: none, there but paused, or drawing. */
+    enum class Page { NONE, PAUSED, RUNNING }
+
+    /** Makes the page only for somebody who has stopped at it, has it wait during a swipe, and lets it go soon after it is out of view. Times in ms, always rising. */
+    class LiveGate {
+        private var page = Page.NONE; private var restMs = -1L; private var goneMs = -1L
+        /** [may]: there's a picture to run and no reason to keep still. */
+        fun step(ms: Long, seen: Boolean, moving: Boolean, may: Boolean): Page {
+            val rest = seen && !moving && may
+            if (!rest) restMs = -1 else if (restMs < 0) restMs = ms
+            if (seen) goneMs = -1 else if (goneMs < 0) goneMs = ms
+            page = when {
+                !may || (goneMs >= 0 && ms - goneMs >= GONE_MS) -> Page.NONE
+                page == Page.NONE -> if (rest && ms - restMs >= REST_MS) Page.RUNNING else Page.NONE
+                else -> if (rest) Page.RUNNING else Page.PAUSED
+            }
+            return page
+        }
+    }
+    const val REST_MS = 700L
+    const val GONE_MS = 600L
+
+    /** Whether the sound had a gap while the picture ran: then it keeps still for the rest of that run of music. One thread. */
+    class GapWatch {
+        private var of: Any? = null; private var from = 0; private var hit: Any? = null
+        /** The picture is there while [run] plays, whose gaps so far are [count]. */
+        fun beside(run: Any, count: Int) { if (of !== run) { of = run; from = count } else if (count > from) hit = run }
+        fun away() { of = null }
+        fun still(run: Any?) = run != null && hit === run
+    }
+
+    /** Why Live picture is a photo and not moving, in one line; null when nothing is in its way. [picture]: null while that isn't known yet. */
+    fun whyStill(calm: Boolean, gaps: Boolean, clock: Boolean, onAir: Boolean, picture: Boolean?): String? = when {
+        calm -> "Still, because animations are off or No flashing is on"
+        gaps -> "Still, to leave the phone to the music"
+        !clock -> "Still until this phone has the time"
+        !onAir -> "Still until a set is on"
+        picture == false -> "This set's picture isn't on this phone"
+        else -> null
+    }
+
     // -- Words --
 
     /** "just now", "4 min ago", "3 h ago", "2 days ago". */

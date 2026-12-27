@@ -218,6 +218,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
             HomeTile.PLACES -> JumboPlaces(state) { NtpServersNav.open = true }
             HomeTile.COURT -> JumboCourt(state, openSignals)
             HomeTile.EVENT -> JumboEvents(state, l, openLog)
+            HomeTile.LIVE -> JumboLive(state, l, openVisual)
             else -> {}
         } else when (item.tile) {
             HomeTile.STATION -> Column(verticalArrangement = Arrangement.spacedBy(wc.gap)) {   // a column: the card goes below the name, not over it
@@ -364,7 +365,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     if (two) Row(Modifier.fillMaxSize()) {
                         // Half the screen each (user, 27 Dec 2026): two stacks beside each other, each swiped by itself, so any two tiles can stand together. The player is in the left one.
-                        val (left, right) = org.beachsync.proto.JumboPlan.halves(HomeLayoutPrefs.items().filter { it.tile != HomeTile.LIVE || withLiveGrid })
+                        val (left, right) = org.beachsync.proto.JumboPlan.halves(HomeLayoutPrefs.items().filter { it.tile != HomeTile.LIVE || withLiveGrid || it.size == TileSize.JUMBO })
                         val from = pad.calculateLeftPadding(LayoutDirection.Ltr); val to = pad.calculateRightPadding(LayoutDirection.Ltr); val up = pad.calculateTopPadding(); val down = pad.calculateBottomPadding()
                         SnapHome(snap, unitsOf(left, true, {}, {}), androidx.compose.foundation.layout.PaddingValues(start = from, end = 14.dp, top = up, bottom = down), wc.gap,
                             { PlayLine(seam, lib, playing?.first, silentS, s, rememberDock(seam, lib, playing, s, lockedByDownload, dueMissing, hearNs, cal, out.kind.label.lowercase(), mesh), lockedByDownload, listen, openArtist, openVisual, openSetList) }, Modifier.weight(1f))

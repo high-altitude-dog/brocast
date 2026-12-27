@@ -51,7 +51,7 @@ private val WIDE = listOf(TileSize.LINE, TileSize.FULL, TileSize.LARGE, TileSize
 enum class HomeTile(val label: String, val blurb: String, val group: String, private val styles: List<TileSize> = emptyList()) {
     STATION("Station", "", ""),   // station line and the notices that come and go: not a tile (h87 §6), always above the tiles
     PLAY("Now playing · Enter the set", "", "", WIDE),   // always on Home, always first
-    LIVE("Live picture", "The visualiser, live, in a tile. Tap for full screen.", "PLAY", listOf(TileSize.SHORT, TileSize.TALL)),
+    LIVE("Live picture", "The visualiser, live, in a tile. Tap for full screen.", "PLAY", listOf(TileSize.SHORT, TileSize.TALL, TileSize.JUMBO)),
     BEAT("Beat counter", "Bar, beat and BPM.", "PLAY", ALL),
     TIME("Time and sky", "Local time, source, the sky.", "TIME"),
     // Hand-off 90 (BL-184): these two take its place ([HomeArrangement.timeTiles]).
@@ -82,7 +82,7 @@ enum class HomeTile(val label: String, val blurb: String, val group: String, pri
     fun sizeIn(p: HomePreset): TileSize = when (p) {
         HomePreset.JUMBO -> if (TileSize.JUMBO in sizes) TileSize.JUMBO else sizes.lastOrNull() ?: TileSize.FULL
         HomePreset.STANDARD -> if (this == AHEAD) TileSize.SMALL else defaultSize   // as Home always had it
-        HomePreset.CLEAN -> if (TileSize.LARGE in sizes) TileSize.LARGE else sizes.lastOrNull() ?: TileSize.FULL
+        HomePreset.CLEAN -> if (this == LIVE) TileSize.TALL else if (TileSize.LARGE in sizes) TileSize.LARGE else sizes.lastOrNull() ?: TileSize.FULL
         HomePreset.COMPACT -> when (this) { PLAY, BEAT, LOCAL, SOURCES, REACT, NEWS -> TileSize.LINE; MESH, AHEAD, SYNC, PARTY, ONAIR, RECEIVING -> TileSize.SMALL; else -> defaultSize }.let(::sizeOrDefault)
     }
     fun sizeOrDefault(s: TileSize) = if (sizes.isEmpty()) TileSize.FULL else if (s in sizes) s else defaultSize

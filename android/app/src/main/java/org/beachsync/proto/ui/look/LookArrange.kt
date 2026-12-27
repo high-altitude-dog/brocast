@@ -49,15 +49,16 @@ import org.beachsync.proto.ui.*
 
 private class Placed(val id: Int, val item: LookItem)
 
-/** [player]: Now playing as it is, always first. [preview]: one piece as Home draws it. */
+/** [player]: Now playing in a style, always first. [preview]: one piece as Home draws it. */
 @Composable
-internal fun LookArrange(player: @Composable () -> Unit, preview: @Composable (LookItem) -> Unit, close: () -> Unit) {
+internal fun LookArrange(player: @Composable (LookSize) -> Unit, preview: @Composable (LookItem) -> Unit, close: () -> Unit) {
     val ctx = LocalContext.current; val haptic = LocalHapticFeedback.current; val density = LocalDensity.current
     val ids = remember { intArrayOf(0) }
     fun placed(l: List<LookItem>) = l.map { Placed(ids[0]++, it) }
     val began = remember { LookLayout.items }
     val draft = remember { mutableStateListOf<Placed>().also { it.addAll(placed(began)) } }
-    val now = draft.map { it.item }; val changed = now != began
+    val played = remember { LookLayout.player }; var play by remember { mutableStateOf(played) }
+    val now = draft.map { it.item }; val changed = now != began || play != played
     var names by rememberSaveable { mutableIntStateOf(0) }
     var ask by remember { mutableStateOf<Boolean?>(null) }   // true: leave without saving; false: back to how it comes
     var said by remember { mutableStateOf<Triple<Int, String, (() -> Unit)?>?>(null) }
@@ -106,8 +107,8 @@ internal fun LookArrange(player: @Composable () -> Unit, preview: @Composable (L
 
     LookPage("Arrange Home", leave, scroll = scroll, onView = { view = it }, foot = {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
-            LookButton("Done", small = true) { if (changed) LookLayout.save(ctx, now); close() }
-            if (now != LookPlan.HOME) LookButton("Reset", Btn.TEXT, small = true) { ask = false }
+            LookButton("Done", small = true) { if (changed) LookLayout.save(ctx, now, play); close() }
+            if (now != LookPlan.HOME || play != LookPlan.PLAYER.first()) LookButton("Reset", Btn.TEXT, small = true) { ask = false }
             Spacer(Modifier.weight(1f))
             if (changed) LookButton("Cancel", Btn.TEXT, small = true) { leave() }
         }
@@ -115,13 +116,13 @@ internal fun LookArrange(player: @Composable () -> Unit, preview: @Composable (L
         said?.let { (_, text, undo) -> Toast(text, if (undo != null) "Undo" else null, { undo?.invoke(); said = null }, Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp)) }
         ask?.let { out ->
             if (out) LookAsk("Leave without saving?", "Home stays as it was.", "Leave", "Keep arranging", { ask = null; close() }) { ask = null }
-            else LookAsk("Put Home back as it comes?", "Your own order goes. You can undo it right after.", "Put it back", "Keep mine", { ask = null; val was = draft.toList(); draft.clear(); draft.addAll(placed(LookPlan.HOME)); say("Home is as it comes") { draft.clear(); draft.addAll(was) } }) { ask = null }
+            else LookAsk("Put Home back as it comes?", "Your own order goes. You can undo it right after.", "Put it back", "Keep mine", { ask = null; val was = draft.toList(); val style = play; draft.clear(); draft.addAll(placed(LookPlan.HOME)); play = LookPlan.PLAYER.first(); say("Home is as it comes") { draft.clear(); draft.addAll(was); play = style } }) { ask = null }
         }
     }) {
         LookText("Hold a piece, or pull its grip, to move it. The music carries on.")
         LookWords(listOf("As it looks", "Names only"), names, Modifier.padding(top = 4.dp, bottom = 10.dp)) { names = it; tops.clear(); highs.clear() }
-        LookRow("Now playing", word = "always first", wordTint = Ink.muted, min = 48.dp, lead = { Icon(Glyph.LOCK, 20.dp, Ink.muted) })
-        if (names == 0) Still(null, player)
+        LookRow("Now playing", "Always first", min = 48.dp, lead = { Icon(Glyph.LOCK, 20.dp, Ink.muted) }, end = { Row { Styles(LookPlan.PLAYER, play, { it.label.lowercase() }) { play = it } } })
+        if (names == 0) Still(null, { player(play) })
         Gap(GAP)
         Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(GAP)) {
             draft.toList().forEachIndexed { n, p -> key(p.id) {
@@ -143,9 +144,7 @@ internal fun LookArrange(player: @Composable () -> Unit, preview: @Composable (L
                         Box(Modifier.size(width = 36.dp, height = 48.dp).pointerInput(p.id) { detectDragGestures({ lift(p.id) }, { drop() }, { drop() }) { c, d -> c.consume(); drag(d.y) } }.clearAndSetSemantics {}, Alignment.CenterStart) { Icon(Glyph.GRIP, 20.dp, if (up) Ink.accent else Ink.muted) }
                         BasicText(p.item.name, Modifier.weight(1f), nameStyle, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         // Every size it can have stands there; the one it has is bright.
-                        if (sizes.size > 1) for (s in sizes) Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.RadioButton) { resize(here, s) }.padding(horizontal = 7.dp), Alignment.Center) {
-                            BasicText(word(p.item.piece, s), style = whatStyle.copy(color = if (s == p.item.size) Ink.accent else Ink.muted), maxLines = 1)
-                        }
+                        if (sizes.size > 1) Styles(sizes, p.item.size, { word(p.item.piece, it) }) { resize(here, it) }
                         if (p.item.piece.removable) IconButton(Glyph.CROSS, "Take ${p.item.name} off Home", 18.dp, Ink.muted) { remove(here) }
                         else Box(Modifier.size(48.dp), Alignment.Center) { Icon(Glyph.LOCK, 18.dp, Ink.muted) }
                     }
@@ -164,6 +163,14 @@ internal fun LookArrange(player: @Composable () -> Unit, preview: @Composable (L
                 val p = Placed(ids[0]++, i); draft.add(at, p); say("${i.name.substringBefore(",")} is on Home, place ${at + 1}") { draft.removeAll { it.id == p.id } }
             }
         }
+    }
+}
+
+/** The words for the styles, side by side in a row; the one it has is bright. */
+@Composable
+private fun Styles(all: List<LookSize>, on: LookSize, word: (LookSize) -> String, pick: (LookSize) -> Unit) {
+    for (s in all) Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.RadioButton) { pick(s) }.padding(horizontal = 7.dp), Alignment.Center) {
+        BasicText(word(s), style = whatStyle.copy(color = if (s == on) Ink.accent else Ink.muted), maxLines = 1)
     }
 }
 

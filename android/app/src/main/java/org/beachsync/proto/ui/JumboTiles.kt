@@ -188,12 +188,7 @@ internal fun JumboPlay(l: Listening, seam: SeamState, v: DockView, listen: () ->
     val reg = item?.let { lib?.artistOf(it.id) }; val artist = item?.artist?.ifEmpty { null } ?: reg?.first.orEmpty()
     val title = item?.let { setName(it.title, artist) }?.ifEmpty { null } ?: PearsEngine.STATION_NAME
     BoxWithConstraints(Modifier.fillMaxSize().background(GROUND).clipToBounds()) {
-        val shape = maxWidth / maxHeight; val crop = if (shape < 0.8f) "9x16" else if (shape > 1.35f) "16x9" else "1x1"
-        val photo = rememberPhoto(item?.let { lib?.photo(it.id, crop) }, 1080); val tint = item?.let { jumboColour(it, Ink.accent) } ?: Ink.accent
-        if (photo != null) Image(photo, null, Modifier.fillMaxSize().clickable(role = Role.Button, onClickLabel = "open the photo", onClick = openArtist), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
-        else Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(tint.copy(alpha = 0.55f), GROUND)))) {
-            BasicText(initialsOf(artist.ifEmpty { title }), Modifier.align(Alignment.Center), Tokens.Text.clock.style(Color.White.copy(alpha = 0.22f)).copy(fontSize = 150.sp))
-        }
+        JumboPhoto(lib, item, artist.ifEmpty { title }, maxWidth / maxHeight, "open the photo", openArtist)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xB805070A), 0.2f to Color(0x3305070A), 0.42f to Color.Transparent, 0.72f to Color(0xC405070A), 1f to GROUND)))
         Column(Modifier.fillMaxWidth().padding(start = start, end = end, top = room.calculateTopPadding()), Arrangement.spacedBy(8.dp)) { top() }
         // On its side there's height for one thing less: the set's place in the beat, which the Beat tile has.
@@ -223,6 +218,17 @@ internal fun JumboPlay(l: Listening, seam: SeamState, v: DockView, listen: () ->
                 if (v.time.isNotEmpty()) Column(horizontalAlignment = Alignment.End) { BasicText(v.time, style = figure(20f), maxLines = 1); if (v.under.isNotEmpty()) BasicText(v.under, style = figure(12f, Ink.textSecondary), maxLines = 1) }
             }
         }
+    }
+}
+
+/** The artist from edge to edge, cut for a tile [shape] times as wide as it is high; the initials of [name] on the set's colour where there's no photo. */
+@Composable
+internal fun JumboPhoto(lib: LibraryStore?, item: LibraryItem?, name: String, shape: Float, opens: String = "", open: (() -> Unit)? = null) {
+    val crop = if (shape < 0.8f) "9x16" else if (shape > 1.35f) "16x9" else "1x1"
+    val photo = rememberPhoto(item?.let { lib?.photo(it.id, crop) }, 1080); val tint = item?.let { jumboColour(it, Ink.accent) } ?: Ink.accent
+    if (photo != null) Image(photo, null, Modifier.fillMaxSize().then(if (open != null) Modifier.clickable(role = Role.Button, onClickLabel = opens, onClick = open) else Modifier), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+    else Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(tint.copy(alpha = 0.55f), GROUND)))) {
+        BasicText(initialsOf(name), Modifier.align(Alignment.Center), Tokens.Text.clock.style(Color.White.copy(alpha = 0.22f)).copy(fontSize = 150.sp))
     }
 }
 
