@@ -1183,6 +1183,7 @@ class Run {
     this.edition = ed.edition
     this.ed = ed
     this.edAt = n // the length of the catalog it was read at
+    this.mine?._tell() // the listener's own station: what is out has changed
     {
       const k = this.catalogFrom?.get(this.catalog.length - 1)
       let route = '?'

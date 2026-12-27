@@ -42,6 +42,8 @@ class LibraryStore private constructor(ctx: Context) : Thread("library") {
     @Volatile var news: StationNews? = null
     /** The station colour (hand-off 43) from its announcement, or null for Lime. */
     @Volatile var colour: StationColourSpec? = null
+    /** The station's colour for each beat of the bar, beat one first, "#RRGGBB" ([FireflyPlan]); null when it hasn't chosen four of the 21. */
+    @Volatile var firefly: List<String>? = null
     @Volatile var url = ""
     // Snapshot state, not plain fields: Compose skips unchanged inputs, so the Set list button and the cards must see these change.
     var status by androidx.compose.runtime.mutableStateOf("Library not downloaded yet")
@@ -268,6 +270,7 @@ class LibraryStore private constructor(ctx: Context) : Thread("library") {
         editions = eds
         stationName = j.optString("name")
         colour = j.optJSONObject("color")?.let { StationColourSpec(it.optString("hex"), it.optString("prev"), it.optLong("at_ns"), it.optBoolean("tell")) }
+        firefly = j.optJSONArray("firefly")?.let { a -> (0 until a.length()).map { a.optString(it) } }?.takeIf { f -> f.size == FireflyPlan.BEATS && f.all { org.beachsync.proto.ui.StationColour.parse(it) != null } }
         news = j.optJSONObject("news")?.let { StationNews(it.optString("choice"), it.optString("name"), it.optString("url")) }
         calledOff = j.optJSONArray("called_off")?.let { c -> (0 until c.length()).map { c.getJSONObject(it).optLong("start_ns") }.toSet() }.orEmpty()
         artists = j.optJSONObject("artists")?.let { a -> a.keys().asSequence().associateWith { k -> a.getJSONObject(k).let { it.optString("name") to it.optLong("v") } } }.orEmpty()

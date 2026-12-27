@@ -199,7 +199,66 @@ object JumboPlan {
         else -> null
     }
 
+    // -- Moon: a ball in the sun's light --
+
+    /** The moon [lit] from 0 to 1, lit from the right, as [px] by [px] colours (ARGB). Only its shape and its light: the seas and craters aren't made up. */
+    fun moon(px: Int, lit: Double): IntArray {
+        val z0 = 2 * lit.coerceIn(0.0, 1.0) - 1; val x0 = sqrt(1 - z0 * z0); val r = px / 2.0; val out = IntArray(px * px)
+        for (j in 0 until px) for (i in 0 until px) {
+            val x = (i + 0.5 - r) / r; val y = (j + 0.5 - r) / r; val q = x * x + y * y; val edge = ((1 - sqrt(q)) * r + 0.5).coerceIn(0.0, 1.0); if (edge <= 0) continue
+            val z = sqrt((1 - q).coerceAtLeast(0.0)); val sun = x * x0 + z * z0
+            val b = if (sun <= 0) 0.0 else sun.pow(0.35) * (0.86 + 0.14 * z)
+            fun mix(dark: Int, light: Int) = (dark + (light - dark) * b).roundToInt().coerceIn(0, 255)
+            out[j * px + i] = ((edge * 255).roundToInt() shl 24) or (mix(0x19, 0xF6) shl 16) or (mix(0x1F, 0xF1) shl 8) or mix(0x2A, 0xE4)
+        }
+        return out
+    }
+
+    // -- Location: the Earth from straight above you --
+
+    fun km(lat0: Double, lon0: Double, lat: Double, lon: Double): Double {
+        val a = Math.toRadians(lat0); val b = Math.toRadians(lat); val h = sin((b - a) / 2).pow(2) + cos(a) * cos(b) * sin(Math.toRadians(lon - lon0) / 2).pow(2)
+        return 2 * 6371.0 * kotlin.math.asin(sqrt(h.coerceAtMost(1.0)))
+    }
+
+    /** Where [lat], [lon] is on the ball seen from above [lat0], [lon0]: x right, y down, the ball's edge at 1. Null on the far side. */
+    fun globe(lat0: Double, lon0: Double, lat: Double, lon: Double): Pair<Float, Float>? {
+        val a = Math.toRadians(lat0); val b = Math.toRadians(lat); val d = Math.toRadians(lon - lon0)
+        if (sin(a) * sin(b) + cos(a) * cos(b) * cos(d) <= 0) return null
+        return (cos(b) * sin(d)).toFloat() to -(cos(a) * sin(b) - sin(a) * cos(b) * cos(d)).toFloat()
+    }
+
+    // -- Where it came from: the set as a cloth, a thread for each stretch of it --
+
+    /** The set in [rows] stretches, first to last: how much of each came from each of [groups] groups, as shares that make 1 with the last, which came from nobody. [groupOf]: for each number in [from], its group from 1, or 0. */
+    fun weave(from: ByteArray, blocks: Int, rows: Int, groups: Int, groupOf: IntArray): List<FloatArray> {
+        val all = blocks.coerceAtMost(from.size); if (all <= 0) return emptyList(); val n = rows.coerceAtMost(all)
+        return List(n) { k ->
+            val a = (k.toLong() * all / n).toInt(); val b = ((k + 1L) * all / n).toInt(); val out = FloatArray(groups + 1)
+            for (i in a until b) { val g = groupOf[from[i].toInt() and 255]; out[if (g in 1..groups) g - 1 else groups] += 1f / (b - a) }
+            out
+        }
+    }
+
+    /** Who sent most of it. [senders]: names and how much, the most first; [all]: everything that was sent; [whole]: the set is all here. */
+    fun sentBy(senders: List<Pair<String, Int>>, all: Int, whole: Boolean): Pair<String, String> {
+        val (name, n) = senders.firstOrNull() ?: return if (whole) "Already here" to "kept from before, with no note of who sent it" else "Not here yet" to "who sends it shows here as it comes"
+        val others = senders.size - 1; val p = percent(n.toLong(), all.toLong())
+        return name to if (others == 0) (if (whole) "sent all of it" else "sent all there is so far") else "sent ${if (p > 50) "most of it" else "the most"}, $p %, with $others other${if (others == 1) "" else "s"}"
+    }
+
+    // -- Your sound: the same thing twice, as far apart as it is late --
+
+    /** The picture's full gap, in ms. */
+    const val GAP_MS = 300.0
+    fun gapOf(lagMs: Double): Float = (kotlin.math.abs(lagMs) / GAP_MS).coerceAtMost(1.0).toFloat()
+
+    fun sound(c: Calibration): Pair<String, String> = if (c.source == CalSource.NONE) "Not measured yet" to "it may be a little out of step" else fmtMicros(kotlin.math.abs(c.lagMs)) to "±${fmtMicros(c.plusMinusMs)}, ${cameFrom(c.source)}"
+
     // -- Words --
+
+    /** Figures as TalkBack should say them. */
+    fun aloud(s: String): String = s.replace("±", "give or take ").replace("µs", "microseconds").replace(" %", " per cent").replace("°", " degrees").replace(Regex("(\\d+) h (\\d+)"), "$1 hours $2 minutes").replace(Regex("(\\d+) h\\b"), "$1 hours").replace(Regex("(\\d+) min\\b"), "$1 minutes").replace(Regex("(\\d) km\\b"), "$1 kilometres").replace(Regex("(\\d) m\\b"), "$1 metres")
 
     /** "just now", "4 min ago", "3 h ago", "2 days ago". */
     fun ago(seconds: Long): String = when {

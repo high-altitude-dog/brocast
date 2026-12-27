@@ -21,6 +21,16 @@ Playback writes a certain time ahead of the output time stamps (`ahead_ms` in `s
 
 So the path got 20 ms shorter and the sound 20 ms later: the sound itself hadn't moved, only the time stamps had. It happened between 14:35:51 and 14:36:46, as the phone was unplugged and slept for the first time since its restart. It has stayed so through app restarts and new installs, so it's in the phone's audio system.
 
+**A third length, heard too (27 Dec, 11:18 to 11:20).** After its restart the Pixel's path was 179 ms, a length not seen before. Two speaker tests with all three phones, every click heard by every phone:
+
+| Pixel's path | Moto after the Pixel | Pixel hears itself after | path + own |
+|---|---|---|---|
+| 189 ms (26 Dec) | 23.6 to 24.0 ms | not logged yet | |
+| 179.0 ms (27 Dec) | 13.6 to 14.1 ms | 172.4 to 172.9 ms | 351.8 ms |
+| 169.0 ms (26 Dec) | 3.7 to 4.0 ms | 182.5 to 183.2 ms | 351.9 ms |
+
+Ten milliseconds of path is ten milliseconds of sound, each time, and the two lengths logged add up to the same within 0.1 ms. The Galaxy (177 ms) and the Moto (107 ms) kept theirs, and stayed 4.9 to 5.9 ms apart.
+
 ## What we don't know
 
 - Whether the other lengths (the Pixel's 149 and 229, the Moto's 187) mean the same. If they do, the Pixel was 40 ms early all evening on 30 Nov, and the Moto 80 ms early in eight runs. A phone that really has a longer path, with right stamps, would look the same in the log.
@@ -34,7 +44,7 @@ So the path got 20 ms shorter and the sound 20 ms later: the sound itself hadn't
 
 ## The fix to decide on (question 37)
 
-Keep the path length with every measured delay, and when it changes on the speaker, move the delay by the difference: 20 ms shorter, 20 ms more delay. One subtraction outside the audio loop. It should wait for one more state to be heard, or be limited to the Pixel's 20 ms step.
+Keep the path length with every measured delay, and when it changes on the speaker, move the delay by the difference: 20 ms shorter, 20 ms more delay. One subtraction outside the audio loop. It waited for one more state to be heard: that was 27 Dec, 179 ms. The user said yes to the fix, Pixel first (question 37, 27 Dec). Not built yet.
 
 **To check:** restart the Pixel, leave it plugged in, run the speaker test (expect 189, and the Moto 24 ms later). Unplug it, screen off for 2 minutes, plug it in, run it again (expect 169, and 4 ms).
 

@@ -53,6 +53,8 @@ object OwnStation {
         val liveNo: Int?, val queuedNo: Int?, val queuedAtMs: Long, val behind: Boolean, val behindAtMs: Long?, val behindSets: Int?, val order: List<String>, val published: Boolean,
         /** The pictures the engine has, by its numbers (0: the station's own): each a [Pic.rev]. */
         val pics: Map<Int, String?> = emptyMap(),
+        /** The four Firefly colours that are out. */
+        val firefly: List<String>? = null,
     )
 
     enum class Going { NO, TUNING, SETS, CLOCK, SIGNING, NO_MESH, BEHIND, FAILED, DONE }
@@ -67,6 +69,13 @@ object OwnStation {
         private set
     var colour by mutableStateOf<String?>(null)
         private set
+    /** A colour for each beat of the bar, beat one first, "#RRGGBB" ([FireflyPlan]); null until the owner changes one, and phones work them out from [colour]. */
+    var firefly by mutableStateOf<List<String>?>(null)
+        private set
+    /** The owner went back to [colour]: said to the engine, which leaves the four that are out as they are when it's told nothing. */
+    private var noFirefly by mutableStateOf(false)
+    /** The station's own four: chosen here, or out already (a station from its 24 words); null when they come from its colour. */
+    val fireflyOwn get() = firefly ?: if (noFirefly) null else engine?.firefly
     /** The artwork's strongest colours, "#RRGGBB", from the station palette. */
     var suggested by mutableStateOf<List<String>>(emptyList())
         private set
@@ -144,6 +153,7 @@ object OwnStation {
             if (!f.exists()) return@runCatching
             val j = JSONObject(f.readText())
             name = j.optString("name"); line = j.optString("line"); colour = j.optString("colour").ifEmpty { null }; nym = j.optString("nym")
+            readFirefly(j.optJSONArray("firefly"))
             picture = picOf(j.optJSONObject("picture")); sent = j.optString("sent")
             given = j.optJSONArray("given")?.let { a -> (0 until a.length()).map { a.getJSONObject(it).let { g -> g.getString("who") to g.getLong("at") } } }.orEmpty()
             tags = strings(j.optJSONArray("tags")); suggested = strings(j.optJSONArray("suggested"))
@@ -173,14 +183,14 @@ object OwnStation {
     private fun json(p: Pic?) = p?.let { JSONObject().put("rev", it.rev).put("w", it.w).put("h", it.h).put("x", it.x.toDouble()).put("y", it.y.toDouble()).put("file", it.fromFile) } ?: JSONObject.NULL
 
     /** All that listeners would see change, in short. */
-    private fun mark(): String = Integer.toHexString(listOf(name, line, tags, colour, picture?.rev, sets.filter { it.step == Step.READY }.map { listOf(it.no, it.title, it.artist, it.pic?.rev) }).hashCode())
+    private fun mark(): String = Integer.toHexString(listOf(name, line, tags, colour, picture?.rev, sets.filter { it.step == Step.READY }.map { listOf(it.no, it.title, it.artist, it.pic?.rev) }).plus(firefly.orEmpty()).hashCode())
 
     private fun strings(a: JSONArray?) = (0 until (a?.length() ?: 0)).map { a!!.getString(it) }
 
     @Synchronized
     private fun save() {
         val c = app ?: return
-        val j = JSONObject().put("name", name).put("line", line).put("tags", JSONArray(tags)).put("colour", colour ?: "").put("suggested", JSONArray(suggested)).put("nym", nym)
+        val j = JSONObject().put("name", name).put("line", line).put("tags", JSONArray(tags)).put("colour", colour ?: "").put("firefly", sayFirefly()).put("suggested", JSONArray(suggested)).put("nym", nym)
             .put("backedUp", backedUp).put("published", published).put("nextNo", nextNo).put("picture", json(picture)).put("sent", sent).put("given", JSONArray(given.map { JSONObject().put("who", it.first).put("at", it.second) })).put("gone", JSONArray(gone.map { it.toString() }))
             .put("sets", JSONArray(sets.map { s ->
                 JSONObject().put("no", s.no).put("uri", s.uri).put("file", s.fileName).put("title", s.title).put("artist", s.artist).put("seconds", s.seconds).put("format", s.format).put("kbps", s.kbps)
@@ -257,6 +267,30 @@ object OwnStation {
     fun about(name: String = this.name, line: String = this.line, tags: List<String> = this.tags, colour: String? = this.colour) {
         this.name = name.take(OwnStationPlan.NAME_MAX); this.line = line.take(80); this.tags = tags.take(5); this.colour = colour
         scope.launch { save() }
+    }
+
+    /** The four as phones show them: the station's own, or worked out from the station's colour (Lime when it has none). */
+    fun fireflyNow(): List<String> {
+        val palette = org.beachsync.proto.ui.StationColour.PALETTE.values.map { (it and 0xFFFFFF).toInt() }
+        fun rgb(hex: String) = hex.removePrefix("#").toIntOrNull(16)
+        return FireflyPlan.colours(fireflyOwn?.mapNotNull(::rgb), colour?.let(::rgb) ?: palette[0], palette).map { "#%06X".format(it) }
+    }
+
+    /** Another colour for [beat], from 0; the other three stay as they are now. */
+    fun firefly(beat: Int, hex: String) {
+        if (org.beachsync.proto.ui.StationColour.parse(hex) == null) return
+        firefly = fireflyNow().mapIndexed { k, h -> if (k == beat) hex else h }; noFirefly = false
+        scope.launch { save() }
+    }
+
+    /** Back to the four that come from the station's colour. */
+    fun fireflyFromColour() { firefly = null; noFirefly = true; scope.launch { save() } }
+
+    /** For the engine, the draft and a co-host: the four, none on purpose ([]), or nothing said (null). */
+    private fun sayFirefly(): Any = firefly?.let { JSONArray(it) } ?: if (noFirefly) JSONArray() else JSONObject.NULL
+    private fun readFirefly(a: JSONArray?) {
+        val four = strings(a)
+        firefly = four.takeIf { it.size == FireflyPlan.BEATS && it.all { h -> org.beachsync.proto.ui.StationColour.parse(h) != null } }; noFirefly = a != null && four.isEmpty()
     }
 
     // Pictures. Everything about them happens on this phone until the station is published: then listeners get the three crops, and nothing of the file they
@@ -370,7 +404,7 @@ object OwnStation {
         scope.launch {
             job?.cancel(); going = Going.NO
             val old = sets
-            synchronized(this@OwnStation) { sets = emptyList(); gone = emptySet(); name = ""; line = ""; tags = emptyList(); colour = null; suggested = emptyList(); backedUp = false; nym = ""; picture = null; sent = ""; given = emptyList() }
+            synchronized(this@OwnStation) { sets = emptyList(); gone = emptySet(); name = ""; line = ""; tags = emptyList(); colour = null; firefly = null; noFirefly = false; suggested = emptyList(); backedUp = false; nym = ""; picture = null; sent = ""; given = emptyList() }
             for (s in old) s.engineNo?.let { tell("remove", JSONObject().put("no", it)) }
             tell("close", JSONObject())
             StationSecret.forget(c)
@@ -391,7 +425,7 @@ object OwnStation {
             if (engine?.leading == true && engine?.off == false) { tell("off", JSONObject()); delay(4000) }   // so that the mesh hears of it
             tell("close", JSONObject())
             StationSecret.forget(c)
-            synchronized(this@OwnStation) { sets = emptyList(); gone = emptySet(); name = ""; line = ""; tags = emptyList(); colour = null; suggested = emptyList(); backedUp = false; nym = ""; picture = null; sent = ""; given = emptyList() }
+            synchronized(this@OwnStation) { sets = emptyList(); gone = emptySet(); name = ""; line = ""; tags = emptyList(); colour = null; firefly = null; noFirefly = false; suggested = emptyList(); backedUp = false; nym = ""; picture = null; sent = ""; given = emptyList() }
             key = null; published = false; engine = null
             dir(c).listFiles()?.forEach { it.delete() }
             withContext(Dispatchers.Main) { done() }
@@ -409,7 +443,7 @@ object OwnStation {
             job?.cancel(); going = Going.NO
             tell("close", JSONObject())
             StationSecret.setAside(c)
-            synchronized(this@OwnStation) { sets = emptyList(); gone = emptySet(); name = ""; line = ""; tags = emptyList(); colour = null; suggested = emptyList(); backedUp = false; nym = ""; picture = null; sent = ""; given = emptyList() }
+            synchronized(this@OwnStation) { sets = emptyList(); gone = emptySet(); name = ""; line = ""; tags = emptyList(); colour = null; firefly = null; noFirefly = false; suggested = emptyList(); backedUp = false; nym = ""; picture = null; sent = ""; given = emptyList() }
             key = null; lost = false; published = false; engine = null
             File(c.filesDir, "own-station").let { d -> val old = File(c.filesDir, "own-station-before"); old.deleteRecursively(); d.renameTo(old) }
             withContext(Dispatchers.Main) { done() }
@@ -468,7 +502,7 @@ object OwnStation {
     suspend fun give(ctx: Context): JSONObject = withContext(Dispatchers.IO) {
         load(ctx)
         val s = StationSecret.load(ctx.applicationContext) ?: throw Rpc.RpcException("LOST", "the station's secret can't be opened")
-        PearsEngine.mine(ctx, "give", JSONObject().put("secret", s.first).put("about", JSONObject().put("n", name).put("l", line).put("t", JSONArray(tags)).put("c", colour ?: "")))
+        PearsEngine.mine(ctx, "give", JSONObject().put("secret", s.first).put("about", JSONObject().put("n", name).put("l", line).put("t", JSONArray(tags)).put("c", colour ?: "").put("f", sayFirefly())))
     }
 
     fun gave(who: String) { given = given + (who to System.currentTimeMillis()); scope.launch { save() } }
@@ -481,7 +515,7 @@ object OwnStation {
         if (published && key != r.getString("key")) throw Rpc.RpcException("HAVE_ONE", "this phone already has a station")
         if (key != null && key != r.getString("key")) { tell("close", JSONObject()); anew() }
         name = about?.optString("n").orEmpty().take(OwnStationPlan.NAME_MAX); line = about?.optString("l").orEmpty().take(80); tags = strings(about?.optJSONArray("t")).take(5)
-        colour = about?.optString("c")?.takeIf { it.isNotEmpty() }; picture = null; given = emptyList(); backedUp = false; published = true
+        colour = about?.optString("c")?.takeIf { it.isNotEmpty() }; readFirefly(about?.optJSONArray("f")); picture = null; given = emptyList(); backedUp = false; published = true
         keep(c, r)
         sent = mark(); save()
         open()
@@ -605,6 +639,7 @@ object OwnStation {
                 val l = j.optJSONArray("sets") ?: JSONArray()
                 for (i in 0 until l.length()) l.getJSONObject(i).let { put(it.optInt("no"), if (it.isNull("photo")) null else it.optString("photo")) }
             },
+            firefly = strings(j.optJSONArray("firefly")).takeIf { it.size == FireflyPlan.BEATS },
         )
         nym = j.optString("nym")
         // The app may have died between the engine's publishing and its own note of it. A station that's out is no draft: its key can't be thrown away.
@@ -679,7 +714,7 @@ object OwnStation {
         val from = android.os.SystemClock.uptimeMillis()
         while (true) {
             try {
-                PearsEngine.mine(c, "about", JSONObject().put("about", JSONObject().put("name", name).put("line", line).put("tags", JSONArray(tags)).put("color", colour ?: JSONObject.NULL)))
+                PearsEngine.mine(c, "about", JSONObject().put("about", JSONObject().put("name", name).put("line", line).put("tags", JSONArray(tags)).put("color", colour ?: JSONObject.NULL).put("firefly", sayFirefly())))
                 val order = OwnStationPlan.order(sets.filter { it.step == Step.READY }.mapNotNull { it.id }, engine?.order.orEmpty())
                 PearsEngine.mine(c, "order", JSONObject().put("ids", JSONArray(order)))
                 val r = PearsEngine.mine(c, "publish", JSONObject().put("clockOffsetMs", PearsEngine.clockOffsetMs() ?: offset).apply { if (at != null) put("atMs", at) })

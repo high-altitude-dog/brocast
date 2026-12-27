@@ -1,6 +1,6 @@
 # Tides on the phone (BL-157, 26 December 2026)
 
-**Recommendation: work them out on the phone, from the Neaps tide database.** No network, no service, no account. The data is 725 KB (about 590 KB in the APK). Built and tested on the desktop: `Tides.kt`, `assets/tides.bin`, `tools/tides/`. Nothing shows it yet: the Sky tile waits for its design (BL-155).
+**Recommendation: work them out on the phone, from the Neaps tide database.** No network, no service, no account. The data is 725 KB (about 590 KB in the APK). Built and tested on the desktop: `Tides.kt`, `assets/tides.bin`, `tools/tides/`. The Tide tile shows it (`ui/JumboMore.kt`, 27 December).
 
 ## The data
 [Neaps tide database](https://github.com/openwatersio/tide-database), version 0.10.20260924: the regular waves that make up the tide at each place.

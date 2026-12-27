@@ -16,12 +16,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -43,9 +46,11 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -457,6 +462,8 @@ private fun NamePage(back: () -> Unit, startMs: Long?, setStart: (Long?) -> Unit
             }
         }
         if (!all && art.isNotEmpty()) BasicText("More colours", Modifier.heightIn(min = 44.dp).clickable(role = Role.Button) { all = true }.wrapContentHeight(), Tokens.Text.body.style(Ink.accent))
+        BasicText("FIREFLY COLOURS · ONE FOR EACH BEAT", style = Tokens.Text.cardLabel.style())
+        FireflyColours(Tokens.Text.body.style(Ink.accent), tick = true)
         Card {
             BasicText("Plays all day", style = Tokens.Text.bodyStrong.style())
             if (total > 0) BasicText(if (total < 86400) "${setLasts(total)} comes round ${OwnStationPlan.timesADay(total.toLong())}" else "${setLasts(total)}, then from the start again", style = Tokens.Text.small.style(Ink.textSecondary))
@@ -471,6 +478,33 @@ private fun NamePage(back: () -> Unit, startMs: Long?, setStart: (Long?) -> Unit
         BasicText("TAGS", style = Tokens.Text.cardLabel.style()); Field(tagText, "house, sunset (up to 5)", "Tags", { v -> tagText = v.take(100); OwnStation.about(tags = v.split(',').map { it.trim() }.filter { it.isNotEmpty() }.map { it.take(16) }.distinct()) })
         BasicText("All of this is public, with your photos and the names of your sets: anyone looking for stations can see it.", style = Tokens.Text.small.style(Ink.muted))
     }
+}
+
+/** A colour to tap, 48 dp across, with a ring when it's the one. */
+@Composable
+private fun Swatch(hex: String, ring: Boolean, mark: String?, said: String, tap: Modifier) =
+    Box(Modifier.size(48.dp).then(tap).semantics { contentDescription = said }.border(2.dp, if (ring) Ink.text else Color.Transparent, CircleShape).padding(5.dp).background(stationTint(hex), CircleShape), Alignment.Center) {
+        if (mark != null) BasicText(mark, Modifier.clearAndSetSemantics {}, Tokens.Text.bodyStrong.style(Ink.onAccent))
+    }
+
+/** The station's colour for each beat of the bar (Firefly), for both looks: tap a beat, then its colour. [tick]: the chosen colour has a tick, as V2.0's have. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun FireflyColours(words: TextStyle, tick: Boolean) = Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    var beat by rememberSaveable { mutableIntStateOf(-1) }   // whose colour is being picked
+    val four = OwnStation.fireflyNow()
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        four.forEachIndexed { k, h ->
+            Swatch(h, beat == k, "${k + 1}", "Beat ${k + 1}, ${StationColour.name(stationTint(h))}", Modifier.clickable(role = Role.Button, onClickLabel = "Change its colour") { beat = if (beat == k) -1 else k })
+        }
+    }
+    if (beat in four.indices) FlowRow(Modifier.selectableGroup(), Arrangement.spacedBy(7.dp), Arrangement.spacedBy(8.dp)) {
+        for ((name, c) in StationColour.PALETTE) {
+            val h = "#%06X".format(c and 0xFFFFFF); val on = four[beat] == h
+            Swatch(h, on, if (on && tick) "✓" else null, name, Modifier.selectable(on, role = Role.RadioButton) { OwnStation.firefly(beat, h); beat = -1 })
+        }
+    }
+    if (OwnStation.fireflyOwn != null) BasicText("Use my station’s colour", Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { beat = -1; OwnStation.fireflyFromColour() }.wrapContentHeight(), words)
 }
 
 internal fun pickStart(ctx: Context, startMs: Long?, setStart: (Long) -> Unit) {

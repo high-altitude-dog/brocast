@@ -169,10 +169,12 @@ object FitPlan {
     /**
      * Where a swipe ends. [path]: how far each stop is from the top, in any unit; [start]: the stop it began at; [at]: where the finger let go; [carry]: how much further its speed would take
      * it; [screen]: the height of the screen. About half a screen or more is a long swipe and goes one screen, never further. Less goes to the nearest tile, and always at least one, unless it
-     * was hardly a movement.
+     * was hardly a movement. In a [ring] a swipe on from the last stop ends at the number after it, and one back from the first at -1: the other end of Home.
      */
-    fun land(w: List<FitWindow>, path: FloatArray, start: Int, at: Float, carry: Float, screen: Float): Int {
-        val go = at + carry - path[start]; val on = go > 0; val end = if (on) next(w, start) else back(w, start)
+    fun land(w: List<FitWindow>, path: FloatArray, start: Int, at: Float, carry: Float, screen: Float, ring: Boolean = false): Int {
+        val go = at + carry - path[start]; val on = go > 0
+        if (ring && go != 0f && start == (if (on) w.lastIndex else 0)) return if (abs(go) < screen * 0.06f) start else if (on) w.size else -1
+        val end = if (on) next(w, start) else back(w, start)
         if (go == 0f || end == start) return start
         val one = if (on) start + 1 else start - 1
         if (abs(go) < minOf(abs(path[one] - path[start]) * 0.3f, screen * 0.06f)) return start
@@ -181,6 +183,11 @@ object FitPlan {
         return best
     }
     const val LONG = 0.48f
+
+    /** Whether Home can go round (Full screen, user, 27 Dec 2026: "when a user reaches the last tile, the next swipe is the first tile"): nothing may stand at both ends, as it can't be in two places. */
+    fun rings(w: List<FitWindow>) = w.size > 1 && w.first().to <= w.last().from
+    /** Between the last stop and the first: how much of the way [s] is, from 0 at the last to 1 at the first; -1 anywhere else. Beyond [last] the count goes on, before the first it's below 0. */
+    fun seam(s: Float, last: Int): Float = if (s > last) s - last else if (s < 0f) s + 1f else -1f
 
     /** How far beyond the end the stack gives, [pulled] so far with [limit] as the most: the further, the harder. */
     fun rubber(pulled: Float, limit: Float): Float = if (limit <= 0f) 0f else limit * (1 - 1 / (abs(pulled) / limit * 0.55f + 1)) * if (pulled < 0) -1 else 1

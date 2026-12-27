@@ -27,6 +27,15 @@ export function plain (s, max) {
   return [...t].slice(0, max).join('').trim()
 }
 
+/**
+ * A station's four colours for Firefly, one for each beat of the bar, beat one first: '#RRGGBB'. [] is a station that has said it wants none of its own;
+ * null, anything that isn't four colours. They go in the library list and to a co-host, never in the record: there's no room.
+ */
+export function cleanFirefly (v) {
+  if (!Array.isArray(v) || (v.length !== 4 && v.length !== 0)) return null
+  return v.every((x) => typeof x === 'string' && /^#[0-9a-f]{6}$/i.test(x)) ? v.map((x) => x.toUpperCase()) : null
+}
+
 /** A listing in the short form it has in the record, { n, l, t, c, cc }, cleaned; null if it has no name. */
 export function cleanListing (v) {
   if (!v || typeof v !== 'object') return null

@@ -46,7 +46,7 @@ Command `mine` (15), `{ op, … }`; errors carry a code. Event `mine` (112) is t
 |---|---|
 | `new` `{ sources }`, `words` `{ secret }`, `secret` `{ words }` | A new secret (`docs/keys.md`), its 24 words, and back. No engine start needed |
 | `open` `{ secret }` | Opens the station; or `mine: { secret }` in `start`, so it's back on air at once |
-| `about` `{ about: { name, line, tags, color, country, listed, news } }` | Goes out with the next edition |
+| `about` `{ about: { name, line, tags, color, firefly, country, listed, news } }` | Goes out with the next edition. `firefly`: four `"#RRGGBB"`, one for each beat, beat one first, which the library list has as `firefly`; `[]` takes them back; null leaves them as they are |
 | `add` `{ file, title, artist, color }`, `edit`, `remove` `{ no }`, `order` `{ ids }` | The draft. The app may delete the file once the set is `ready` or `failed` |
 | `publish` `{ atMs, message }` | `{ edition, onAirMs, seq }`, or `NOT_TUNED`, `NAME`, `NOT_READY`, `OFFLINE`, `BEHIND`, `FETCHING`, `SOON`, `LOCKED` |
 | `rebase`, `off` `{ minutes }`, `on`, `status`, `close` | |
@@ -86,7 +86,7 @@ Settings › Your station › **Add a co-host** (question 20, 27 December 2026).
 
 1. The phone that has the station shows a code. In it: which phone to connect to, a word that is good once, and whose station it is. No key.
 2. The other phone scans it, in Brocast or with its own camera, and connects straight to the first. Only then does the first phone show four digits, with the three-word name of the phone that scanned.
-3. The digits are typed on the other phone and checked on the first. Right: the key crosses, encrypted between the two phones, with the station's name, line, tags and colour. Three wrong tries, or 2 minutes, and the code is dead.
+3. The digits are typed on the other phone and checked on the first. Right: the key crosses, encrypted between the two phones, with the station's name, line, tags, colour and Firefly colours. Three wrong tries, or 2 minutes, and the code is dead.
 
 So somebody with a photograph of the code has 3 chances in 10,000, once, and the giver sees a name that isn't their friend's.
 

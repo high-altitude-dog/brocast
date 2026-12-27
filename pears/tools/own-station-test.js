@@ -60,7 +60,8 @@ const mineWords = (await mine(maker, 'words', { secret: me.secret, kind: 'listen
 ok((await mine(maker, 'secret', { words: mineWords, kind: 'listener' })).key === me.key && (await mine(maker, 'key', { secret: me.secret, kind: 'listener' })).nym === me.nym && me.nym === nymText(nymOfPerson(Buffer.from(me.key, 'hex'))) && await refused(() => mine(maker, 'secret', { words: mineWords })) === 'WORDS_OTHER', 'its 24 words bring it back, and are not a station’s')
 await maker.stop()
 const a = phone('a', key, { mine: { secret } }); await a.ready
-await mine(a, 'about', { about: { name: 'Pier Nine', line: 'By the sea', tags: ['house'], color: '#C77DFF' } })
+const FOUR = ['#C483FF', '#C8FF4D', '#7CC8FF', '#FF8FC8']; const four = (p) => JSON.stringify(p.catalog?.library.firefly ?? null)
+await mine(a, 'about', { about: { name: 'Pier Nine', line: 'By the sea', tags: ['house'], color: '#C77DFF', firefly: FOUR } })
 await mine(a, 'add', { file: file('one', 1, 40), title: 'One' }); await mine(a, 'add', { file: file('two', 2, 30), title: 'Two' })
 const own = crops('own', 10); const cover = crops('cover', 20)
 await mine(a, 'photo', { no: 1, tag: '7', files: own }); await mine(a, 'photo', { no: 0, tag: '3', files: cover })
@@ -74,6 +75,7 @@ const b = phone('b', key); await b.ready
 const [one, two] = drafted.order
 if (!await until(() => b.built(one) || b.built(two), 60000)) early('phone b: no first set in 60 s')
 ok(!!await until(() => b.built(one) && b.built(two), 20000) && same(a, b, one) && same(a, b, two), 'a listener with only the station’s key has both sets, the same as on the phone they came from, at ' + el())
+ok(four(b) === JSON.stringify(FOUR) && b.catalog.library.color.hex === '#C77DFF', 'and the station’s four colours, one for each beat')
 const seen = (p, k) => p.status?.swarm.peers.find((x) => x.key === k)
 const [ka, kb] = [a, b].map((p) => p.status.me.publicKey)
 ok(b.status.me.nym === nymText(nymOfPerson(Buffer.from(kb, 'hex'))) && b.status.me.was === nymText(nymOfKey(Buffer.from(kb, 'hex'))), 'a listener has a person’s name, and what it was before')
@@ -95,6 +97,7 @@ const re = await mine(c, 'rebase'); const second = await mine(c, 'publish'); con
 ok(re.added.length === 1 && second.edition === 2, 'then publishes edition 2')
 ok(!!await until(() => b.built(three), 40000) && same(b, c, three), 'the listener goes over to the co-host’s set list and has the new set, at ' + el())
 ok(b.warnings.every((w) => !/fatal|CATALOG/i.test(w)), 'without a restart')
+ok(four(b) === JSON.stringify(FOUR) && cs?.firefly?.join() === FOUR.join(), 'the four colours stay when a co-host’s phone knows of none')
 ok(!!await until(() => b.catalog?.library.set_artists?.[one] && shows(b, one, own) && shows(b, two, cover), 10000) && !b.catalog.library.set_artists[three], 'and keeps the first phone’s pictures')
 ok(!!await until(async () => { const s = await mine(a, 'status'); return !s.leading && s.behind?.edition === 2 && s.behind.sets > 0 && Math.abs(s.behind.atMs - Date.now()) < 120000 }, 20000), 'the first phone stands down')
 await mine(a, 'rebase'); const third = await mine(a, 'publish')
@@ -122,9 +125,10 @@ fs.rmSync(path.join(moved, 'store', 'CORESTORE')); fs.rmSync(from, { recursive: 
 const next = phone('moved', key, { mine: { secret }, seed: again.seed }); await next.ready
 ok(!!await until(() => next.edition() >= 4 && next.built(one), 30000), 'and opens without it, at ' + el())
 await mine(next, 'rebase').catch(() => {})
-await mine(next, 'about', { about: { name: 'Pier Ten' } })
+await mine(next, 'about', { about: { name: 'Pier Ten', firefly: [] } })
 const fifth = await Promise.race([mine(next, 'publish'), sleep(30000).then(() => null)])
 ok(fifth?.edition === 5 && !!await until(() => d.edition() === 5, 30000) && d.warnings.every((w) => !/fatal|CATALOG/i.test(w)), 'the station goes on from there, and its listeners notice nothing')
+ok(d.catalog.library.name === 'Pier Ten' && four(d) === 'null', 'and the four colours are gone when the owner takes them back')
 
 for (const p of [b, c, d, next]) await p.stop()
 await testnet.destroy()

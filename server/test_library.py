@@ -140,6 +140,13 @@ def main():
             check(any(i["id"] == a["id"] and i["sha256"] and i["seconds"] >= 3 for i in items), "the library lists the first set, with its hash")
             check(all(i["id"] != b["id"] for i in items), "and a later one waits until the order is published by hand")
             check(call(STREAM, "GET", f"/file/{b['id']}.opus") == (200, whole), "and phones can download it once")
+            four = ["#C483FF", "#C8FF4D", "#7CC8FF", "#FF8FC8"]
+            pick = lambda c: api("POST", "/api/firefly?colours=" + ",".join(x.lstrip("#") for x in c))[0]
+            firefly = lambda: json.loads(call(STREAM, "GET", "/library.json")[1]).get("firefly")
+            check(firefly() is None and sets()["firefly_now"][0] == "#C8FF4D", "a station that hasn't chosen Firefly's colours says nothing of them")
+            check(pick(four) == 200 and firefly() == four, "four of the 21, one for each beat, reach the library")
+            check(pick(four[:3]) == 400 and pick(four[:3] + ["#123456"]) == 400 and firefly() == four, "three, or a colour that isn't one of the 21, are refused")
+            check(pick([]) == 200 and firefly() is None, "and they can be taken back")
             check(call(STREAM, "GET", "/file/../meta.opus")[0] in (400, 404), "a bad file id is refused")
             check(api("DELETE", "/api/sets/" + b["id"])[0] == 400, "a set on air can't be deleted")
             check(api("DELETE", "/api/air")[0] == 200, "it can be taken off air")

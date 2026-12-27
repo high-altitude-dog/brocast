@@ -31,13 +31,17 @@ object ScreenPrefs {
     var lockPage by mutableStateOf(true)
         private set
     fun setLockPage(ctx: Context, on: Boolean) { lockPage = on; ctx.getSharedPreferences("screen", Context.MODE_PRIVATE).edit().putBoolean("lockPage", on).apply() }
+    /** Firefly: which beat of the bar this phone lights up on, 0 to 3. */
+    var fireflyBeat by mutableStateOf(0)
+        private set
+    fun setFireflyBeat(ctx: Context, beat: Int) { fireflyBeat = beat.coerceIn(0, 3); ctx.getSharedPreferences("screen", Context.MODE_PRIVATE).edit().putInt("fireflyBeat", fireflyBeat).apply() }
     private var loaded = false
 
     fun load(ctx: Context) {
         if (loaded) return
         val p = ctx.getSharedPreferences("screen", Context.MODE_PRIVATE)
         showBeatReports = p.getBoolean("beatReports", true); showOnAirToday = p.getBoolean("onAirToday", false); newHome = p.getBoolean("newHome", true); noFlashing = p.getBoolean("noFlashing", false); barFlash = p.getBoolean("barFlash", false)
-        screenLagMs = p.getFloat("screenLagMs", 0f).toDouble(); cardDpi = p.getFloat("cardDpi", 0f); countInFour = p.getBoolean("countInFour", false); lockPage = p.getBoolean("lockPage", true); loaded = true
+        screenLagMs = p.getFloat("screenLagMs", 0f).toDouble(); cardDpi = p.getFloat("cardDpi", 0f); countInFour = p.getBoolean("countInFour", false); lockPage = p.getBoolean("lockPage", true); fireflyBeat = p.getInt("fireflyBeat", 0).coerceIn(0, 3); loaded = true
         applyBars()
     }
 

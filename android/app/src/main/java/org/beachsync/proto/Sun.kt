@@ -48,6 +48,14 @@ object Sun {
         return t
     }
 
+    /** Degrees of the sun's upper edge above the horizon at [lat], [lon], with the air's usual bending: nothing at the very moment [day] gives for its rise and set. Its middle stands [EDGE] lower. */
+    fun above(utcMs: Long, lat: Double, lon: Double): Double {
+        val (decl, eqTime) = position(utcMs / 86_400_000.0 + 2_440_587.5)
+        val hour = Math.toRadians(Math.floorMod(utcMs, 86_400_000L) / 240_000.0 + eqTime / 4 + lon - 180); val phi = Math.toRadians(lat); val d = Math.toRadians(decl)
+        return Math.toDegrees(asin((sin(phi) * sin(d) + cos(phi) * cos(d) * cos(hour)).coerceIn(-1.0, 1.0))) + EDGE
+    }
+    const val EDGE = 0.833
+
     private fun julian(dayStartUtcMs: Long, minutes: Double) = (dayStartUtcMs + minutes * 60_000) / 86_400_000.0 + 2_440_587.5
 
     /** Cosine of the hour angle at which the sun's centre is 90.833° from the zenith (refraction + half the disc). */
@@ -89,6 +97,9 @@ object Sun {
 
     /** A rough place for a time zone when the phone has no position: its main city if known, else the zone's offset as longitude. */
     fun zonePlace(zone: java.util.TimeZone): Pair<Double, Double> = ZONES[zone.id] ?: (40.0 to zone.rawOffset / 3_600_000.0 * 15.0)
+
+    /** Whether [zonePlace] is that zone's own city, and not a guess from its offset. */
+    fun knows(zone: String) = zone in ZONES
 
     private val ZONES = mapOf(
         "Europe/London" to (51.5 to -0.13), "Europe/Paris" to (48.86 to 2.35), "Europe/Berlin" to (52.52 to 13.4), "Europe/Madrid" to (40.42 to -3.7),

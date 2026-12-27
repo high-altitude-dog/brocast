@@ -219,6 +219,13 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
             HomeTile.COURT -> JumboCourt(state, openSignals)
             HomeTile.EVENT -> JumboEvents(state, l, openLog)
             HomeTile.SHARE -> ShareTile(state.stationKey, lib?.colour?.hex)
+            HomeTile.SUN -> JumboSun(state)
+            HomeTile.MOON -> JumboMoon(state)
+            HomeTile.TIDE -> JumboTide(state)
+            HomeTile.HERE -> JumboHere(state, openSatellites)
+            HomeTile.WHERE -> JumboWhere(l, look)
+            HomeTile.SOUND -> JumboSound(l, openCalibration)
+            HomeTile.FIREFLY -> JumboFirefly(state, l)
             HomeTile.LIVE -> JumboLive(state, l, openVisual)
             else -> {}
         } else when (item.tile) {
@@ -249,7 +256,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
             HomeTile.SKY -> SkyTile(state, openSatellites)
             HomeTile.PLACES -> FullPage { InternetTimeTile(state) { NtpServersNav.open = true } }
             HomeTile.COURT -> FullPage { AdjudicationTile(state, "Who sets the time") }
-            HomeTile.SHARE -> {}   // only as a screen of its own, above
+            HomeTile.SHARE, HomeTile.SUN, HomeTile.MOON, HomeTile.TIDE, HomeTile.HERE, HomeTile.WHERE, HomeTile.SOUND, HomeTile.FIREFLY -> {}   // only as a screen of its own, above
             HomeTile.TIME -> {}   // Local time and Time sources take its place ([HomeArrangement.timeTiles])
             HomeTile.AHEAD -> if (item.size == TileSize.LINE) LineTile("AHEAD", if (everythingHere) "All of it is here" else aheadGlance(lib != null && playing != null, everythingHere, ahead), aheadMore, open = openBuffer)
             else if (item.size == TileSize.LARGE) CleanFigure("Ahead", if (everythingHere) "All here" else l.ahead.joinToString(" "), if (everythingHere) "$aheadMore, it plays with no network" else "of music already on this phone, $aheadMore", openBuffer)
@@ -370,9 +377,9 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
                         val (left, right) = org.beachsync.proto.JumboPlan.halves(HomeLayoutPrefs.items().filter { it.tile != HomeTile.LIVE || withLiveGrid || it.size == TileSize.JUMBO })
                         val from = pad.calculateLeftPadding(LayoutDirection.Ltr); val to = pad.calculateRightPadding(LayoutDirection.Ltr); val up = pad.calculateTopPadding(); val down = pad.calculateBottomPadding()
                         SnapHome(snap, unitsOf(left, true, {}, {}), androidx.compose.foundation.layout.PaddingValues(start = from, end = 14.dp, top = up, bottom = down), wc.gap,
-                            { PlayLine(seam, lib, playing?.first, silentS, s, rememberDock(seam, lib, playing, s, lockedByDownload, dueMissing, hearNs, cal, out.kind.label.lowercase(), mesh), lockedByDownload, listen, openArtist, openVisual, openSetList) }, Modifier.weight(1f))
+                            { PlayLine(seam, lib, playing?.first, silentS, s, rememberDock(seam, lib, playing, s, lockedByDownload, dueMissing, hearNs, cal, out.kind.label.lowercase(), mesh), lockedByDownload, listen, openArtist, openVisual, openSetList) }, Modifier.weight(1f), loop = AppLook.jumbo)
                         Box(Modifier.width(1.dp).fillMaxHeight().background(Ink.cardBorder))
-                        SnapHome(snapRight, unitsOf(right, false, {}, arrangeLink), androidx.compose.foundation.layout.PaddingValues(start = 14.dp, end = to, top = up, bottom = down), wc.gap, null, Modifier.weight(1f))
+                        SnapHome(snapRight, unitsOf(right, false, {}, arrangeLink), androidx.compose.foundation.layout.PaddingValues(start = 14.dp, end = to, top = up, bottom = down), wc.gap, null, Modifier.weight(1f), loop = AppLook.jumbo)
                     } else when (shape) {
                         // Compact height: the play column (372 dp) and the rest, each scrolling on its own, a 1 dp divider between.
                         HomeShape.SPLIT -> Row(Modifier.fillMaxSize()) {
@@ -391,7 +398,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
                         }
                         else -> if (oneColumn && snapOn) SnapHome(
                             snap, unitsOf(cols[0], true, { if (rail == null && !landscape) HomeTopBar(openers) }, arrangeLink), pad, wc.gap,
-                            { PlayLine(seam, lib, playing?.first, silentS, s, rememberDock(seam, lib, playing, s, lockedByDownload, dueMissing, hearNs, cal, out.kind.label.lowercase(), mesh), lockedByDownload, listen, openArtist, openVisual, openSetList) },
+                            { PlayLine(seam, lib, playing?.first, silentS, s, rememberDock(seam, lib, playing, s, lockedByDownload, dueMissing, hearNs, cal, out.kind.label.lowercase(), mesh), lockedByDownload, listen, openArtist, openVisual, openSetList) }, loop = AppLook.jumbo,
                         ) else Box(Modifier.fillMaxSize()) {
                             Column(Modifier.fillMaxSize().verticalScroll(scrollL).padding(pad), verticalArrangement = Arrangement.spacedBy(wc.gap)) {
                                 if (rail == null && !landscape) HomeTopBar(openers)

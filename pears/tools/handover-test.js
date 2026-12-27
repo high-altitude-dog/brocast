@@ -44,7 +44,7 @@ const newSecret = () => crypto.randomBytes(32).toString('hex')
     const giver = new Giver({ me: p.giver, nymOf: (k) => k.slice(0, 6), told: (m) => given.push(m), digits, scanMs })
     const taker = new Taker({ connect: () => taker.attach(p.t), leave: () => {}, keyOf, told: (m) => taken.push(m), reachMs })
     giver.attach(p.g)
-    const offer = giver.start({ secret, about: { n: 'Pier Nine', l: 'By the\u202e sea', c: '#c77dff', x: 'odd' }, key: keyOf(secret), ...lie })
+    const offer = giver.start({ secret, about: { n: 'Pier Nine', l: 'By the\u202e sea', c: '#c77dff', f: ['#c483ff', '#C8FF4D', '#7CC8FF', '#FF8FC8'], x: 'odd' }, key: keyOf(secret), ...lie })
     return { p, given, taken, giver, taker, offer, secret, last: (a) => a[a.length - 1] }
   }
   {
@@ -53,7 +53,7 @@ const newSecret = () => crypto.randomBytes(32).toString('hex')
     m.taker.start(m.offer.link)
     await until(() => m.last(m.taken).state === 'ask', 2000)
     const a = m.last(m.taken); const g = m.last(m.given)
-    ok(JSON.stringify(a.about) === '{"n":"Pier Nine","l":"By the sea","c":"#C77DFF"}' && a.key === keyOf(m.secret) && a.left === 3 && !JSON.stringify(m.taken).includes('0417') && !JSON.stringify(m.taken).includes(m.secret), 'the new phone is told whose station it is, not the digits')
+    ok(JSON.stringify(a.about) === '{"n":"Pier Nine","l":"By the sea","c":"#C77DFF","f":["#C483FF","#C8FF4D","#7CC8FF","#FF8FC8"]}' && a.key === keyOf(m.secret) && a.left === 3 && !JSON.stringify(m.taken).includes('0417') && !JSON.stringify(m.taken).includes(m.secret), 'the new phone is told whose station it is, not the digits')
     ok(g.state === 'digits' && g.digits === '0417' && g.nym === m.p.taker.slice(0, 6), 'the giver sees them, and who scanned')
     m.taker.digits('0418'); await until(() => m.last(m.taken).left === 2, 2000)
     ok(m.last(m.taken).left === 2 && m.last(m.given).left === 2, 'a wrong try leaves two, on both screens')

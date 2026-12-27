@@ -93,7 +93,7 @@ internal val LocalBeside = androidx.compose.runtime.compositionLocalOf { false }
 
 /** The boot clock for a picture that moves, about 30 times a second; four times when it must keep [calm]; and not at all while nobody can see it. */
 @Composable
-private fun frames(state: BenchState?, calm: Boolean): LongState {
+internal fun frames(state: BenchState?, calm: Boolean): LongState {
     val t = remember { mutableLongStateOf(Session.nowBoot()) }
     val seen by rememberUpdatedState(inView.current); val flight by rememberUpdatedState(inFlight.current); val gaps by rememberUpdatedState(state?.session?.gaps)
     LaunchedEffect(calm) {
@@ -131,7 +131,7 @@ internal fun JumboSmall(content: @Composable () -> Unit) {
         Box(Modifier.width(134.dp).fillMaxHeight().clip(shape).background(GROUND).border(1.dp, Ink.border, shape).clearAndSetSemantics {}.layout { m, c ->
             val s = c.maxWidth / 372.dp.toPx(); val p = m.measure(Constraints.fixed((c.maxWidth / s).roundToInt(), (c.maxHeight / s).roundToInt()))
             layout(c.maxWidth, c.maxHeight) { p.placeWithLayer(0, 0) { scaleX = s; scaleY = s; transformOrigin = TransformOrigin(0f, 0f) } }
-        }) { CompositionLocalProvider(LocalRoom provides PaddingValues(start = 18.dp, end = 18.dp, top = 26.dp, bottom = 26.dp), inView provides { false }) { content() } }
+        }) { CompositionLocalProvider(LocalRoom provides PaddingValues(start = 18.dp, end = 18.dp, top = 26.dp, bottom = 26.dp), inView provides { false }, LocalSmall provides true) { content() } }
     }
 }
 
@@ -176,7 +176,7 @@ internal fun Jumbo(
 @Composable
 internal fun FootText(text: String, tint: Color = Ink.textSecondary, lines: Int = 3) = BasicText(text, style = Tokens.Text.small.style(tint).copy(fontSize = 14.sp, lineHeight = 19.sp, shadow = LIFT), maxLines = lines, overflow = TextOverflow.Ellipsis)
 
-private fun figure(sp: Float, tint: Color = Ink.text) = Tokens.Text.value.style(tint).copy(fontSize = sp.sp, shadow = LIFT)
+internal fun figure(sp: Float, tint: Color = Ink.text) = Tokens.Text.value.style(tint).copy(fontSize = sp.sp, shadow = LIFT)
 
 // -- Now playing: whoever is on, filling the screen --
 
@@ -575,7 +575,7 @@ internal fun JumboSwarm(state: BenchState, l: Listening, open: () -> Unit) {
 
 /** Nobody there yet: you, and circles that are still empty. */
 @Composable
-private fun JumboNobody(c: Clear) { val accent = Ink.accent; Canvas(Modifier.fillMaxSize()) { val mid = with(c) { middle() }; val r = with(c) { round(30.dp) }; for (k in 1..3) drawCircle(Color.White.copy(alpha = 0.12f - 0.02f * k), r * k / 3, mid, style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 6.dp.toPx())))); drawCircle(accent, 9.dp.toPx(), mid) } }
+internal fun JumboNobody(c: Clear) { val accent = Ink.accent; Canvas(Modifier.fillMaxSize()) { val mid = with(c) { middle() }; val r = with(c) { round(30.dp) }; for (k in 1..3) drawCircle(Color.White.copy(alpha = 0.12f - 0.02f * k), r * k / 3, mid, style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 6.dp.toPx())))); drawCircle(accent, 9.dp.toPx(), mid) } }
 
 // -- Party here --
 

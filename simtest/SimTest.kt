@@ -1,7 +1,7 @@
 // Desktop tests of the app's pure timing code: NTP parsing, the GPS and NTP fits, and the playout loop.
 // Needs the Kotlin compiler (kotlinc) and the Android SDK's android.jar. From the app folder:
 //   P=android/app/src/main/java/org/beachsync/proto; J=$ANDROID_HOME/platforms/android-35/android.jar
-//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/CoHostPlan.kt $P/CarPlan.kt $P/HidePlan.kt $P/MovePlan.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/EventPlan.kt $P/PostPlan.kt $P/SharePlan.kt $P/JumboPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
+//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/CoHostPlan.kt $P/FireflyPlan.kt $P/CarPlan.kt $P/HidePlan.kt $P/MovePlan.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/EventPlan.kt $P/PostPlan.kt $P/SharePlan.kt $P/JumboPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
 //   java -cp /tmp/simtest:$J:<kotlinc folder>/lib/kotlin-stdlib.jar SimTestKt   (kotlinc 2.4.20 is at ~/kotlinc-2.4.20/kotlinc, 5 Dec 2026)
 import org.beachsync.proto.*
 import kotlin.math.abs
@@ -2620,6 +2620,72 @@ fun testNoise() {
     check(lowBits(byteArrayOf(0x71, 0x42, 0x33, 0x04), 2, 10).toList() == listOf(0b01101100.toByte()) && lowBits(byteArrayOf(0x71, 9, 0x42, 9), 4, 10, 2).toList() == listOf(0x12.toByte()), "only the lowest bits are kept")
 }
 
+fun testFirefly() {
+    println("Firefly: one beat, one colour")
+    val palette = List(21) { it * 1000 + 7 }; val four = listOf(palette[3], palette[3], palette[20], palette[0])
+    check(FireflyPlan.colours(four, palette[1], palette) == four, "the station's own four, also two alike")
+    val made = FireflyPlan.colours(null, palette[18], palette)
+    check(made == listOf(18, 2, 7, 12).map { palette[it] } && made.toSet().size == 4, "none given: four apart from the station's own, the same on every phone")
+    check(listOf(four.take(3), four + four, listOf(1, 2, 3, 4), emptyList()).all { FireflyPlan.colours(it, palette[18], palette) == made } && FireflyPlan.colours(null, 5, palette)[0] == palette[0], "not four, or not of the palette: as if none were given")
+    fun l(b: Int, p: Float) = FireflyPlan.light(2, b, p)
+    check(l(2, 0f) == 1f && l(2, 0.29f) == 1f && l(2, 0.65f) in 0.2f..0.3f && l(2, 0.99f) < 0.01f && l(1, 0.99f) == 0f && l(3, 0f) == 0f, "full as the beat falls, gone before the next")
+    // Any tempo and bar: one rise a bar, and never more than three a second.
+    for (bpm in listOf(60.0, 128.0, 174.0, 240.0)) for (beats in 1..7) for (mine in 0..3) {
+        val n = (10 * bpm / 60 / beats).toInt() * beats; var rises = 0; var was = 0f
+        for (k in 0 until n * 50) { val now = if (FireflyPlan.still(mine, bpm, beats, false, true) != null) 0f else FireflyPlan.light(mine, k / 50 % beats, k % 50 / 50f); if (now > 0.5f && was <= 0.5f) rises++; was = now }
+        val want = if (mine >= beats || !FireflyPlan.safe(bpm, beats)) 0 else n / beats
+        check(rises == want && rises <= 30, "$bpm beats a minute, $beats in a bar, on beat ${mine + 1}: $rises in 10 s")
+    }
+    check(FireflyPlan.still(0, null, 4, false, false) == "It comes with the music" && FireflyPlan.still(0, 128.0, 4, true, true)!!.startsWith("No flashing") && FireflyPlan.still(3, 128.0, 3, false, true) == "This music has 3 beats in a bar" && FireflyPlan.still(0, 200.0, 1, false, true) != null && FireflyPlan.still(1, 128.0, 4, false, true) == null, "why it's still")
+    check(LookPiece.FIREFLY.sizes == listOf(LookSize.JUMBO) && LookPlan.HOME.none { it.piece == LookPiece.FIREFLY } && LookPlan.read(LookPlan.store(listOf(LookItem(LookPiece.FIREFLY))))!!.first().piece == LookPiece.FIREFLY, "a whole screen, there when it's chosen")
+}
+
+fun testJumboMore() {
+    println("Sun, moon, tide, location, who sent it, your sound")
+    val new = listOf(LookPiece.SUN, LookPiece.MOON, LookPiece.TIDE, LookPiece.HERE, LookPiece.WHERE, LookPiece.SOUND)
+    check(new.all { p -> p.sizes == listOf(LookSize.JUMBO) && LookPlan.HOME.none { it.piece == p } } && LookPlan.read(LookPlan.store(new.map { LookItem(it) }))!!.take(6).map { it.piece } == new, "whole screens only, not on Home by themselves, and stored by name")
+    val data = java.io.File("android/app/src/main/assets/tides.bin").readBytes(); val van = java.time.ZoneId.of("America/Vancouver"); fun utc(s: String) = java.time.Instant.parse(s).toEpochMilli()
+    fun clock(z: java.time.ZoneId) = { ms: Long -> java.time.Instant.ofEpochMilli(ms).atZone(z).toString().substring(11, 16) }
+    fun date(z: java.time.ZoneId) = { ms: Long -> java.time.Instant.ofEpochMilli(ms).atZone(z).toString().substring(0, 10) }
+    // The sun's height agrees with its rise and set, everywhere.
+    check(listOf(49.27 to -123.15, -33.87 to 151.21, 1.35 to 103.82, 59.9 to 10.75).all { (la, lo) -> listOf("2026-12-27T00:00:00Z", "2027-06-21T00:00:00Z", "2027-03-20T00:00:00Z").all { d -> (Sun.day(utc(d), la, lo) as Sun.Day.Times).let { t -> abs(Sun.above(t.riseMs, la, lo)) < 0.05 && abs(Sun.above(t.setMs, la, lo)) < 0.05 && Sun.above((t.riseMs + t.setMs) / 2, la, lo) > 5 } } }, "the sun stands on the horizon as it rises and sets")
+    val now = utc("2026-12-27T20:00:00Z"); val kits = Spot(49.274, -123.154, 12f, null, now); val h = SkyHere.at(now, van, kits, data); val n = SkyNow.at(now, h, kits); val c = clock(java.time.ZoneOffset.UTC)   // UTC here: British Columbia changed its clocks for good in 2026, and not every computer knows
+    check(abs(h.highest - 17.4) < 0.3 && c(h.highestMs).startsWith("20:1") && h.sun.size == 96 + 1 + 24, "Kits, 27 December: the sun gets 17° high, soon after noon (${h.highest}, ${c(h.highestMs)})")
+    check(SkyPlan.sun(n, c, date(van)).let { it.first.startsWith("Sunset 00:") && it.second.startsWith("in 4 h ") } && h.suns.size == 2 && !h.suns[0].rise && h.suns[1].rise, "at noon the next is sunset, then sunrise tomorrow (${SkyPlan.sun(n, c, date(van))})")
+    val late = utc("2026-12-28T04:00:00Z"); check(SkyPlan.sun(SkyNow.at(late, SkyHere.at(late, van, kits, data), kits), c, date(van)).first.startsWith("Sunrise 16:"), "in the evening it's tomorrow's sunrise")
+    val oslo = java.time.ZoneId.of("Europe/Oslo"); val tromso = Spot(69.6492, 18.9553, 5f, null, 0)
+    fun polar(at: String) = utc(at).let { ms -> SkyPlan.sun(SkyNow.at(ms, SkyHere.at(ms, oslo, tromso, data), tromso), clock(oslo), date(oslo)) }
+    check(polar("2026-12-27T11:00:00Z").let { it.first == "No sun today" && it.second.startsWith("it rises again on 2027-01-1") } && polar("2027-06-21T22:00:00Z").let { it.first == "Up all day" && it.second.startsWith("it next sets on 2027-07-2") }, "Tromsø: weeks of night and weeks of day (${polar("2026-12-27T11:00:00Z")}, ${polar("2027-06-21T22:00:00Z")})")
+    // The tide.
+    val t = SkyPlan.tide(n, true, c); val w = h.water!!
+    check((t.first.startsWith("High tide ") || t.first.startsWith("Low tide ")) && (t.second.startsWith("rising, in ") || t.second.startsWith("falling, in ")) && t.first.startsWith("High") == t.second.startsWith("rising"), "the next turn, and which way the water goes ($t)")
+    check((w.at(now + 600_000) > w.at(now)) == h.day.tide!!.rising && h.day.tide!!.turns.filter { it.ms < now + 19 * 3_600_000L }.all { abs(w.at(it.ms) - it.metres) < 0.05 } && w.at(0) == w.metres[0] && w.at(Long.MAX_VALUE / 2) == w.metres.last(), "the curve goes the same way, and through every turn")
+    fun none(spot: Spot?, on: Boolean) = SkyHere.at(now, van, spot, data).let { SkyNow.at(now, it, spot) }.let { it.here.water == null && it.here.day.tide == null } to SkyPlan.tide(SkyHere.at(now, van, spot, data).let { SkyNow.at(now, it, spot) }, on, c).first
+    check(none(null, false) == (true to "Satellites are off") && none(null, true) == (true to "No position yet") && none(Spot(51.05, -114.07, 5f, null, now), true) == (true to "No tide here"), "no position or inland: no tide, no water, and why")
+    check(SkyPlan.credit("x TICON-4: y").let { "CC BY 4.0" in it && "TICON-4" in it } && "Kartverket" in SkyPlan.credit("Source: Kartverket / N") && "Neaps" in SkyPlan.credit("Neaps tide database (…)"), "each tide has its credit in a line")
+    // The moon.
+    check(SkyPlan.moon(n, c).let { (a, b) -> a == h.day.moon.words && b.startsWith("${Math.round(n.lit * 100)} % lit, ") }, "the moon by name, and how much is lit (${SkyPlan.moon(n, c)})")
+    for (k in listOf(0.0, 0.03, 0.25, 0.5, 0.8, 1.0)) { val px = JumboPlan.moon(200, k); val disc = px.count { it ushr 24 > 127 }; val lit = px.count { it ushr 24 > 127 && (it shr 16 and 255) > 70 }; check(abs(lit / disc.toDouble() - k) < 0.02 && (k == 0.0 || k == 1.0 || (px[100 * 200 + 197] shr 16 and 255) > (px[100 * 200 + 3] shr 16 and 255)), "a moon $k lit has that much of its face lit, on the right (${lit / disc.toDouble()})") }
+    // The sky's colours: light words can be read on the first at any hour.
+    fun lum(rgb: Int) = listOf(16 to 0.2126, 8 to 0.7152, 0 to 0.0722).sumOf { (s, f) -> ((rgb shr s and 255) / 255.0).let { if (it <= 0.03928) it / 12.92 else Math.pow((it + 0.055) / 1.055, 2.4) } * f }
+    check((-90..90).all { (lum(0xC4CBD2) + 0.05) / (lum(SkyPlan.sky(it.toFloat())[0]) + 0.05) >= 4.5 } && SkyPlan.sky(25f)[2] == 0x9CCBE6 && SkyPlan.sky(-40f)[0] == 0x05080F, "the words on the sky are readable by day and by night")
+    // Location.
+    check(abs(JumboPlan.km(51.5, -0.13, 48.86, 2.35) - 342) < 5 && JumboPlan.globe(49.0, -123.0, 49.0, -123.0)!!.let { abs(it.first) < 1e-6 && abs(it.second) < 1e-6 } && JumboPlan.globe(0.0, 0.0, 0.0, 170.0) == null && JumboPlan.globe(0.0, 0.0, 30.0, 0.0)!!.second < 0 && JumboPlan.globe(0.0, 0.0, 0.0, 30.0)!!.first > 0, "the Earth from above: north up, east right, the far side hidden")
+    check(SkyPlan.place("Vancouver", 4.0, "Canada", true) == ("Near Vancouver" to "Canada") && SkyPlan.place("Vancouver", 640.0, "Canada", true).let { it.first == "Canada" && "about" in it.second } && SkyPlan.place("Vancouver", 9000.0, "Canada", false).first == "On the map" && SkyPlan.place(null, null, null, true).first == "On the map", "the best name there is, and none that's wrong")
+    check(SkyPlan.fits(-8 * 3_600_000, -123.0) && SkyPlan.fits(8 * 3_600_000, 80.0) && SkyPlan.fits(13 * 3_600_000, -175.0) && !SkyPlan.fits(0, -123.0), "a time zone from another continent isn't the one here")
+    check(SkyPlan.coordinates(kits) == ("49.2740° N" to "123.1540° W") && SkyPlan.coordinates(Spot(-33.87, 151.21, 2000f, null, 0)) == ("33.87° S" to "151.21° E") && SkyPlan.sure(11.2f) == "±12 m" && SkyPlan.sure(2000f) == "±2.0 km" && SkyPlan.sure(null) == null, "as many decimals as the position is worth")
+    check(Regex("Spot\\b.*(Log|note|print)").containsMatchIn(java.io.File("android/app/src/main/java/org/beachsync/proto/ui/JumboMore.kt").readText()).not() && "49" !in kits.toString().substringBefore('@'), "the position isn't written anywhere")
+    // Who sent it.
+    val from = ByteArray(100) { if (it < 50) 1 else if (it < 75) 2 else 0 }; val of = IntArray(256).also { it[1] = 1; it[2] = 2 }; val cloth = JumboPlan.weave(from, 100, 8, 2, of)
+    check(cloth.size == 8 && cloth.all { abs(it.sum() - 1f) < 1e-4 } && cloth[0][0] > 0.999f && cloth[5][1] > 0.99f && cloth[7][2] > 0.99f && JumboPlan.weave(from, 100, 500, 2, of).size == 100 && JumboPlan.weave(ByteArray(0), 0, 8, 2, of).isEmpty(), "a set as a cloth: each thread whole, in order, no more threads than pieces")
+    check(JumboPlan.sentBy(emptyList(), 0, true).first == "Already here" && JumboPlan.sentBy(emptyList(), 0, false).first == "Not here yet" && JumboPlan.sentBy(listOf("The station" to 9), 9, true) == ("The station" to "sent all of it") && JumboPlan.sentBy(listOf("Opal Otter" to 62, "The station" to 38), 100, true) == ("Opal Otter" to "sent most of it, 62 %, with 1 other") && JumboPlan.sentBy(listOf("A" to 40, "B" to 30, "C" to 30), 100, true).second == "sent the most, 40 %, with 2 others", "who sent it, in words")
+    // The sound.
+    check(JumboPlan.sound(Calibration(0.0, 300.0, CalSource.NONE)).first == "Not measured yet" && JumboPlan.sound(Calibration(14.7, 2.0, CalSource.TABLE)) == ("14,700 µs" to "±2,000 µs, from the shared table") && JumboPlan.gapOf(150.0) == 0.5f && JumboPlan.gapOf(-30.0) == 0.1f && JumboPlan.gapOf(900.0) == 1f, "the delay in whole µs, and a gap as long as it is")
+    check(JumboPlan.aloud("±12 m, 3 h 05, 35 min, 14,700 µs, 9 % lit, 17°") == "give or take 12 metres, 3 hours 05 minutes, 35 minutes, 14,700 microseconds, 9 per cent lit, 17 degrees", "and out loud")
+    val said = listOf(t.second, SkyPlan.moon(n, c).second, SkyPlan.sun(n, c, date(van)).second, SkyPlan.TIDE_LIMITS) + new.map { it.what }
+    check(said.none { s -> listOf("mesh", "peer", "NTP", "error").any { Regex("\\b$it\\b", RegexOption.IGNORE_CASE).containsMatchIn(s) } } && said.dropLast(7).all { it.length <= 40 }, "plain words, and short enough for large text")
+}
+
 fun testJumbo() {
     println("Jumbo tiles")
     val p = JumboPlan
@@ -3122,7 +3188,7 @@ fun testLookPlan() {
     println("The new look: Home's order, sizes and words (h99, h100)")
     val home = LookPlan.HOME
     check(LookPlan.groups(home).map { it.size } == listOf(1, 1, 1, 3, 6), "the Clean Home: the beat, the clock, the sources, three figures in a row, then one line for each other thing")
-    check(LookPiece.entries.all { p -> p == LookPiece.LIVE || p == LookPiece.SKY || p == LookPiece.PLACES || p == LookPiece.COURT || p == LookPiece.SHARE || home.any { it.piece == p } } && LookPlan.tidy(home) == home, "nothing the old Home showed on a phone is missing")
+    check(LookPiece.entries.all { p -> p == LookPiece.LIVE || p == LookPiece.SKY || p == LookPiece.PLACES || p == LookPiece.COURT || p.sizes == listOf(LookSize.JUMBO) || home.any { it.piece == p } } && LookPlan.tidy(home) == home, "nothing the old Home showed on a phone is missing")
     check(LookPlan.read(LookPlan.store(home)) == home && LookPlan.store(home) == "HOME" && LookPlan.read(LookPlan.store(home.reversed())) == home.reversed(), "a layout reads back as it was stored; the one it comes with stays the one it comes with")
     check(LookPlan.read("BEAT:FULL,CLOCK:FULL,SOURCES:FULL,CONNECTED:SMALL,AHEAD:SMALL,REACTIONS:SMALL,PARTY:LINE,ONAIR:LINE,ARRIVING:LINE,NEWS:LINE,EVENT:LINE") == home, "the short Home of 26 Dec, saved as it came, becomes the full one")
     check(LookPlan.read(null) == null && LookPlan.read("") == null && LookPlan.read("NOPE:FULL,?") == null, "nothing readable: no layout")
@@ -3258,6 +3324,14 @@ fun testFitPlan() {
     check(land(0, 200f) == 2 && land(5, -200f) == 3, "twice as far: two tiles")
     check(land(0, 90f, 200f) == 4 && land(0, 300f) == 4 && land(6, -300f) == ten.indexOfFirst { it.to >= ten[6].from }, "a long or a fast one: the whole screen")
     check(land(0, 400f, 3000f) == 4 && land(0, 12f) == 0 && land(0, -300f) == 0 && land(ten.lastIndex, 300f) == ten.lastIndex, "never more than a screen, nothing for a twitch, and no further than the ends")
+    // Full screen goes round: from the last tile to the first, and back.
+    fun round(from: Int, moved: Float, carry: Float = 0f) = FitPlan.land(ten, path, from, path[from] + moved, carry, 500f, true)
+    val end = ten.lastIndex
+    check(FitPlan.rings(ten) && !FitPlan.rings(ten.take(1)) && !FitPlan.rings(emptyList()), "it goes round where nothing stands at both ends")
+    check(round(end, 200f) == ten.size && round(end, 40f, 200f) == ten.size && round(end, 480f) == ten.size && round(0, -200f) == -1, "on from the last is the first, back from the first is the last")
+    check(round(end, 10f) == end && round(0, -10f) == 0 && round(end, 0f) == end && land(end, 200f) == end && land(0, -200f) == 0, "hardly a movement stays, and elsewhere the ends are ends")
+    check((0..end).all { k -> listOf(60f, 200f, 480f).all { d -> (k == end || round(k, d) == land(k, d)) && (k == 0 || round(k, -d) == land(k, -d)) } }, "between the ends nothing is different")
+    check(FitPlan.seam(4f, 4) == -1f && FitPlan.seam(0f, 4) == -1f && FitPlan.seam(2.5f, 4) == -1f && FitPlan.seam(4.25f, 4) == .25f && FitPlan.seam(5f, 4) == 1f && FitPlan.seam(-.75f, 4) == .25f && FitPlan.seam(-1f, 4) == 0f, "the way between the ends, from either side")
     check(FitPlan.rubber(100f, 200f) in 30f..60f && FitPlan.rubber(-5000f, 200f) in -200f..-180f && FitPlan.rubber(0f, 200f) == 0f, "past the end it gives less and less")
     val t0 = System.nanoTime(); repeat(20) { FitPlan.windows(home(true), 890, 810, 2, 8) }; val ms = (System.nanoTime() - t0) / 2e7
     check(ms < 40, "worked out in %.1f ms".format(ms))
@@ -3353,7 +3427,7 @@ fun main() {
     testMeshAir()
     testNoise()
     testOwnStation()
-    testJumbo(); testPoster(); testMyEvents(); testPosting(); testSharing()
+    testJumbo(); testJumboMore(); testFirefly(); testPoster(); testMyEvents(); testPosting(); testSharing()
     testNtpShare()
     testNtpSites()
     testLibrary()

@@ -433,6 +433,13 @@ private fun Pieces(g: List<LookItem>, state: BenchState, l: Listening, v: DockVi
             LookPiece.PLACES -> JumboPlaces(state) { NtpServersNav.open = true }
             LookPiece.COURT -> JumboCourt(state, nav.signals)
             LookPiece.SHARE -> ShareTile(state.stationKey, l.lib?.colour?.hex)
+            LookPiece.SUN -> JumboSun(state)
+            LookPiece.MOON -> JumboMoon(state)
+            LookPiece.TIDE -> JumboTide(state)
+            LookPiece.HERE -> JumboHere(state, nav.satellites)
+            LookPiece.WHERE -> JumboWhere(l, nav)
+            LookPiece.SOUND -> JumboSound(l, nav.calibration)
+            LookPiece.FIREFLY -> JumboFirefly(state, l)
             LookPiece.SOURCES -> JumboSources(state, l.boot, nav.signals, nav.satellites)
             LookPiece.CONNECTED -> JumboSwarm(state, l, nav.swarm)
             LookPiece.AHEAD -> JumboAhead(l, nav.ahead)

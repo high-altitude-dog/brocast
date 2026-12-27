@@ -750,6 +750,29 @@ class Library:
             self.write_json(os.path.join(self.directory, "station.json"), st)
         self.publish_library()
 
+    def firefly(self) -> list | None:
+        """The station's colour for each beat of the bar, beat one first, or None: phones then work the four out from the station colour."""
+        four = self.station().get("firefly")
+        return four if isinstance(four, list) and len(four) == 4 and all(c in PALETTE.values() for c in four) else None
+
+    def firefly_now(self) -> list:
+        """The four as phones show them: the station's own, or spread round the palette from its colour (as FireflyPlan.kt)."""
+        every = list(PALETTE.values())
+        at = every.index(self.colour()["hex"])
+        return self.firefly() or [every[(at + k * len(every) // 4) % len(every)] for k in range(4)]
+
+    def set_firefly(self, four: list[str]):
+        """Four of the 21, beat one first; an empty list goes back to the station colour."""
+        if four and (len(four) != 4 or any(c not in PALETTE.values() for c in four)):
+            raise ValueError("pick four of the 21 colours, one for each beat")
+        with self.lock:
+            st = self.station()
+            st.pop("firefly", None)
+            if four:
+                st["firefly"] = four
+            self.write_json(os.path.join(self.directory, "station.json"), st)
+        self.publish_library()
+
     def set_news(self, choice: str):
         if choice not in NEWS_CHOICES:
             raise ValueError("no such news choice")
@@ -767,6 +790,8 @@ class Library:
         artists = {a["id"]: {"name": a["name"], "v": a["v"], **({"countries": a["countries"]} if a.get("countries") else {})} for a in self.artists() if a.get("v")}
         set_artists = {m["id"]: m["artist_ids"] for m in self.sets() if m["status"] == "ready" and m.get("artist_ids") and m.get("artist_sure")}
         new = {"version": 1, "D_ms": LIBRARY_D_MS, "editions": editions, "called_off": called_off[-8:], "artists": artists, "set_artists": set_artists, "news": self.news(), "color": self.colour()}
+        if four := self.firefly():
+            new["firefly"] = four
         path = os.path.join(self.directory, "library.json")
         try:
             with open(path) as f:
@@ -1079,6 +1104,9 @@ dialog::backdrop { background: rgba(0, 0, 0, .7); } .cols { display: grid; grid-
     <div class="row"><span class="label">Station colour</span><span class="small" id="colour-now"></span></div>
     <div class="swatches" id="swatches"></div>
     <p class="muted small">Like the lights on silent-disco headphones: every listener’s phone takes this colour, so a crowd can see who’s on this station. Pick one to preview it before it goes out.</p>
+    <div class="row"><span class="label">Firefly colours</span><span class="small" id="firefly-now"></span></div>
+    <div id="firefly"></div>
+    <p class="muted small">One for each beat of the bar: a phone with Firefly on lights up in the colour of the beat its listener picked. Tap a beat to change its colour.</p>
   </div>
   <div class="card" id="news-card">
     <div class="row"><span class="label">News bulletin</span><span class="small" style="color: var(--news)" id="news-now"></span></div>
@@ -1426,6 +1454,17 @@ function showColour() {
   $("colour-now").replaceChildren(Object.assign(el("span", null, "cdot"), {style: "background:" + c.hex}), document.createTextNode(name + (c.hex === d.palette.Lime ? " · default" : "") + (c.at_ns > d.now_ns ? " · from " + hm(c.at_ns) : "")));
   $("swatches").replaceWith(Object.assign(swatchGrid(c.hex, hex => { if (hex !== c.hex) openColour(hex); }), {id: "swatches"}));
 }
+// Firefly: a colour for each beat of the bar; none of its own, and the four come from the station colour.
+let fireflyBeat = -1;
+function showFirefly() {
+  const four = d.firefly_now, row = el("div", null, "swatches"), box = $("firefly");
+  const save = async list => { fireflyBeat = -1; await act("/api/firefly?" + new URLSearchParams({colours: list.map(h => h.slice(1)).join(",")}), "POST"); };
+  $("firefly-now").textContent = d.firefly ? "" : "from the station colour";
+  four.forEach((hex, k) => { const b = el("button", String(k + 1), "sw" + (k === fireflyBeat ? " cur" : "")); b.style.background = hex; b.title = "Beat " + (k + 1) + ", " + colourName(hex); b.setAttribute("aria-label", b.title); b.onclick = () => { fireflyBeat = k === fireflyBeat ? -1 : k; showFirefly(); }; row.append(b); });
+  box.replaceChildren(row);
+  if (fireflyBeat >= 0) box.append(swatchGrid(four[fireflyBeat], hex => save(four.map((h, k) => k === fireflyBeat ? hex : h))));
+  if (d.firefly) { const b = el("button", "Use the station colour"); b.onclick = () => save([]); box.append(b); }
+}
 function openColour(hex) {
   const dlg = $("colour-dlg"), name = colourName(hex), cur = d.colour.hex;
   dlg.replaceChildren(el("h2", "Change the station colour to " + name + "?"));
@@ -1482,7 +1521,7 @@ async function refresh(force) {
   $("nav-artists-sub").textContent = (d.artists || []).length + (unsure ? " · " + unsure + " to confirm" : "");
   $("nav-disk-sub").textContent = gb(d.free) + " free";
   colors = d.draft_colors || baseColors();
-  render(); jobs(); diskBar(); showArtists(); showNews(); showColour();
+  render(); jobs(); diskBar(); showArtists(); showNews(); showColour(); showFirefly();
 }
 refresh(true); setInterval(refresh, 2000);
 </script></body></html>
@@ -1527,7 +1566,7 @@ def make_handler(lib: Library, blossom_port: int = BLOSSOM_ADMIN_PORT):
                 self.reply(sets=lib.sets(), on_air=lib.on_air(), free=lib.free(), used=lib.used(), max=lib.max, reserve=lib.reserve, artists=lib.artists(),
                            live=r["live"], queued=r["queued"], locked=r["locked"], draft=lib.draft(), plan=lib.plan(),
                            D_ms=LIBRARY_D_MS, notice_s=LIBRARY_NOTICE_S, now_ns=time.time_ns(), message_max=MESSAGE_MAX,
-                           news={**(n := lib.news()), "url": n["url"].split("?")[0]}, colour=lib.colour(), palette=PALETTE, draft_colors=lib.draft_colors())   # the key never reaches the page
+                           news={**(n := lib.news()), "url": n["url"].split("?")[0]}, colour=lib.colour(), firefly=lib.firefly(), firefly_now=lib.firefly_now(), palette=PALETTE, draft_colors=lib.draft_colors())   # the key never reaches the page
             elif m := re.fullmatch(r"/api/artists/([0-9a-f]{32})/(photo|1x1|9x16|16x9)\.jpg", path):
                 try:
                     with open(lib.artist_path(m.group(1), m.group(2) + ".jpg"), "rb") as f:
@@ -1617,6 +1656,9 @@ def make_handler(lib: Library, blossom_port: int = BLOSSOM_ADMIN_PORT):
                     return self.reply(n=e["n"], start_ns=e["start_ns"])
                 if url.path == "/api/colour":
                     lib.set_colour("#" + field("hex").lstrip("#").upper(), field("when"), field("tell") == "1")
+                    return self.reply()
+                if url.path == "/api/firefly":
+                    lib.set_firefly(["#" + c.strip().lstrip("#").upper() for c in field("colours").split(",") if c.strip()])
                     return self.reply()
                 if url.path == "/api/news":
                     lib.set_news(field("choice"))

@@ -23,7 +23,7 @@ import { StationRecord } from './station-record.js'
 import { CROPS, PHOTO_MAX, cleanPhoto, photoOf } from './photos.js'
 import { openRecord, packRecord, newer } from './pointer.js'
 import { directoryTopic } from './directory.js'
-import { cleanListing, plain } from './listing.js'
+import { cleanFirefly, cleanListing, plain } from './listing.js'
 import { nymOfKey, nymText } from './nym.js'
 import { MAX_BLOCKS, MAX_SETS } from './safe.js'
 
@@ -57,7 +57,7 @@ export class Publisher {
     this.file = path.join(dir, 'station.json')
     this.record = new StationRecord({ dir, keyPair, now: host.now, log: host.log })
     const s = this._read()
-    this.about = s.about ?? { name: '', line: '', tags: [], color: null, country: null, listed: true, news: null }
+    this.about = s.about ?? { name: '', line: '', tags: [], color: null, firefly: null, country: null, listed: true, news: null }
     this.sets = (Array.isArray(s.sets) ? s.sets : []).map((x) => ({ ...x, state: x.state === 'ready' || x.state === 'failed' ? x.state : 'waiting', pct: x.state === 'ready' ? 100 : 0 }))
     this.order = Array.isArray(s.order) ? s.order : []
     this.photo = s.photo ?? null // the station's own picture, for the sets that have none: { tag, crops: { '1x1': { bytes, blake2b, core }, … } }
@@ -89,7 +89,7 @@ export class Publisher {
     if (!name) throw no('NAME', 'a station needs a name')
     const next = { ...this.about, ...a, name }
     const l = cleanListing({ n: name, l: next.line, t: next.tags, c: next.color, cc: next.country })
-    this.about = { name, line: l.l ?? '', tags: l.t ?? [], color: l.c ?? null, country: l.cc ?? null, listed: next.listed !== false, news: next.news ?? null }
+    this.about = { name, line: l.l ?? '', tags: l.t ?? [], color: l.c ?? null, firefly: cleanFirefly(next.firefly), country: l.cc ?? null, listed: next.listed !== false, news: next.news ?? null }
     this._save()
     this._tell()
   }
@@ -365,6 +365,9 @@ export class Publisher {
     const was = cur.ed?.library?.color?.hex ?? color
     const { library, edition } = publishOrder(cur.ed?.library ?? null, this.order.map((id) => all.get(id).line), { nowMs, atMs, message })
     if (color) library.color = { hex: color, prev: was, at_ns: was === color ? cur.ed?.library?.color?.at_ns ?? 0 : edition.start_ns + library.D_ms * 1e6, tell: false }
+    const four = this.about.firefly ?? cleanFirefly(library.firefly) // a phone that hasn't been told of any leaves them as they were
+    if (four?.length) library.firefly = four
+    else delete library.firefly
     library.name = this.about.name // what its listeners' phones call it
     if (this.about.news) library.news = this.about.news
     // Every set of every edition still to be heard, not only of the new one: phones are playing the old order until the new one starts.
@@ -512,7 +515,7 @@ export class Publisher {
       // leading: this phone is the station. Else, if it has been published, another device is, or nobody.
       tuned: !!cur, leading: this.leading, off: this.off ?? null, busy: this.busy, onDht: !!this.onDht && this.onDht === this.record.last?.seq, reachable: this.host.shares(),
       live: brief(live), queued: brief(queued), locked, behind: this.behind(), order: this.order,
-      photo: this.photo?.tag ?? null,
+      photo: this.photo?.tag ?? null, firefly: cleanFirefly(lib?.firefly), // the four that are out, for a phone that hasn't been told of any
       sets: this.sets.map((s) => ({ no: s.no, ref: s.ref ?? null, photo: s.photo?.tag ?? null, id: s.id, title: s.title, artist: s.artist, color: s.color, state: s.state, pct: s.pct, why: s.why, seconds: s.seconds ?? null, bytes: s.bytes ?? null, out: !!s.out, holders: s.out && s.coreKey ? this._holders(s) : null })),
       published: this.published.slice(-10)
     }

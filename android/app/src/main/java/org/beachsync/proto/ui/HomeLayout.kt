@@ -61,6 +61,10 @@ enum class HomeTile(val label: String, val blurb: String, val group: String, pri
     SKY("Satellites in 3D", "The Earth and what flies over you. Turn it, pinch it.", "TIME", listOf(TileSize.FULL, TileSize.JUMBO)),
     PLACES("Internet time", "The places in the world your time comes from.", "TIME", listOf(TileSize.FULL, TileSize.JUMBO)),
     COURT("Who sets the time", "Which source is in charge, and a look ahead.", "TIME", listOf(TileSize.FULL, TileSize.JUMBO)),
+    SUN("Sun", "The sun where it is now, and when it sets or rises.", "TIME", listOf(TileSize.JUMBO)),
+    MOON("Moon", "The moon as it looks from here, now.", "TIME", listOf(TileSize.JUMBO)),
+    TIDE("Tide", "The sea near you: how high it is, and when it turns.", "TIME", listOf(TileSize.JUMBO)),
+    HERE("Location", "Where this phone is. It stays on this phone.", "TIME", listOf(TileSize.JUMBO)),
     SYNC("Sync", "How close you are to the others.", "TIME", ALL),
     REACT("React", "Reactions and Chat.", "PEOPLE", ALL),
     MESH("Mesh", "Who you get the music from.", "PEOPLE", ALL),
@@ -69,6 +73,9 @@ enum class HomeTile(val label: String, val blurb: String, val group: String, pri
     AHEAD("Ahead", "How much music is downloaded ahead.", "LISTENING", ALL),
     ONAIR("On air today", "Today's running order.", "PEOPLE", ALL),
     RECEIVING("Receiving", "What is arriving, and how fast.", "LISTENING", ALL),
+    WHERE("Where it came from", "Who sent each part of the set that's on.", "LISTENING", listOf(TileSize.JUMBO)),
+    FIREFLY("Firefly", "The whole screen lights up on your beat.", "PLAY", listOf(TileSize.JUMBO)),
+    SOUND("Your sound", "What you listen with, and how late it is.", "LISTENING", listOf(TileSize.JUMBO)),
     NEWS("News on the button", "Headphone-button news.", "LISTENING", WIDE),
     EVENT("Last event", "The latest thing the app noticed.", "LISTENING", listOf(TileSize.SMALL, TileSize.FULL, TileSize.LARGE, TileSize.JUMBO));
 
@@ -78,7 +85,7 @@ enum class HomeTile(val label: String, val blurb: String, val group: String, pri
     /** All but Time and sky, which only a layout stored before 26 Dec 2026 can hold: Local time and Time sources take its place. */
     val offered get() = this != TIME
     /** The size a tile gets when it is added or has none stored: the full form (Live picture: Short; those as high as a screen: one of their own). */
-    val defaultSize: TileSize get() = if (this == LIVE) TileSize.SHORT else if (this == SKY || this == PLACES || this == COURT || this == SHARE) TileSize.JUMBO else TileSize.FULL
+    val defaultSize: TileSize get() = if (this == LIVE) TileSize.SHORT else if (this == SKY || this == PLACES || this == COURT || sizes == listOf(TileSize.JUMBO)) TileSize.JUMBO else TileSize.FULL
     /** Its style in [p]: the smallest that still says enough, the one it always had, or Desktop's. */
     fun sizeIn(p: HomePreset): TileSize = when (p) {
         HomePreset.JUMBO -> if (TileSize.JUMBO in sizes) TileSize.JUMBO else sizes.lastOrNull() ?: TileSize.FULL
@@ -122,7 +129,7 @@ object HomeArrangement {
     }
     /** Full screen, never arranged: a screen each for what's good to look at from across the room, or on a phone standing by the speaker. The others can be added in Arrange. */
     private val JUMBO: List<HomeItem> by lazy {
-        listOf(HomeTile.PLAY, HomeTile.LOCAL, HomeTile.BEAT, HomeTile.REACT, HomeTile.MESH, HomeTile.ONAIR, HomeTile.SYNC, HomeTile.SOURCES, HomeTile.SKY, HomeTile.PLACES, HomeTile.PARTY, HomeTile.AHEAD, HomeTile.SHARE).map { HomeItem(it, it.sizeIn(HomePreset.JUMBO)) }
+        listOf(HomeTile.PLAY, HomeTile.LOCAL, HomeTile.BEAT, HomeTile.FIREFLY, HomeTile.REACT, HomeTile.MESH, HomeTile.ONAIR, HomeTile.SYNC, HomeTile.SOURCES, HomeTile.SKY, HomeTile.PLACES, HomeTile.PARTY, HomeTile.AHEAD, HomeTile.SUN, HomeTile.MOON, HomeTile.TIDE, HomeTile.HERE, HomeTile.WHERE, HomeTile.SOUND, HomeTile.SHARE).map { HomeItem(it, it.sizeIn(HomePreset.JUMBO)) }
     }
     /** [list] with every tile in the style of [p]. */
     fun all(list: List<HomeItem>, p: HomePreset) = list.map { it.copy(size = it.tile.sizeIn(p)) }
@@ -158,7 +165,7 @@ object HomeArrangement {
     private fun weight(i: HomeItem): Int = when (i.tile) {
         HomeTile.STATION -> 60; HomeTile.PLAY -> if (i.size == TileSize.LINE) 72 else 340; HomeTile.LIVE -> if (i.size == TileSize.TALL) 340 else 196; HomeTile.BEAT -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 150
         HomeTile.LOCAL -> if (i.small) 24 else if (i.size == TileSize.LINE) 48 else 170; HomeTile.SOURCES -> if (i.size == TileSize.LINE) 48 else 300
-        HomeTile.SKY -> 300; HomeTile.PLACES -> 560; HomeTile.COURT -> 430; HomeTile.SHARE -> 460
+        HomeTile.SKY -> 300; HomeTile.PLACES -> 560; HomeTile.COURT -> 430; HomeTile.SHARE, HomeTile.SUN, HomeTile.MOON, HomeTile.TIDE, HomeTile.HERE, HomeTile.WHERE, HomeTile.SOUND, HomeTile.FIREFLY -> 460
         HomeTile.TIME -> 260; HomeTile.SYNC -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 260; HomeTile.REACT -> if (i.small) 24 else if (i.size == TileSize.LINE) 48 else 120
         HomeTile.PARTY -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 160; HomeTile.MESH -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 200; HomeTile.AHEAD -> if (i.small) 24 else 70
         HomeTile.ONAIR -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 180; HomeTile.RECEIVING -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 150

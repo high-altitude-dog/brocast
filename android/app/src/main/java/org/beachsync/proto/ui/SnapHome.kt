@@ -105,7 +105,9 @@ private data class StopsAsk(val ids: List<String>, val high: List<List<Int>>, va
 }
 
 /** Where everything stands at each stop, in px: worked out once per layout, read for every frame. */
-internal class Geometry(val y: Array<FloatArray>, val zoom: FloatArray, val foot: FloatArray, val path: FloatArray, val shown: Array<IntArray>, val rows: IntArray)
+internal class Geometry(val y: Array<FloatArray>, val zoom: FloatArray, val foot: FloatArray, val path: FloatArray, val shown: Array<IntArray>, val rows: IntArray,
+    /** Where Home goes round: the places at the last stop with the first tiles waiting below, those at the first with the last ones gone above, and how far a finger goes from one to the other. */
+    val low: FloatArray = FloatArray(0), val high: FloatArray = FloatArray(0), val round: Float = 0f)
 
 /**
  * The stack of tiles. While a finger moves it, it is between two stops ([at], a stop's number and how far to the next) and every tile is part of the way between its two places, so gaps and
@@ -125,13 +127,21 @@ internal class SnapState {
     /** How far the finger has it from the top, px; [lost]: the tiles changed under it, so that has to be worked out anew. */
     private var raw = 0f; private var lost = false; private var start = 0; private var job: Job? = null; var held by mutableStateOf(false); private set
     var height = 1f; var calm = false; var tick: () -> Unit = {}
+    /** After the last stop comes the first, and before the first the last. On the way there [at] is beyond the last or below 0, and once there it's that stop's own number again. */
+    var ring = false
 
-    val near get() = at.floatValue.roundToInt().coerceIn(0, windows.lastIndex.coerceAtLeast(0))
+    val near get() = at.floatValue.roundToInt().let { if (ring && windows.isNotEmpty()) Math.floorMod(it, windows.size) else it.coerceIn(0, windows.lastIndex.coerceAtLeast(0)) }
     val moving get() = held || left.floatValue != 0f
 
-    private fun mix(a: FloatArray, s: Float): Float { val i = s.toInt().coerceIn(0, a.lastIndex); val f = s - i; return if (f <= 0f || i == a.lastIndex) a[i] else a[i] + (a[i + 1] - a[i]) * f }
+    private fun seam(s: Float, last: Int) = if (ring) FitPlan.seam(s, last) else -1f
+    /** The two stops [at] is between, and how far it is from the one to the other. */
+    private fun lower(s: Float, last: Int) = if (seam(s, last) >= 0f) last else s.toInt().coerceIn(0, last)
+    private fun upper(s: Float, last: Int) = if (seam(s, last) >= 0f) 0 else (s.toInt() + 1).coerceIn(0, last)
+    private fun part(s: Float, last: Int): Float { val r = seam(s, last); return if (r >= 0f) r else s - s.toInt().coerceIn(0, last) }
 
-    private fun base(g: Geometry, i: Int, s: Float): Float { val k = s.toInt().coerceIn(0, g.y.lastIndex); val f = s - k; val a = g.y[k][i]; return if (f <= 0f || k == g.y.lastIndex) a else a + (g.y[k + 1][i] - a) * f }
+    private fun mix(a: FloatArray, s: Float): Float { val r = seam(s, a.lastIndex); if (r >= 0f) return a.last() + (a[0] - a.last()) * r; val i = s.toInt().coerceIn(0, a.lastIndex); val f = s - i; return if (f <= 0f || i == a.lastIndex) a[i] else a[i] + (a[i + 1] - a[i]) * f }
+
+    private fun base(g: Geometry, i: Int, s: Float): Float { val r = seam(s, g.y.lastIndex); if (r >= 0f && i < g.low.size) return g.low[i] + (g.high[i] - g.low[i]) * r; val k = s.toInt().coerceIn(0, g.y.lastIndex); val f = s - k; val a = g.y[k][i]; return if (f <= 0f || k == g.y.lastIndex) a else a + (g.y[k + 1][i] - a) * f }
 
     /** Where tile [i] is now. Read for each frame, by the layer alone: nothing is measured or composed for it. */
     fun y(i: Int): Float {
@@ -150,24 +160,26 @@ internal class SnapState {
     /** A tile that is a line at one stop and whole at the next fades through the change. */
     fun fade(i: Int): Float {
         val w = windows; if (w.isEmpty()) return 1f
-        val s = at.floatValue; val k = s.toInt().coerceIn(0, w.lastIndex); val f = s - k
-        if (f > 0f && k < w.lastIndex) { val a = w[k].styleOf(i); val b = w[k + 1].styleOf(i); if (a >= 0 && b >= 0 && a != b) return abs(2 * f - 1).coerceIn(0.15f, 1f) }
+        val s = at.floatValue; val k = lower(s, w.lastIndex); val f = part(s, w.lastIndex); val u = upper(s, w.lastIndex)
+        if (f > 0f && k != u) { val a = w[k].styleOf(i); val b = w[u].styleOf(i); if (a >= 0 && b >= 0 && a != b) return abs(2 * f - 1).coerceIn(0.15f, 1f) }
         return if (i < turned.size && turned[i]) (1f - abs(left.floatValue)).coerceIn(0.15f, 1f) else 1f
     }
     /** How much of tile [i] counts as in view, for the dots. */
     fun lit(i: Int): Float {
         val w = windows; if (w.isEmpty()) return 0f
-        val s = at.floatValue; val k = s.toInt().coerceIn(0, w.lastIndex); val f = s - k; val b = w[(k + 1).coerceAtMost(w.lastIndex)]
+        val s = at.floatValue; val k = lower(s, w.lastIndex); val f = part(s, w.lastIndex); val b = w[upper(s, w.lastIndex)]
         return (if (i in w[k].from until w[k].to) 1f - f else 0f) + if (i in b.from until b.to) f else 0f
     }
     /** How much higher tile [i] stands than it need, in dp, by twos. */
-    fun more(i: Int): Int { val w = windows; if (w.isEmpty()) return 0; val s = at.floatValue; val k = s.toInt().coerceIn(0, w.lastIndex); val f = s - k; val a = w[k].moreOf(i); val b = w[(k + 1).coerceAtMost(w.lastIndex)].moreOf(i); return ((a + (b - a) * f) / 2).roundToInt() * 2 }
+    fun more(i: Int): Int { val w = windows; if (w.isEmpty()) return 0; val s = at.floatValue; val f = part(s, w.lastIndex); val a = w[lower(s, w.lastIndex)].moreOf(i); val b = w[upper(s, w.lastIndex)].moreOf(i); return ((a + (b - a) * f) / 2).roundToInt() * 2 }
 
     /** New places, from the layout. What is on the screen glides there. */
     fun settle(g: Geometry) { geo = g }
 
-    private fun toPx(s: Float) = geo?.path?.let { mix(it, s) } ?: 0f
-    private fun toStop(px: Float): Float { val p = geo?.path ?: return 0f; if (px <= 0f || p.size < 2) return 0f; for (i in 0 until p.lastIndex) if (px < (p[i + 1])) return i + (px - p[i]) / (p[i + 1] - p[i]).coerceAtLeast(1f); return p.lastIndex.toFloat() }
+    private fun toPx(s: Float): Float { val g = geo ?: return 0f; val last = g.path.lastIndex; return if (seam(s, last) < 0f) mix(g.path, s) else if (s < 0f) s * g.round else g.path[last] + (s - last) * g.round }
+    private fun toStop(px: Float): Float { val g = geo ?: return 0f; val p = g.path
+        if (ring && g.round > 0f && p.size > 1) { if (px < 0f) return (px / g.round).coerceAtLeast(-1f); if (px > p.last()) return p.lastIndex + ((px - p.last()) / g.round).coerceAtMost(1f) }
+        if (px <= 0f || p.size < 2) return 0f; for (i in 0 until p.lastIndex) if (px < (p[i + 1])) return i + (px - p[i]) / (p[i + 1] - p[i]).coerceAtLeast(1f); return p.lastIndex.toFloat() }
 
     /** From here on [to] is where it stands, and every tile keeps its place on the screen for now. */
     private fun jump(to: Float) {
@@ -178,6 +190,9 @@ internal class SnapState {
         turned = BooleanArray(n) { i -> val a = w.getOrNull(was)?.styleOf(i) ?: -1; val b = w.getOrNull(near)?.styleOf(i) ?: -1; a >= 0 && b >= 0 && a != b }
     }
 
+    /** The stop's own number again, after going round: every tile that can be seen stands in the same place by either. */
+    private fun arrived() { if (!ring) return; val n = windows.size; val s = at.floatValue; if (s >= n) at.floatValue = s - n else if (s <= -1f) at.floatValue = s + n }
+
     fun letGo() { held = false }
 
     fun grab(scope: CoroutineScope) {
@@ -185,43 +200,51 @@ internal class SnapState {
         if (left.floatValue != 0f) {
             // Caught in flight: the finger takes the tile at the top, the others close up in a moment.
             val top = windows.getOrNull(near)?.from ?: 0; val g = geo
-            if (g != null && g.y.isNotEmpty()) { val d = y(top) - g.y[near][top]; jump(toStop(toPx(at.floatValue) - d)) }
+            if (g != null && g.y.isNotEmpty()) { val d = y(top) - base(g, top, at.floatValue); jump(toStop(toPx(at.floatValue) - d)) }
             job = scope.launch { animate(1f, 0f, animationSpec = tween(120)) { v, _ -> left.floatValue = v } }
         }
+        // Between the ends it counts from the one it is nearer to.
+        if (ring) { val n = windows.size; val s = at.floatValue; if (s >= n - 0.5f) at.floatValue = s - n else if (s < -0.5f) at.floatValue = s + n }
         raw = toPx(at.floatValue); lost = false; start = near
     }
 
     fun drag(d: Float, scope: CoroutineScope) {
         // On a busy phone the first of the movement comes before word that it has begun, and would count from where the last swipe ended (26 Dec 2026).
         if (!held) grab(scope)
-        val max = geo?.path?.lastOrNull() ?: return
+        val g = geo ?: return; val more = if (ring) g.round else 0f; val max = (g.path.lastOrNull() ?: return) + more; val min = -more
         if (lost) { lost = false; raw = toPx(at.floatValue) }
         raw -= d; val was = near
-        at.floatValue = toStop(raw.coerceIn(0f, max)); pull.floatValue = if (raw < 0) FitPlan.rubber(-raw, height * 0.3f) else if (raw > max) -FitPlan.rubber(raw - max, height * 0.3f) else 0f
+        at.floatValue = toStop(raw.coerceIn(min, max)); pull.floatValue = if (raw < min) FitPlan.rubber(min - raw, height * 0.3f) else if (raw > max) -FitPlan.rubber(raw - max, height * 0.3f) else 0f
         if (near != was) tick()
     }
 
     fun release(v: Float, scope: CoroutineScope) {
         held = false; val g = geo ?: return
-        go(if (windows.isEmpty()) 0 else FitPlan.land(windows, g.path, start, raw, -v * 0.16f, height), v, scope)
+        go(if (windows.isEmpty()) 0 else FitPlan.land(windows, g.path, start, raw, -v * 0.16f, height, ring), v, scope)
     }
 
     /** Springs to stop [to], with the finger's speed [v] in px a second. */
     fun go(to: Int, v: Float, scope: CoroutineScope) {
-        job?.cancel(); val was = near; jump(to.toFloat()); if (to != was) tick()
-        val top = windows.getOrNull(to)?.from ?: 0; val d = off.getOrElse(top) { 0f }
+        job?.cancel(); val was = near; jump(to.toFloat()); if (near != was) tick()
+        val top = windows.getOrNull(near)?.from ?: 0; val d = off.getOrElse(top) { 0f }
         val speed = if (abs(d) < 1f) 0f else (v / d).coerceIn(-14f, 14f)
-        job = scope.launch { animate(1f, 0f, speed, if (calm) tween(160) else spring(0.78f, 280f, 0.0015f)) { x, _ -> left.floatValue = x }; left.floatValue = 0f; turned = BooleanArray(0) }
+        job = scope.launch { animate(1f, 0f, speed, if (calm) tween(160) else spring(0.78f, 280f, 0.0015f)) { x, _ -> left.floatValue = x }; left.floatValue = 0f; turned = BooleanArray(0); arrived() }
+    }
+
+    /** One screen on, or back: for a screen reader. */
+    fun step(on: Boolean, scope: CoroutineScope): Boolean {
+        val w = windows; if (w.isEmpty()) return false; val n = near
+        go(if (ring && on && n == w.lastIndex) w.size else if (ring && !on && n == 0) -1 else if (on) FitPlan.next(w, n) else FitPlan.back(w, n), 0f, scope); return true
     }
 
     /** The stack was cut another way: a card came, a text grew, a tile was moved. What was at the top stays there, and nothing jumps. */
-    fun change(w: List<FitWindow>, u: List<HomeUnit>, scope: CoroutineScope) {
-        val old = units; val was = windows; val here = was.getOrNull(near); val top = here?.let { old.getOrNull(it.from)?.id }; val y = if (geo == null) emptyMap() else old.indices.associate { old[it].id to y(it) }; val z = zoom(); val f = foot()
+    fun change(w: List<FitWindow>, u: List<HomeUnit>, scope: CoroutineScope, goes: Boolean = false) {
+        val old = units; val was = windows; val stop = near; val here = was.getOrNull(stop); val top = here?.let { old.getOrNull(it.from)?.id }; val y = if (geo == null) emptyMap() else old.indices.associate { old[it].id to y(it) }; val z = zoom(); val f = foot()
         val styles = here?.let { h -> old.indices.associate { old[it].id to h.styleOf(it) } }.orEmpty()
-        windows = w; units = u
+        windows = w; units = u; ring = goes && FitPlan.rings(w)
         if (was.isEmpty() || w.isEmpty()) { at.floatValue = 0f; return }
         val i = u.indexOfFirst { it.id == top }
-        val to = if (near == 0 && here?.from == 0) 0 else w.indexOfLast { it.from <= i && it.shift <= (here?.shift ?: 0) }.coerceAtLeast(0)
+        val to = if (stop == 0 && here?.from == 0) 0 else w.indexOfLast { it.from <= i && it.shift <= (here?.shift ?: 0) }.coerceAtLeast(0)
         if (held) { at.floatValue = at.floatValue.coerceIn(0f, w.lastIndex.toFloat()); lost = true; start = near; return }
         pending = { g ->
             at.floatValue = to.toFloat()
@@ -247,9 +270,9 @@ internal class SnapState {
 @Composable
 internal fun rememberSnapState(): SnapState = remember { SnapState() }
 
-/** [mini]: the player as a line. [pad]: the room the phone's own bars and the sides need. */
+/** [mini]: the player as a line. [pad]: the room the phone's own bars and the sides need. [loop]: after the last tile comes the first. */
 @Composable
-internal fun SnapHome(state: SnapState, tiles: List<HomeUnit>, pad: PaddingValues, gap: Dp, mini: (@Composable () -> Unit)?, modifier: Modifier = Modifier) = BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
+internal fun SnapHome(state: SnapState, tiles: List<HomeUnit>, pad: PaddingValues, gap: Dp, mini: (@Composable () -> Unit)?, modifier: Modifier = Modifier, loop: Boolean = false) = BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
     val density = LocalDensity.current; val calm = calm(); val haptic = LocalHapticFeedback.current; val scope = rememberCoroutineScope(); val ctx = LocalContext.current
     val sideL = pad.calculateLeftPadding(LayoutDirection.Ltr); val sideR = pad.calculateRightPadding(LayoutDirection.Ltr); val wide = maxWidth - sideL - sideR
     val over = pad.calculateTopPadding(); val under = pad.calculateBottomPadding(); val high = maxHeight
@@ -263,7 +286,7 @@ internal fun SnapHome(state: SnapState, tiles: List<HomeUnit>, pad: PaddingValue
     LaunchedEffect(ask) { if (known.first != ask) { while (state.moving) delay(60); val w = withContext(Dispatchers.Default) { ask.answer() }; if (known.first.ids == ask.ids) known = ask to w } }
     val windows = known.second
     val same = windows.map { it.face() } to units.map { it.id }
-    remember(same) { state.change(windows, units, scope); 0 }
+    remember(same, loop) { state.change(windows, units, scope, loop); 0 }
     state.units = units; state.calm = calm; state.height = with(density) { high.toPx() }; state.tick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
     val mainAt = units.indexOfFirst { it.main }
     BackHandler(remember(state) { derivedStateOf { state.at.floatValue > 0.5f } }.value) { state.go(0, 0f, scope) }
@@ -281,11 +304,11 @@ internal fun SnapHome(state: SnapState, tiles: List<HomeUnit>, pad: PaddingValue
             for (i in units.indices) key(units[i].id) {
                 val u = units[i]
                 // Composed again only when its style changes, not for every step of a swipe.
-                val z by remember(state, i, same) { derivedStateOf { val w = state.windows.getOrNull(state.near); val s = w?.styleOf(i) ?: -1; if (s >= 0) s else nearest(state.windows, state.near, i) } }
+                val z by remember(state, i, same) { derivedStateOf { val w = state.windows.getOrNull(state.near); val s = w?.styleOf(i) ?: -1; if (s >= 0) s else nearest(state.windows, state.near, i, state.ring) } }
                 val sight = remember(state, i, same) { derivedStateOf { state.windows.getOrNull(state.near)?.let { i in it.from until it.to } ?: true } }; val seen = remember(sight) { { sight.value } }
                 if (u.full) {
                     // Made when it is one stop away, while everything stands still, and gone again further off: a whole screen is a lot to keep.
-                    val close by remember(state, i, same) { derivedStateOf { val n = state.near; (n - 1..n + 1).any { k -> state.windows.getOrNull(k)?.let { i in it.from until it.to } == true } } }
+                    val close by remember(state, i, same) { derivedStateOf { val n = state.near; val all = state.windows; (n - 1..n + 1).any { k -> all.getOrNull(if (state.ring) Math.floorMod(k, all.size) else k)?.let { i in it.from until it.to } == true } } }
                     val rest = units.drop(i + 1); val below = if (rest.all { !it.top }) rest.sumOf { r -> FitHeights.of(heightKey(r, 0, wide, density.fontScale), r.guess[0]) } else 0
                     val room = PaddingValues(start = sideL, end = sideR, top = over, bottom = under + (below + if (mini != null && i > mainAt) footDp(density.fontScale) else 0).dp)
                     Box(Modifier.layoutId(0), propagateMinConstraints = true) { if (close) CompositionLocalProvider(inView provides seen, inFlight provides flight, LocalRoom provides room) { u.draw(0) } }
@@ -295,8 +318,8 @@ internal fun SnapHome(state: SnapState, tiles: List<HomeUnit>, pad: PaddingValue
         modifier = Modifier.fillMaxSize()
             .draggable(rememberDraggableState { state.drag(it, scope) }, Orientation.Vertical, startDragImmediately = state.moving, onDragStarted = { if (!state.held) state.grab(scope) }, onDragStopped = { v -> state.release(v, scope) })
             .semantics {
-                verticalScrollAxisRange = ScrollAxisRange({ state.at.floatValue }, { state.windows.lastIndex.coerceAtLeast(0).toFloat() })
-                scrollBy { _, y -> val w = state.windows; if (w.isEmpty()) false else { state.go(if (y > 0) FitPlan.next(w, state.near) else FitPlan.back(w, state.near), 0f, scope); true } }
+                verticalScrollAxisRange = ScrollAxisRange({ state.at.floatValue.coerceAtLeast(0f) }, { (if (state.ring) state.windows.size else state.windows.lastIndex.coerceAtLeast(0)).toFloat() })
+                scrollBy { _, y -> state.step(y > 0, scope) }
             },
     ) { measurables, c ->
         val wpx = wide.roundToPx(); val n = measurables.size; val w = state.windows
@@ -331,7 +354,11 @@ internal fun SnapHome(state: SnapState, tiles: List<HomeUnit>, pad: PaddingValue
             y = -out; for (i in s.from.coerceAtMost(n) - 1 downTo 0) { val t = h(i, s); y -= t; ys[k][i] = y; if (t > 0) y -= usual }
         }
         val path = FloatArray(w.size); for (k in 1 until w.size) { val j = w[k].from.coerceAtMost(n - 1); path[k] = path[k - 1] + (ys[k - 1][j] - ys[k][j]).coerceAtLeast(24.dp.toPx()) }
-        state.settle(Geometry(ys, FloatArray(w.size) { w[it].zoom }, FloatArray(w.size) { if (mini != null && w[it].from > mainAt) 1f else 0f }, path, shown, rows))
+        // Round from the last to the first: the first tiles come up from below while the last ones leave above. What stands at neither end stays out of sight.
+        val round = full + out; val ring = state.ring && w.size > 1; val a = w.firstOrNull(); val b = w.lastOrNull()
+        val low = if (!ring || a == null) FloatArray(0) else FloatArray(n) { if (it in a.from until a.to) ys[0][it] - ys[0][a.from] + round else ys[w.lastIndex][it] }
+        val high = if (!ring || a == null || b == null) FloatArray(0) else FloatArray(n) { if (it in a.from until a.to) ys[0][it] else if (it in b.from until b.to) ys[w.lastIndex][it] - round else -3 * full }
+        state.settle(Geometry(ys, FloatArray(w.size) { w[it].zoom }, FloatArray(w.size) { if (mini != null && w[it].from > mainAt) 1f else 0f }, path, shown, rows, low, high, if (ring) round else 0f))
         layout(c.maxWidth, c.maxHeight) {
             state.placed(); val x = sideL.roundToPx()
             for (i in 0 until n) placed[i].placeWithLayer(if (units[i].full) 0 else x, 0) {
@@ -361,4 +388,4 @@ internal fun SnapHome(state: SnapState, tiles: List<HomeUnit>, pad: PaddingValue
 }
 
 /** The style a tile out of view waits in: the one it will come in with. */
-private fun nearest(w: List<FitWindow>, at: Int, i: Int): Int { for (d in 1..w.size) { for (k in intArrayOf(at + d, at - d)) w.getOrNull(k)?.styleOf(i)?.let { if (it >= 0) return it } }; return 0 }
+private fun nearest(w: List<FitWindow>, at: Int, i: Int, ring: Boolean): Int { for (d in 1..w.size) { for (k in intArrayOf(at + d, at - d)) w.getOrNull(if (ring) Math.floorMod(k, w.size) else k)?.styleOf(i)?.let { if (it >= 0) return it } }; return 0 }

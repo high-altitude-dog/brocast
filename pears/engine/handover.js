@@ -15,7 +15,7 @@ import c from 'compact-encoding'
 import crypto from 'hypercore-crypto'
 import b4a from 'b4a'
 import { guarded } from './guard.js'
-import { cleanListing } from './listing.js'
+import { cleanFirefly, cleanListing } from './listing.js'
 
 const PROTOCOL = 'brocast/handover/1'
 export const TRIES = 3
@@ -36,6 +36,9 @@ const long = (t) => hexOf(b4a.from(t.replace(/-/g, '+').replace(/_/g, '/'), 'bas
 /** The link in the code: which phone, the word, and the station, for a phone that has none yet. Short, so that the squares are large. */
 export const handoverLink = (phone, word, key) => 'brocast://cohost/' + [phone, word, key].map(short).join('/')
 
+/** What the station says of itself, and its four colours for Firefly (f), which the listing has no room for. */
+const cleanAbout = (v) => { const l = cleanListing(v); const f = l && cleanFirefly(v.f); return f ? { ...l, f } : l }
+
 /** The phone that has the station. One offer at a time. told({ state, … }): waiting, digits, done, or ended with why: late, tries, stopped. */
 export class Giver {
   constructor ({ me, nymOf, told, scanMs = SCAN_MS, digits = fourDigits }) { Object.assign(this, { me, nymOf, told, scanMs, digits, offer: null, muxes: new WeakSet() }) }
@@ -43,7 +46,7 @@ export class Giver {
   /** A new code: its link. Any before it is dead. */
   start ({ secret, about, key }) {
     this._end(null)
-    const o = this.offer = { secret, about: cleanListing(about), key, word: hexOf(crypto.randomBytes(16)), who: null, code: null, left: TRIES, chans: new Set(), timer: null }
+    const o = this.offer = { secret, about: cleanAbout(about), key, word: hexOf(crypto.randomBytes(16)), who: null, code: null, left: TRIES, chans: new Set(), timer: null }
     this._until(o)
     return { link: handoverLink(this.me, o.word, key), ms: this.scanMs }
   }
@@ -156,7 +159,7 @@ export class Taker {
       return this.told({ state: 'have', secret: m.secret, ...w.ask })
     }
     const left = Number.isInteger(m.left) ? Math.max(0, Math.min(TRIES, m.left)) : TRIES
-    if (m.ask && m.ask.key === w.key) { clearTimeout(w.timer); w.ask = { key: w.key, about: cleanListing(m.ask.about) } }
+    if (m.ask && m.ask.key === w.key) { clearTimeout(w.timer); w.ask = { key: w.key, about: cleanAbout(m.ask.about) } }
     if (w.ask) this.told({ state: 'ask', ...w.ask, left })
   }
 

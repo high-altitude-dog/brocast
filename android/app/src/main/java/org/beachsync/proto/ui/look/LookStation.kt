@@ -148,6 +148,7 @@ private fun NameIt(back: () -> Unit, startMs: Long?, setStart: (Long?) -> Unit, 
                 Box(Modifier.size(46.dp).selectable(on, role = Role.RadioButton) { OwnStation.about(colour = h) }.border(2.dp, if (on) Ink.text else Color.Transparent, CircleShape).padding(5.dp).background(c, CircleShape).semantics { contentDescription = StationColour.name(c) }) }
             if (!every) Box(Modifier.height(46.dp).clickable(role = Role.Button) { all = true }.padding(horizontal = 6.dp), Alignment.Center) { BasicText("More", style = nameStyle.copy(color = Ink.accent)) }
         }
+        LookGroup("Firefly colours, one for each beat"); FireflyColours(nameStyle.copy(color = Ink.accent), tick = false)
         Gap(14.dp)
         LookRow("When", "Then all day long" + if (total in 1 until 86400) ", ${OwnStationPlan.timesADay(total)}" else "", word = startMs?.let(::day) ?: "as soon as it’s ready", onClick = { pickStart(ctx, startMs) { setStart(it) } })
         if (startMs != null) Box(Modifier.heightIn(min = 44.dp).clickable(role = Role.Button) { setStart(null) }, Alignment.CenterStart) { BasicText("As soon as it’s ready instead", style = nameStyle.copy(color = Ink.accent)) }
