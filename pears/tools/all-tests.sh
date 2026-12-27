@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 command -v ffmpeg > /dev/null || { echo "EARLY-FAIL: ffmpeg is missing"; exit 1; }
 T=("$@"); [ ${#T[@]} -eq 0 ] && T=($(ls tools/*-test.js | sed 's#tools/##; s#-test.js##'))
 SET=$(mktemp --suffix=.opus); trap 'rm -f "$SET"' EXIT
-ffmpeg -v error -y -f lavfi -i "sine=440:duration=40:sample_rate=48000" -ac 2 -c:a libopus -b:a 96k "$SET"
+ffmpeg -nostdin -v error -y -f lavfi -i "sine=440:duration=40:sample_rate=48000" -ac 2 -c:a libopus -b:a 96k "$SET"
 bad=()
 for t in "${T[@]}"; do
   a=$SECONDS

@@ -1,6 +1,6 @@
 # A station run from a phone (BL-025)
 
-Written 26 Dec 2026, compiled, **never run**. Design: hand-offs 59, 60 and 72. Engine: `pears/engine/publisher.js`, `schedule.js`, `oggread.js`, `words.js`, `station-record.js`. App: `OwnStation.kt` (state and publishing), `SetMaker.kt` and `Resample.kt` (files to Opus), `SealedSecret.kt`, `OwnStationPlan.kt`, `ui/OwnStationScreen.kt`.
+Written 26 Dec 2026. **Run from start to finish on 27 Dec** (Moto as the station, Pixel as the listener, a private test network, silent files): five sets of four kinds, photos, name, 24 words, published, found by name, all sets and photos on the other phone within a minute, a change published and there in about a second, taken off the phone. Design: hand-offs 59, 60 and 72. Engine: `pears/engine/publisher.js`, `schedule.js`, `oggread.js`, `words.js`, `station-record.js`. App: `OwnStation.kt` (state and publishing), `SetMaker.kt` and `Resample.kt` (files to Opus), `SealedSecret.kt`, `OwnStationPlan.kt`, `ui/OwnStationScreen.kt`.
 
 ## How it works
 
@@ -32,7 +32,7 @@ Listening phones now follow a station to another set list without a restart (`fo
 
 Find a station › **Start a station**, shown only with Test features on, as is Share › Brocast from other apps.
 
-- **Files.** MP3 and Opus. Opus of up to 160 kbps goes in as it is, if its packets fit; anything else is made into 160 kbps Opus with Android's own encoder, at low priority. It waits below 20% battery (unless charging) and when space runs out. It runs while the app does: there is no background service for it.
+- **Files.** MP3, M4A, FLAC, WAV and Opus, whatever Android can read. An hour of MP3 takes about 4.5 minutes on the Moto with nothing playing; while music plays it goes no faster than one and a half times the music. Opus of up to 160 kbps goes in as it is, if its packets fit; anything else is made into 160 kbps Opus with Android's own encoder, at low priority. It waits below 20% battery (unless charging) and when space runs out. It runs while the app does: there is no background service for it.
 - **Space.** Each set is kept twice, as the mesh's blocks and as the file this phone plays (about 144 MB an hour), and once more while it's made.
 - **The secret** is encrypted with a key in the phone's Keystore, and is in no backup. If the Keystore loses it, only the 24 words bring the station back. The words screens can't be captured in screenshots.
 - **Publishing** needs the 24 words checked, and waits for three things: every set, exact time (a phone with a wrong clock must not say when an order starts) and the mesh. The phone then tunes in to the station.
@@ -54,7 +54,7 @@ A set that can't be used says why: `NOT_OPUS`, `CUT_SHORT`, `FRAMES` (not 20 ms)
 
 ## Not built
 
-- From hand-off 72: trimming silence, countries, changing or removing artwork, and the news button. Artwork stays on the phone: it's used for the colours only. Beats are found by each phone, as now.
+- From hand-off 72: trimming silence, countries, changing or removing artwork, and the news button. Photos go to the listeners since 27 Dec: one for each set and one for the station, in the three crops of `engine/photos.js`, with a ring to say what stays in view (`ui/OwnPictures.kt`; a face is found by itself). Beats are found by each phone, as now.
 - An editor for a running order that has a co-host's sets in it: this phone's new sets go last.
 - Artist photos and countries, visuals, beat reports and Blossom for a phone's station.
 - **Handing the key to a co-host by QR and a 4-digit code (hand-off 60).** A 4-digit code can't protect a key inside a QR: whoever photographs it can try all 10,000 in hours or less, and a picture doesn't expire. The QR should only start a connection, and the key should cross once the code is checked, with three tries. Until then a co-host uses the 24 words.
@@ -66,3 +66,11 @@ A set that can't be used says why: `NOT_OPUS`, `CUT_SHORT`, `FRAMES` (not 20 ms)
 - `node tools/engine-test.js`, section 12: files, running order, words, publishing with two phones and an unreachable DHT. No network.
 - `node tools/own-station-test.js`: four phones on a local testnet, silent, about 1 min, stops itself after 180 s.
 - On phones: `docs/work-queue.md`, 0-ownstation.
+
+## Since 27 Dec
+
+- **The station's own name** goes out in its set list (`library.name`), and its listeners' phones show it (`StationNames`). A station that says none goes by the name its key gives it.
+- **A poster** (BL-253): `PosterPlan.kt` (rules, tested in simtest) and `ui/Poster.kt` (drawing and page). A post or a story, over a picture, with rings, or in the station's colour. The place is typed, kept nowhere, and only in the picture. The code on it has no relay in it.
+- **Before inviting people**, the poster page says whether another phone has every set. What else can keep a station on air: `docs/keeping-a-station-on-air.md`.
+- **A private test network:** build with `-Pdht=host:port` and run a small DHT there. Such a build must not stay on a phone. After it, a phone passes the test station's listing on for up to 48 hours: take the station off the phone first, so that it says "off".
+- **Off for good:** a station that's off with no time to come back isn't in the list of stations.

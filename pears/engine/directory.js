@@ -147,7 +147,7 @@ export class Directory {
   record (key) { this.load(); return this.known.get(key)?.p ?? null }
 
   /**
-   * What the listener sees, at most [max]: [{ key, nym, name, line, tags, color, cc, onAir, backAt, told }]. Not those that haven't renewed their record,
+   * What the listener sees, at most [max] (a station that's off only if it says when it's back): [{ key, nym, name, line, tags, color, cc, onAir, backAt, told }]. Not those that haven't renewed their record,
    * nor a key another has taken over from (the old one must have named it: succession.js).
    */
   list (max = 100) {
@@ -162,6 +162,7 @@ export class Directory {
       if (moved.has(key) || this.hidden(key)) continue
       const off = e.r.state === 'off'
       if (!off && this._ageS(e.r) > LIVE_S) continue
+      if (off && !e.r.backAt) continue // off for good, or nobody knows for how long: kept and passed on, so that an older word of it doesn't come back, but nothing to pick
       const l = e.r.list
       out.push({ key, nym: nymText(nymOfKey(b4a.from(key, 'hex'))), name: l.n, line: l.l ?? null, tags: l.t ?? [], color: l.c ?? null, cc: l.cc ?? null, onAir: !off, backAt: off ? e.r.backAt : null, told: e.told.size })
     }
