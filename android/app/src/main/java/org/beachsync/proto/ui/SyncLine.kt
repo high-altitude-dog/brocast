@@ -62,7 +62,7 @@ private const val CARD_MM = 85.6f
  * only the picture moves, never the sound.
  */
 @Composable
-fun SyncLineScreen(state: BenchState, back: () -> Unit) {
+fun SyncLineScreen(state: BenchState, plain: Boolean = false, back: () -> Unit) {   // [plain], the Clean look: the rulers and figures come with the controls
     val view = LocalView.current
     val ctx = LocalContext.current
     DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
@@ -101,7 +101,7 @@ fun SyncLineScreen(state: BenchState, back: () -> Unit) {
             val travel = 100f * pxPerMm
             val left = 34.dp.toPx(); val right = size.width - 34.dp.toPx()
             // Rulers on both edges: every 10 ms (2 mm), longer at 50, labelled every 100.
-            for (ms in 0..500 step 10) {
+            if (!plain || controls) for (ms in 0..500 step 10) {
                 val y = top + ms * MM_PER_MS * pxPerMm
                 val len = (if (ms % 100 == 0) 16 else if (ms % 50 == 0) 11 else 6).dp.toPx()
                 drawLine(Ink.textSecondary, Offset(0f, y), Offset(len, y), 1.dp.toPx())
@@ -109,9 +109,9 @@ fun SyncLineScreen(state: BenchState, back: () -> Unit) {
                 if (ms % 100 == 0) lineText("$ms", 18.dp.toPx(), y + 4.dp.toPx(), 10f, Ink.textSecondary, Paint.Align.LEFT)
             }
             drawLine(Ink.accent, Offset(left, top), Offset(right, top), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())))
-            lineText("START · align here", size.width / 2, top - 6.dp.toPx(), 10f, Ink.accent)
+            lineText(if (plain && !controls) "start: line the phones up here" else "START · align here", size.width / 2, top - 6.dp.toPx(), 10f, Ink.accent)
             drawLine(Ink.textSecondary, Offset(left, top + travel), Offset(right, top + travel), 1.dp.toPx())
-            lineText("500 ms · 100 mm · waits here for the next ${if (beats) "beat" else "second"}", size.width / 2, top + travel + 16.dp.toPx(), 10f, Ink.textSecondary)
+            if (!plain || controls) lineText("500 ms · 100 mm · waits here for the next ${if (beats) "beat" else "second"}", size.width / 2, top + travel + 16.dp.toPx(), 10f, Ink.textSecondary)
             if (sinceMs != null) {
                 val ms = sinceMs.coerceAtMost(SWEEP_MS)
                 val y = top + ms * MM_PER_MS * pxPerMm
@@ -119,16 +119,21 @@ fun SyncLineScreen(state: BenchState, back: () -> Unit) {
                 if (y != trail[3]) { trail[2] = trail[1]; trail[1] = trail[0]; trail[0] = trail[3]; trail[3] = y }
                 for (i in 0..2) { val ty = trail[i]; if (ty >= top && ty < y) drawLine(Color.White.copy(alpha = floatArrayOf(0.25f, 0.12f, 0.06f)[i]), Offset(left, ty), Offset(right, ty), 4.dp.toPx()) }
                 drawLine(Color.White, Offset(left, y), Offset(right, y), 4.dp.toPx())
-                lineText("+${ms.toInt()} ms", right, y - 8.dp.toPx(), 11f, Color.White, Paint.Align.RIGHT)
+                if (!plain || controls) lineText("+${ms.toInt()} ms", right, y - 8.dp.toPx(), 11f, Color.White, Paint.Align.RIGHT)
             } else lineText("Waiting for the clock", size.width / 2, top + travel / 2, 13f, Ink.textSecondary)
         }
-        Column(Modifier.safeDrawingPadding().padding(horizontal = 40.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (!plain || controls) Column(Modifier.safeDrawingPadding().padding(horizontal = 40.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val tick = if (beats) beat?.let { "BEAT ${it.number} · ${it.bpm.toInt()} BPM" } ?: "BEAT · none yet, so each second" else "EACH SECOND"
             BasicText("$label · $tick", style = Tokens.Text.cardLabel.style(Color.White))
             BasicText("0.2 mm per ms · 10 ms = 2 mm", style = Tokens.Text.small.style(Ink.textSecondary))
             BasicText("screen lag ${signed(lag)}", style = Tokens.Text.small.style(if (lag != 0.0) Ink.warn else Ink.textSecondary))
         }
-        if (!controls && !cardCheck) BasicText("Hold 2 s to leave · tap for controls", Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(16.dp), Tokens.Text.small.style(Ink.textSecondary))
+        if (plain && !controls && !cardCheck) Column(Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            BasicText(if (beats) beat?.let { "Each beat, ${it.bpm.toInt()} a minute" } ?: "Each second, until there is a beat" else "Each second", style = Tokens.Text.body.style(Ink.text))
+            BasicText("2 mm is 10 ms. Hold to leave, tap for controls", style = Tokens.Text.small.style(Ink.textSecondary))
+            if (lag != 0.0) BasicText("This screen’s lag ${signed(lag)}", style = Tokens.Text.small.style(Ink.warn))
+        }
+        else if (!controls && !cardCheck) BasicText("Hold 2 s to leave · tap for controls", Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(16.dp), Tokens.Text.small.style(Ink.textSecondary))
         if (controls) Controls(beats, { beats = it }, lag, { lag = it }, { ScreenPrefs.setScreenLag(ctx, lag); controls = false }, { lag = 0.0; ScreenPrefs.setScreenLag(ctx, 0.0) }, { controls = false; cardCheck = true }, Modifier.align(Alignment.BottomCenter))
         if (cardCheck) CardCheck(reportedDpi, { ScreenPrefs.setCardDpi(ctx, it); cardCheck = false }) { cardCheck = false }
     }
@@ -155,12 +160,12 @@ private fun Controls(beats: Boolean, setBeats: (Boolean) -> Unit, lag: Double, s
             BasicText(signed(lag), style = Tokens.Text.valueSmall.style(if (lag != 0.0) Ink.warn else Ink.text))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (d in listOf(-10.0, -1.0, 1.0, 10.0)) PillButton(if (d > 0) "+${d.toInt()}" else "−${(-d).toInt()}", false) { setLag(lag + d) }
+            for (d in listOf(-10.0, -1.0, 1.0, 10.0)) Box(Modifier.weight(1f)) { PillButton(if (d > 0) "+${d.toInt()}" else "−${(-d).toInt()}", false) { setLag(lag + d) } }
         }
         BasicText("Moves only this phone's line, never the sound. Saved per phone and used by the dial too.", style = Tokens.Text.small.style(Ink.textSecondary))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PillButton("Save ${signed(lag)} for this phone", true, save)
-            PillButton("Reset", false, reset)
+            Box(Modifier.weight(2f)) { PillButton("Save ${signed(lag)}", true, save) }
+            Box(Modifier.weight(1f)) { PillButton("Reset", false, reset) }
         }
         BasicText("Card check: measure this screen's density", Modifier.heightIn(min = 44.dp).clickable(role = Role.Button, onClick = openCard).padding(vertical = 12.dp), Tokens.Text.body.style(Ink.accent))
     }
@@ -188,9 +193,9 @@ private fun CardCheck(reportedDpi: Float, use: (Float) -> Unit, skip: () -> Unit
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (endPx > 0f) BasicText("Reported ${reportedDpi.toInt()} dpi · measured ${measured.toInt()} dpi · ${"%+.1f".format((measured / reportedDpi - 1) * 100)}%", style = Tokens.Text.body.style(Color.White))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("Use ${measured.toInt()} dpi", true) { use(measured) }
-                PillButton("Use reported", false) { use(reportedDpi) }
-                PillButton("Skip", false, skip)
+                Box(Modifier.weight(1.3f)) { PillButton("Use ${measured.toInt()} dpi", true) { use(measured) } }
+                Box(Modifier.weight(1.2f)) { PillButton("Reported", false) { use(reportedDpi) } }
+                Box(Modifier.weight(0.8f)) { PillButton("Skip", false, skip) }
             }
         }
     }

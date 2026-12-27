@@ -74,7 +74,7 @@ fun BeatSyncScope(state: BenchState, back: () -> Unit) {
     }
     val haveBeat = setBeat != null || grid != null
     val sweep = if (!haveBeat) 0f else if (perBar) ((beatInBar + beatFrac) / (setBeat?.beats ?: 4)).toFloat() else beatFrac.toFloat()
-    val flashNow = flashOn && haveBeat && sinceBeat < 0.05 * rate && (!perBar || beatInBar == 0)
+    val flashNow = flashOn && !ScreenPrefs.noFlashing && haveBeat && sinceBeat < 0.05 * rate && (!perBar || beatInBar == 0)
     Box(Modifier.fillMaxSize()) {
         Screen {
             ScreenHeader("Beat sync view", back)
@@ -102,7 +102,7 @@ fun BeatSyncScope(state: BenchState, back: () -> Unit) {
                 ClockLine(s, frame)
                 Card {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        BasicText("Flash on the beat", Modifier.weight(1f), Tokens.Text.body.style())
+                        BasicText(if (ScreenPrefs.noFlashing) "Flash on the beat: not while No flashing is on" else "Flash on the beat", Modifier.weight(1f), Tokens.Text.body.style())
                         Pill2(if (flashOn) "ON" else "OFF", flashOn) { flashOn = !flashOn }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {

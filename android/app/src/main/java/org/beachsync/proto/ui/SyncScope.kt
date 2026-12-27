@@ -85,51 +85,13 @@ fun SyncScope(state: BenchState, actions: BenchActions, back: () -> Unit, openLi
     var mode by remember { mutableIntStateOf(2) }   // Seconds, Beats, Both
     var clickOn by remember { mutableStateOf(true) }
     var screenMs by remember { mutableDoubleStateOf(0.0) }
-    var flashLeft by remember { mutableIntStateOf(0) }
-    var frame by remember { mutableLongStateOf(Session.nowBoot()) }
-    // Each frame: the time, and 2 frames of white from the first frame of each new flowtime second. Never more than once a second.
-    LaunchedEffect(Unit) {
-        var lastSecond = Long.MIN_VALUE
-        while (true) withFrameNanos {
-            frame = Session.nowBoot()
-            if (flashLeft > 0) flashLeft--
-            val utc = FlowTime.fit()?.utcAt(frame)?.plus(Math.round((ScreenPrefs.screenLagMs - screenMs) * 1e6))
-            if (utc != null) {
-                val second = Math.floorDiv(utc, SECOND_NS)
-                if (lastSecond != Long.MIN_VALUE && second != lastSecond && clickOn && !ScreenPrefs.noFlashing) flashLeft = 2
-                lastSecond = second
-            }
-        }
-    }
-    // The click: with nothing playing, a tick run at this phone's pitch, for as long as the view is open. With music, the music is the sound.
-    DisposableEffect(clickOn) {
-        val before = state.stream to state.pitch
-        val started = clickOn && state.session == null
-        if (started) {
-            state.stream = false
-            state.pitch = if (state.channel == Renderer.RIGHT) "3000" else "2000"
-            actions.listen(clicks = true)
-        }
-        onDispose {
-            if (started) {
-                if (state.session != null) actions.startOrStop()
-                state.stream = before.first; state.pitch = before.second
-            }
-        }
-    }
-    // Leaving always removes the audio nudge; the toast offers to keep it. Declared after the click run, so it's undone first.
-    val sessionNow by rememberUpdatedState(state.session)
-    DisposableEffect(Unit) {
-        onDispose {
-            val s = sessionNow
-            val n = s?.diagnosticOffsetMs ?: 0.0
-            if (s != null && n != 0.0) { s.setDiagnosticOffsetMs(0.0); SyncNudge.offer(n) }
-        }
-    }
+    val f = rememberSyncFrame({ clickOn }) { screenMs }
+    SyncClicks(state, actions, clickOn)
+    SyncNudgeEnds(state)   // after the click run, so it's undone first
 
     val s = state.session
     val fit = FlowTime.fit()
-    val utc = fit?.utcAt(frame)?.plus(Math.round((ScreenPrefs.screenLagMs - screenMs) * 1e6))   // this phone's saved screen lag (hand-off 39), then the nudge
+    val utc = f.utc(screenMs)
     val refresh = view.display?.refreshRate ?: 60f
     val nudge = s?.diagnosticOffsetMs ?: 0.0
     val beat = rememberBeat(state, s, utc, mode != 0)
@@ -139,7 +101,7 @@ fun SyncScope(state: BenchState, actions: BenchActions, back: () -> Unit, openLi
                 BasicText("${when (state.channel) { Renderer.LEFT -> "L"; Renderer.RIGHT -> "R"; else -> "L+R" }} · ${refresh.roundToInt()} Hz", Modifier.padding(end = 4.dp), Tokens.Text.clockLocal.style(Ink.textSecondary).copy(fontSize = 13.sp))
             }
             if (nudge != 0.0) NudgedBanner(nudge) { s?.setDiagnosticOffsetMs(0.0) }
-            Readout(utc, fit?.errAt(frame), state.localTime)
+            Readout(utc, fit?.errAt(f.boot), state.localTime)
             Dial(mode, utc, beat)
             Legend(mode, beat)
             Choice(listOf("Seconds", "Beats", "Both", "Line"), mode, { if (it == 3) openLine() else mode = it })
@@ -164,29 +126,99 @@ fun SyncScope(state: BenchState, actions: BenchActions, back: () -> Unit, openLi
             )
             SeeingAGap(refresh, openTestCard)
         }
-        if (flashLeft > 0) Box(Modifier.fillMaxSize().background(Color.White))
+        if (f.white > 0) Box(Modifier.fillMaxSize().background(Color.White))
     }
 }
 
-/** Where the music is in its beat: from the set's own grid, worked out after download, or the live tracker until that's ready. */
-internal class BeatNow(val frac: Double, val number: Int, val bpm: Double)
+/** The time of the frame being drawn, and how many frames of white are left. */
+internal class SyncFrame {
+    var boot by mutableLongStateOf(Session.nowBoot()); internal set
+    var white by mutableIntStateOf(0); internal set
+    /** Flowtime at this frame, with this phone's saved screen lag (hand-off 39), then the nudge of the picture. */
+    fun utc(screenMs: Double): Long? = FlowTime.fit()?.utcAt(boot)?.plus(Math.round((ScreenPrefs.screenLagMs - screenMs) * 1e6))
+}
+
+/** Each frame: the time, and 2 frames of white from the first frame of each new flowtime second. Never more than once a second. */
+@Composable
+internal fun rememberSyncFrame(flash: () -> Boolean, screenMs: () -> Double): SyncFrame {
+    val f = remember { SyncFrame() }; val on by rememberUpdatedState(flash); val moved by rememberUpdatedState(screenMs)
+    LaunchedEffect(Unit) {
+        var lastSecond = Long.MIN_VALUE
+        while (true) withFrameNanos {
+            f.boot = Session.nowBoot()
+            if (f.white > 0) f.white--
+            val utc = f.utc(moved())
+            if (utc != null) {
+                val second = Math.floorDiv(utc, SECOND_NS)
+                if (lastSecond != Long.MIN_VALUE && second != lastSecond && on() && !ScreenPrefs.noFlashing) f.white = 2
+                lastSecond = second
+            }
+        }
+    }
+    return f
+}
+
+/** The click: with nothing playing, a tick run at this phone's pitch, for as long as it's [on] and the view is open. With music, the music is the sound. */
+@Composable
+internal fun SyncClicks(state: BenchState, actions: BenchActions, on: Boolean) = DisposableEffect(on) {
+    val before = state.stream to state.pitch
+    val started = on && state.session == null
+    if (started) {
+        state.stream = false
+        state.pitch = if (state.channel == Renderer.RIGHT) "3000" else "2000"
+        actions.listen(clicks = true)
+    }
+    onDispose {
+        if (started) {
+            if (state.session != null) actions.startOrStop()
+            state.stream = before.first; state.pitch = before.second
+        }
+    }
+}
+
+/** Leaving always removes the audio nudge; the toast offers to keep it. */
+@Composable
+internal fun SyncNudgeEnds(state: BenchState) {
+    val now by rememberUpdatedState(state.session)
+    DisposableEffect(Unit) {
+        onDispose {
+            val s = now
+            val n = s?.diagnosticOffsetMs ?: 0.0
+            if (s != null && n != 0.0) { s.setDiagnosticOffsetMs(0.0); SyncNudge.offer(n) }
+        }
+    }
+}
+
+/** Where the music is in its beat: from the set's own grid, worked out after download, or the live tracker until that's ready. [bar] and [beats] are known from the set's own grid only; [sure] is the live tracker's, 0 to 1. */
+internal class BeatNow(val frac: Double, val number: Int, val bpm: Double, val beats: Int = 4, val bar: Long? = null, val sure: Double? = null)
 
 @Composable
 internal fun rememberBeat(state: BenchState, s: Session?, utc: Long?, wanted: Boolean): BeatNow? {
+    val at = rememberBeats(state, s, wanted)
+    return if (utc == null) null else at(utc)
+}
+
+/** The beat at any flowtime, for a picture that asks for it as it draws. Null: no music, no clear beat, or not found yet. */
+@Composable
+internal fun rememberBeats(state: BenchState, s: Session?, wanted: Boolean): (Long) -> BeatNow? {
     val stream = s?.stream
     val track = remember(stream, wanted) { if (wanted) stream?.let { BeatTrack(it) } else null }
     DisposableEffect(track) { track?.start(); onDispose { track?.stopNow() } }
-    val m = stream?.manifest
-    if (!wanted || utc == null || m == null) return null
-    val rate = 48000.0
-    val pos = (utc - m.startNs - m.dMs * 1_000_000L).toDouble() * rate / 1e9
     val lib = state.library
-    val setBeat = if (s.s.library && lib != null) libraryBeat(lib, utc, pos) else null
-    if (setBeat != null) return BeatNow(setBeat.beatFrac, setBeat.beatInBar + 1, setBeat.bpm)
-    val grid = track?.grids?.let { BeatGrid.resolve(BeatTrack.windowAt(pos.toLong()), it) } ?: return null
-    val x = (pos - grid.phaseSample) / grid.periodSamples
-    val k = Math.floor(x)
-    return BeatNow(x - k, Math.floorMod(k.toLong() - grid.barOffset, 4L).toInt() + 1, 60 * rate / grid.periodSamples)
+    return remember(s, stream, track, lib, wanted) {
+        at@{ utc ->
+            val m = stream?.manifest
+            if (!wanted || m == null) return@at null
+            val rate = 48000.0
+            val pos = (utc - m.startNs - m.dMs * 1_000_000L).toDouble() * rate / 1e9
+            val setBeat = if (s.s.library && lib != null) libraryBeat(lib, utc, pos) else null
+            if (setBeat != null) return@at BeatNow(setBeat.beatFrac, setBeat.beatInBar + 1, setBeat.bpm, setBeat.beats, setBeat.bar + 1)
+            val grid = track?.grids?.let { BeatGrid.resolve(BeatTrack.windowAt(pos.toLong()), it) } ?: return@at null
+            val x = (pos - grid.phaseSample) / grid.periodSamples
+            val k = Math.floor(x)
+            BeatNow(x - k, Math.floorMod(k.toLong() - grid.barOffset, 4L).toInt() + 1, 60 * rate / grid.periodSamples, sure = grid.confidence.toDouble())
+        }
+    }
 }
 
 @Composable
@@ -409,7 +441,7 @@ private fun SeeingAGap(refresh: Float, openTestCard: () -> Unit) {
     }
 }
 
-private fun signedMs(ms: Double) = if (ms == 0.0) "0 ms" else (if (ms > 0) "+" else "−") + wholeMs(abs(ms))
+internal fun signedMs(ms: Double) = if (ms == 0.0) "0 ms" else (if (ms > 0) "+" else "−") + wholeMs(abs(ms))
 
 private fun wholeMs(ms: Double) = "%.0f ms".format(Locale.ROOT, ms)
 

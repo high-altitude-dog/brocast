@@ -59,7 +59,43 @@ import kotlin.math.max
 import kotlin.math.sin
 
 /** What sets the limit on this phone's GPS clock. Hand-off 13. */
-private enum class Limit { CHIP, SIGNAL, LINK, NO_RAW }
+internal enum class Limit { CHIP, SIGNAL, LINK, NO_RAW }
+
+/** What the satellites say now, for both looks: how good their time is, what limits it, and the words for that. */
+internal class SkyFacts(gps: org.beachsync.proto.GpsTime, boot: Long) {
+    val stamp = gps.erUncNs.takeIf { !it.isNaN() }?.div(1e6) ?: 0.0
+    val signal = gps.biasUncNs.takeIf { !it.isNaN() }?.div(1e6) ?: 0.0
+    val gold = gps.gold
+    val link = if (gold == false) GpsFitter.SILVER_LINK_NS / 1e6 else 0.01
+    val noRaw = !gps.reportsRaw
+    val largest = when {
+        noRaw -> Limit.NO_RAW
+        stamp >= signal && stamp >= link -> Limit.CHIP
+        signal >= link -> Limit.SIGNAL
+        else -> Limit.LINK
+    }
+    val total = FlowTime.gps?.errAt(boot)?.div(1e6)?.takeIf { it.isFinite() } ?: (2 * max(stamp, max(signal, link)))
+    // Under 1 ms in total: nothing is holding it back, so no row is tagged LIMIT (hand-off 13, "Very accurate").
+    // Nothing measured now: the sums would make "accurate to 20 µs" out of zeros, or blame the link for an old fix's age (26 Dec 2026).
+    val unheard = !noRaw && stamp == 0.0 && signal == 0.0
+    val heldMin = FlowTime.gps?.let { ((boot - it.boot0) / 60_000_000_000L).coerceAtLeast(0L) }
+    val accurate = !noRaw && !unheard && total < 1.0
+    /** Nothing to put right on this phone. */
+    val good = !unheard && (accurate || largest == Limit.SIGNAL)
+    val title = if (unheard) (if (heldMin == null) "No satellite time yet." else "Holding the last satellite time: about ±${fmtMillis(total)}.") else if (accurate) "Your phone's GPS clock is accurate to about ±${fmtMillis(total)}." else when (largest) {
+        Limit.CHIP -> "Your phone's GPS chip limits timing to about ±${fmtMillis(total)}."
+        Limit.SIGNAL -> "Timing is limited by the satellite signal: about ±${fmtMillis(total)}."
+        Limit.LINK -> "Your phone links GPS time to its clock less directly: about ±${fmtMillis(total)}."
+        Limit.NO_RAW -> "This phone's GPS chip doesn't share its clock."
+    }
+    val reason = if (unheard) "Too few satellites are heard clearly. Open sky is best; a window helps. " + (if (heldMin == null) "Until then Brocast uses the other time sources."
+            else "The last good time is ${if (heldMin < 1) "under a minute" else if (heldMin < 60) "$heldMin min" else "${heldMin / 60} h ${heldMin % 60} min"} old and loosens as it ages.") else if (accurate) "Nothing is holding it back, so more satellites aren't needed." else when (largest) {
+        Limit.CHIP -> "The chip says each time stamp it gives the Brocast clock may be off by up to ${fmtMillis(stamp)}. More satellites won't help on this phone: with 9 or 15 it stays at about ±${fmtMillis(total)}. Open sky helps only when the signal is the limit."
+        Limit.SIGNAL -> "More satellites or a clearer sky will help. Open sky is best."
+        Limit.LINK -> "The link between the chip and the clock is the limit, so more satellites won't change it."
+        Limit.NO_RAW -> "Brocast uses internet time instead. The sky still shows, but Use satellites can't improve timing on this phone."
+    }
+}
 
 /** The shortest tree joining the points (Prim's), as index pairs: the constellation lines. */
 internal fun mstEdges(pts: List<Offset>): List<Pair<Int, Int>> {
@@ -114,23 +150,8 @@ fun SatellitesScreen(state: BenchState, actions: BenchActions, back: () -> Unit,
         return
     }
     run {
-            val stamp = gps.erUncNs.takeIf { !it.isNaN() }?.div(1e6) ?: 0.0
-        val signal = gps.biasUncNs.takeIf { !it.isNaN() }?.div(1e6) ?: 0.0
-        val gold = gps.gold
-        val link = if (gold == false) GpsFitter.SILVER_LINK_NS / 1e6 else 0.01
-        val noRaw = !gps.reportsRaw
-        val largest = when {
-            noRaw -> Limit.NO_RAW
-            stamp >= signal && stamp >= link -> Limit.CHIP
-            signal >= link -> Limit.SIGNAL
-            else -> Limit.LINK
-        }
-        val total = FlowTime.gps?.errAt(boot)?.div(1e6)?.takeIf { it.isFinite() } ?: (2 * max(stamp, max(signal, link)))
-        // Under 1 ms in total: nothing is holding it back, so no row is tagged LIMIT (hand-off 13, "Very accurate").
-        // Nothing measured now: the sums would make "accurate to 20 µs" out of zeros, or blame the link for an old fix's age (26 Dec 2026).
-        val unheard = !noRaw && stamp == 0.0 && signal == 0.0
-        val heldMin = FlowTime.gps?.let { ((boot - it.boot0) / 60_000_000_000L).coerceAtLeast(0L) }
-        val accurate = !noRaw && !unheard && total < 1.0
+            val f = SkyFacts(gps, boot)
+        val stamp = f.stamp; val signal = f.signal; val gold = f.gold; val link = f.link; val noRaw = f.noRaw; val largest = f.largest; val total = f.total; val unheard = f.unheard; val accurate = f.accurate
         val sats = gps.sats
         // Each satellite's distance, once a second while this screen is open, for the rate on its card.
         remember(boot) { sats.forEach { s -> tracks.getOrPut(s.label) { RangeTrack() }.add(boot / 1e9, rangeOf(s)) } }
@@ -168,7 +189,7 @@ fun SatellitesScreen(state: BenchState, actions: BenchActions, back: () -> Unit,
                 }
             }
             // One box for the verdict and whether more satellites help (user, 15 Nov): below the sky, after what limits it.
-            Verdict(largest, total, stamp, accurate, unheard, heldMin)
+            Verdict(f)
             Card {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     BasicText(if (gold == false) "Silver link" else if (gold == true) "Gold link" else "Link", Modifier.weight(1f), Tokens.Text.bodyStrong.style())
@@ -214,21 +235,8 @@ fun SatellitesScreen(state: BenchState, actions: BenchActions, back: () -> Unit,
 }
 
 @Composable
-private fun Verdict(limit: Limit, total: Double, stamp: Double, accurate: Boolean, unheard: Boolean, heldMin: Long?) {
-    val signal = !unheard && (accurate || limit == Limit.SIGNAL)
-    val title = if (unheard) (if (heldMin == null) "No satellite time yet." else "Holding the last satellite time: about ±${fmtMillis(total)}.") else if (accurate) "Your phone's GPS clock is accurate to about ±${fmtMillis(total)}." else when (limit) {
-        Limit.CHIP -> "Your phone's GPS chip limits timing to about ±${fmtMillis(total)}."
-        Limit.SIGNAL -> "Timing is limited by the satellite signal: about ±${fmtMillis(total)}."
-        Limit.LINK -> "Your phone links GPS time to its clock less directly: about ±${fmtMillis(total)}."
-        Limit.NO_RAW -> "This phone's GPS chip doesn't share its clock."
-    }
-    val reason = if (unheard) "Too few satellites are heard clearly. Open sky is best; a window helps. " + (if (heldMin == null) "Until then Brocast uses the other time sources."
-            else "The last good time is ${if (heldMin < 1) "under a minute" else if (heldMin < 60) "$heldMin min" else "${heldMin / 60} h ${heldMin % 60} min"} old and loosens as it ages.") else if (accurate) "Nothing is holding it back, so more satellites aren't needed." else when (limit) {
-        Limit.CHIP -> "The chip says each time stamp it gives the Brocast clock may be off by up to ${fmtMillis(stamp)}. More satellites won't help on this phone: with 9 or 15 it stays at about ±${fmtMillis(total)}. Open sky helps only when the signal is the limit."
-        Limit.SIGNAL -> "More satellites or a clearer sky will help. Open sky is best."
-        Limit.LINK -> "The link between the chip and the clock is the limit, so more satellites won't change it."
-        Limit.NO_RAW -> "Brocast uses internet time instead. The sky still shows, but Use satellites can't improve timing on this phone."
-    }
+private fun Verdict(f: SkyFacts) {
+    val signal = f.good; val title = f.title; val reason = f.reason; val accurate = f.accurate
     val edge = if (signal) Ink.accent else Ink.warn
     Row(Modifier.fillMaxWidth().border(1.dp, edge, RoundedCornerShape(12.dp)).background(Ink.surface, RoundedCornerShape(12.dp)).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         BasicText(if (signal) "✓" else "!", style = Tokens.Text.bodyStrong.style(edge))
@@ -326,15 +334,15 @@ private fun Sky(sats: List<Sat>, picked: String?, pick: (String?) -> Unit, modif
     }
 }
 
-private fun skyAt(s: Sat, c: Offset, r: Float): Offset {
+internal fun skyAt(s: Sat, c: Offset, r: Float): Offset {
     val dist = r * (90f - s.elevationDeg.coerceIn(0f, 90f)) / 90f
     val a = s.azimuthDeg * PI.toFloat() / 180f
     return Offset(c.x + dist * sin(a), c.y - dist * cos(a))
 }
 
 /** GPS circle, Galileo diamond, GLONASS triangle, BeiDou square. Filled when in use, outlined grey when not. */
-private fun DrawScope.mark(s: Sat, p: Offset, color: Color, filled: Boolean) {
-    val k = 6.dp.toPx()
+internal fun DrawScope.mark(s: Sat, p: Offset, color: Color, filled: Boolean, size: Float = 6f) {
+    val k = size.dp.toPx()
     val path = Path()
     when (s.letter) {
         'E' -> { path.moveTo(p.x, p.y - k * 1.25f); path.lineTo(p.x + k * 1.25f, p.y); path.lineTo(p.x, p.y + k * 1.25f); path.lineTo(p.x - k * 1.25f, p.y); path.close() }

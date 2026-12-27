@@ -89,9 +89,9 @@ private fun reduced(ctx: android.content.Context) =
     runCatching { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
 
 /** What the sheet reads, gathered once per tick. */
-private class Live(val ntp: NtpClient?, val info: NtpRoundInfo?, val round: NtpRoundSnapshot?, val view: SheetView?, val ageMs: Long, val boot: Long)
+internal class RoundSeen(val ntp: NtpClient?, val info: NtpRoundInfo?, val round: NtpRoundSnapshot?, val view: SheetView?, val ageMs: Long, val boot: Long)
 
-private fun live(state: BenchState, boot: Long, maxRows: Int = Int.MAX_VALUE): Live {
+internal fun roundSeen(state: BenchState, boot: Long, maxRows: Int = Int.MAX_VALUE): RoundSeen {
     val ntp = state.session?.ntp ?: ClockRounds.idleNtp
     val info = ntp?.lastRound
     val round = ntp?.lastSnapshot?.takeIf { info != null && it.servers.isNotEmpty() }
@@ -101,15 +101,15 @@ private fun live(state: BenchState, boot: Long, maxRows: Int = Int.MAX_VALUE): L
         if (g != null && !minus.isNaN()) sheetView(it, -minus * 1e-6, g.errAt(boot) / 1e9, maxRows) else sheetView(it, null, null, maxRows)
     }
     val age = if (ntp != null && ntp.lastRoundBootMs > 0) android.os.SystemClock.elapsedRealtime() - ntp.lastRoundBootMs else 0L
-    return Live(ntp, info, round, view, age, boot)
+    return RoundSeen(ntp, info, round, view, age, boot)
 }
 
-private fun fmtAge(ms: Long): String {
+internal fun roundAge(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
     return if (s < 2) "just now" else if (s < 90) "$s s ago" else "${(s + 30) / 60} min ago"
 }
 
-private fun nextRound(ntp: NtpClient, ageMs: Long): String {
+internal fun nextRound(ntp: NtpClient, ageMs: Long): String {
     val every = NtpSettings.intervalMin
     return when {
         ntp.samples < 4 -> "Next round in under a minute."
@@ -144,7 +144,7 @@ fun ClockSheetHost(state: BenchState) {
 @Composable
 private fun ClockSheetContent(state: BenchState, close: () -> Unit) {
     val boot = rememberTick(1000L).value
-    val l = live(state, boot)
+    val l = roundSeen(state, boot)
     val ctx = LocalContext.current
     val still = remember { reduced(ctx) }
     var replay by remember { mutableIntStateOf(0) }
@@ -165,7 +165,7 @@ private fun ClockSheetContent(state: BenchState, close: () -> Unit) {
         }
         val cut = info.method == "intersection"
         BasicText("±" + fmtSecMs(info.boundNs / 1e9) + " ms", style = Tokens.Text.value.style(Ink.accent).copy(fontSize = 34.sp))
-        BasicText("${subLine(info)} · round ${fmtAge(l.ageMs)}", style = Tokens.Text.body.style(Ink.textSecondary))
+        BasicText("${subLine(info)} · round ${roundAge(l.ageMs)}", style = Tokens.Text.body.style(Ink.textSecondary))
 
         BetweenRounds(ntp, info, l.ageMs, boot)
 
@@ -184,7 +184,7 @@ private fun ClockSheetContent(state: BenchState, close: () -> Unit) {
             BasicText("${info.answered} of ${info.asked} servers answered; ${info.used} of ${info.of} were used.", style = Tokens.Text.small.style(Ink.muted))
         }
 
-        Plainly(info)
+        BasicText(roundPlainly(info), style = Tokens.Text.body.style())
         Steps(info.asked)
         TechnicalDetail(info)
         Foot()
@@ -217,7 +217,7 @@ private fun BetweenRounds(ntp: NtpClient, info: NtpRoundInfo, ageMs: Long, boot:
 }
 
 @Composable
-private fun Sawtooth(ntp: NtpClient, growth: Double, ageMs: Long) {
+internal fun Sawtooth(ntp: NtpClient, growth: Double, ageMs: Long) {
     val accent = Ink.accent
     val muted = Ink.muted
     val nowWall = System.currentTimeMillis()
@@ -374,12 +374,11 @@ private fun RoundChart(v: SheetView, still: Boolean, replay: Int, picked: Int, i
 }
 
 /** The plain explanation, in the round's own numbers (user, 29 Nov: "explain to users, plainly, how the clock is set"). */
-@Composable
-private fun Plainly(info: NtpRoundInfo) {
+internal fun roundPlainly(info: NtpRoundInfo): String {
     val missed = info.of - info.agreeing
     val odd = info.agreeing - info.used
     val pm = "±" + fmtSecMs(info.boundNs / 1e9) + " ms"
-    val text = when (info.method) {
+    return when (info.method) {
         "intersection" ->
             "Your phone asked ${info.asked} time servers what time it is. Each answer is a range, not a point, because nobody can tell how its trip there and back split. " +
                 "${info.agreeing} of ${info.of} ranges overlap; " + (if (missed > 0) "${if (missed == 1) "the one" else "the $missed"} that missed ${if (missed == 1) "is" else "are"} left out (grey, labelled \"outside the overlap\"). " else "none missed. ") +
@@ -392,18 +391,20 @@ private fun Plainly(info: NtpRoundInfo) {
                 "This round too few ranges agreed on one overlap, so Brocast dropped the answers outside the middle half and averaged the other ${info.used}: $pm. " +
                 "The next round tries the overlap again."
     }
-    BasicText(text, style = Tokens.Text.body.style())
 }
 
-@Composable
-private fun Steps(asked: Int) {
-    val steps = listOf(
+/** How a round is worked out, in five steps. */
+internal fun roundSteps(asked: Int) = listOf(
         "Ask" to "Every round Brocast asks all $asked servers for the time. Each is set straight from an atomic clock or satellites. It keeps each server's quickest answer of its last 4.",
         "Each answer is a range" to "An answer takes time to travel there and back, and nobody can tell how that time splits between the two ways. So each answer only says the true time is somewhere in a range: the longer the trip, the wider the range.",
         "Keep the overlap" to "The true time is inside every honest range, so it must be where they all overlap. Brocast uses the middle of the answers that hold that overlap. A far server's wide range can only make the overlap narrower, never wider.",
         "Drop the odd ones (IQR)" to "Among the answers that hold the overlap, Brocast lines the readings up and sets aside any outside the middle half (Q1 to Q3). Those rows turn grey and say outlier.",
         "Average the rest" to "What is left is averaged into the one time Brocast uses. An answer whose range misses the overlap is left out earlier (grey, outside the overlap). Most answers must agree, or Brocast falls back to the average for that round.",
     )
+
+@Composable
+private fun Steps(asked: Int) {
+    val steps = roundSteps(asked)
     Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.border))
     steps.forEachIndexed { i, (title, body) ->
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -418,6 +419,17 @@ private fun Steps(asked: Int) {
     }
 }
 
+/** The arithmetic behind the picture, as NtpClient and NtpRound.kt do it today. */
+internal fun roundSums(info: NtpRoundInfo) = listOf(
+        "Interval: each reply gives offset θ = ((t2 − t1) + (t3 − t4)) / 2 and a bound λ = round trip / 2 + root delay / 2 + root dispersion, so the true offset lies in [θ − λ, θ + λ].",
+        "Clock filter: for each server, the reply with the lowest round trip of its last 4, no older than 20 min. Only stratum 1 replies count.",
+        "Intersection (Marzullo, RFC 5905 §11.2.1): each interval is widened by 50 ppm × its time from the round's mean. The region where the most intervals overlap wins if at least 4 agree and they are a majority. Servers whose intervals miss it are falsetickers and are left out.",
+        "Interquartile filter: among the answers that touch the overlap, readings outside [Q1, Q3] are dropped. The round's offset is the mean of the rest; its bound is that mean's distance to the overlap's far edge (at least 1 ms).",
+        "Fallback: with no majority, the same filter and mean run on every answer, and the bound is the mean of their bounds. The AVERAGE bracket is that fallback for the same answers, which is why it is wider.",
+        "Fitter: the sample joins a line fit through the last 2 hours of rounds, which gives the offset and the phone clock's drift. Between rounds the bound grows with the time since the last round.",
+        "This round: ${info.asked} asked, ${info.answered} answered, ${info.agreeing} of ${info.of} overlap, ${info.used} averaged, method ${info.method}, ±${fmtSecMs(info.boundNs / 1e9)} ms, ${info.fitPoints} rounds in the fit.",
+    )
+
 /** Tap to expand: the arithmetic behind the picture, as NtpClient and NtpRound.kt do it today. */
 @Composable
 private fun TechnicalDetail(info: NtpRoundInfo) {
@@ -428,29 +440,20 @@ private fun TechnicalDetail(info: NtpRoundInfo) {
         Tokens.Text.body.style(Ink.accent),
     )
     if (!open) return
-    val lines = listOf(
-        "Interval: each reply gives offset θ = ((t2 − t1) + (t3 − t4)) / 2 and a bound λ = round trip / 2 + root delay / 2 + root dispersion, so the true offset lies in [θ − λ, θ + λ].",
-        "Clock filter: for each server, the reply with the lowest round trip of its last 4, no older than 20 min. Only stratum 1 replies count.",
-        "Intersection (Marzullo, RFC 5905 §11.2.1): each interval is widened by 50 ppm × its time from the round's mean. The region where the most intervals overlap wins if at least 4 agree and they are a majority. Servers whose intervals miss it are falsetickers and are left out.",
-        "Interquartile filter: among the answers that touch the overlap, readings outside [Q1, Q3] are dropped. The round's offset is the mean of the rest; its bound is that mean's distance to the overlap's far edge (at least 1 ms).",
-        "Fallback: with no majority, the same filter and mean run on every answer, and the bound is the mean of their bounds. The AVERAGE bracket is that fallback for the same answers, which is why it is wider.",
-        "Fitter: the sample joins a line fit through the last 2 hours of rounds, which gives the offset and the phone clock's drift. Between rounds the bound grows with the time since the last round.",
-        "This round: ${info.asked} asked, ${info.answered} answered, ${info.agreeing} of ${info.of} overlap, ${info.used} averaged, method ${info.method}, ±${fmtSecMs(info.boundNs / 1e9)} ms, ${info.fitPoints} rounds in the fit.",
-    )
-    for (s in lines) BasicText(s, style = Tokens.Text.small.style(Ink.textSecondary))
+    for (s in roundSums(info)) BasicText(s, style = Tokens.Text.small.style(Ink.textSecondary))
 }
 
-@Composable
-private fun Foot() {
+/** Where the rule comes from and how often a round is asked. */
+internal fun roundFoot(): String {
     val every = NtpSettings.intervalMin
     val then = if (every == NtpSettings.ONLY_WHEN_NEEDED) "then only when needed: when satellites aren't in charge and the ± passes 5 ms, or the phone's clock jumps"
                else "then every $every min"
-    BasicText(
-        "This is how NTP itself picks its servers (Marzullo's algorithm). After the app starts, the first 4 rounds come 45 s apart; $then (Settings › Time › Internet time). " +
-            "The clock follows a line fitted through the rounds, so the ± on Now playing grows a little between rounds, by how far this phone's clock may have drifted.",
-        style = Tokens.Text.small.style(Ink.muted),
-    )
+    return "This is how NTP itself picks its servers (Marzullo's algorithm). After the app starts, the first 4 rounds come 45 s apart; $then (Settings › Time › Internet time). " +
+            "The clock follows a line fitted through the rounds, so the ± on Now playing grows a little between rounds, by how far this phone's clock may have drifted."
 }
+
+@Composable
+private fun Foot() = BasicText(roundFoot(), style = Tokens.Text.small.style(Ink.muted))
 
 /**
  * Time signals' NTP servers section (hand-off 75): the same picture inline, the 5 narrowest answers plus any left out, with no
@@ -458,7 +461,7 @@ private fun Foot() {
  */
 @Composable
 fun ClockInline(state: BenchState, boot: Long) {
-    val l = live(state, boot, maxRows = 5)
+    val l = roundSeen(state, boot, maxRows = 5)
     Card(Modifier.clickable(role = Role.Button) { ClockSheet.open = true }) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
             BasicText("NTP SERVERS", style = Tokens.Text.cardLabel.style())
@@ -474,7 +477,7 @@ fun ClockInline(state: BenchState, boot: Long) {
             BasicText("±" + fmtSecMs(info.boundNs / 1e9) + " ms", style = Tokens.Text.value.style(if (info.method == "intersection") Ink.accent else Ink.text).copy(fontSize = 20.sp))
             Spacer(Modifier.width(10.dp))
             val what = if (info.method == "intersection") "${info.agreeing} of ${info.of} overlap" else "average of ${info.used}"
-            BasicText("$what · ${fmtAge(l.ageMs)} · ${nextShort(ntp, l.ageMs)}", style = Tokens.Text.small.style(Ink.textSecondary))
+            BasicText("$what · ${roundAge(l.ageMs)} · ${nextShort(ntp, l.ageMs)}", style = Tokens.Text.small.style(Ink.textSecondary))
         }
         val v = l.view
         if (v != null) RoundChart(v, still = true, replay = 0, picked = -1, interactive = false) { }

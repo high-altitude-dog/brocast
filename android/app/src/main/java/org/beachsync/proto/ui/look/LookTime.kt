@@ -40,7 +40,7 @@ import kotlin.math.roundToInt
 
 @Composable
 internal fun LookTimeSignals(state: BenchState, actions: BenchActions, satellites: () -> Unit, back: () -> Unit) {
-    if (TestFeatures.on && NtpServersNav.open) { InternetTimePage { NtpServersNav.open = false }; return }
+    if (TestFeatures.on && NtpServersNav.open) { LookInternetTime(state) { NtpServersNav.open = false }; return }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var fact by remember { mutableStateOf<Int?>(null) }
     LookPage("Time signals", back, over = { fact?.let { SourceSheet(it, state.session, rememberTick(1000L).value, satellites) { fact = null } } }) {

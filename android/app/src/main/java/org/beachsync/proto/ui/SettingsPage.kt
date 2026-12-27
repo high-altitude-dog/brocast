@@ -41,7 +41,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, openCalibration: () -> Unit, openSatellites: () -> Unit, openSync: () -> Unit, openBeat: () -> Unit, openStereo: () -> Unit, openData: () -> Unit, openIdentity: (IdentityAt) -> Unit, openKept: () -> Unit, openWhereFrom: () -> Unit, openTestCard: () -> Unit = {}, openRealign: () -> Unit = {}, openDeveloper: () -> Unit = {}, openBassEq: () -> Unit = {}, openMoments: () -> Unit = {}, openTests: () -> Unit = {}, openFlood: () -> Unit = {}, openNews: () -> Unit = {}) {
     if (DefinitionsNav.open) { DefinitionsScreen { DefinitionsNav.open = false }; return }
-    if (NtpServersNav.open) { if (TestFeatures.on) InternetTimePage { NtpServersNav.open = false } else NtpServersScreen { NtpServersNav.open = false }; return }   // BL-103: Internet time servers
+    if (NtpServersNav.open) { if (org.beachsync.proto.ui.look.NewLook.on) org.beachsync.proto.ui.look.LookInternetTime(state) { NtpServersNav.open = false } else if (TestFeatures.on) InternetTimePage { NtpServersNav.open = false } else NtpServersScreen { NtpServersNav.open = false }; return }   // BL-103: Internet time servers
     if (LeavesPhone.open) { LeavesPhonePage(state) { LeavesPhone.open = false }; return }
     rememberTick(SETTINGS_TICK_MS).value    // the output's name can change during a run
     val s = state.session

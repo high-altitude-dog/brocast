@@ -76,7 +76,7 @@ private fun msWords(ns: Long) = if (ns < 0) "—" else "${(ns / 1e6).roundToLong
 
 /** The tile on Time signals (hand-off 93 §2, §3, §5): how many places agree and how closely, and a dial of where they are. */
 @Composable
-internal fun InternetTimeTile(state: BenchState, openAll: () -> Unit) {
+internal fun InternetTimeTile(state: BenchState, openAll: (() -> Unit)?) {   // null: on its own page already
     val ctx = LocalContext.current
     val client = state.session?.ntp ?: ClockRounds.idleNtp
     val latest by rememberUpdatedState(client)   // a run brings its own
@@ -120,7 +120,7 @@ internal fun InternetTimeTile(state: BenchState, openAll: () -> Unit) {
     val here = remember(rows) { (if (state.satellitesOn(ctx)) lastPosition(ctx) else null) ?: roughlyHere(rows) }
     var picked by remember { mutableStateOf<String?>(null) }
     Card {
-        BasicText("Internet time", style = Tokens.Text.body.style(Ink.muted).copy(fontSize = 14.5.sp))
+        if (openAll != null) BasicText("Internet time", style = Tokens.Text.body.style(Ink.muted).copy(fontSize = 14.5.sp))
         Column(Modifier.semantics(mergeDescendants = true) { if (!waiting) liveRegion = LiveRegionMode.Polite }) {
             BasicText(title, style = head(34f))
             BasicText(line, style = Tokens.Text.body.style(Ink.textSecondary).copy(fontSize = 14.5.sp))
@@ -142,7 +142,7 @@ internal fun InternetTimeTile(state: BenchState, openAll: () -> Unit) {
         val can = client != null && !waiting && client.live == null && rested
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
             WordButton(if (waiting) "Asking" else "Ask again", if (can) Ink.accent else Ink.muted, can) { askedAt = SystemClock.elapsedRealtime(); count = null; client?.roundNow() }
-            WordButton("All places", Ink.text, true, openAll)
+            if (openAll != null) WordButton("All places", Ink.text, true, openAll)
         }
     }
 }
@@ -239,12 +239,12 @@ internal fun InternetTimePage(back: () -> Unit) {
                 }
             }
         }
-        when (tab) { 0 -> Places(board); 1 -> Choose(); else -> Add() }
+        when (tab) { 0 -> PlacesPart(board); 1 -> ChoosePlaces(); else -> AddPlace() }
     }
 }
 
 @Composable
-private fun Places(board: RoundBoard?) {
+internal fun PlacesPart(board: RoundBoard?) {
     val rows = remember(board) { rowsOf(board) }
     var open by remember { mutableStateOf<String?>(null) }
     BasicText((if (NtpServers.mode == NtpMode.AUTO) "All of them are asked, every time." else "Only the ones you chose are asked.") + " The ones that agree set the clock.", style = Tokens.Text.body.style(Ink.textSecondary))
@@ -278,7 +278,7 @@ private fun Places(board: RoundBoard?) {
 }
 
 @Composable
-private fun Choose() {
+internal fun ChoosePlaces() {
     var mode by remember { mutableStateOf(NtpServers.mode) }
     var chosen by remember { mutableStateOf(NtpServers.chosen) }
     var open by remember { mutableStateOf<String?>(null) }
@@ -320,7 +320,7 @@ private fun Choose() {
 }
 
 @Composable
-private fun Add() {
+internal fun AddPlace() {
     var typed by remember { mutableStateOf("") }
     var added by remember { mutableStateOf(NtpServers.added) }
     var verdict by remember { mutableStateOf<Pair<String, Boolean>?>(null) }

@@ -1103,3 +1103,13 @@ The user: "a new tile that actually has UI/UX for a geo-local party (i.e. phones
 - **What it shows** (the link opened from here at 19:24): a matt black helmet from the left, small vents at the front and top, mirrored goggles with a wide strap round the back, soft ear pads below the strap, chin strap with a buckle. The inserts sit inside the ear pads.
 - **From main, not the user:** leave the maker's name off the strap and shell, and keep the photo itself out of this public repo.
 - **From the code:** Bluetooth calls helmet inserts "headphones", so the app can't pick this picture by itself; the listener would choose it, as with cups and buds. For the calibration test the ear pad goes over the phone's mic.
+
+## h101, built (26 Dec 2026, BL-237), as the Clean look beside the tuned pages
+
+- **Sync line:** the line falls down the screen, as before, not across it. At 2 mm for 10 ms half a second is 100 mm, and a phone is about 68 mm wide. It has only the words at the start mark and the foot; the rulers and figures come with the controls.
+- **Sync:** no card at the top when the sound is moved. It would push the slider away from under the finger that is moving it. The Sound line turns amber and says it goes back when you leave; "Keep it" and "Put it back" have a place of their own under it.
+- **Sync opens still and silent.** The flash and the click are off until someone turns them on.
+- **Internet time:** some 46 ranges come back from about 90 servers, so the lines stand closer and the picture keeps its height. A tap names one. The dial of places (h93) is on Places.
+- **One satellite:** a swipe sideways goes to the next one round the sky.
+- **Nothing heard:** no empty sky and no empty bars, the sentence leads (h104 §4).
+
