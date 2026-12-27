@@ -13,6 +13,7 @@
 // --orbits gives phones the GPS and Galileo satellites' orbits, fetched every 6 h from a public service (tools/orbits-source.js, docs/orbits.md); off by default.
 // --list-name NAME puts the station in every phone's list of stations (engine/directory.js), with --list-line "one line about it", --list-tags a,b,c,
 // --list-color #RRGGBB (or the library json's colour) and --list-country GB if given. Without --list-name it isn't listed; started again without it, it's taken off.
+// --name NAME is what its listeners' phones call the station (else --list-name, else the name in the library json); it needs --library-json, and goes on the sticker too.
 // Each set's visual (<id>.viz + <id>.nodes + optional <id>.ft.nodes, from --visuals DIR, default the library folder; plus optional <id>.beats + <id>.f32, the renderer's beat grid and features, from --beats DIR, default the visuals dir) goes in the catalog too (engine/visuals.js).
 import fs from 'node:fs'
 import path from 'node:path'
@@ -40,6 +41,7 @@ import { chatLink, chatShort } from '../engine/chat.js'
 import { createStationBlossom } from './station-blossom.js'
 import { BlossomAdmin, stdinCommands } from './station-blossom-admin.js'
 import { faults } from '../engine/guard.js'
+import { plain, NAME_MAX } from '../engine/listing.js'
 
 faults.onfault = (text) => { if (faults.n <= 20) console.log('DROPPED a message: ' + text) }
 
@@ -60,6 +62,9 @@ const beatSeconds = arg('beat-seconds') ? Number(arg('beat-seconds')) : undefine
 const artistsDir = arg('artists')
 const blockSeconds = Number(arg('block-seconds', 4)) // 4 s is the step 0 recommendation
 const libraryJson = arg('library-json') ? JSON.parse(fs.readFileSync(arg('library-json'), 'utf8')) : null
+// As a phone's own station does (engine/publisher.js): the name travels with the set list.
+const ownName = plain(arg('name') ?? arg('list-name') ?? libraryJson?.name ?? '', NAME_MAX)
+if (libraryJson) { if (ownName) libraryJson.name = ownName; else delete libraryJson.name }
 const bootstrap = process.env.BOOTSTRAP ? JSON.parse(process.env.BOOTSTRAP) : undefined
 // A seed on egress-billed cloud (cost class 3) runs with a cap: 1 GB a month for now (user, 7 Nov).
 const capBytes = arg('cloud-cap-bytes') ? Number(arg('cloud-cap-bytes')) : null
@@ -290,6 +295,7 @@ console.log('READY', hex(catalog.key), hex(mesh.keyPair.publicKey))
 const stationUrl = 'brocast://station/' + hex(mesh.keyPair.publicKey) + (arg('relay') ? '?relay=' + arg('relay') : '')
 console.log('STATION-URL', stationUrl)
 console.log('NYM', stationNym)
+console.log('NAME', ownName || 'none: phones show the nym')
 {
   const QR = (await import('qrcode')).default
   console.log(await QR.toString(stationUrl, { type: 'terminal', small: true }))
@@ -308,7 +314,7 @@ console.log('NYM', stationNym)
   console.log('QR-PAGE', page)
   // Lamppost sticker (h73 §5): A6 and A5 PDFs of the same QR, next to the PNG.
   const { writeStickers } = await import('./sticker.js')
-  const st = writeStickers({ url: stationUrl, name: arg('name'), outDir: dir })
+  const st = writeStickers({ url: stationUrl, name: ownName || undefined, outDir: dir })
   console.log('STICKER-PDF', st.a6)
   console.log('STICKER-PDF', st.a5)
 }

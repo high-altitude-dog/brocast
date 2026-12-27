@@ -133,6 +133,10 @@ fun testStops() {
     check(StopPlan.beforeHome(listOf(s(60_000, up = 3), s(90_000, up = 4)), 0, now) && !StopPlan.beforeHome(listOf(s(60_000, up = 3), s(90_000, up = 40)), 0, now) && !StopPlan.beforeHome(listOf(s(60_000, up = 3), s(700_000, up = 4)), 0, now)
         && !StopPlan.beforeHome(listOf(s(60_000, up = 3), s(90_000, up = 4)), now - 70_000, now) && !StopPlan.beforeHome(listOf(s(60_000, up = -1), s(90_000, up = -1)), 0, now), "twice at the start in ten minutes: the report before Home, until it's been read")
     check(StopPlan.today(listOf(s(h), s(2 * h), s(25 * h)), now) == 2 && StopPlan.known(listOf(s(h)), now - h + 900) && !StopPlan.known(listOf(s(h)), now - h + 20_000), "counted by the day, and once each")
+    check(StopPlan.after("kept") == StopSent.SENT && StopPlan.after("refused") == StopSent.REFUSED && listOf("full", "away", "silent", "", "KEPT", "something new").all { StopPlan.after(it) == StopSent.WAITING }, "sent only when the station says it kept it; anything else is tried again")
+    check(StopPlan.againMs("away") == 5_000L && listOf("full", "silent", "something new").all { StopPlan.againMs(it) == 600_000L }, "a busy station is left alone for ten minutes")
+    check(StopSent.entries.all { x -> listOf(null, "Pier Nine").all { n -> StopPlan.where(x, n).let { it.endsWith(".") && "null" !in it && (n == null || x == StopSent.NO || n in it) } } }
+        && StopPlan.where(StopSent.NO, null) != StopPlan.where(StopSent.NO, "Pier Nine") && StopSent.entries.map { StopPlan.where(it, "Pier Nine") }.toSet().size == StopSent.entries.size, "and the page says where the report is, with or without a station")
     check(StopPlan.tooMany((1..12L).map { s(it * h) }).map { it.atMs } == listOf(now - 11 * h, now - 12 * h), "ten are kept")
 
     val trace = "java.lang.IllegalStateException: Reading a state\n\tat androidx.compose.runtime.SnapshotKt.readError(Snapshot.kt:2059)\n\tat org.beachsync.proto.Identity.getNym(Identity.kt:81)\n\tat org.beachsync.proto.ui.HomeV2Kt.HomeV2(HomeV2.kt:176)"
