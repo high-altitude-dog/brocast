@@ -49,7 +49,7 @@ class PassLink(val station: String, val setId: String, val via: String?) {
 private fun mb(bytes: Long) = "${(bytes + 500_000) / 1_000_000} MB"
 private fun hm(seconds: Long) = if (seconds >= 3600) "${seconds / 3600} h ${seconds % 3600 / 60} m" else "${seconds / 60} m"
 private fun initials(t: String) = t.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }.ifEmpty { "?" }
-private fun peerName(key: String?) = key?.let { k -> PearsEngine.view?.peers?.firstOrNull { it.key == k }?.nym?.lowercase()?.split(' ')?.joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } } ?: k.take(4) } ?: "them"
+internal fun peerName(key: String?) = key?.let { k -> PearsEngine.view?.peers?.firstOrNull { it.key == k }?.nym?.lowercase()?.split(' ')?.joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } } ?: k.take(4) } ?: "them"
 
 @Composable
 private fun SetHeader(item: LibraryItem?, title: String) {

@@ -53,6 +53,7 @@ object TestFeatures {
  */
 internal fun parseStationCode(raw: String?): String? =
     Regex("^brocast://station/([0-9a-fA-F]{64})/?(\\?[A-Za-z0-9=&._-]*)?$").find(raw?.trim() ?: "")?.groupValues?.get(1)?.lowercase()
+        ?: Regex("^https://[^#\\s]+#s=([0-9a-fA-F]{64})(?:&[A-Za-z0-9=&._-]*)?$").find(raw?.trim() ?: "")?.groupValues?.get(1)?.lowercase()   // the web player's link, as Share's code has it
 
 /** The relay key a station code carries, or null. */
 internal fun parseStationRelay(raw: String?): String? =

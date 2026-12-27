@@ -51,7 +51,6 @@ import kotlin.math.abs
 internal fun LookEverything(state: BenchState, actions: BenchActions, nav: LookNav, back: () -> Unit) {
     val ctx = LocalContext.current
     val l = rememberListening(state, actions); val lib = l.lib
-    var share by remember { mutableStateOf(false) }; var qr by remember { mutableStateOf<String?>(null) }
     var moments by remember { mutableIntStateOf(-1) }
     LaunchedEffect(Unit) { Goosebumps.taps(ctx) { moments = it.size } }
     val party = rememberParty(); val here = party.guests.size + if (party.joined) 1 else 0
@@ -59,10 +58,7 @@ internal fun LookEverything(state: BenchState, actions: BenchActions, nav: LookN
     val bpm = l.playing?.first?.id?.let { setBpm(it) }
     LaunchedEffect(l.playing?.first?.id) { val i = l.playing?.first; if (lib != null && i != null && lib.file(i.id).exists()) withContext(Dispatchers.IO) { loadSetBpm(lib, i) } }
     @Composable fun Place(name: String, now: String? = null, go: () -> Unit) = LookRow(name, word = now, wordTint = Ink.muted, min = 50.dp, onClick = go)
-    LookPage("Everything", back, over = {
-        if (share) StationShareSheet(state.stationKey, lib, l.playing?.first, l.silentS, { share = false }) { link -> share = false; qr = link }
-        qr?.let { WebQrSheet(it) { qr = null } }
-    }) {
+    LookPage("Everything", back) {
         Place("Settings", go = nav.settings)
         Place("You", Identity.shown.let(::nymCase), nav.settings)
         Gap(16.dp)
@@ -81,7 +77,7 @@ internal fun LookEverything(state: BenchState, actions: BenchActions, nav: LookN
         Place("Where it came from", go = nav.wherePick)
         Gap(16.dp)
         Place("Find a station", go = nav.find)
-        Place("Share this station") { share = true }
+        Place("Share this station") { HomeCards.sheet = HomeSheet.BRING }
         Place("Your station", when { !OwnStation.published -> null; OwnStation.engine?.off == true -> "off"; else -> "on air" }, nav.ownStation)
         Gap(16.dp)
         Place("Sound", when (state.channel) { Renderer.LEFT -> "left"; Renderer.RIGHT -> "right"; Renderer.WOOFER -> "bass"; else -> "stereo" }, nav.stereo)

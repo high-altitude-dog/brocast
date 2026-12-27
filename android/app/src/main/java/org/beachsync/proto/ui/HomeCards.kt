@@ -310,7 +310,7 @@ fun HomeCardSheets(state: BenchState, actions: BenchActions, openCalibration: ()
     val relay = remember(HomeCards.sheet) { ctx.getSharedPreferences("proto", Context.MODE_PRIVATE).getString("relay", "")?.takeIf { it.matches(Regex("[0-9a-f]{64}")) } }
     when (HomeCards.sheet) {
         HomeSheet.ECHO -> EchoSheet(state, actions, { close(); openCalibration() }, close)
-        HomeSheet.BRING -> BringSheet(StationEntry(key, relay, StationHistory.nym(ctx, key), "", ""), close)
+        HomeSheet.BRING -> if (org.beachsync.proto.ui.look.NewLook.on) org.beachsync.proto.ui.look.LookShare(state, actions, close) else BringSheet(StationEntry(key, relay, StationHistory.nym(ctx, key), "", ""), close)
         HomeSheet.NEW_CODE -> ShareQrSheet(StationEntry(key, relay, StationHistory.nym(ctx, key), "", ""), close)
         null -> {}
     }

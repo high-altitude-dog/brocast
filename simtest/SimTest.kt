@@ -1,7 +1,7 @@
 // Desktop tests of the app's pure timing code: NTP parsing, the GPS and NTP fits, and the playout loop.
 // Needs the Kotlin compiler (kotlinc) and the Android SDK's android.jar. From the app folder:
 //   P=android/app/src/main/java/org/beachsync/proto; J=$ANDROID_HOME/platforms/android-35/android.jar
-//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
+//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
 //   java -cp /tmp/simtest:$J:<kotlinc folder>/lib/kotlin-stdlib.jar SimTestKt   (kotlinc 2.4.20 is at ~/kotlinc-2.4.20/kotlinc, 5 Dec 2026)
 import org.beachsync.proto.*
 import kotlin.math.abs
@@ -2995,8 +2995,38 @@ fun testFitPlan() {
     check(ms < 40, "worked out in %.1f ms".format(ms))
 }
 
+/** The sentences of the people pages (hand-off 102), and the map of where a set came from. */
+fun testPeoplePlan() {
+    fun check(what: String, ok: Boolean) = check(ok, what)
+    fun card(clock: Double = 1.0, delay: Double = 0.5) = PartyCard("Phone", true, true, PartyOut.SPEAKER, clock, delay, 0)
+    fun guest(c: PartyCard, gap: PartyGap? = null) = PartyGuest("k", "TEAL PLUM OTTER", c, 0L, "", gap)
+    check("party: nobody", partySaid(false, null, emptyList(), 0).head == "Nobody here yet")
+    check("party: one nearby", partySaid(false, null, emptyList(), 1).head == "1 person nearby")
+    check("party: joined alone", partySaid(true, card(), emptyList(), 0).head == "Waiting for one more")
+    check("party: in step", partySaid(true, card(), listOf(guest(card()), guest(card())), 0).let { it.head == "3 people, in step" && it.what.startsWith("Everyone here is within ") })
+    check("party: far apart isn't in step", partySaid(true, card(40.0), listOf(guest(card(40.0))), 0).head == "2 people here")
+    check("party: an unmeasured speaker is said", partySaid(true, card(), listOf(guest(card(delay = Double.NaN))), 0).what.startsWith("One speaker isn't measured"))
+    check("party: a wrong clock comes first", partySaid(true, card(), listOf(guest(card(), PartyGap(27.0, 0.3, 0.2, 0.2, 0L, 5)), guest(card(), PartyGap(0.1, 0.3, 0.2, 0.2, 0L, 5))), 0).amber)
+    fun sw(vararg n: String, first: String? = null, sending: Int = 0, station: Boolean = true, offline: Boolean = false, only: Boolean = false, relayed: Boolean = false) = swarmSaid(n.toList(), first, sending, station, offline, only, relayed)
+    check("swarm: looking", sw(station = false).startsWith("Looking for"))
+    check("swarm: offline", sw(station = false, offline = true).startsWith("The station is offline"))
+    check("swarm: first here", sw().startsWith("You're the first"))
+    check("swarm: one on this Wi-Fi", sw("A", first = "lan", sending = 1) == "A is on your Wi-Fi: music between you never leaves the building. They're sending you music now, on the bright line.")
+    check("swarm: two", sw("A", "B", sending = 1) == "A and B are also listening. One is sending you music now, on the bright line.")
+    check("swarm: many", sw("A", "B", "C", "D", "E", sending = 2) == "Five listeners and the station. Two are sending you music now, on the bright lines.")
+    check("swarm: mobile data", sw("A", "B", only = true).endsWith("nothing goes out over your mobile data."))
+    check("link words", linkSaid("lan", 4) == "On this Wi-Fi · 4 ms away" && linkSaid(null, 4) == "Connecting" && linkSaid("relayed", null) == "Through a relay")
+    check("squares: at most 312", listOf(1, 300, 3600, 7200, 40_000, 86_400).all { s -> Math.ceil(s / squareSeconds(s).toDouble()) <= 312 })
+    check("squares: an hour and a half", squareSeconds(5400) == 20)
+    val from = ByteArray(10) { if (it < 4) 1 else if (it < 9) 2 else 0 }
+    check("squares: the one who sent most", squares(from, 1, 10, 5).toList() == listOf(1, 2))
+    check("squares: 4 s blocks", squares(byteArrayOf(1, 2, 2), 4, 12, 4).toList() == listOf(1, 2, 2))
+    check("squares: shorter than its blocks say", squares(byteArrayOf(1, 2, 2), 4, 9, 5).toList().size == 2)
+    check("per cent: not all, not none", percent(999, 1000) == 99 && percent(1, 1000) == 1 && percent(5, 5) == 100 && percent(0, 5) == 0 && percent(0, 0) == 0)
+}
+
 fun main() {
-    testLookPlan(); testFitPlan()
+    testLookPlan(); testFitPlan(); testPeoplePlan()
     testPatterns()
     testSharedStates()
     testStops()

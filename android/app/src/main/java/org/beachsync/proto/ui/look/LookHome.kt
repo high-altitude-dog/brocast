@@ -130,8 +130,6 @@ internal fun LookHome(state: BenchState, actions: BenchActions, nav: LookNav) {
     // The lanes run for everyone, also while this phone is silent (h100 §1.4).
     val seam = rememberSeam(l.lib, true, plain = true)
     val keet = rememberKeetChat()
-    var shareOpen by remember { mutableStateOf(false) }
-    var qrLink by remember { mutableStateOf<String?>(null) }
     var arranging by remember { mutableStateOf(false) }
     val snap = rememberSnapState(); remember { SnapPrefs.load(ctx) }
     var sound by remember { mutableStateOf(false) }; val chUi = rememberChannelUi(); val haptic = LocalHapticFeedback.current
@@ -141,7 +139,7 @@ internal fun LookHome(state: BenchState, actions: BenchActions, nav: LookNav) {
     val rest = remember(LookLayout.items) { LookPlan.groups(LookLayout.items) }
     val pad = sidePadding(); val i = WindowInsets.safeDrawing.asPaddingValues()
 
-    @Composable fun station(buttons: Boolean) = StationLine(state.stationKey.trim().lowercase(), l.mesh, nav, buttons) { shareOpen = true }
+    @Composable fun station(buttons: Boolean) = StationLine(state.stationKey.trim().lowercase(), l.mesh, nav, buttons) { HomeCards.sheet = HomeSheet.BRING }
     val live = !LookLayout.arranged && l.playing != null && l.lib?.visFile(l.playing.first.id, "nodes")?.exists() == true
     @Composable fun player() = Player(state, l, seam, dock, keet, nav, listen, l.s != null && LookItem(LookPiece.BEAT) in LookLayout.items, l.mesh != null && LookItem(LookPiece.REACTIONS) in LookLayout.items) { sound = true }
     @Composable fun below(groups: List<List<LookItem>>) { for (g in groups) key(g.first().piece, g.first().small) {
@@ -188,8 +186,6 @@ internal fun LookHome(state: BenchState, actions: BenchActions, nav: LookNav) {
         ChannelOverlays(chUi, state, actions)
         if (sound) SoundSheet(state, actions, l, chUi, nav) { sound = false }
         SeamPortalLayer(seam)
-        if (shareOpen) StationShareSheet(state.stationKey, l.lib, l.playing?.first, l.silentS, { shareOpen = false }) { link -> shareOpen = false; qrLink = link }
-        qrLink?.let { WebQrSheet(it) { qrLink = null } }
         KeetChatSheets(keet)
     }
 }

@@ -57,35 +57,35 @@ private val BEFORE = Color(0xFF262B33)
 private val TOP = listOf(BLUE, ORANGE, AQUA)
 
 /** One colour of a view: its sources (indexes into BlockSources.sources, 255 = overflow), name, sub-line and block count. */
-private class Group(val id: String, val name: String, val flag: String?, val sub: String, val idx: Set<Int>, val blocks: Int, val station: Boolean, var colour: Color = SLATE, val blossom: Boolean = false)
+internal class SourceGroup(val id: String, val name: String, val flag: String?, val sub: String, val idx: Set<Int>, val blocks: Int, val station: Boolean, var colour: Color = SLATE, val blossom: Boolean = false)
 
 /** Blossom (h73 §9): a dotted texture, not a listener colour. */
-private val BLOSSOM = Color(0xFFB9A6E8)
+internal val BLOSSOM = Color(0xFFB9A6E8)
 
 private fun whereRouteWords(route: String?) = when (route) { "lan" -> "same Wi-Fi"; "relayed" -> "relayed"; null -> "route unknown"; else -> "across the internet" }
 private fun whereCountryName(code: String): String = if (code.length == 2) Locale("", code).getDisplayCountry(Locale.UK).ifEmpty { code } else if (code == "hidden") "Country hidden" else "Country unknown"
 
 /** The groups of [view] (0 listener, 1 country, 2 route), biggest first, coloured; then Blossom servers (dotted); the station last. */
-private fun groups(src: BlockSources, view: Int): List<Group> {
+internal fun sourceGroups(src: BlockSources, view: Int): List<SourceGroup> {
     val counts = src.counts()
     val peers = src.sources.withIndex().filter { !it.value.station && it.value.blossom == null }
     val blossom = src.sources.withIndex().filter { it.value.blossom != null }.groupBy { it.value.blossom!! }.map { (host, l) ->
-        Group("blossom:$host", "Blossom · $host", null, "fallback server · HTTPS", l.map { it.index + 1 }.toSet(), l.sumOf { counts[it.index + 1] }, false, BLOSSOM, blossom = true)
+        SourceGroup("blossom:$host", "Blossom · $host", null, "fallback server · HTTPS", l.map { it.index + 1 }.toSet(), l.sumOf { counts[it.index + 1] }, false, BLOSSOM, blossom = true)
     }.filter { it.blocks > 0 }.sortedByDescending { it.blocks }
     val station = src.sources.withIndex().filter { it.value.station }.map { it.index + 1 }.toSet()
-    val raw: List<Group> = when (view) {
-        0 -> peers.map { (i, s) -> Group(s.key, s.nym?.let(::nymCase) ?: "A listener · ${s.key.take(4)}", s.country.takeIf { it.length == 2 }, whereRouteWords(s.route), setOf(i + 1), counts[i + 1], false) } +
-            listOfNotNull(if (counts[255] > 0) Group("more", "More listeners", null, "past the first 254", setOf(255), counts[255], false) else null)
+    val raw: List<SourceGroup> = when (view) {
+        0 -> peers.map { (i, s) -> SourceGroup(s.key, s.nym?.let(::nymCase) ?: "A listener · ${s.key.take(4)}", s.country.takeIf { it.length == 2 }, whereRouteWords(s.route), setOf(i + 1), counts[i + 1], false) } +
+            listOfNotNull(if (counts[255] > 0) SourceGroup("more", "More listeners", null, "past the first 254", setOf(255), counts[255], false) else null)
         1 -> peers.groupBy { it.value.country }.map { (c, l) ->
-            Group(c, whereCountryName(c), c.takeIf { it.length == 2 }, "${l.size} listener${if (l.size == 1) "" else "s"}", l.map { it.index + 1 }.toSet(), l.sumOf { counts[it.index + 1] }, false)
+            SourceGroup(c, whereCountryName(c), c.takeIf { it.length == 2 }, "${l.size} listener${if (l.size == 1) "" else "s"}", l.map { it.index + 1 }.toSet(), l.sumOf { counts[it.index + 1] }, false)
         }
         else -> peers.groupBy { whereRouteWords(it.value.route) }.map { (r, l) ->
-            Group(r, r.replaceFirstChar { it.uppercase() }, null, "${l.size} listener${if (l.size == 1) "" else "s"}", l.map { it.index + 1 }.toSet(), l.sumOf { counts[it.index + 1] }, false)
+            SourceGroup(r, r.replaceFirstChar { it.uppercase() }, null, "${l.size} listener${if (l.size == 1) "" else "s"}", l.map { it.index + 1 }.toSet(), l.sumOf { counts[it.index + 1] }, false)
         }
     }
     val sorted = raw.filter { it.blocks > 0 }.sortedByDescending { it.blocks }
     sorted.forEachIndexed { i, g -> g.colour = TOP.getOrElse(i) { SLATE } }
-    val st = if (station.isEmpty()) null else Group("station", "The station", null, "fills gaps nobody else has", station, station.sumOf { counts[it] }, true, STATION)
+    val st = if (station.isEmpty()) null else SourceGroup("station", "The station", null, "fills gaps nobody else has", station, station.sumOf { counts[it] }, true, STATION)
     return sorted + blossom + listOfNotNull(st?.takeIf { it.blocks > 0 })
 }
 
@@ -133,7 +133,7 @@ fun WhereFromScreen(lib: LibraryStore?, setId: String, back: () -> Unit, openSwa
                     " · $mb MB · one square is one second",
                 style = Tokens.Text.small.style(Ink.textSecondary),
             )
-            val gs = groups(s, view)
+            val gs = sourceGroups(s, view)
             val listenerBlocks = gs.filter { !it.station && !it.blossom }.sumOf { it.blocks }
             val listeners = s.sources.count { !it.station && it.blossom == null }
             Row(verticalAlignment = Alignment.Bottom) {
@@ -151,7 +151,7 @@ fun WhereFromScreen(lib: LibraryStore?, setId: String, back: () -> Unit, openSwa
             Column(Modifier.padding(top = 6.dp)) {
                 for (g in shown.filter { !it.station && !it.blossom }) LegendRow(g, viaMesh, lit, onTap = { if (lit == g.id) { if (view == 0) openSwarm() else lit = null } else lit = g.id })
                 if (!showAll && view == 0 && rest.isNotEmpty()) {
-                    val r = Group("rest", "${rest.size} other listener${if (rest.size == 1) "" else "s"}", null, "tap to list them", rest.flatMap { it.idx }.toSet(), rest.sumOf { it.blocks }, false)
+                    val r = SourceGroup("rest", "${rest.size} other listener${if (rest.size == 1) "" else "s"}", null, "tap to list them", rest.flatMap { it.idx }.toSet(), rest.sumOf { it.blocks }, false)
                     LegendRow(r, viaMesh, lit, onTap = { showAll = true })
                 }
                 for (g in gs.filter { it.blossom }) LegendRow(g, viaMesh, lit, onTap = { lit = if (lit == g.id) null else g.id })
@@ -173,7 +173,7 @@ private fun Footer() {
 }
 
 /** Blossom's texture: a faint square with a grid of dots. */
-private fun DrawScope.dots(r: Rect, c: Color, step: Float) {
+internal fun DrawScope.dots(r: Rect, c: Color, step: Float) {
     clipRect(r.left, r.top, r.right, r.bottom) {
         drawRect(c.copy(alpha = c.alpha * 0.25f), r.topLeft, r.size)
         val rad = maxOf(0.6f, step * 0.18f)
@@ -191,7 +191,7 @@ private fun DrawScope.stripes(r: Rect, c: Color, step: Float) {
 }
 
 @Composable
-private fun ShareBar(gs: List<Group>, lit: String?) {
+private fun ShareBar(gs: List<SourceGroup>, lit: String?) {
     val total = gs.sumOf { it.blocks }.coerceAtLeast(1)
     Canvas(Modifier.fillMaxWidth().height(10.dp)) {
         val gap = 2.dp.toPx()
@@ -212,7 +212,7 @@ private val HMS = SimpleDateFormat("HH:mm:ss", Locale.UK)
 private val HM = SimpleDateFormat("HH:mm", Locale.UK)
 
 @Composable
-private fun BlockMap(s: BlockSources, seconds: Int, gs: List<Group>, colourOf: IntArray, whole: Boolean, lit: String?, picked: Int?, startNs: Long?, onPick: (Int?) -> Unit, onProof: (Int) -> Unit) {
+private fun BlockMap(s: BlockSources, seconds: Int, gs: List<SourceGroup>, colourOf: IntArray, whole: Boolean, lit: String?, picked: Int?, startNs: Long?, onPick: (Int?) -> Unit, onProof: (Int) -> Unit) {
     val rows = (seconds + 59) / 60
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -289,7 +289,7 @@ private fun BlockMap(s: BlockSources, seconds: Int, gs: List<Group>, colourOf: I
 }
 
 @Composable
-private fun Swatch(g: Group?) {
+private fun Swatch(g: SourceGroup?) {
     Canvas(Modifier.size(18.dp)) {
         val r = Rect(Offset.Zero, size)
         when {
@@ -302,7 +302,7 @@ private fun Swatch(g: Group?) {
 }
 
 @Composable
-private fun LegendRow(g: Group, total: Int, lit: String?, onTap: () -> Unit) {
+private fun LegendRow(g: SourceGroup, total: Int, lit: String?, onTap: () -> Unit) {
     val a = if (lit == null || lit == g.id) 1f else 0.35f
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Button, onClick = onTap).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Swatch(g)

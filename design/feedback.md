@@ -1113,3 +1113,13 @@ The user: "a new tile that actually has UI/UX for a geo-local party (i.e. phones
 - **One satellite:** a swipe sideways goes to the next one round the sky.
 - **Nothing heard:** no empty sky and no empty bars, the sentence leads (h104 §4).
 
+## h102, built (26 Dec 2026, BL-238), as the Clean look beside the tuned pages
+
+- **Party here:** a gap reads "725 µs behind" or "ahead", not + and −: the sign alone doesn't say whose clock is early. "In step" is only said within 20 ms; beyond that the headline is "3 people here".
+- **Swarm:** faces keep their flag, small at the edge (h71). A dot runs along a line for each way music goes; still with Reduce motion or No flashing. The bar and its two shares count everything since Brocast started, not the speed now.
+- **Where it came from:** Who, Country and How stay, as three words. The proof of a square is one true line (who, when it plays, how long it took). The old proof sheet's hashes are made up, so they aren't here.
+- **Share** and Bring someone in are one page, with two codes: "Any phone" (the web link) and "Has Brocast" (the station's own code, with its relay). Brocast's scanner reads both now.
+- **Find a station** opens on the list, not the camera. "listen" is a button of its own; the rest of the line opens the code, chat and backup servers.
+- **Data and sharing** shows only what is counted or does something. Auto, Light, Balanced, Generous, *Every setting* and the 24 bars wait for the engine: nothing behind them is real yet.
+- **Scan** is still h91's. It already has the corners' job done by the camera filling the page.
+
