@@ -4,7 +4,7 @@
   tools/obtainium-check.py v0.3.0     if a release with this tag and one APK were published now; exit 1 if it wouldn't be the one offered
 The rules are Obtainium's own (lib/app_sources/github.dart and lib/services/version_service.dart, read 27 Dec 2026): releases are ordered by the longest
 version shape their tags have in common, else by date; pre-releases and drafts are left out; the first one with an APK is offered."""
-import functools, json, re, sys, urllib.request
+import functools, json, re, sys, time, urllib.request
 
 REPO = "high-altitude-dog/brocast"
 
@@ -49,7 +49,8 @@ def offered(releases):
 
 
 def main():
-    with urllib.request.urlopen("https://api.github.com/repos/%s/releases?per_page=100" % REPO, timeout=30) as f:
+    # GitHub gives the same answer to everyone for a minute; the time in the address asks for a new one.
+    with urllib.request.urlopen("https://api.github.com/repos/%s/releases?per_page=100&now=%d" % (REPO, time.time()), timeout=30) as f:
         releases = json.load(f)
     new = sys.argv[1] if len(sys.argv) > 1 else None
     if new:
