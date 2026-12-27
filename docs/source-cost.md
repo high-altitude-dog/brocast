@@ -42,7 +42,21 @@ A hello can lie, but only about its own sender.
 ## For the user to decide
 
 - **`--egress-billed` on a cloud station:** phones would no longer download whole sets from it ahead of time, only the next few minutes of what's playing. It's off unless the station is started with it. The 1 GB cap (`--cloud-cap-bytes`) works as before either way.
-- **Sharing on a metered Wi-Fi** (a friend's hotspot): still off, so each phone there downloads its own copy. The proposal is to share only with phones on the same Wi-Fi.
+- **Sharing on a metered Wi-Fi** (a friend's hotspot): decided on 27 December (question 15) and built: see "On a hotspot" below.
+
+## On a hotspot
+
+Phones on one hotspot, and the phone that gives it, fetch the music about once between them and pass it on over the Wi-Fi, which costs nobody data.
+
+- The app names the Wi-Fi's own networks (`near`, `["192.168.43.0/24"]`; `wifiNet`, `PearsEngine.nearNets`). Only an address in one of them, reached
+  without a relay, counts as near. A mobile network's own 10.x addresses don't, as they are told apart by the interface's name.
+- Such a phone keeps what it fetches, as on ordinary Wi-Fi, still only 2 hours ahead. It isn't announced to everyone.
+- They find each other on a topic made of the station's key and the public address they share (`nearTopic`). HyperDHT then takes the short way over the Wi-Fi.
+- **Nothing goes to anybody else.** To every other connection the engine says, for each core but the set list, that it isn't uploading. That is
+  Hypercore's own field, so others don't ask. A request that comes all the same is dropped (`shield` in `guard.js`).
+- Switching a hotspot on or off starts the engine again within about 15 s; the music plays on.
+
+Not tried on phones yet: some hotspots keep the phones on them apart, and then each fetches its own copy, as before.
 
 ## Tests
 

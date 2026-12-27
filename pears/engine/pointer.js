@@ -19,6 +19,9 @@ export function stationTopic (stationKey, wire = 1) {
   return crypto.hash([b4a.from('brocast/station'), stationKey, b4a.from([wire])])
 }
 
+/** Where phones on hotspots look for others behind the same public address [host]: they share with their own Wi-Fi only, so they don't announce to everyone. */
+export const nearTopic = (stationKey, host) => crypto.hash([b4a.from('brocast/near/1'), stationKey, b4a.from(host)])
+
 /** A record from mutableGet / mutablePut ({ seq, value, signature }) as it goes in the hello. */
 export const packRecord = (stationKey, r) => ({ key: hex(stationKey), seq: r.seq, value: hex(r.value), sig: hex(r.signature) })
 

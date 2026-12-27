@@ -24,7 +24,8 @@ import kotlin.math.roundToLong
  * its own threads and never touches the audio thread.
  *
  * On a metered network it's receive-only (nothing announced, each block cleared once it's in the built file): sharing on mobile data needs the
- * listener's opt-in, which isn't built yet. A change between Wi-Fi and mobile restarts it.
+ * listener's opt-in, which isn't built yet. On a hotspot, or giving one, it also shares with the phones on that Wi-Fi and nobody else ([near]; question 15).
+ * A change between Wi-Fi and mobile restarts it.
  *
  * Not yet (pears-spike-results.md, "What the main app needs"): the health gate and version slots, and MeshSupply for playing a set before it's whole.
  */
@@ -70,6 +71,7 @@ class MeshBuffer(val aheadS: Long, val setId: String?)
 class MeshSpace(val state: String, val needBytes: Long, val limitBytes: Long, val heldBack: Int)
 
 /** What the screens show of the mesh, parsed once per status (once a second). Null while the engine isn't running. */
+/** [sharing]: it passes music on, to anybody or, with [near], to the phones on this hotspot only. */
 class MeshView(val nym: String, val listeners: Int, val peers: List<MeshPeer>, val foundNotConnected: Int, val upBytes: Long, val downBytes: Long, val sharing: Boolean, val counted: Boolean = true, val moments: MeshMoments? = null, val countrySource: String? = null,
     /** Silent reactions (hand-off 53): the last minute's count per emoji, and the last 5 s one by one. */
     val reactCounts: IntArray = IntArray(6), val reactRecent: List<Reaction> = emptyList(),
@@ -84,7 +86,7 @@ class MeshView(val nym: String, val listeners: Int, val peers: List<MeshPeer>, v
     /** Others can find this phone by the station or its set list now (engine/policy.js announcing). */
     val announcing: Boolean = false,
     /** Bytes of music and visuals since the engine started, by its kinds of source (engine/cost.js). */
-    val from: Map<String, Long> = emptyMap()) {
+    val from: Map<String, Long> = emptyMap(), val near: Boolean = false) {
     val stations get() = peers.filter { it.station }
     val listenerPeers get() = peers.filter { !it.station }
     /** Other listeners: the estimate counts this phone too unless it's switched out of the count. */
@@ -96,7 +98,8 @@ class MeshView(val nym: String, val listeners: Int, val peers: List<MeshPeer>, v
             stationAir(linked, if (st.isNull("live") || st.isNull("beatAgoS")) null else st.optLong("beatAgoS"), st.optString("beatFrom") == "station", st.optBoolean("off"), if (st.isNull("backAt")) null else st.optLong("backAt").takeIf { it > 0 })
         }
 
-        fun of(s: JSONObject, sharing: Boolean, counted: Boolean = true, moments: MeshMoments? = null): MeshView {
+        fun of(s: JSONObject, all: Boolean, counted: Boolean = true, moments: MeshMoments? = null): MeshView {
+            val near = !all && s.optBoolean("sharesNear"); val sharing = all || near
             val sw = s.optJSONObject("swarm")
             val list = sw?.optJSONArray("peers")
             val peers = (0 until (list?.length() ?: 0)).map { i ->
@@ -122,7 +125,7 @@ class MeshView(val nym: String, val listeners: Int, val peers: List<MeshPeer>, v
                     .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first }),
                 s.optJSONObject("station")?.optBoolean("next") == true,
                 s.optJSONObject("announce")?.let { it.optBoolean("station") || it.optBoolean("catalog") } == true,
-                sw?.optJSONObject("from")?.let { f -> f.keys().asSequence().associateWith { f.optLong(it) } }.orEmpty(),
+                sw?.optJSONObject("from")?.let { f -> f.keys().asSequence().associateWith { f.optLong(it) } }.orEmpty(), near,
             )
         }
     }
@@ -202,6 +205,9 @@ object PearsEngine {
     @Volatile var error: String? = null
         private set
     @Volatile var sharing = false
+    /** On mobile data: the networks of the Wi-Fi this phone is on or gives out, whose phones it shares with. Empty: it only receives. */
+    @Volatile private var near: List<String> = emptyList()
+    private var nearAt = 0L
         private set
 
     private var key = ""
@@ -294,8 +300,8 @@ object PearsEngine {
         error = null
         dead = null; subscribed = false; startSentAt = 0L; helloless = true
         begunAt = android.os.SystemClock.uptimeMillis(); lastAliveAt = begunAt
-        sharing = !metered(ctx)
-        Log.i("Brocast", "Mesh: start station=${key.take(8)} relay=${ctx.getSharedPreferences("proto", Context.MODE_PRIVATE).getString("relay", "")?.take(8)} sharing=$sharing")
+        sharing = !metered(ctx); near = if (sharing) emptyList() else nearNets(ctx)
+        Log.i("Brocast", "Mesh: start station=${key.take(8)} relay=${ctx.getSharedPreferences("proto", Context.MODE_PRIVATE).getString("relay", "")?.take(8)} sharing=$sharing near=${near.size}")
         if (fresh) {
             startBoot = android.os.SystemClock.elapsedRealtime(); startWallMs = System.currentTimeMillis()
             listFor = ""; stages.fill(null); stationSeen = false; stationGoneAt = null; offlineSinceMs = null
@@ -317,7 +323,7 @@ object PearsEngine {
             lib.awaitFolder()
             startSentAt = android.os.SystemClock.uptimeMillis()   // the old app folder's files are moved into Music/Brocast first; this runs off the main thread
             Identity.forStart(ctx, { op, body, answer -> call(CMD_MINE, body.put("op", op), answer) }) { seed -> call(CMD_START, JSONObject()
-                .put("seed", seed).put("stationKey", key).put("profile", "balanced").put("share", sharing).put("metered", !sharing).put("count", counted)
+                .put("seed", seed).put("stationKey", key).put("profile", "balanced").put("share", sharing).put("metered", !sharing).put("near", JSONArray(near)).put("count", counted)
                 .put("showCountry", showCountry).put("countryTable", countryTable(ctx)?.path)
                 .put("blocked", JSONArray(blocked.toList())).put("app", appVersion(ctx)).put("appCode", BuildConfig.VERSION_CODE).put("orbits", OrbitStore.ON)
                 .put("blossom", BlossomHttp.useServers(ctx))   // Use Blossom servers; the engine adds Privacy mode itself (count: false)
@@ -376,7 +382,7 @@ object PearsEngine {
         if (ev == EV_ROOM) { runCatching { val j = JSONObject(String(body)); val b = android.util.Base64.decode(j.getString("b"), android.util.Base64.DEFAULT); val who = RoomFrom(j.optString("k"), j.optString("nym").takeIf { !j.isNull("nym") && it.isNotEmpty() }, j.optString("h").removePrefix("::ffff:")); roomEars.forEach { f -> runCatching { f(b, who) } } }; return }
         val text = String(body)
         when (ev) {
-            EV_STATUS -> JSONObject(text).let { s -> lastAliveAt = android.os.SystemClock.uptimeMillis(); status = s; pushClockOffset(); pushDue(); app?.let(StopNews::carry); blossom = BlossomView.of(s.optJSONObject("blossom")); askTime(s); view = MeshView.of(s, sharing, counted, moments(s)); library?.meshProgress(s); app?.let { a -> view?.let { v -> KeptLedger.update(a, v, library); org.beachsync.proto.ui.StationQuiet.tick(a, key, v) } } }
+            EV_STATUS -> JSONObject(text).let { s -> lastAliveAt = android.os.SystemClock.uptimeMillis(); status = s; pushClockOffset(); pushDue(); lookNear(); app?.let(StopNews::carry); blossom = BlossomView.of(s.optJSONObject("blossom")); askTime(s); view = MeshView.of(s, sharing, counted, moments(s)); library?.meshProgress(s); app?.let { a -> view?.let { v -> KeptLedger.update(a, v, library); org.beachsync.proto.ui.StationQuiet.tick(a, key, v) } } }
             EV_CATALOG -> { Log.i("Brocast", "Mesh: catalog edition ${JSONObject(text).opt("edition")}"); chat = chatLink(JSONObject(text).optString("chat")); stationBlossom = StationBlossom.of(JSONObject(text).optJSONObject("blossom")); JSONObject(text).optJSONObject("library")?.let { l ->
                 // A station's malformed list must not take the app down: the catalog is kept on the phone, so it would do so again at every open.
                 runCatching { library?.fromMesh(l.toString()); listFor = key; app?.let { a -> library?.let { StationNames.take(a, key, it.stationName) } } }.onFailure { log("The station's set list couldn't be read", it.toString(), Kind.ERROR); Log.w("Brocast", "Mesh: library list refused: $it") }
@@ -768,6 +774,30 @@ object PearsEngine {
         if (worklet == null) return
         r.request(CMD_LOOK_NOW, ByteArray(0)) { }
     }
+
+    /** A hotspot switched on or off changes no network that Android tells an app about, so it's looked at every 10 s while on mobile data; a change starts the engine again. */
+    private fun lookNear() {
+        val ctx = app ?: return
+        val t = android.os.SystemClock.elapsedRealtime()
+        if (sharing || t - nearAt < 10_000L) return
+        nearAt = t
+        scope.launch {
+            val now = nearNets(ctx)
+            if (now == near) return@launch
+            kotlinx.coroutines.delay(3000)   // not in the middle of the change
+            synchronized(this@PearsEngine) { if (worklet != null && !sharing && metered(ctx) && now != near && nearNets(ctx) == now) { halt(); begin(fresh = false) } }
+        }
+    }
+
+    /** The Wi-Fi this phone is on, if that's where its internet comes from, and the one it gives out. None behind a VPN. */
+    private fun nearNets(ctx: Context): List<String> = runCatching {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java)
+        val net = cm.activeNetwork; val caps = cm.getNetworkCapabilities(net)
+        if (caps == null || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return emptyList()
+        val on = if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) cm.getLinkProperties(net)?.linkAddresses.orEmpty().map { it.address.address to it.prefixLength } else emptyList()
+        val given = java.net.NetworkInterface.getNetworkInterfaces()?.toList().orEmpty().filter { it.isUp && wifiName(it.name) }.flatMap { i -> i.interfaceAddresses.map { it.address.address to it.networkPrefixLength.toInt() } }
+        (on + given).mapNotNull { (a, bits) -> wifiNet(a, bits) }.distinct().sorted().take(4)
+    }.getOrDefault(emptyList())
 
     private fun metered(ctx: Context): Boolean {
         val cm = ctx.getSystemService(ConnectivityManager::class.java)

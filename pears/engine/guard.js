@@ -60,20 +60,23 @@ const shielded = new WeakSet()
  * Stands between a connection's Protomux and Hypercore, whose channel anyone who knows a core's key can open, so every listener. Without it one
  * message of 11 bytes ("I have 2^40 blocks") froze the engine for 16 s and took 1.4 GB, and a request for block 2^53 ended it (both measured,
  * hypercore 11, 26 Dec 2026). Call it before the store replicates. A message out of bounds, or one that Hypercore trips over, ends the connection.
+ * muted(discoveryKey): whether nothing of that core goes out over this connection, as on a phone that shares with its own Wi-Fi only. The other side
+ * is told so in Hypercore's own words (uploading: false), so it doesn't ask; if it asks all the same, it hears nothing.
  */
-export function shield (mux) {
+export function shield (mux, muted = () => false) {
   if (shielded.has(mux)) return mux
   shielded.add(mux)
   const create = mux.createChannel.bind(mux)
-  mux.createChannel = (o) => create(o?.protocol !== 'hypercore/alpha' || !o.messages ? o : { ...o, messages: o.messages.map(watched) })
+  mux.createChannel = (o) => create(o?.protocol !== 'hypercore/alpha' || !o.messages ? o : { ...o, messages: o.messages.map((m, i) => watched(m, i === REQUEST, () => muted(o.id))) })
   return mux
 }
 
-const watched = (o) => ({
+const REQUEST = 1 // its place among Hypercore's messages; the first, sync, is known by its field. near-test.js finds out if an update changes either
+const watched = (o, request, muted) => ({
   ...o,
   encoding: {
-    preencode: (s, m) => o.encoding.preencode(s, m),
-    encode: (s, m) => o.encoding.encode(s, m),
+    preencode: (s, m) => o.encoding.preencode(s, said(m, muted)),
+    encode: (s, m) => o.encoding.encode(s, said(m, muted)),
     decode (s) {
       let m
       try { m = o.encoding.decode(s) } catch (e) { throw plain(e) }
@@ -82,9 +85,12 @@ const watched = (o) => ({
     }
   },
   onmessage (m, ch) {
+    if (request && muted()) return
     try {
       const r = o.onmessage(m, ch)
       return typeof r?.then === 'function' ? r.then(null, (e) => { throw plain(e) }) : r
     } catch (e) { throw plain(e) }
   }
 })
+
+const said = (m, muted) => m?.uploading === true && muted() ? { ...m, uploading: false } : m

@@ -9,7 +9,7 @@ import './globals.js'
 import RPC from 'bare-rpc'
 import b4a from 'b4a'
 import { ENGINE, topic } from '../engine/index.js'
-import { stationTopic, packRecord, StationPointer } from '../engine/pointer.js'
+import { stationTopic, nearTopic, packRecord, StationPointer } from '../engine/pointer.js'
 import { Succession } from '../engine/succession.js'
 import { Mesh, hex, isPrivate, keysFromSeed } from '../engine/mesh.js'
 import { groupOf } from '../engine/peers.js'
@@ -35,7 +35,8 @@ import { chatLink } from '../engine/chat.js'
 import { saneEdition, saneItem, saneVisual, sanePhoto } from '../engine/safe.js'
 import { faults } from '../engine/guard.js'
 import { Space, setBytes, freeBytes } from '../engine/space.js'
-import { order, ahead, firstBlock, limitS } from '../engine/order.js'
+import { order, ahead, firstBlock, limitS, METERED_S } from '../engine/order.js'
+import { net4, inNets } from '../engine/net.js'
 import { sendStop } from '../engine/stops.js'
 import { BlossomFetcher, blossomInfo } from '../engine/blossom-fetch.js'
 import { ROUND_S } from '../engine/blossom.js'
@@ -81,6 +82,7 @@ const IDLE_METERED_MS = 20000 // on mobile data it's worth waiting longer for a 
 const STRIKE_MS = 600000
 const LOOK_BLOCKS = 64 // a look for something to ask for goes past this many blocks of a set left to others or saved, then on to what cheaper sources hold already
 const LOOK_AGAIN_MS = 250 // and how soon it looks again after finding nothing
+const NEAR_LOOK_MS = 20000 // a phone on a hotspot with nobody near looks again after this, then on a doubling step
 const KIND_MS = 2000 // a peer's kind is worked out again after this
 const DIAL_SKIP_PEERS = 2 // with this many neighbours connected to the station, don't dial it
 // Their word for it isn't signed, so two hostile neighbours could keep a phone from the station for good. It is taken for at most this long
@@ -351,7 +353,7 @@ const traceConn = (r) => {
 }
 
 class Run {
-  constructor ({ seed, stationKey, dirs, profile: prof = 'balanced', lan = true, relayThrough, share = true, count = true, privacy, announce = {}, showCountry = false, countryTable = null, blocked = [], app = '', appCode = 0, bootstrap, blossom = true, blossomLeftBytes = null, storageLimitBytes, metered = false, linkKinds = null, mine = null, orbits = false, maxPeers = null }) {
+  constructor ({ seed, stationKey, dirs, profile: prof = 'balanced', lan = true, relayThrough, share = true, count = true, privacy, announce = {}, showCountry = false, countryTable = null, blocked = [], app = '', appCode = 0, bootstrap, blossom = true, blossomLeftBytes = null, storageLimitBytes, metered = false, linkKinds = null, mine = null, orbits = false, maxPeers = null, near = null }) {
     this.p = profile(prof, maxPeers > 0 ? { maxPeers: Number(maxPeers) } : {}) // maxPeers: from a computer's keeper (keeper/keep.js)
     // share: false is receive-only (mobile data without the listener's opt-in): never announced, and each block is cleared once it's in the built
     // file, so there's nothing to upload (step 0's copy and clear: 0 bytes up).
@@ -359,6 +361,12 @@ class Run {
     this.orbits = orbits === true // BL-170, not finished: off unless the app asks
     // Privacy mode: the app sends count: false for it (PearsEngine.kt), so that's the default. announce: beacon timings, laptop tests only.
     this.privacy = privacy ?? !count
+    // On a hotspot, or giving one (question 15, 27 Dec 2026): near is the Wi-Fi's own networks, ["192.168.43.0/24"], from the app. What this phone fetches is
+    // kept, and goes to phones on that Wi-Fi only, which costs nobody data; everyone else is told that it gives nothing (guard.js).
+    this.near = share || this.privacy || !Array.isArray(near) ? [] : near.map(net4).filter(Boolean).slice(0, 4)
+    this.sharesNear = this.near.length > 0
+    this.keeps = share || this.sharesNear
+    this.small = new Set() // discovery keys of set lists, which everyone may have
     this.annOpts = { ...ANNOUNCE, ...announce }
     this.ann = { catalog: false, station: false, beacon: false, why: 'starting' }
     this.dirs = dirs
@@ -372,6 +380,7 @@ class Run {
       onconn: traceConn,
       onlog: trace
     })
+    if (this.sharesNear) this.mesh.mute = (conn, id) => !this.isNear(conn) && !this.small.has(hex(id))
     this.mesh.heart.follow(hex(this.stationKey))
     this.mesh.heart.onbeat = (from, was) => this.beat(from, was)
     this.mesh.keep = (k) => this.isStation(k)
@@ -534,6 +543,7 @@ class Run {
     const core = this.mesh.store.get({ key: b4a.from(want, 'hex') })
     await core.ready()
     if (state.stopping) return
+    this.giveOut(core)
     this.catalog = core
     this.edition = null // another catalog's numbers may be the same
     this.badEdition = null
@@ -602,6 +612,7 @@ class Run {
       }
     })
     if (tuned) await this.mine.resume()
+    if (this.sharesNear) this.mine.catalog.ready().then(() => { if (this.mine) this.giveOut(this.mine.catalog) }, () => {})
   }
 
   async closeMine () {
@@ -687,6 +698,7 @@ class Run {
    */
   applyAnnounce () {
     if (state.stopping) return
+    this.meet()
     const t = Date.now()
     const n = this.neighbours().length
     this.aloneSince = n === 0 ? (this.aloneSince ?? t) : null
@@ -1223,7 +1235,7 @@ class Run {
           const r = writePhoto(this.dirs.music, p, await core.get(0, { timeout: 20000 }))
           if (r === 'built') emit(EV.photo, { file: p.f })
           else emit(EV.warning, { code: 'PHOTO', text: p.f + ' failed its check: ' + r })
-          if (!this.share && !todo.some((x) => x.core === p.core)) await core.clear(0, 1).catch(() => {})
+          if (!this.keeps && !todo.some((x) => x.core === p.core)) await core.clear(0, 1).catch(() => {})
         } catch (e) { this.photoSeen.delete(id(p)); setTimeout(() => this.addPhotos([p]), 30000) } // not found in time: asked again in 30 s
       }
     }
@@ -1240,7 +1252,7 @@ class Run {
     core.on('download', (index, bytes, from) => { this.peer(from).rx += bytes; this.cameFrom(from, bytes) })
     core.on('upload', (index, bytes, to) => this.peer(to).tx += bytes)
     s.vis = { v, core, blocks: v.blocks, held: new Set(), done: haveVisual(this.dirs.music, s.it.id, v), cleared: false }
-    if (s.vis.done && !this.share) { await core.clear(0, v.blocks).catch(() => {}); s.vis.cleared = true }
+    if (s.vis.done && !this.keeps) { await core.clear(0, v.blocks).catch(() => {}); s.vis.cleared = true }
   }
 
   /** Block [i] of set [s]'s visual is in the store; once all are, the files are checked and written where the visualiser looks. */
@@ -1256,7 +1268,7 @@ class Run {
       vis.done = true
       if (r === 'built') emit(EV.visual, { setId: s.it.id })
       else emit(EV.warning, { code: 'VISUAL', text: s.it.id + ' visual failed its check: ' + r })
-      if (!this.share) { await vis.core.clear(0, vis.blocks).catch(() => {}); vis.cleared = true }
+      if (!this.keeps) { await vis.core.clear(0, vis.blocks).catch(() => {}); vis.cleared = true }
     } catch (e) { emit(EV.warning, { code: 'VISUAL', text: s.it.id + ': ' + (e?.message || e) }) } finally { vis.writing = false }
     this.sendStatus()
   }
@@ -1264,12 +1276,14 @@ class Run {
   /**
    * Sets this phone already has from the server: proofs only are fetched, its own blocks go into the core, and the set is
    * then served like a mesh set (proofs.js). Not on receive-only, which never uploads. One set at a time, oldest first.
+   * On a hotspot only the sets about to be heard, once there's someone to give them to: the proofs (some 100 KB a set) come over mobile data.
    */
   async importHeld () {
-    if (!this.share || this.importing) return
+    if (!this.keeps || this.importing) return
+    if (this.sharesNear && !this.nearNow().length) return // meet() asks again
     this.importing = true
     try {
-      for (const s of this.sets) {
+      for (const s of this.sharesNear ? this.dueNow().filter((d) => d.inS < METERED_S).map((d) => d.s) : this.sets) {
         if (state.stopping || this.space.full) return // its blocks are a second copy of the file
         if (!s.builder.done || s.imported || s.core.contiguousLength >= s.blocks) { if (s.core.contiguousLength >= s.blocks) s.imported = true; continue }
         let mine
@@ -1320,7 +1334,47 @@ class Run {
   link () {
     let near = 0
     for (const conn of this.mesh.swarm?.connections ?? []) if (this.rankOfKey(hex(conn.remotePublicKey)) <= RANK.hairpin) near++
-    return { s: this.share ? 1 : 0, m: this.metered && !this.privacy ? 1 : 0, c: near >= CROWD_FROM && !this.privacy ? 1 : 0 }
+    return { s: this.keeps ? 1 : 0, m: this.metered && !this.privacy ? 1 : 0, c: near >= CROWD_FROM && !this.privacy ? 1 : 0 }
+  }
+
+  /** Whether [conn] is on this phone's own Wi-Fi: the only ones a phone on a hotspot gives anything to. */
+  isNear (conn) {
+    if (this.kinds) return (this.kinds[hex(conn.remotePublicKey)] ?? 'local') === 'local'
+    return conn.brocastPath === 'lan' && !conn.forcedRelay && inNets(conn.rawStream?.remoteHost, this.near)
+  }
+
+  nearNow () { return [...this.mesh.swarm.connections].filter((conn) => this.isNear(conn)) }
+
+  /** Everyone may have [core], a set list, from this phone, also when the music goes to its own Wi-Fi only. */
+  giveOut (core) { this.small.add(hex(core.discoveryKey)); if (this.sharesNear) this.mesh.retell(core) }
+
+  /**
+   * A phone on a hotspot finds the others there: they announce on a topic made of the station and the public address they all share, and take the short way
+   * over the Wi-Fi (HyperDHT). Alone, it looks again after 20 s, then on a doubling step. Called with applyAnnounce.
+   */
+  meet () {
+    const host = this.mesh.swarm.dht?.host
+    if (!this.sharesNear || !host || this.restarting) return
+    const t = Date.now()
+    if (host !== this.nearHost) {
+      if (this.nearSession) this.mesh.swarm.leave(nearTopic(this.stationKey, this.nearHost)).catch(() => {})
+      this.nearHost = host
+      this.nearSession = this.mesh.swarm.join(nearTopic(this.stationKey, host), { server: true, client: true })
+      this.nearStep = NEAR_LOOK_MS
+      this.nearLookAt = t + jitter(this.nearStep)
+      trace('looking for phones on the same Wi-Fi')
+      return
+    }
+    const near = this.nearNow().length
+    if (near !== this.nearSaid) { this.nearSaid = near; trace('phones on the same Wi-Fi: ' + near) }
+    if (near) {
+      this.nearStep = NEAR_LOOK_MS
+      this.nearLookAt = t + jitter(this.annOpts.beaconLookMaxMs)
+      if (t - (this.nearImportAt ?? 0) >= 60000) { this.nearImportAt = t; this.importHeld() }
+    } else if (t >= this.nearLookAt) {
+      this.nearLookAt = t + jitter(this.nearStep = Math.min(this.nearStep * 2, this.annOpts.beaconLookMaxMs))
+      this.nearSession.refresh().catch(() => {})
+    }
   }
 
   /** A replicator peer's key, in hex. */
@@ -1336,7 +1390,7 @@ class Run {
     const was = this.kindSeen.get(k)
     if (was && t - was.at < KIND_MS) return was.kind
     const at = this.mesh.where(k)
-    const kind = this.kinds?.[k] ?? kindOf({ path: at?.path, host: at?.host, mine: this.mesh.swarm.dht.host, seed: this.seeds?.has(k), billed: this.billed?.has(k), net: this.mesh.peerInfo.get(k)?.net, slow: this.pace.slow(k) })
+    const kind = this.kinds?.[k] ?? kindOf({ path: at?.path, host: at?.host, mine: this.mesh.swarm.dht.host, seed: this.seeds?.has(k), billed: this.billed?.has(k), net: this.mesh.peerInfo.get(k)?.net, slow: this.pace.slow(k), near: inNets(at?.host, this.near) })
     this.kindSeen.set(k, { kind, at: t })
     if (this.kindSeen.size > 500) for (const [x, v] of this.kindSeen) if (t - v.at > KIND_MS) this.kindSeen.delete(x)
     return kind
@@ -1389,7 +1443,7 @@ class Run {
       const peers = x.core.replicator?.peers ?? []
       let best = Infinity
       for (const p of peers) if (holds(p, i)) best = Math.min(best, this.rankOf(p))
-      const v = verdict({ core: x.word ??= word(hex(x.core.key)), i, dueS: this.dueS(s, i, vis, due), best, friends, me: this.word, shares: this.share })
+      const v = verdict({ core: x.word ??= word(hex(x.core.key)), i, dueS: this.dueS(s, i, vis, due), best, friends, me: this.word, shares: this.keeps })
       if (v.ask === 'yes' || (v.ask === 'none' && this.guess.size < 2)) {
         if (vis) this.fetchVisual(s, i, v.ask === 'none'); else this.fetch(s, i, s.n + ':' + i, v.ask === 'none')
         if (v.ask === 'yes') { asked++; if (!room()) break }
@@ -1458,7 +1512,7 @@ class Run {
     const sets = [...new Set([...first, ...this.sets])].map((x) => ({
       id: x.it.id,
       here: x.builder.done || x.got > 0 || x.core.contiguousLength > 0,
-      bytes: setBytes({ seconds: x.blocks * (x.it.block_seconds ?? this.bs), listed: this.listed.get(x.it.id), coreBytes: x.core.byteLength, visBlocks: x.vis?.blocks, share: this.share })
+      bytes: setBytes({ seconds: x.blocks * (x.it.block_seconds ?? this.bs), listed: this.listed.get(x.it.id), coreBytes: x.core.byteLength, visBlocks: x.vis?.blocks, share: this.keeps })
     }))
     if (!s.plan(sets) && !flipped) return
     trace('storage: ' + JSON.stringify(s.status()))
@@ -1474,14 +1528,14 @@ class Run {
   async _build (s) {
     if (s.dropped) return
     const r = await s.builder.pump(async (i) => s.have[i] ? s.core.get(i, { wait: false }) : null)
-    if (!this.share) {
+    if (!this.keeps) {
       // Blocks still to be heard stay until the file is whole: playback reads them from here (CMD.block), and would download them again.
       const d = s.builder.done ? null : this.dueNow().find((x) => x.s === s && x.inS < 60)
       const upTo = s.builder.done ? s.blocks : Math.min(s.builder.writer.written, d ? firstBlock(d, this.bs) : Infinity)
       if (upTo > s.cleared) { const from = s.cleared; s.cleared = upTo; await s.core.clear(from, upTo) }
     }
     if (!r) return
-    if (s.builder.hopeless && this.share) await s.core.clear(0, s.blocks).catch(() => {}) // of no use to anyone
+    if (s.builder.hopeless && this.keeps) await s.core.clear(0, s.blocks).catch(() => {}) // of no use to anyone
     s.src.flush()
     if (r === 'built') emit(EV.built, { setId: s.it.id, path: this.dirs.music + '/' + s.it.id + '.opus', blake2b: s.it.blake2b })
     else emit(EV.warning, { code: 'MISMATCH', text: s.it.id + ' is not what the station\'s list says, so it was left out' })
@@ -1554,6 +1608,7 @@ class Run {
       listeners: { estimate: this.mesh.sketch.estimate(), heardOf: others.n },
       phase: this.phase,
       sharing: this.share,
+      sharesNear: this.sharesNear,
       announce: { catalog: this.ann.catalog, station: this.ann.station, why: this.ann.why },
       // The station's record: where it came from, and whether the station itself is connected; the music doesn't depend on it.
       station: { record: this.pointer?.source ?? null, seq: this.pointer?.rec?.seq ?? null, connected: this.stationConnected(), resolves: this.resolves ?? 0, seenAgoS: this.sightingAt ? Math.round((Date.now() - this.sightingAt) / 1000) : null,

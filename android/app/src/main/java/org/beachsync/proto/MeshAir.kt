@@ -49,3 +49,18 @@ fun countRange(n: Int, known: Int): IntRange? {
     val lo = maxOf((n * 0.935).toInt(), known)
     return lo..maxOf(Math.ceil(n * 1.065).toInt(), lo)
 }
+
+/**
+ * The local network of address [a] with [bits] of it fixed, "192.168.43.0/24", as the engine wants it (engine/net.js), or null if it isn't one of the
+ * ranges a Wi-Fi gives out. For a phone on a hotspot, or giving one: it shares with that Wi-Fi only.
+ */
+fun wifiNet(a: ByteArray, bits: Int): String? {
+    if (a.size != 4 || bits !in 8..30) return null
+    val n = a.map { it.toInt() and 255 }
+    if (!(n[0] == 10 || n[0] == 192 && n[1] == 168 || n[0] == 172 && n[1] in 16..31)) return null
+    val ip = n.fold(0L) { x, b -> x shl 8 or b.toLong() } and (0xffffffffL shl (32 - bits) and 0xffffffffL)
+    return (3 downTo 0).joinToString(".") { "${ip shr (8 * it) and 255}" } + "/$bits"
+}
+
+/** The names Android phones give the Wi-Fi they are on or give out. Not the mobile network's (rmnet, ccmni, clat), whose addresses can look the same. */
+fun wifiName(name: String) = Regex("(swlan|softap|wlan|ap|wifi)[_a-z]*\\d+").matches(name)

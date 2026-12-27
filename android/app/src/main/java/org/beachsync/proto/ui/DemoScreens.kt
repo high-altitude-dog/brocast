@@ -385,6 +385,10 @@ private fun LiveSwarm(back: () -> Unit) {
                 for (t in listOf("◉ same Wi-Fi", "— direct or hole-punched", "- - relayed")) BasicText(t, style = Tokens.Text.small.style(Ink.textSecondary))
             }
         }
+        if (live?.near == true) Card {
+            BasicText("Sharing on this Wi-Fi only", style = Tokens.Text.bodyStrong.style())
+            BasicText("The music comes over mobile data: the next 2 hours now, the rest later. The phones here fetch it once between them. Nothing goes to anybody else.", style = Tokens.Text.small.style(Ink.textSecondary))
+        }
         if (receiveOnly) Card {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 BasicText("Receive-only on mobile data", style = Tokens.Text.bodyStrong.style())

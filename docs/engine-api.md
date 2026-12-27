@@ -47,6 +47,8 @@ Reserved for later: `publishHeadsetResult` (design §7).
 
 **Storage (BL-195, 26 Dec, `pears/engine/space.js`).** `start` and `prefs` take `storageLimitBytes`: how much of this station's library the phone may hold (default 8 GB). Below 500 MB free nothing more is kept, whatever the limit; the block being played is still fetched and then dropped. Nothing already on the phone is deleted.
 
+**On a hotspot (question 15, 27 Dec, `docs/source-cost.md`).** With `share: false`, `start` takes `near`: the networks of the Wi-Fi this phone is on or gives, `["192.168.43.0/24"]`. It then shares with phones there and nobody else; the status says `sharesNear: true`. Ignored in Privacy mode.
+
 **Sources (BL-045, 26 Dec, `pears/engine/cost.js`, `docs/source-cost.md`).** `start` takes `metered`: whether this phone is on mobile data (or anything Android calls metered). The hello tells neighbours, so they ask it last. In Privacy mode it isn't told.
 
 **Blossom (h73 §9, built 11 Dec, `pears/engine/blossom-fetch.js`).** `start` takes `blossom` (Use Blossom servers, default true) and `blossomLeftBytes` (metered allowance left, null = no cap); `prefs` takes the same two live, plus `due: [{ id, inS }]` (the set at the ear and the next two: seconds until each set's first second is heard, negative while it plays; PearsEngine sends it every 5 s). Privacy mode (`count: false`) turns Blossom off in the engine; the host refuses the requests too.

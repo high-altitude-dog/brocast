@@ -26,11 +26,11 @@ const operators = (h) => /^(::ffff:)?100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./i.t
 /**
  * What kind of source a connected peer is. path: as mesh.js records it; host: its address; mine: this phone's public address; seed: one of the
  * station's own (the catalog says); billed: its traffic costs the station money (the catalog says); net: what the peer says of its own link in its
- * hello, { m: on mobile data, c: shared uplink }, so a lie costs only the liar; slow: as measured here.
+ * hello, { m: on mobile data, c: shared uplink }, so a lie costs only the liar; slow: as measured here; near: the app says it's on this phone's own Wi-Fi.
  */
-export function kindOf ({ path, host, mine, seed = false, billed = false, net = null, slow = false }) {
+export function kindOf ({ path, host, mine, seed = false, billed = false, net = null, slow = false, near = false }) {
   const local = path === 'lan' && !operators(host)
-  if (net?.m && !(local && surelyLocal(host))) return 'metered'
+  if (net?.m && !(local && (near || surelyLocal(host)))) return 'metered'
   if (local) return 'local'
   if (billed && seed) return 'billed'
   if (path === 'relayed') return 'relayed'

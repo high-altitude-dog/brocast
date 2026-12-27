@@ -90,6 +90,7 @@ export class Mesh {
     this.peerInfo = new Map()
     this.connectedAt = new Map()
     this.blocked = new Set()
+    this.mute = null // (conn, discoveryKey) => whether nothing of that core may go to it (worklet.js, on a hotspot)
     this.helloChannels = new Set()
     this.reports = null // a Reports (reports.js): its keys ride in the hello
     // The station's signed pointer record (pointer.js), passed on in the hello as `st`, so a phone with only the station key gets the
@@ -254,7 +255,7 @@ export class Mesh {
     conn.on('error', () => {})
     if (this.maxConns && !conn.isInitiator && this.swarm.connections.size > this.maxConns && this._makeRoom(conn)) return
     conn.on('close', () => add(this.closedWire, conn.rawStream))
-    shield(Protomux.from(conn))
+    shield(Protomux.from(conn), (id) => this.mute !== null && id && this.mute(conn, id))
     this.store.replicate(conn)
     this.proofs.attach(conn)
     if (conn.remotePublicKey) this.heart.attach(conn)
@@ -352,6 +353,9 @@ export class Mesh {
   }
 
   /** This node's hello: { shuffle, proof (hex), app, engine, heldPct }. Sent to every peer now and to each new one. */
+  /** The connections that have core [core] open are told afresh whether it's given out: [mute] would say something else now. */
+  retell (core) { for (const p of core.replicator?.peers ?? []) { try { p.sendSync() } catch {} } }
+
   setHello (hello) {
     this.hello = hello
     this._sendHellos()

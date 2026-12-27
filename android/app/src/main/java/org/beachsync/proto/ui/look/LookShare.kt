@@ -215,9 +215,10 @@ internal fun LookData(swarm: () -> Unit, back: () -> Unit) {
     rememberTick(1000L).value
     val v = PearsEngine.view; var chat by remember { mutableStateOf(false) }; val privacy = PearsEngine.privacy
     LookPage("Data and sharing", back, over = { if (chat) KeetAboutSheet { chat = false } }) {
-        BasicText(when { v == null -> "Not connected"; v.sharing -> "Passing music on"; else -> "Only receiving" }, style = large(L.title, 30f)); Gap(6.dp)
+        BasicText(when { v == null -> "Not connected"; v.near -> "Sharing on this Wi-Fi"; v.sharing -> "Passing music on"; else -> "Only receiving" }, style = large(L.title, 30f)); Gap(6.dp)
         LookText(when {
             v == null -> "Brocast fetches and passes on music while it's connected to a station. What's on this phone plays without it."
+            v.near -> "The music comes over mobile data here, so Brocast fetches the next 2 hours only. The phones on this Wi-Fi fetch it once between them and pass it on to each other. Nothing goes to anybody else."
             v.sharing -> "You're on Wi-Fi, so this phone gets its music from others and passes it on."
             else -> "You're on mobile data, or on Wi-Fi your phone counts as mobile data. Brocast keeps the next 2 hours of music here and leaves the rest for Wi-Fi. Nothing goes out."
         })

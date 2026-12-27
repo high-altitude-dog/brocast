@@ -2577,6 +2577,10 @@ fun testLockFace() {
 }
 
 fun testMeshAir() {
+    fun ip(s: String) = s.split('.').map { it.toInt().toByte() }.toByteArray()
+    check(wifiNet(ip("192.168.43.17"), 24) == "192.168.43.0/24" && wifiNet(ip("10.119.4.200"), 20) == "10.119.0.0/20" && wifiNet(ip("172.20.10.3"), 28) == "172.20.10.0/28", "a hotspot's network, whatever address the phone has on it")
+    check(listOf("8.8.8.8" to 24, "100.70.1.2" to 24, "169.254.1.1" to 16, "172.32.0.1" to 24, "192.169.1.1" to 24, "192.168.1.1" to 32, "10.0.0.1" to 7).all { (a, n) -> wifiNet(ip(a), n) == null } && wifiNet(ByteArray(16), 24) == null, "and nothing else")
+    check(listOf("wlan0", "wlan1", "swlan0", "ap0", "softap0", "ap_br_wlan2").all(::wifiName) && listOf("rmnet_data1", "rmnet0", "ccmni1", "v4-rmnet_data1", "clat4", "tun0", "lo", "p2p-wlan0-3", "rndis0", "").none(::wifiName), "the Wi-Fi's names, not the mobile network's")
     println("On air and the count, seen from here")
     val clock = { ms: Long -> "t$ms" }
     fun words(a: StationAir) = airWords(a, clock)
@@ -3158,7 +3162,8 @@ fun testPeoplePlan() {
     check("party: far apart isn't in step", partySaid(true, card(40.0), listOf(guest(card(40.0))), 0).head == "2 people here")
     check("party: an unmeasured speaker is said", partySaid(true, card(), listOf(guest(card(delay = Double.NaN))), 0).what.startsWith("One speaker isn't measured"))
     check("party: a wrong clock comes first", partySaid(true, card(), listOf(guest(card(), PartyGap(27.0, 0.3, 0.2, 0.2, 0L, 5)), guest(card(), PartyGap(0.1, 0.3, 0.2, 0.2, 0L, 5))), 0).amber)
-    fun sw(vararg n: String, first: String? = null, sending: Int = 0, station: Boolean = true, offline: Boolean = false, only: Boolean = false, relayed: Boolean = false) = swarmSaid(n.toList(), first, sending, station, offline, only, relayed)
+    fun sw(vararg n: String, first: String? = null, sending: Int = 0, station: Boolean = true, offline: Boolean = false, only: Boolean = false, relayed: Boolean = false, near: Boolean = false) = swarmSaid(n.toList(), first, sending, station, offline, only, relayed, near)
+    check("swarm: on a hotspot", sw("Lilac Peach Bee", near = true).let { it.endsWith("with the phones on this Wi-Fi only: nothing goes out over mobile data.") && "only receiving" !in it } && "Wi-Fi only" !in sw("Lilac Peach Bee", only = true))
     check("swarm: looking", sw(station = false).startsWith("Looking for"))
     check("swarm: offline", sw(station = false, offline = true).startsWith("The station is offline"))
     check("swarm: first here", sw().startsWith("You're the first"))

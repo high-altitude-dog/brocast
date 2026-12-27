@@ -650,7 +650,7 @@ private fun meshLine(): String {
     val sw = s.optJSONObject("swarm")
     val lib = s.optJSONObject("library")
     return "Mesh: ${s.optString("phase")} · ${sw?.optInt("connected") ?: 0} peers · ${lib?.optInt("held")}/${lib?.optInt("total")} blocks" +
-        (if (e.sharing) " · sharing" else " · receive-only (metered)")
+        (if (e.sharing) " · sharing" else if (e.view?.near == true) " · sharing on this Wi-Fi only (metered)" else " · receive-only (metered)")
 }
 
 /**

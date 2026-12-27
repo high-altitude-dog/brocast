@@ -143,7 +143,7 @@ internal fun LookSwarm(whereFrom: () -> Unit, back: () -> Unit) {
         val n = peers.size + v.stations.size
         val names = peers.map { it.nym?.let(::nymCase) ?: "A listener" }
         if (n > 0) LookCount("$n", "connected", top = 8.dp) else BasicText("Just you so far", Modifier.padding(top = 14.dp, bottom = 4.dp), large(L.head, 27f))
-        LookText(swarmSaid(names, peers.firstOrNull()?.path, peers.count { it.toYouKbps > 0 }, station, offline != null && !station, only, v.moments?.allRelayed == true && n > 0), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        LookText(swarmSaid(names, peers.firstOrNull()?.path, peers.count { it.toYouKbps > 0 }, station, offline != null && !station, only, v.moments?.allRelayed == true && n > 0, v.near), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         if (n > 0) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(28.dp)) {
                 Rate(v.peers.sumOf { it.toYouKbps }, "to you")

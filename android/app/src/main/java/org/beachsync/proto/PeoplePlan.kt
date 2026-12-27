@@ -45,9 +45,9 @@ fun linkSaid(path: String?, rttMs: Int?): String {
 
 /**
  * Swarm's sentence. [names]: the listeners connected; [first]: how the only one is ([linkSaid]'s path). [sending]: how many send music now. [station]: connected to it, or its heartbeat is
- * heard. [offline]: it can't be reached and nobody hears it.
+ * heard. [offline]: it can't be reached and nobody hears it. [near]: on a hotspot, sharing with the phones on it.
  */
-fun swarmSaid(names: List<String>, first: String?, sending: Int, station: Boolean, offline: Boolean, receiveOnly: Boolean, allRelayed: Boolean): String {
+fun swarmSaid(names: List<String>, first: String?, sending: Int, station: Boolean, offline: Boolean, receiveOnly: Boolean, allRelayed: Boolean, near: Boolean = false): String {
     val n = names.size
     val who = when {
         n == 0 && offline -> "The station is offline, and no other listener is connected. What's already on this phone plays on."
@@ -60,7 +60,7 @@ fun swarmSaid(names: List<String>, first: String?, sending: Int, station: Boolea
     }
     val now = if (n > 0 && sending > 0) " " + (if (n == 1) "They're" else if (sending == 1) "One is" else "${numberWord(sending)} are") + " sending you music now, on the bright line${if (sending == 1) "" else "s"}." else ""
     val relay = if (allRelayed) " Everything goes through relays on this network: music and time are fine, starting can be slower." else ""
-    return who + now + relay + if (receiveOnly) " You're only receiving: nothing goes out over your mobile data." else ""
+    return who + now + relay + if (near) " You share with the phones on this Wi-Fi only: nothing goes out over mobile data." else if (receiveOnly) " You're only receiving: nothing goes out over your mobile data." else ""
 }
 
 private val STEPS = listOf(1, 2, 5, 10, 20, 30, 60, 120, 300)
