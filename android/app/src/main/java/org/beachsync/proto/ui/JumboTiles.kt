@@ -341,7 +341,9 @@ internal fun JumboSources(state: BenchState, boot: Long, signals: () -> Unit, sa
                 val a = Math.toRadians(at.toDouble())
                 // What it sends in: a light that runs from the arm to the middle.
                 if (on && e != null) { val f = r - (r - near) * pulse; drawCircle(k.copy(alpha = 0.9f * (1 - pulse * 0.4f)), 3.dp.toPx(), Offset(mid.x + (f * cos(a)).toFloat(), mid.y + (f * sin(a)).toFloat())) }
-                val m = text.measure(x.kind.label, names.copy(color = if (on) Color(0xFF05070A) else if (e == null) Ink.muted else Ink.text)); val d = far * (if (at == 0f || at == 180f) 0.76f else 0.87f)
+                // The name stands on its arm; where the lit arm is too short for it, inside, next to it.
+                val side = at == 0f || at == 180f; val usual = far * (if (side) 0.76f else 0.87f); val wide = text.measure(x.kind.label, names).size.let { if (side) it.width else it.height } / 2f; val fits = usual - wide >= r
+                val m = text.measure(x.kind.label, names.copy(color = if (on && fits) GROUND else if (e == null) Ink.muted else Ink.text)); val d = if (!on || fits) usual else r - wide - 6.dp.toPx()
                 drawText(m, topLeft = Offset(mid.x + (d * cos(a)).toFloat() - m.size.width / 2, mid.y + (d * sin(a)).toFloat() - m.size.height / 2))
             }
             drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.7f), Color.Transparent), mid, near * 2.4f), near * 2.4f, mid); drawCircle(Color.White, 3.5.dp.toPx(), mid)
@@ -357,11 +359,12 @@ internal fun JumboSync(state: BenchState, l: Listening, open: () -> Unit, measur
     val calm = calm(); val t = frames(state, calm || l.s == null); val text = rememberTextMeasurer(); val known = !l.hearNs.isNaN(); val m = if (known) JumboPlan.metres(l.hearNs) else 1.0
     val clock = FlowTime.fit()?.errAt(l.boot) ?: Double.NaN; val accent = Ink.accent; val warn = Ink.warn
     Jumbo("Sync", if (known) "±" + fmtDuration(l.hearNs) else "Getting the time", if (known) "as if you stood ${JumboPlan.far(m)} nearer to the sound, or further" else "satellites or the internet will say how close you are", open, "open Time signals", foot = if (!known || clock.isNaN()) null else ({
+        val fig = if (LocalBeside.current) 13f else 17f   // side by side in half a screen the two would touch
         val half = clock * clock + l.lagUncNs * l.lagUncNs; val part = if (half > 0) (l.lagUncNs * l.lagUncNs / half).toFloat().coerceIn(0.02f, 0.98f) else 0.5f
         Row(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))) { Box(Modifier.weight(1f - part).fillMaxHeight().background(accent)); Spacer(Modifier.width(2.dp)); Box(Modifier.weight(part).fillMaxHeight().background(warn)) }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-            Column { BasicText("±" + fmtDuration(clock), style = figure(17f)); BasicText("the clock", style = Tokens.Text.small.style(accent).copy(fontSize = 13.sp)) }
-            Column(Modifier.clickable(enabled = !l.measured, role = Role.Button, onClickLabel = "measure the ${l.sound}", onClick = measure), horizontalAlignment = Alignment.End) { BasicText("±" + fmtDuration(l.lagUncNs), style = figure(17f)); BasicText("the ${l.sound}" + if (l.measured) "" else ", measure it ›", style = Tokens.Text.small.style(warn).copy(fontSize = 13.sp)) }
+            Column { BasicText("±" + fmtDuration(clock), style = figure(fig)); BasicText("the clock", style = Tokens.Text.small.style(accent).copy(fontSize = 13.sp)) }
+            Column(Modifier.clickable(enabled = !l.measured, role = Role.Button, onClickLabel = "measure the ${l.sound}", onClick = measure), horizontalAlignment = Alignment.End) { BasicText("±" + fmtDuration(l.lagUncNs), style = figure(fig)); BasicText("the ${l.sound}" + if (l.measured) "" else ", measure it ›", style = Tokens.Text.small.style(warn).copy(fontSize = 13.sp)) }
         }
     })) { c ->
         val small = Tokens.Text.valueSmall.style(Ink.muted).copy(fontSize = 11.sp); val word = Tokens.Text.bodyStrong.style(Color.White).copy(fontSize = 14.sp, shadow = LIFT)

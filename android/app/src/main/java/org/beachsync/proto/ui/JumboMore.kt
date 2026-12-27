@@ -287,6 +287,8 @@ internal fun JumboHere(state: BenchState, open: () -> Unit) {
             val mid = with(c) { middle() }; val r = maxOf(c.roomWide.toPx(), c.roomHigh.toPx()) * 0.62f
             drawCircle(Brush.radialGradient(0f to Color(0xFF12324A), 0.8f to Color(0xFF0B1E2E), 1f to Color(0xFF07111A), center = mid, radius = r), r, mid); drawCircle(Color(0xFF7FB4D6).copy(alpha = 0.35f), r, mid, style = Stroke(1.4.dp.toPx()))
             if (land.isNotEmpty()) drawPoints(land.map { Offset(mid.x + it.x * r, mid.y + it.y * r) }, PointMode.Points, Color(0xFF9CC7B4).copy(alpha = if (s == null) 0.4f else 0.75f), 3.dp.toPx(), StrokeCap.Round)
+            // The words at the top stay readable over the land.
+            (c.top + 10.dp).toPx().let { h -> drawRect(Brush.verticalGradient(0f to GROUND.copy(alpha = 0.9f), 0.75f to GROUND.copy(alpha = 0.7f), 1f to Color.Transparent, startY = 0f, endY = h), size = Size(size.width, h)) }
             if (s == null || names == null) return@Canvas
             val ring = Path(); var k = -90; while (k <= 90) { JumboPlan.globe(lat, lon, lat, lon + k * 0.999)?.let { (x, y) -> val o = Offset(mid.x + x * r, mid.y + y * r); if (ring.isEmpty) ring.moveTo(o.x, o.y) else ring.lineTo(o.x, o.y) }; k += 3 }
             drawPath(ring, accent.copy(alpha = 0.75f), style = Stroke(1.6.dp.toPx())); drawLine(accent.copy(alpha = 0.75f), Offset(mid.x, mid.y - r), Offset(mid.x, mid.y + r), 1.6.dp.toPx())

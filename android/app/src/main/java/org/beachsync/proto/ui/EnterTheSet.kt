@@ -239,7 +239,7 @@ private fun look(v: DockView, lib: LibraryStore?, s: Session?, set: DockSet?, lo
         state == DockState.WAITING -> if (clock.isNaN()) "getting time" else "you'd be ±${fmtDuration(clock * 1e6)} out"
         state == DockState.DOWNLOADING -> if (mesh == null) "the set due now is downloading" else dockWait(mesh.listenerPeers.count { it.toYouKbps > 0 }, mesh.stations.any { it.toYouKbps > 0 },
             item?.let { if (it.seconds > 0) it.bytes * 60 / it.seconds else 0L } ?: 0L, mesh.peers.sumOf { it.toYouKbps })
-        line != null && at != null -> "comes in on bar ${bars!!.number[line] + 1} · in ${tenths(bars.from[line] - at)} s"
+        line != null && at != null -> "comes in on bar ${bars!!.number[line] + 1} · in\u00A0${tenths(bars.from[line] - at)}\u00A0s"
         starts != null -> "it starts by itself at $starts"
         else -> "within ±${if (hearNs.isNaN()) "—" else fmtDuration(hearNs)} of everyone"
     }

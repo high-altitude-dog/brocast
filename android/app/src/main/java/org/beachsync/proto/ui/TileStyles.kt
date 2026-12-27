@@ -215,7 +215,7 @@ internal fun LookChoice(now: HomePreset, pick: (HomePreset) -> Unit) = Column(Mo
                         HomePreset.CLEAN -> { drawRoundRect(c.copy(alpha = 0.8f), Offset.Zero, Size(size.width * 0.7f, 10.dp.toPx()), r); drawCircle(c.copy(alpha = 0.8f), 8.dp.toPx(), Offset(8.dp.toPx(), 28.dp.toPx()), style = Stroke(2.dp.toPx())); drawRoundRect(c.copy(alpha = 0.32f), Offset(0f, 46.dp.toPx()), Size(size.width, size.height - 46.dp.toPx()), CornerRadius(5.dp.toPx())) }
                     }
                 }
-                BasicText(p.label, style = Tokens.Text.bodyStrong.style(if (on) Ink.accent else Ink.text).copy(fontSize = 13.5.sp), maxLines = 1)
+                BasicText(p.label, style = Tokens.Text.bodyStrong.style(if (on) Ink.accent else Ink.text).copy(fontSize = 13.5.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center), maxLines = 2)
             }
         }
     }
