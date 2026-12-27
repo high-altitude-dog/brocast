@@ -28,6 +28,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.beachsync.proto.BuildConfig
+import org.beachsync.proto.EventPlan
+import org.beachsync.proto.EventStore
 import org.beachsync.proto.FlowTime
 import org.beachsync.proto.LibraryItem
 import org.beachsync.proto.LibraryStore
@@ -103,6 +105,9 @@ private val STATION_HM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 @Composable
 internal fun StationShareSheet(stationKey: String, lib: LibraryStore?, playing: LibraryItem?, startsInS: Long, close: () -> Unit, openQr: (String) -> Unit) {
     val ctx = LocalContext.current
+    val joined = Regex("^[0-9a-fA-F]{64}$").matches(stationKey.trim())
+    LaunchedEffect(Unit) { EventStore.load(ctx) }
+    var events by remember { mutableStateOf(false) }; if (events) { EventPages(stationKey, lib?.colour?.hex) { events = false }; return }
     val station = PearsEngine.STATION_NAME
     val link = remember(stationKey, PearsEngine.view != null) { webPlayerLink(ctx, stationKey) }
     val clip = androidx.compose.ui.platform.LocalClipboardManager.current
@@ -130,6 +135,7 @@ internal fun StationShareSheet(stationKey: String, lib: LibraryStore?, playing: 
                 BasicText("QR code", style = Tokens.Text.bodyStrong.style(if (on) Ink.text else Ink.muted))
             }
         }
+        if (joined) EventLine(EventPlan.entry(EventStore.all.isNotEmpty(), false), EventPlan.WHAT) { events = true }
     }
 }
 

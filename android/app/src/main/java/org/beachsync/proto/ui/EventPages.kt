@@ -1,0 +1,313 @@
+package org.beachsync.proto.ui
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.beachsync.proto.AppFile
+import org.beachsync.proto.StationEvent
+import org.beachsync.proto.EventPlan
+import org.beachsync.proto.EventStore
+import org.beachsync.proto.OwnStation
+import org.beachsync.proto.OwnStationPlan
+import org.beachsync.proto.PostForm
+import org.beachsync.proto.PostPlan
+import org.beachsync.proto.PostTarget
+import org.beachsync.proto.Poster
+import org.beachsync.proto.PosterLook
+import org.beachsync.proto.PosterPlan
+import org.beachsync.proto.PosterShape
+import org.beachsync.proto.StationEntry
+import org.beachsync.proto.StationHistory
+import org.beachsync.proto.StationList
+import org.beachsync.proto.ui.look.Btn
+import org.beachsync.proto.ui.look.LookButton
+import org.beachsync.proto.ui.look.LookGroup
+import org.beachsync.proto.ui.look.LookPage
+import org.beachsync.proto.ui.look.LookRow
+import org.beachsync.proto.ui.look.LookSwitch
+import org.beachsync.proto.ui.look.LookTyped
+import org.beachsync.proto.ui.look.NewLook
+
+/*
+ * Events: Your events, one event, and Post it, in both looks. EventPlan and PostPlan are the rules, EventStore keeps them, Poster.kt draws the picture.
+ */
+
+/** The event that's being typed, while Brocast runs: leaving the page half-way loses nothing. */
+internal object EventDraft {
+    /** 0: not saved yet. */
+    var id by mutableLongStateOf(0L)
+    var key by mutableStateOf("")
+    var name by mutableStateOf("")
+    var place by mutableStateOf("")
+    var startMs by mutableLongStateOf(0L)
+    /** Minutes from midnight, or null for no end. */
+    var endMin by mutableStateOf<Int?>(null)
+    var zone by mutableStateOf("")
+    var headphones by mutableStateOf(true)
+    var speaker by mutableStateOf(true)
+    var shape by mutableStateOf(PosterShape.POST)
+    /** Which of the looks the picture has. */
+    var look by mutableIntStateOf(0)
+
+    fun event() = StationEvent(id, key, name.trim(), place.trim(), startMs, endMin?.let { EventPlan.endAt(startMs, it, zone) }, zone, headphones, speaker)
+
+    fun open(e: StationEvent) {
+        if (id == e.id) return
+        look = 0; id = e.id; key = e.key; name = e.name; place = e.place; startMs = e.startMs; endMin = e.endMs?.let { EventPlan.minuteOfDay(it, e.zone) }; zone = e.zone; headphones = e.headphones; speaker = e.speaker
+    }
+
+    /** A new one for [station]. One left half-way is gone on with. */
+    fun fresh(station: String, onAirMs: Long) {
+        val now = System.currentTimeMillis(); val half = id == 0L && key == station && (name.isNotBlank() || place.isNotBlank())
+        if (!half) { look = 0; id = 0L; key = station; name = ""; place = ""; endMin = null; headphones = true; speaker = true }
+        if (!half || startMs < now) { zone = java.util.TimeZone.getDefault().id; startMs = PosterPlan.firstTime(now, onAirMs).let { it - it % 60_000 } }
+    }
+
+    fun forget() { id = 0L; key = ""; name = ""; place = "" }
+}
+
+private enum class EventAt { LIST, EDIT, DELETE, POST, FORM }
+
+private fun isOwn(key: String) = OwnStation.published && key == OwnStation.key
+private fun nameOf(ctx: Context, key: String) = if (isOwn(key)) OwnStation.name.ifBlank { "Our station" } else stationName(ctx, key)
+private fun say(ctx: Context, t: String) = android.widget.Toast.makeText(ctx, t, android.widget.Toast.LENGTH_SHORT).show()
+
+/** All of it, over whichever page asked. [station]: the one a new event is for. [colour]: that station's, if it's known. */
+@Composable
+internal fun EventPages(station: String, colour: String?, close: () -> Unit) {
+    val ctx = LocalContext.current; val scope = rememberCoroutineScope(); val key = station.trim().lowercase()
+    var ready by remember { mutableStateOf(false) }; var at by remember { mutableStateOf(EventAt.LIST) }; var form by remember { mutableStateOf(PostForm.MEETUP) }; var busy by remember { mutableStateOf(false) }
+    fun make() { EventDraft.fresh(key, if (isOwn(key)) OwnStation.onAirMs else 0L); at = EventAt.EDIT }
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { OwnStation.load(ctx) }; EventStore.load(ctx)
+        if (EventStore.all.isEmpty()) make()
+        ready = true
+    }
+    val back: () -> Unit = {
+        when (at) {
+            EventAt.LIST -> close()
+            EventAt.EDIT -> if (EventStore.all.isEmpty()) close() else at = EventAt.LIST
+            EventAt.DELETE, EventAt.POST -> at = EventAt.EDIT
+            EventAt.FORM -> at = EventAt.POST
+        }
+    }
+    BackHandler(onBack = back)
+    Box(Modifier.fillMaxSize().background(Ink.bg).pointerInput(Unit) { detectTapGestures { } }) {
+        if (!ready) return@Box
+        val kept = EventStore.all.firstOrNull { it.id == EventDraft.id }
+        when (at) {
+            EventAt.LIST -> ListPage(back, ::make) { EventDraft.open(it); at = EventAt.EDIT }
+            EventAt.EDIT -> EditPage(kept, busy, back, { at = EventAt.DELETE }) {
+                if (kept != null && kept == EventDraft.event()) at = EventAt.POST
+                else if (!busy) {
+                    busy = true
+                    val e = EventDraft.event().let { if (it.id == 0L) it.copy(id = EventPlan.newId(EventStore.all, System.currentTimeMillis())) else it }
+                    scope.launch { val ok = EventStore.save(ctx, e); busy = false; if (ok) { EventDraft.id = e.id; at = EventAt.POST } else say(ctx, "It couldn’t be saved. Is the phone full?") }
+                }
+            }
+            EventAt.DELETE -> MessagePage(EventDraft.name.ifBlank { nameOf(ctx, EventDraft.key) }, "Delete this event?", "It goes from this phone. What you’ve posted stays where you posted it.", back,
+                first = Act("Delete it", on = !busy) {
+                    busy = true
+                    scope.launch { val ok = EventStore.delete(ctx, EventDraft.id); busy = false; if (ok) { EventDraft.forget(); if (EventStore.all.isEmpty()) close() else at = EventAt.LIST } else say(ctx, "It couldn’t be deleted. Is the phone full?") }
+                }, second = Act("Keep it", Look.WORD, go = back))
+            EventAt.POST, EventAt.FORM -> if (kept != null) {
+                val p = remember(kept, OwnStation.name, OwnStation.line, OwnStation.published) { posterOf(ctx, kept) }
+                if (at == EventAt.FORM) FormPage(form, p, back) else PostPage(kept, p, tintOf(kept.key, key, colour), back) { form = it; at = EventAt.FORM }
+            }
+        }
+    }
+}
+
+private fun posterOf(ctx: Context, e: StationEvent): Poster {
+    val own = isOwn(e.key); val nym = if (own) OwnStation.nym else StationHistory.nym(ctx, e.key).orEmpty()
+    // No relay in the code: the picture is for anyone, and the app has its own way to one.
+    return EventPlan.poster(e, nameOf(ctx, e.key), if (own) OwnStation.line else "", nym.lowercase().split(' ').filter { it.isNotEmpty() }.joinToString(" · "), StationEntry(e.key, null, null, "", "").link)
+}
+
+/** The station's colour if this phone knows it, else the one every station begins with. */
+private fun tintOf(key: String, here: String, colour: String?): Int {
+    if (isOwn(key)) return stationTint(OwnStation.colour).toArgb()
+    val known = StationColour.parse(colour).takeIf { key == here } ?: StationList.view?.stations?.firstOrNull { it.key.equals(key, true) }?.rgb?.let { Color(it or 0xFF000000.toInt()) }
+    return (known ?: Color(StationColour.PALETTE.getValue("Lime"))).toArgb()
+}
+
+// ---- The same pieces in both looks ----
+
+/** A page with one button at its foot, or none. */
+@Composable
+private fun EventPage(title: String, back: () -> Unit, button: String? = null, on: Boolean = true, press: () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+    if (NewLook.on) LookPage(title, back, foot = if (button == null) null else ({ LookButton(button, Btn.FILLED, enabled = on, onClick = press) }), content = content)
+    else OwnPage("Back", back, { if (button != null) OwnGo(button, on, press) }) {
+        BasicText(title, Modifier.semantics { heading() }, Tokens.Text.screenTitle.style().copy(fontSize = 26.sp))
+        content()
+    }
+}
+
+@Composable
+private fun Head(t: String) = if (NewLook.on) LookGroup(t) else BasicText(t.uppercase(), Modifier.padding(top = 6.dp).semantics { heading() }, Tokens.Text.cardLabel.style())
+
+@Composable
+private fun Small(t: String, tint: Color = Ink.textSecondary) = BasicText(t, Modifier.padding(vertical = 4.dp), Tokens.Text.small.style(tint))
+
+@Composable
+private fun Typed(now: String, hint: String, label: String, set: (String) -> Unit) = if (NewLook.on) LookTyped(now, hint, label, set = set) else OwnField(now, hint, label, set)
+
+/** A line that opens or does something, with what it means under it; [go] null: it does nothing now. */
+@Composable
+internal fun EventLine(name: String, what: String?, go: (() -> Unit)?) {
+    if (NewLook.on) { LookRow(name, what, dim = go == null, onClick = go); return }
+    Column(Modifier.fillMaxWidth().then(if (go != null) Modifier.clickable(role = Role.Button, onClick = go) else Modifier).semantics(mergeDescendants = true) {}) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.border))
+        Column(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(vertical = 8.dp), Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
+            BasicText(name, style = Tokens.Text.body.style(if (go != null) Ink.text else Ink.muted).copy(fontSize = 17.sp))
+            if (what != null) BasicText(what, style = Tokens.Text.small.style(Ink.textSecondary))
+        }
+    }
+}
+
+// ---- Your events ----
+
+@Composable
+private fun ListPage(back: () -> Unit, make: () -> Unit, open: (StationEvent) -> Unit) {
+    val ctx = LocalContext.current; val (next, past) = EventPlan.sorted(EventStore.all, System.currentTimeMillis())
+    EventPage(EventPlan.LIST, back, "Make an event", press = make) {
+        @Composable fun line(e: StationEvent) = key(e.id) {
+            val station = remember(e.key) { nameOf(ctx, e.key) }
+            EventLine(e.name.ifBlank { station }, listOfNotNull("${EventPlan.day(e.startMs, e.zone)}, ${EventPlan.hours(e)}", e.place, station.takeIf { e.name.isNotBlank() }).joinToString(" · ")) { open(e) }
+        }
+        Head("To come"); if (next.isEmpty()) Small("None now."); for (e in next) line(e)
+        if (past.isNotEmpty()) { Head("Past"); for (e in past) line(e) }
+    }
+}
+
+// ---- One event ----
+
+@Composable
+private fun EditPage(kept: StationEvent?, busy: Boolean, back: () -> Unit, delete: () -> Unit, go: () -> Unit) {
+    val ctx = LocalContext.current; val d = EventDraft; val same = kept != null && kept == d.event()
+    EventPage(if (kept == null) "Make an event" else "Your event", back, if (d.place.isBlank()) "Say where first" else if (same) "Post it" else "Save", d.place.isNotBlank() && !busy, go) {
+        Head("Its name, if it has one")
+        Typed(d.name, nameOf(ctx, d.key), "The event’s name") { d.name = EventPlan.typed(it, EventPlan.NAME_MAX) }
+        Head("Where people meet")
+        Typed(d.place, "A beach, a park, a square", "Where people meet") { d.place = EventPlan.typed(it, EventPlan.PLACE_MAX) }
+        Small("It’s kept on this phone, and goes only where you post it.")
+        Head("When it starts")
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+            PickChip(EventPlan.day(d.startMs, d.zone), null, false, Modifier.weight(1.4f)) { pickDay(ctx, d.startMs, d.zone) { d.startMs = it } }
+            PickChip(EventPlan.clock(d.startMs, d.zone), null, false, Modifier.weight(1f)) {
+                pickHour(ctx, EventPlan.minuteOfDay(d.startMs, d.zone)) { m -> d.startMs = EventPlan.calendar(d.startMs, d.zone).apply { set(java.util.Calendar.HOUR_OF_DAY, m / 60); set(java.util.Calendar.MINUTE, m % 60); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0) }.timeInMillis }
+            }
+        }
+        Head("When it ends")
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+            val end = d.endMin
+            PickChip(if (end == null) "Pick a time" else "%02d:%02d".format(end / 60, end % 60), null, end != null, Modifier.weight(1.4f), choice = true) { pickHour(ctx, end ?: ((EventPlan.minuteOfDay(d.startMs, d.zone) + 180) % 1440)) { d.endMin = it } }
+            PickChip("No end", null, end == null, Modifier.weight(1f), choice = true) { d.endMin = null }
+        }
+        d.event().let { e -> if (e.endMs != null && EventPlan.day(e.endMs, e.zone) != EventPlan.day(e.startMs, e.zone)) Small("It ends the next day.") }
+        Head("What to bring, with a phone")
+        if (NewLook.on) { LookSwitch("Headphones", null, d.headphones) { d.headphones = it }; LookSwitch("A small speaker", null, d.speaker) { d.speaker = it } }
+        else Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) { TickChip("Headphones", d.headphones, Modifier.weight(1f)) { d.headphones = it }; TickChip("A small speaker", d.speaker, Modifier.weight(1f)) { d.speaker = it } }
+        if (kept != null) { Spacer(Modifier.height(14.dp)); EventLine("Delete this event", null, delete) }
+    }
+}
+
+// ---- Post it ----
+
+/** Which of the apps are here, and which of their screens take a picture. */
+private class Here(val apps: Set<String>, val taking: List<PostPlan.Screen>)
+
+private fun here(ctx: Context): Here {
+    val pm = ctx.packageManager; val names = PostTarget.entries.flatMap { it.packages }.toSet()
+    val apps = names.filter { runCatching { pm.getApplicationInfo(it, 0).enabled }.getOrDefault(false) }.toSet()
+    val taking = apps.flatMap { a -> runCatching { pm.queryIntentActivities(Intent(Intent.ACTION_SEND).setType("image/jpeg").setPackage(a), PackageManager.MATCH_DEFAULT_ONLY) }.getOrDefault(emptyList()) }
+    return Here(apps, taking.mapNotNull { it.activityInfo }.filter { it.exported }.map { PostPlan.Screen(it.packageName, it.name) })
+}
+
+@Composable
+private fun PostPage(e: StationEvent, p: Poster, tint: Int, back: () -> Unit, openForm: (PostForm) -> Unit) {
+    val ctx = LocalContext.current; val scope = rememberCoroutineScope(); val d = EventDraft; val own = isOwn(e.key)
+    val all = remember(own, OwnStation.sets.map { it.pic?.rev }, OwnStation.picture?.rev) { pictureLooks(ctx, own) }
+    val pager = rememberPagerState(d.look.coerceIn(all.indices)) { all.size }
+    LaunchedEffect(pager.currentPage) { d.look = pager.currentPage }
+    val here by produceState<Here?>(null) { value = withContext(Dispatchers.IO) { here(ctx) } }
+    var busy by remember { mutableStateOf(false) }
+    /** The picture in [shape], in the look that's in the middle. */
+    fun make(shape: PosterShape, then: suspend (Bitmap) -> Unit) {
+        if (busy) return
+        busy = true; val (look, no) = all[pager.currentPage.coerceIn(all.indices)]
+        scope.launch {
+            try {
+                val b = withContext(Dispatchers.Default) { runCatching { drawPoster(ctx, p, look, shape, tint, if (look == PosterLook.PHOTO) android.graphics.BitmapFactory.decodeFile(OwnStation.pictureFile(ctx, no).path) else null, OwnStation.picOf(no), shape.w) }.getOrNull() }
+                if (b == null) say(ctx, "It couldn’t be made. Try again.") else then(b)
+            } finally { busy = false }
+        }
+    }
+    fun post(t: PostTarget, app: String, screen: String?) = make(t.shape) { b ->
+        if (!withContext(Dispatchers.IO) { writePicture(ctx, b, t.shape) }) { say(ctx, "It couldn’t be made. Is the phone full?"); return@make }
+        if (t.copies) { copyWords(ctx, PosterPlan.caption(p)); say(ctx, PostPlan.COPIED) }
+        if (!AppFile.post(ctx, t.shape, app, screen)) say(ctx, "${t.app} didn’t open. Try Another app.")
+    }
+    EventPage("Post it", back) {
+        PicturePreview(pager, all, p, tint, d.shape)
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), Arrangement.spacedBy(10.dp)) { for (s in PosterShape.entries) PickChip(s.label, s.what, d.shape == s, Modifier.weight(1f)) { d.shape = s } }
+        if (own) { val (held, warn) = OwnStationPlan.beforeInviting(OwnStation.sets.filter { it.out }.map { it.holders ?: 0 }); BasicText(held, Modifier.padding(top = 10.dp), Tokens.Text.body.style(if (warn) Ink.warn else Ink.textSecondary)) }
+        Head("Where to post it")
+        Small(PostPlan.PRESS)
+        Column {
+            for (t in PostTarget.entries) {
+                val to = here?.let { PostPlan.choose(t, it.taking, it.apps) }
+                EventLine(t.label, if (here != null && to == null) PostPlan.ABSENT else t.what, if (to == null) null else ({ post(t, to.first, to.second) }))
+                if (t == PostTarget.REDDIT && to != null) EventLine("Copy a title", "Reddit asks for one") { copyWords(ctx, PostPlan.title(p)); say(ctx, "Copied. Paste it as the title.") }
+            }
+            for (f in PostForm.entries) EventLine(f.label, "Copy each part into its form") { openForm(f) }
+            EventLine("Another app", "The picture above, and the words") { val shape = d.shape; make(shape) { b -> if (!(withContext(Dispatchers.IO) { writePicture(ctx, b, shape) } && AppFile.sendPoster(ctx, shape, PosterPlan.caption(p)))) say(ctx, "It couldn’t be shared. Try again.") } }
+        }
+        Head("Or keep it")
+        Column {
+            EventLine("Save to photos", "The picture above") { make(d.shape) { b -> say(ctx, if (withContext(Dispatchers.IO) { keepPicture(ctx, b, p.station) }) "In your photos, under Brocast" else "It couldn’t be saved. Is the phone full?") } }
+            EventLine("Copy the words", "Links and steps, to post with it") { copyWords(ctx, PosterPlan.caption(p)); say(ctx, "Copied. Paste them under the picture.") }
+        }
+    }
+}
+
+/** A site's own form: each part to copy, and the way there. */
+@Composable
+private fun FormPage(f: PostForm, p: Poster, back: () -> Unit) {
+    val ctx = LocalContext.current
+    EventPage(f.label, back, "Open ${f.site}", press = { if (runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(f.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isFailure) say(ctx, "No browser on this phone can open it.") }) {
+        Small(f.how); Small(PostPlan.PRESS)
+        for ((name, text) in PostPlan.fields(p)) Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { Head(name) }
+                Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { copyWords(ctx, text); say(ctx, "Copied") }.padding(horizontal = 12.dp).semantics { contentDescription = "Copy: $name" }, Alignment.Center) { BasicText("Copy", style = Tokens.Text.bodyStrong.style(Ink.accent)) }
+            }
+            BasicText(text, style = Tokens.Text.body.style())
+        }
+    }
+}

@@ -205,10 +205,10 @@ private fun LookOver(back: () -> Unit, startMs: Long?, toSets: () -> Unit, toWor
 private fun StepLine(done: Boolean, now: Boolean, text: String, under: String? = null, figure: String? = null) = LookRow(text, under, figure, word = if (figure == null && now) "now" else null, wordTint = Ink.accent, dim = !done && !now, lead = { Box(Modifier.width(12.dp)) { Dot(done, 8.dp) } }, whatLines = 3, talk = listOfNotNull(text, figure, if (done) "done" else if (now) "going on now" else "still to come", under).joinToString(", "))
 
 @Composable
-internal fun LookAir(done: Boolean, leftMs: Long, sets: List<OwnSet>, share: () -> Unit, poster: () -> Unit, giveUp: () -> Unit, openSettings: () -> Unit, home: () -> Unit, back: () -> Unit, over: @Composable BoxScope.() -> Unit) {
+internal fun LookAir(done: Boolean, leftMs: Long, sets: List<OwnSet>, share: () -> Unit, events: () -> Unit, giveUp: () -> Unit, openSettings: () -> Unit, home: () -> Unit, back: () -> Unit, over: @Composable BoxScope.() -> Unit) {
     val going = OwnStation.going; val e = OwnStation.engine; val holders = sets.maxOfOrNull { it.holders ?: 0 } ?: 0
     LookPage(null, back, over = over, foot = {
-        if (done) { LookButton("Share it", onClick = share); LookButton("Make a poster", Btn.LINE, onClick = poster); LookButton("Go to my station", Btn.TEXT, onClick = home) } else if (going == Going.NO) LookButton("Go to my station", Btn.LINE, onClick = home) else LookButton("Stop publishing", Btn.LINE, onClick = giveUp)
+        if (done) { LookButton("Share it", onClick = share); LookButton(EventPlan.entry(EventStore.all.isNotEmpty(), true), Btn.LINE, onClick = events); LookButton("Go to my station", Btn.TEXT, onClick = home) } else if (going == Going.NO) LookButton("Go to my station", Btn.LINE, onClick = home) else LookButton("Stop publishing", Btn.LINE, onClick = giveUp)
     }) {
         val again = OwnStation.editionNo > 1
         LookText(if (!done) "Leave it working" else if (leftMs > 0 && again) "Your changes, in" else if (leftMs > 0) "On air in" else "On air")
@@ -230,7 +230,7 @@ internal fun LookAir(done: Boolean, leftMs: Long, sets: List<OwnSet>, share: () 
 // -- The station itself --
 
 @Composable
-internal fun LookStationHome(state: String, air: Boolean, tuned: Boolean, news: @Composable () -> Unit, share: () -> Unit, poster: () -> Unit, coHost: () -> Unit, off: () -> Unit, leave: () -> Unit, toSets: () -> Unit, toName: () -> Unit, toWords: () -> Unit, toReview: () -> Unit, toAir: () -> Unit, back: () -> Unit, over: @Composable BoxScope.() -> Unit) {
+internal fun LookStationHome(state: String, air: Boolean, tuned: Boolean, news: @Composable () -> Unit, share: () -> Unit, events: () -> Unit, coHost: () -> Unit, off: () -> Unit, leave: () -> Unit, toSets: () -> Unit, toName: () -> Unit, toWords: () -> Unit, toReview: () -> Unit, toAir: () -> Unit, back: () -> Unit, over: @Composable BoxScope.() -> Unit) {
     val sets = OwnStation.sets; val out = sets.filter { it.out }; val fresh = sets.count { it.step == Step.READY && !it.out }; var who by rememberSaveable { mutableStateOf(false) }
     val busy = OwnStation.going != Going.NO && OwnStation.going != Going.DONE
     LookPage(null, back, over = over, foot = { if (busy) LookButton("See how it’s going", onClick = toAir) else if (fresh > 0) LookButton("Publish ${setCount(fresh)} more", onClick = toReview) else if (OwnStation.changed) LookButton("Publish the changes", onClick = toReview) else LookButton("Share it", onClick = share) }) {
@@ -248,7 +248,7 @@ internal fun LookStationHome(state: String, air: Boolean, tuned: Boolean, news: 
         LookRow("The 24 words", if (OwnStation.backedUp) null else "Without them a lost phone is a lost station", word = if (OwnStation.backedUp) "on paper" else "not yet", wordTint = if (OwnStation.backedUp) Ink.muted else Ink.warn, onClick = toWords)
         val room = out.sumOf { it.bytes }; if (room > 0) LookRow("The files you published", "Kept on this phone", figure = setRoom(room))
         if (fresh > 0 || busy || OwnStation.changed) LookRow("Share it", "A code, a link, or a nearby phone", onClick = share)
-        LookRow("Make a poster", "Place, time and what to bring, for social media or a wall", onClick = poster)
+        LookRow(EventPlan.entry(EventStore.all.isNotEmpty(), true), EventPlan.WHAT, onClick = events)
         LookRow("Add a co-host", if (OwnStation.given.isEmpty()) "Somebody who publishes with you, from their own phone" else null, word = CoHostPlan.given(OwnStation.given.size).ifEmpty { null }, onClick = coHost)
         if (!busy) LookRow("Publish again", "A new order, name or colour goes out then", onClick = toReview)
         if (air) LookRow("Take it off the air", "For an hour, until tomorrow, or longer", onClick = off)

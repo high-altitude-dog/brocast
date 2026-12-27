@@ -1,7 +1,7 @@
 // Desktop tests of the app's pure timing code: NTP parsing, the GPS and NTP fits, and the playout loop.
 // Needs the Kotlin compiler (kotlinc) and the Android SDK's android.jar. From the app folder:
 //   P=android/app/src/main/java/org/beachsync/proto; J=$ANDROID_HOME/platforms/android-35/android.jar
-//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/CoHostPlan.kt $P/CarPlan.kt $P/HidePlan.kt $P/MovePlan.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/JumboPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
+//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/CoHostPlan.kt $P/CarPlan.kt $P/HidePlan.kt $P/MovePlan.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/EventPlan.kt $P/PostPlan.kt $P/JumboPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
 //   java -cp /tmp/simtest:$J:<kotlinc folder>/lib/kotlin-stdlib.jar SimTestKt   (kotlinc 2.4.20 is at ~/kotlinc-2.4.20/kotlinc, 5 Dec 2026)
 import org.beachsync.proto.*
 import kotlin.math.abs
@@ -118,9 +118,9 @@ fun testPrivacy() {
     check(row(off, "Time servers").let { it.now == "When needed" && it.on } && all(off).filter { it.on }.map { it.who } == listOf("Time servers", "The time", "Beat corrections and reports"), "everything that can be off is said to be off, and the rest isn't")
     check(row(off, "The public directory").what.contains("still see it"), "not listed isn't the same as not seen")
     check(!row(f(counted = false), "Stand-in servers").on && row(f(), "Stand-in servers").on, "no stand-in servers for a phone that isn't counted, as in the engine")
-    check(all(on).size == 15 && all(off).size == 15, "no row disappears")
+    check(all(on).size == 16 && all(off).size == 16, "no row disappears")
     val car = Leaving(0, true, false, false, null, 0, 44, false, null, false, false, null, car = true)
-    check(all(car).size == 16 && all(car).single { it.who == "Your car" }.what.contains("Google"), "a car's screen is named where Brocast can show itself on one")
+    check(all(car).size == 17 && all(car).single { it.who == "Your car" }.what.contains("Google"), "a car's screen is named where Brocast can show itself on one")
     val banned = Regex("\\b(mesh|key|keys|catalog|verified|peer-to-peer|NTP|error|DHT|IP|telemetry)\\b", RegexOption.IGNORE_CASE)
     check((all(on) + all(off) + all(car)).flatMap { listOf(it.who, it.now, it.what) }.plus(PrivacyPlan.INTRO).none { banned.containsMatchIn(it) }, "plain words only")
 }
@@ -2653,6 +2653,16 @@ fun testJumbo() {
         check(near > 0.2f, "a ring's name keeps clear of ${o.size} phones (%.2f)".format(near))
     }
     check(JumboPlan.gap(emptyList(), 0.8f).let { it.second < -0.79f }, "with nobody there it stands at the top")
+    // Live picture: a page only for somebody who stops at it.
+    val g = JumboPlan.LiveGate(); val none = JumboPlan.Page.NONE; val runs = JumboPlan.Page.RUNNING; val waits = JumboPlan.Page.PAUSED
+    check(g.step(0, true, false, true) == none && g.step(699, true, false, true) == none && g.step(700, true, false, true) == runs, "the page is made after 0.7 s at rest")
+    check(g.step(800, true, true, true) == waits && g.step(5000, true, true, true) == waits && g.step(5010, true, false, true) == runs, "it waits during a swipe and goes on at once after it")
+    check(g.step(6000, false, false, true) == waits && g.step(6599, false, true, true) == waits && g.step(6600, false, true, true) == none && g.step(6700, true, false, true) == none && g.step(7400, true, false, true) == runs, "out of view it goes after 0.6 s, and coming back begins anew")
+    check(g.step(7500, true, false, false) == none, "a reason to keep still takes it away at once")
+    val past = JumboPlan.LiveGate(); check((0L..6000L step 100).all { past.step(it, it % 1000 < 600, false, true) == none } && (0L..5000L step 100).all { JumboPlan.LiveGate().step(it, false, false, true) == none }, "swiping past never makes one, nor does a preview, which is never in view")
+    check(JumboPlan.whyStill(false, false, true, true, true) == null && JumboPlan.whyStill(false, false, true, true, null) == null, "nothing in its way: no reason given")
+    val whys = listOf(JumboPlan.whyStill(true, true, false, false, false), JumboPlan.whyStill(false, true, false, false, false), JumboPlan.whyStill(false, false, false, false, false), JumboPlan.whyStill(false, false, true, false, false), JumboPlan.whyStill(false, false, true, true, false))
+    check(whys.all { it != null && it.length < 60 && "error" !in it.lowercase() } && whys.distinct().size == 5, "five reasons to keep still, each in one line of its own")
     check(JumboPlan.rows(listOf("hats", "kick", "bass", "vocals")) == listOf(3, 0, 1, 2) && JumboPlan.rows(listOf("low", "middle", "high")) == listOf(0, 1, 2) && JumboPlan.rows(listOf("x", "kick")) == listOf(1, 0), "low sounds stand low, and one it doesn't know stands on top")
     // The world from where you stand.
     val pole = JumboPlan.world(51.48, 0.0, 90.0, 0.0); val sydney = JumboPlan.world(51.48, 0.0, -33.87, 151.21); val back = JumboPlan.world(51.48, 0.0, -51.48, 180.0)
@@ -2690,6 +2700,53 @@ fun testPoster() {
     val z = java.util.TimeZone.getTimeZone("America/Edmonton"); val cal = java.util.Calendar.getInstance(z)
     fun at(d: Int, h: Int, mi: Int) = java.util.Calendar.getInstance(z).apply { clear(); set(2026, 11, d, h, mi) }.timeInMillis
     check(PosterPlan.firstTime(at(27, 12, 0), 0, cal) == at(27, 20, 0) && PosterPlan.firstTime(at(27, 19, 30), 0, cal) == at(28, 20, 0) && PosterPlan.firstTime(at(27, 12, 0), at(27, 12, 9), cal) == at(27, 12, 9), "the time to begin with")
+}
+
+/** Events: kept as text, sorted, and read in their own time zone. */
+fun testMyEvents() {
+    println("events")
+    val k = "a".repeat(64); val z = "America/Edmonton"; val l = java.util.Locale.UK
+    fun at(d: Int, h: Int, mi: Int, zone: String = z, mo: Int = 11) = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone(zone)).apply { clear(); set(2026, mo, d, h, mi) }.timeInMillis
+    val e = StationEvent(7, k, "Beach night", "Kits Beach", at(28, 20, 0), at(28, 23, 0), z, true, false)
+    val r = java.util.Random(9); val odd = "\\\t\n\r\u0000\u2028\u0085|,-\"'“é中\uD83C\uDFB6\uD83C n"
+    val many = (1..2000L).map { i -> fun t(n: Int) = String(CharArray(r.nextInt(n)) { odd[r.nextInt(odd.length)] })
+        e.copy(id = i, name = t(60), place = t(80), endMs = if (i % 2 == 0L) null else e.endMs, headphones = i % 3 == 0L, speaker = i % 5 == 0L) }
+    check(EventPlan.read(String(EventPlan.write(many).toByteArray(), Charsets.UTF_8)) == many, "2000 events with any letters come back as they were")
+    val good = EventPlan.write(listOf(e)); val bad = listOf("", "nonsense", good.trim().replace(k, "xyz"), good.trim() + "\t1", good.trim().replace("Kits", "\\u12"), good.trim().replaceFirst("7", "-7"), good.trim().replace("${e.endMs}", "5"), good.trim().dropLast(30))
+    check(EventPlan.read(bad.joinToString("\n") + "\n" + good) == listOf(e) && EventPlan.read(null).isEmpty(), "a spoiled line is left out, and only that")
+    check("Kits" !in "$e" && "Beach" !in "$e", "the name and the place don't show in a log")
+    check(EventPlan.typed("a\nb", 60) == "a b" && EventPlan.typed("x".repeat(99), EventPlan.PLACE_MAX).length == 80 && EventPlan.typed("x".repeat(59) + "\uD83C\uDFB6", EventPlan.NAME_MAX) == "x".repeat(59), "typed on one line, and never cut through a letter")
+    check(EventPlan.endAt(at(28, 20, 0), 23 * 60, z) == at(28, 23, 0) && EventPlan.endAt(at(28, 20, 0), 2 * 60, z) == at(29, 2, 0) && EventPlan.endAt(at(28, 20, 0), 20 * 60, z) == at(29, 20, 0) && EventPlan.endAt(at(31, 22, 0), 60, z) == at(32, 1, 0), "an end no later than the start is on the next day")
+    check((0 until 1440 step 7).all { m -> val s = at(24, 21, 30, "Europe/London", 9); EventPlan.endAt(s, m, "Europe/London").let { it > s && it - s <= 25 * 3_600_000L && EventPlan.minuteOfDay(it, "Europe/London") == m } }, "also on the night the clocks change")
+    val now = at(28, 12, 0); val late = e.copy(id = 8, startMs = at(30, 20, 0), endMs = null); val on = e.copy(id = 9, startMs = at(28, 7, 0), endMs = null); val old = e.copy(id = 10, startMs = at(20, 20, 0), endMs = at(20, 21, 0)); val done = e.copy(id = 11, startMs = at(28, 5, 0), endMs = null)
+    check(EventPlan.sorted(listOf(old, late, done, e, on), now).let { (n, p) -> n.map { it.id } == listOf(9L, 7L, 8L) && p.map { it.id } == listOf(11L, 10L) }, "the next one first, then the past, the latest first")
+    check(EventPlan.put(listOf(e, late), e.copy(name = "New")).map { it.id to it.name } == listOf(8L to "Beach night", 7L to "New") && EventPlan.without(listOf(e, late), 7) == listOf(late) && EventPlan.newId(listOf(e, late), 3) == 9L, "changed, taken out, and a number of its own")
+    check(EventPlan.hours(e, l) == "20:00 to 23:00" && EventPlan.hours(late, l) == "20:00" && EventPlan.day(e.startMs, z, l) == "Mon 28 Dec" && EventPlan.day(e.startMs, "Asia/Tokyo", l) == "Tue 29 Dec", "its times are those of its own zone")
+    check(EventPlan.entry(true, false) == "Your events" && EventPlan.entry(false, true) == "Make an event" && EventPlan.entry(false, false) == "Make an event with this station", "the way in")
+}
+
+/** Posting: what each app gets, and which of its screens. */
+fun testPosting() {
+    println("posting an event")
+    val z = "America/Edmonton"; val e = StationEvent(7, "a".repeat(64), "Beach night", "Kits Beach", 1_798_513_200_000L, 1_798_524_000_000L, z, true, true)
+    fun poster(x: StationEvent) = EventPlan.poster(x, "Quiet Test", "By the sea", "rust · grape", "brocast://station/" + x.key, java.util.Locale.UK)
+    val p = poster(e); val plain = poster(e.copy(name = " ")); val c = PosterPlan.caption(p)
+    check(PosterPlan.big(p) == "Beach night" && PosterPlan.under(p) == "Quiet Test" && PosterPlan.big(plain) == "Quiet Test" && PosterPlan.under(plain) == "By the sea", "the event's name is the largest, with the station under it")
+    check(c.startsWith("Beach night\nQuiet Test\n\nKits Beach\n${p.day}, ${p.hour}\n\n") && "pick “Quiet Test”" in c && PosterPlan.steps(p)[1].contains("“Quiet Test”"), "the steps still name the station")
+    check(PosterPlan.shrink(60f, 30f, 900f) { it * 10 } == 60f && PosterPlan.shrink(60f, 30f, 450f) { it * 10 } == 45f && PosterPlan.shrink(60f, 30f, 10f) { it * 10 } == 30f, "a long time is set smaller to fit")
+    fun s(a: String, vararg n: String) = n.map { PostPlan.Screen(a, "$a.x.$it") }
+    val ig = "com.instagram.android"; val both = s(ig, "DirectShareHandlerActivity", "ShareHandlerActivity", "StoryShareHandlerActivity")
+    check(PostPlan.choose(PostTarget.INSTAGRAM_STORY, both, setOf(ig)) == (ig to "$ig.x.StoryShareHandlerActivity") && PostPlan.choose(PostTarget.INSTAGRAM_POST, both, setOf(ig)) == (ig to "$ig.x.ShareHandlerActivity"), "a story and a post each go to their own screen")
+    check(PostPlan.choose(PostTarget.INSTAGRAM_POST, both.take(1), setOf(ig)) == (ig to null) && PostPlan.choose(PostTarget.INSTAGRAM_POST, emptyList(), setOf(ig)) == (ig to null) && PostPlan.choose(PostTarget.INSTAGRAM_POST, both, emptySet()) == null, "without that screen the app itself, and nothing if it isn't here")
+    val fb = PostTarget.FACEBOOK.packages; check(PostPlan.choose(PostTarget.FACEBOOK, s(fb[1], "Any"), setOf(fb[1])) == (fb[1] to null) && PostPlan.choose(PostTarget.FACEBOOK, s(fb[0], "Any") + s(fb[1], "Any"), fb.toSet())?.first == fb[0], "whichever of an app's editions is here")
+    check(PostTarget.entries.filter { it.shape == PosterShape.STORY }.map { it.name } == listOf("INSTAGRAM_STORY", "TIKTOK") && PostTarget.entries.filter { !it.copies }.map { it.name } == listOf("INSTAGRAM_STORY"), "the shapes, and what's copied")
+    val seen = java.io.File("android/app/src/main/AndroidManifest.xml").readText().substringAfter("<queries>").substringBefore("</queries>")
+    check(PostTarget.entries.flatMap { it.packages }.all { "\"$it\"" in seen }, "Android lets Brocast see each of the apps")
+    check(PostForm.entries.map { it.label } == listOf("Meetup", "Nomads.com", "Facebook event") && PostForm.entries.map { it.url } == listOf("https://www.meetup.com/", "https://nomads.com/meetups", "https://www.facebook.com/events/create/") && "Host a meetup" in PostForm.NOMADS.how && "Telegram" in PostForm.NOMADS.how && "nomads" !in seen, "three sites with forms of their own, by their addresses")
+    check(PostPlan.fields(p).map { it.first } == listOf("Name", "When", "Place", "Description") && PostPlan.fields(p)[0].second == "Beach night" && PostPlan.fields(p)[2].second == "Kits Beach" && PostPlan.fields(p)[3].second.let { it.startsWith("Quiet Test\n\nBring") && p.link in it } && PostPlan.fields(plain)[0].second == "Quiet Test", "each part to copy")
+    check(PostPlan.title(p) == "Beach night · Quiet Test · ${p.day}, ${p.hour} · Kits Beach" && PostPlan.title(plain).startsWith("Quiet Test · ${p.day}") && PostPlan.title(p.copy(title = "x".repeat(400))).length == 300, "a title for Reddit")
+    val said = PostTarget.entries.flatMap { listOf(it.label, it.what) } + PostForm.entries.flatMap { listOf(it.label, it.how) } + listOf(PostPlan.PRESS, PostPlan.ABSENT, PostPlan.COPIED, EventPlan.WHAT, EventPlan.LIST)
+    check(said.none { Regex("(?i)\\b(error|keys?|mesh|peers?)\\b").containsMatchIn(it) }, "plain words only")
 }
 
 fun testOwnStation() {
@@ -3002,6 +3059,19 @@ fun testLookPlan() {
     check(twice.map { it.size } == listOf(LookSize.SMALL, LookSize.FULL, LookSize.FULL), "a figure and the thing itself, once each")
     check(LookPlan.sizes(twice[1], twice - twice[1]) == listOf(LookSize.FULL, LookSize.LINE, LookSize.JUMBO) && LookPlan.sizes(LookItem(LookPiece.PARTY), emptyList()).size == 4, "the sizes on offer never make a second one of a kind")
     check(LookPlan.missing(home).none { m -> m.piece in listOf(LookPiece.CLOCK, LookPiece.SOURCES, LookPiece.NEWS) } && LookPlan.missing(home).any { it.name == "Live picture" }, "what can still be added to Home as it comes")
+    val w = JumboPlan.GapWatch(); val run = Any(); val next = Any()
+    w.beside(run, 3); w.beside(run, 3); check(!w.still(run) && !w.still(null), "gaps from before the picture came don't stop it")
+    w.beside(run, 4); w.away(); check(w.still(run) && !w.still(next), "a gap beside it does, for the rest of that run and no longer")
+    w.away(); w.beside(next, 9); check(!w.still(next), "gaps while it was away don't count")
+    // The player's own style, stored with the rest.
+    val wide = LookSize.JUMBO
+    for (list in listOf(home, home.reversed())) check(LookPlan.read(LookPlan.store(list, wide)) == list && LookPlan.player(LookPlan.store(list, wide)) == wide && LookPlan.store(list, LookSize.FULL) == LookPlan.store(list) && LookPlan.player(LookPlan.store(list)) == LookSize.FULL, "the player's style reads back, and the usual one leaves what is stored as it was")
+    check(LookPlan.player(null) == LookSize.FULL && LookPlan.PLAYER.first() == LookSize.FULL, "without a choice the player is as it always was")
+    check(LookPlan.playerAt(wide, true, 1.3f) == wide && LookPlan.playerAt(wide, true, 1.5f) == LookSize.FULL && LookPlan.playerAt(wide, false, 2f) == wide, "half a screen with large text has the usual player")
+    val parts = listOf(50, 20, 60, 90, 20, 44)
+    fun kept(room: Int) = LookPlan.playerKeeps(room, 10, parts, listOf(4, 3, 1)).mapIndexedNotNull { i, k -> if (k) i else null }
+    check(kept(334) == listOf(0, 1, 2, 3, 4, 5) && kept(333) == listOf(0, 1, 2, 3, 5) && kept(303) == listOf(0, 1, 2, 5) && kept(203) == listOf(0, 2, 5) && kept(10) == listOf(0, 2, 5), "short of room, the place goes, then the lanes, then the artist, never Play")
+    check(LookPlan.playerKeeps(244, 10, listOf(50, 0, 60, 60, 0, 44), listOf(4, 3, 1)) == listOf(true, false, true, true, false, true), "a part with nothing in it takes no gap")
     // A set's name, without what its file carried along.
     check(setName("Ben Böhmer - Live At The Roundhouse, London [4K] [@anjunadeep]", "Ben Böhmer") == "Live At The Roundhouse, London", "the tags and the artist go")
     check(setName("Lynnic & ItsArius - SURROUNDED (VOL. 3) [Li", "Lynnic & ItsArius") == "SURROUNDED (VOL. 3)" && setName("Tidewater", "Tidewater") == "Tidewater" && setName("[4K]", "") == "[4K]", "a cut tag goes; what would leave nothing stays")
@@ -3205,7 +3275,7 @@ fun main() {
     testMeshAir()
     testNoise()
     testOwnStation()
-    testJumbo(); testPoster()
+    testJumbo(); testPoster(); testMyEvents(); testPosting()
     testNtpShare()
     testNtpSites()
     testLibrary()

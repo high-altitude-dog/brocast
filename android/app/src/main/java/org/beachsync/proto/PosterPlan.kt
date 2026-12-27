@@ -3,8 +3,8 @@ package org.beachsync.proto
 import java.util.Calendar
 
 /*
- * A poster for your own station (BL-253, the user's idea of 27 Dec 2026): what it says and how its lines fall. Plain Kotlin, tested in simtest; ui/Poster.kt
- * draws it and is its page.
+ * The picture for an event (BL-253, the user's idea of 27 Dec 2026): what it says and how its lines fall. Plain Kotlin, tested in simtest; ui/Poster.kt
+ * draws it, ui/EventPages.kt is its pages.
  */
 
 /** How a poster looks: over one of the station's pictures, with rings of sound, or in the station's colour. */
@@ -16,13 +16,16 @@ enum class PosterShape(val label: String, val what: String, val w: Int, val h: I
     STORY("Story", "a whole phone screen", 1080, 1920, 210, 230),
 }
 
-/** [day] and [hour] as they're to be read, "Sat 2 Jan" and "20:00". [words]: the station's three, to tell it from another of the same name. */
-data class Poster(val station: String, val line: String, val place: String, val day: String, val hour: String, val headphones: Boolean, val speaker: Boolean, val words: String, val link: String)
+/** [day] and [hour] as they're to be read, "Sat 2 Jan" and "20:00". [words]: the station's three, to tell it from another of the same name. [title]: the event's own name, or empty. */
+data class Poster(val station: String, val line: String, val place: String, val day: String, val hour: String, val headphones: Boolean, val speaker: Boolean, val words: String, val link: String, val title: String = "")
 
 object PosterPlan {
     const val APP = "github.com/high-altitude-dog/brocast"
-    const val PLACE_MAX = 80
     const val PROMISE = "Everyone hears the same beat at the same moment."
+
+    /** The largest words: the event's name, or without one the station's. And what stands under them: whose it is, or without a name the station's own line. */
+    fun big(p: Poster) = p.title.ifBlank { p.station }
+    fun under(p: Poster) = if (p.title.isBlank()) p.line.trim() else p.station
 
     /** What to bring, in a sentence. */
     fun bring(p: Poster) = "Bring your phone" + when {
@@ -40,10 +43,18 @@ object PosterPlan {
 
     /** To post with the picture: most people see a poster on the very phone they'd have to scan it with. */
     fun caption(p: Poster) = buildString {
-        append(p.station); if (p.line.isNotBlank()) append("\n").append(p.line.trim())
+        append(big(p)); if (under(p).isNotBlank()) append("\n").append(under(p))
         append("\n\n"); if (p.place.isNotBlank()) append(p.place.trim()).append("\n")
         append(p.day).append(", ").append(p.hour)
-        append("\n\n").append(bring(p)).append(" ").append(PROMISE)
+        append("\n\n").append(how(p))
+    }
+
+    /** For a form that has the name, the time and the place in boxes of their own. */
+    fun about(p: Poster) = (if (under(p).isBlank()) "" else under(p) + "\n\n") + how(p)
+
+    /** What to bring, and the steps with their links. */
+    private fun how(p: Poster) = buildString {
+        append(bring(p)).append(" ").append(PROMISE)
         append("\n\n1. Get Brocast, free, for Android: https://").append(APP).append("/releases/latest")
         append("\n2. Tap Find and pick “").append(p.station).append("”"); if (p.words.isNotBlank()) append(" (").append(p.words).append(")")
         append(", or open ").append(p.link)
@@ -56,6 +67,9 @@ object PosterPlan {
         if (cal.timeInMillis < nowMs + 3_600_000L) cal.add(Calendar.DAY_OF_YEAR, 1)
         return cal.timeInMillis
     }
+
+    /** The largest size, from [from] down to [least], at which a line [width] says it has fits [room]. */
+    fun shrink(from: Float, least: Float, room: Float, width: (Float) -> Float): Float { var z = from; while (z > least && width(z) > room) z -= 1f; return z }
 
     class Lines(val size: Float, val lines: List<String>, val whole: Boolean)
 

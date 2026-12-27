@@ -48,6 +48,7 @@ object PrivacyPlan {
             if (f.satellites) "Satellites give the time, and with it a position. It sets the sun, the moon and the order of the time servers on this phone, and is never sent or written down. Android may ask the phone’s maker for satellite data by itself." else "Satellites are off, so Brocast doesn’t ask where you are.", f.satellites),
         LeaveRow("The microphone", "Only in a test", "It listens for clicks in a calibration test, or for noise while a name is made. The sound is never kept or sent.", false),
         LeaveRow("The camera", "Only when you scan", "It reads a code, or a dark picture’s noise while a name is made. No picture is kept or sent.", false),
+        LeaveRow("Your events", "On this phone", "They stay here. The place goes only where you post it yourself.", false),
         LeaveRow("What you’ve played", "On this phone", "Stations you’ve had, goosebumps, tests and settings stay here, until you share one.", false),
     )
 }

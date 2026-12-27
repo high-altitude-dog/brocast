@@ -14,7 +14,6 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.provider.MediaStore
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,22 +32,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.beachsync.proto.AppFile
+import org.beachsync.proto.EventPlan
 import org.beachsync.proto.OwnStation
 import org.beachsync.proto.OwnStationPlan
 import org.beachsync.proto.Pic
@@ -57,31 +54,12 @@ import org.beachsync.proto.PosterLook
 import org.beachsync.proto.PosterPlan
 import org.beachsync.proto.PosterShape
 import org.beachsync.proto.R
-import org.beachsync.proto.StationEntry
-import org.beachsync.proto.ui.look.Btn
-import org.beachsync.proto.ui.look.LookButton
-import org.beachsync.proto.ui.look.LookPage
-import org.beachsync.proto.ui.look.LookSwitch
-import org.beachsync.proto.ui.look.LookTyped
-import org.beachsync.proto.ui.look.NewLook
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 
-
-/** What was typed for the poster, while Brocast runs. The place is never written down: it can be somebody's home. */
-internal object PosterDraft {
-    var place by mutableStateOf("")
-    var whenMs by mutableLongStateOf(0L)
-    var headphones by mutableStateOf(true)
-    var speaker by mutableStateOf(true)
-    var shape by mutableStateOf(PosterShape.POST)
-}
 
 private const val DARK = 0xFF0A0C10.toInt()
 private const val M = 72f   // the poster's margins, in its own pixels: 1080 across
@@ -177,15 +155,17 @@ internal fun drawPoster(ctx: Context, p: Poster, look: PosterLook, shape: Poster
         for (l in place.lines.reversed()) { c.drawText(l, M, base, set(place.size, 500, ink)); base -= place.size * 1.16f }
         base -= 8f
     }
-    val at = set(60f, 700, mark); c.drawText(p.day, M, base, at); c.drawText(p.hour, M + at.measureText(p.day) + 26f, base, at)
+    val say = "${p.day}  ${p.hour}"
+    val at = set(PosterPlan.shrink(60f, 30f, w - 2 * M) { z -> set(z, 700, mark).measureText(say) }, 700, mark); c.drawText(say, M, base, at)
     base -= 60f + 36f
-    if (p.line.isNotBlank()) {
-        val said = PosterPlan.wrap(p.line, w - 2 * M, 2) { set(36f, 400, dim).measureText(it) }.first
+    val under = PosterPlan.under(p)
+    if (under.isNotBlank()) {
+        val said = PosterPlan.wrap(under, w - 2 * M, 2) { set(36f, 400, dim).measureText(it) }.first
         for (l in said.reversed()) { c.drawText(l, M, base, set(36f, 400, dim)); base -= 45f }
         base -= 16f
     }
     val room = base - (top + 90f)
-    val name = PosterPlan.fit(p.station, w - 2 * M, room, .96f, 3, (232 downTo 64 step 6).map { it.toFloat() }) { t, z -> set(z, 700, ink, spread = -.045f).measureText(t) }
+    val name = PosterPlan.fit(PosterPlan.big(p), w - 2 * M, room, .96f, 3, (232 downTo 64 step 6).map { it.toFloat() }) { t, z -> set(z, 700, ink, spread = -.045f).measureText(t) }
     var b = base - name.size * .06f
     for (l in name.lines.reversed()) { c.drawText(l, M - name.size * .025f, b, set(name.size, 700, ink, spread = -.045f)); b -= name.size * .96f }
     return out
@@ -204,75 +184,19 @@ private fun thing(c: Canvas, which: Int, z: Float, line: Paint, fill: Paint, col
     }
 }
 
-/** Every look on offer: each picture the station has (four at most), then the two it always has. */
-private fun looks(ctx: Context): List<Pair<PosterLook, Int>> {
+/** Every look on offer: each picture this phone's own station has (four at most), then the two there always are. Another station's photos aren't the listener's to post. */
+internal fun pictureLooks(ctx: Context, own: Boolean): List<Pair<PosterLook, Int>> {
+    val drawn = listOf(PosterLook.RINGS to 0, PosterLook.COLOUR to 0)
+    if (!own) return drawn
     // The same photo on two sets is one look.
     val pics = (listOf(0) + OwnStation.sets.map { it.no }).filter { OwnStation.picOf(it) != null }.distinctBy { OwnStation.pictureFile(ctx, it).length() }.take(4)
-    return pics.map { PosterLook.PHOTO to it } + listOf(PosterLook.RINGS to 0, PosterLook.COLOUR to 0)
+    return pics.map { PosterLook.PHOTO to it } + drawn
 }
-
-/** Make a poster: the picture itself, swiped from look to look, then the place, the time and what to bring. In both looks. */
-@Composable
-internal fun PosterPage(back: () -> Unit) {
-    BackHandler(onBack = back)
-    val ctx = LocalContext.current; val scope = rememberCoroutineScope(); val d = PosterDraft
-    LaunchedEffect(Unit) { if (d.whenMs < System.currentTimeMillis()) d.whenMs = PosterPlan.firstTime(System.currentTimeMillis(), OwnStation.onAirMs) }
-    val all = remember(OwnStation.sets.map { it.pic?.rev }, OwnStation.picture?.rev) { looks(ctx) }
-    val pager = rememberPagerState { all.size }
-    val key = OwnStation.key.orEmpty()
-    // No relay in the code: a poster is for anyone, and the app has its own way to one.
-    val p = Poster(OwnStation.name.ifBlank { "Our station" }, OwnStation.line, d.place, SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(d.whenMs)), hourOf(d.whenMs), d.headphones, d.speaker,
-        OwnStation.nym.lowercase().split(' ').filter { it.isNotEmpty() }.joinToString(" · "), StationEntry(key, null, null, "", "").link)
-    val tint = stationTint(OwnStation.colour).toArgb()
-    var busy by remember { mutableStateOf(false) }
-    fun say(t: String) = android.widget.Toast.makeText(ctx, t, android.widget.Toast.LENGTH_SHORT).show()
-    fun make(then: (Bitmap) -> Unit) {
-        if (busy) return
-        busy = true; val (look, no) = all[pager.currentPage.coerceIn(all.indices)]; val shape = d.shape
-        scope.launch {
-            val b = withContext(Dispatchers.Default) { runCatching { val f = if (look == PosterLook.PHOTO) android.graphics.BitmapFactory.decodeFile(OwnStation.pictureFile(ctx, no).path) else null; drawPoster(ctx, p, look, shape, tint, f, OwnStation.picOf(no), shape.w) }.getOrNull() }
-            busy = false; if (b == null) say("It couldn’t be made. Try again.") else then(b)
-        }
-    }
-    val share = { make { b -> scope.launch { val ok = withContext(Dispatchers.IO) { write(ctx, b) } && AppFile.sendPoster(ctx, PosterPlan.caption(p)); if (!ok) say("It couldn’t be shared. Try again.") } } }
-    val save = { make { b -> scope.launch { say(if (withContext(Dispatchers.IO) { keep(ctx, b, p.station) }) "In your photos, under Brocast" else "It couldn’t be saved. Is the phone full?") } } }
-    val content: @Composable ColumnScope.() -> Unit = {
-        Preview(pager, all, p, tint)
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp), Arrangement.spacedBy(10.dp)) {
-            for (s in PosterShape.entries) Chip(s.label, s.what, d.shape == s, Modifier.weight(1f)) { d.shape = s }
-        }
-        Head("Where people meet")
-        if (NewLook.on) LookTyped(d.place, "A beach, a park, a square", "Where people meet") { d.place = it.take(PosterPlan.PLACE_MAX) } else OwnField(d.place, "A beach, a park, a square", "Where people meet") { d.place = it.take(PosterPlan.PLACE_MAX) }
-        BasicText("It stays in the picture. Brocast keeps it nowhere else and sends it to nobody.", style = Tokens.Text.small.style(Ink.textSecondary))
-        Head("When")
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
-            Chip(p.day, null, false, Modifier.weight(1.4f)) { pickDay(ctx, d.whenMs) { d.whenMs = it } }
-            Chip(p.hour, null, false, Modifier.weight(1f)) { pickHour(ctx, d.whenMs) { d.whenMs = it } }
-        }
-        Head("What to bring, with a phone")
-        if (NewLook.on) { LookSwitch("Headphones", null, d.headphones) { d.headphones = it }; LookSwitch("A small speaker", null, d.speaker) { d.speaker = it } }
-        else Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) { Tick("Headphones", d.headphones, Modifier.weight(1f)) { d.headphones = it }; Tick("A small speaker", d.speaker, Modifier.weight(1f)) { d.speaker = it } }
-        val (held, warn) = OwnStationPlan.beforeInviting(OwnStation.sets.filter { it.out }.map { it.holders ?: 0 })
-        BasicText(held, Modifier.padding(top = 10.dp), Tokens.Text.body.style(if (warn) Ink.warn else Ink.textSecondary))
-        Column(Modifier.padding(top = 8.dp)) {
-            PlainRow("Save it to this phone’s photos", go = save)
-            PlainRow("Copy the words to post with it", "links and steps") { copy(ctx, PosterPlan.caption(p)); say("Copied. Paste them under the picture.") }
-        }
-    }
-    if (NewLook.on) LookPage("A poster", back, foot = { LookButton(if (busy) "Making it…" else "Share the picture", Btn.FILLED, enabled = !busy) { share() } }, content = content)
-    else OwnPage("Your station", back, { OwnGo(if (busy) "Making it…" else "Share the picture", !busy) { share() } }) {
-        BasicText("A poster", style = Tokens.Text.screenTitle.style().copy(fontSize = 26.sp))
-        content()
-    }
-}
-
-@Composable
-private fun Head(t: String) = if (NewLook.on) BasicText(t, Modifier.padding(top = 18.dp, bottom = 2.dp), Tokens.Text.body.style(Ink.textSecondary)) else BasicText(t.uppercase(), Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
 
 /** The poster as it will be, in the middle, with the next ones at the sides. */
 @Composable
-private fun Preview(pager: androidx.compose.foundation.pager.PagerState, all: List<Pair<PosterLook, Int>>, p: Poster, tint: Int) = BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val ctx = LocalContext.current; val shape = PosterDraft.shape
+internal fun PicturePreview(pager: androidx.compose.foundation.pager.PagerState, all: List<Pair<PosterLook, Int>>, p: Poster, tint: Int, shape: PosterShape) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val ctx = LocalContext.current
     val high = if (shape == PosterShape.STORY) 480.dp else 400.dp; val wide = high * shape.w / shape.h; val side = ((maxWidth - wide) / 2).coerceAtLeast(0.dp)
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         HorizontalPager(pager, Modifier.fillMaxWidth().height(high), contentPadding = PaddingValues(horizontal = side), pageSpacing = 14.dp, key = { all[it].toString() }) { n ->
@@ -282,7 +206,7 @@ private fun Preview(pager: androidx.compose.foundation.pager.PagerState, all: Li
                 value = withContext(Dispatchers.Default) { runCatching { drawPoster(ctx, p, look, shape, tint, photo?.asAndroidBitmap(), pic, 540).asImageBitmap() }.getOrNull() } ?: value
             }
             Box(Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(Ink.surface).border(1.dp, Ink.border, RoundedCornerShape(14.dp))
-                .semantics { contentDescription = "Poster, ${look.label.lowercase()}: ${p.station}. ${p.day}, ${p.hour}. ${p.place}. ${PosterPlan.bring(p)}" }) { b?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) } }
+                .semantics { contentDescription = "Picture, ${look.label.lowercase()}: ${PosterPlan.big(p)}. ${p.day}, ${p.hour}. ${p.place}. ${PosterPlan.bring(p)}" }) { b?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) } }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             for (i in all.indices) Box(Modifier.size(if (i == pager.currentPage) 8.dp else 5.dp).background(if (i == pager.currentPage) Ink.accent else Ink.faint, CircleShape))
@@ -292,38 +216,43 @@ private fun Preview(pager: androidx.compose.foundation.pager.PagerState, all: Li
 }
 
 @Composable
-private fun Chip(text: String, what: String?, on: Boolean, m: Modifier, go: () -> Unit) {
+internal fun PickChip(text: String, what: String?, on: Boolean, m: Modifier, choice: Boolean = what != null, go: () -> Unit) {
     val shape = RoundedCornerShape(Tokens.Radius.control.dp)
     Column(m.heightIn(min = 52.dp).clip(shape).background(if (on) Ink.accent.copy(alpha = 0.14f) else Ink.surface).border(Tokens.Stroke.control.dp, if (on) Ink.accent else Ink.border, shape)
-        .then(if (what != null) Modifier.selectable(on, role = Role.RadioButton, onClick = go) else Modifier.clickable(role = Role.Button, onClick = go)).padding(horizontal = 14.dp, vertical = 8.dp), Arrangement.Center) {
+        .then(if (choice) Modifier.selectable(on, role = Role.RadioButton, onClick = go) else Modifier.clickable(role = Role.Button, onClick = go)).padding(horizontal = 14.dp, vertical = 8.dp), Arrangement.Center) {
         BasicText(text, style = Tokens.Text.bodyStrong.style(if (on) Ink.accent else Ink.text)); if (what != null) BasicText(what, style = Tokens.Text.small.style(Ink.textSecondary))
     }
 }
 
 @Composable
-private fun Tick(text: String, on: Boolean, m: Modifier, set: (Boolean) -> Unit) {
+internal fun TickChip(text: String, on: Boolean, m: Modifier, set: (Boolean) -> Unit) {
     val shape = RoundedCornerShape(Tokens.Radius.control.dp)
     Row(m.heightIn(min = 52.dp).clip(shape).background(if (on) Ink.accent.copy(alpha = 0.14f) else Ink.surface).border(Tokens.Stroke.control.dp, if (on) Ink.accent else Ink.border, shape).toggleable(on, role = Role.Switch, onValueChange = set).padding(horizontal = 14.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         BasicText(text, Modifier.weight(1f), Tokens.Text.body.style(if (on) Ink.text else Ink.textSecondary)); BasicText(if (on) "✓" else "", style = Tokens.Text.bodyStrong.style(Ink.accent))
     }
 }
 
-private fun pickDay(ctx: Context, from: Long, set: (Long) -> Unit) {
-    val t = Calendar.getInstance().apply { timeInMillis = from }
-    DatePickerDialog(ctx, { _, y, m, d -> t.set(y, m, d); set(t.timeInMillis) }, t.get(Calendar.YEAR), t.get(Calendar.MONTH), t.get(Calendar.DAY_OF_MONTH)).apply { datePicker.minDate = System.currentTimeMillis() - 1000 }.show()
+/** A day from today on, there. */
+internal fun pickDay(ctx: Context, from: Long, zone: String, set: (Long) -> Unit) {
+    val t = EventPlan.calendar(from, zone); val today = EventPlan.calendar(System.currentTimeMillis(), zone)
+    // The picker counts its days in the phone's own zone.
+    val first = Calendar.getInstance().apply { set(today.get(Calendar.YEAR), today.get(Calendar.MONTH), today.get(Calendar.DAY_OF_MONTH), 0, 0, 0) }
+    DatePickerDialog(ctx, { _, y, m, d -> t.set(y, m, d); set(t.timeInMillis) }, t.get(Calendar.YEAR), t.get(Calendar.MONTH), t.get(Calendar.DAY_OF_MONTH)).apply { datePicker.minDate = first.timeInMillis }.show()
 }
 
-private fun pickHour(ctx: Context, from: Long, set: (Long) -> Unit) {
-    val t = Calendar.getInstance().apply { timeInMillis = from }
-    TimePickerDialog(ctx, { _, h, m -> t.set(Calendar.HOUR_OF_DAY, h); t.set(Calendar.MINUTE, m); t.set(Calendar.SECOND, 0); set(t.timeInMillis) }, t.get(Calendar.HOUR_OF_DAY), t.get(Calendar.MINUTE), android.text.format.DateFormat.is24HourFormat(ctx)).show()
-}
+/** [from] and what's picked: minutes from midnight. */
+internal fun pickHour(ctx: Context, from: Int, set: (Int) -> Unit) = TimePickerDialog(ctx, { _, h, m -> set(h * 60 + m) }, from / 60, from % 60, android.text.format.DateFormat.is24HourFormat(ctx)).show()
 
-private fun copy(ctx: Context, text: String) = ctx.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Brocast", text))
+internal fun copyWords(ctx: Context, text: String) = ctx.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Brocast", text))
 
-private fun write(ctx: Context, b: Bitmap) = runCatching { AppFile.poster(ctx).outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 93, it) } }.getOrDefault(false)
+/** Beside the old one and then in its place, so an app that's still reading that one gets it whole. A JPEG made from a bitmap holds nothing but the picture. */
+internal fun writePicture(ctx: Context, b: Bitmap, s: PosterShape) = runCatching {
+    val to = AppFile.poster(ctx, s); val new = java.io.File(to.path + ".new")
+    new.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 93, it) } && new.renameTo(to)
+}.getOrDefault(false)
 
 /** Into the phone's own photos, in an album called Brocast. Android asks nothing for a picture an app made itself. */
-private fun keep(ctx: Context, b: Bitmap, name: String): Boolean = runCatching {
+internal fun keepPicture(ctx: Context, b: Bitmap, name: String): Boolean = runCatching {
     val r = ctx.contentResolver
     val v = ContentValues().apply { put(MediaStore.Images.Media.DISPLAY_NAME, "$name poster.jpg"); put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg"); put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Brocast"); put(MediaStore.Images.Media.IS_PENDING, 1) }
     val u = r.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), v)!!

@@ -54,6 +54,8 @@ internal fun LookShare(state: BenchState, actions: BenchActions, close: () -> Un
     val relay = remember { ctx.getSharedPreferences("proto", Context.MODE_PRIVATE).getString("relay", "")?.takeIf { STATION_KEY.matches(it) } }
     val web = remember(key, PearsEngine.view != null) { webPlayerLink(ctx, key) }
     val own = StationEntry(key, relay, null, "", "").link
+    LaunchedEffect(Unit) { EventStore.load(ctx) }
+    var events by remember { mutableStateOf(false) }; if (events) { EventPages(key, l.lib?.colour?.hex) { events = false }; return }
     var forApp by remember { mutableStateOf(false) }; var full by remember { mutableStateOf(false) }
     val link = if (web != null && !forApp) web else own; val open = web != null && !forApp
     val station = org.beachsync.proto.ui.stationNamed(key, l.mesh?.stations?.size)
@@ -78,6 +80,7 @@ internal fun LookShare(state: BenchState, actions: BenchActions, close: () -> Un
                 Gap(10.dp)
                 if (open) { LookRow("With Brocast", "Opens on this station straight away"); LookRow("Without it", "Plays in the browser, in step") }
                 else LookRow("On any Wi-Fi", if (relay != null) "The code also says how to reach the station where phones can't see each other" else "Their phone finds the station by itself")
+                LookRow(EventPlan.entry(EventStore.all.isNotEmpty(), false), EventPlan.WHAT) { events = true }
             }
             LookRow("Send the app itself", "Phone to phone, no internet needed") { if (!AppFile.send(ctx)) Toast.makeText(ctx, "This install of Brocast can't be sent", Toast.LENGTH_SHORT).show() }
         }

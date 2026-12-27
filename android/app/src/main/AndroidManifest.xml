@@ -34,6 +34,14 @@
         <provider android:authorities="androidx.car.app.connection" />
         <!-- The app id Brocast had before (docs/moving.md): the new one looks for it on its first start. -->
         <package android:name="${moveFrom}" />
+        <!-- The apps an event's picture can be handed to (PostPlan.kt). -->
+        <package android:name="com.instagram.android" />
+        <package android:name="com.zhiliaoapp.musically" />
+        <package android:name="com.ss.android.ugc.trill" />
+        <package android:name="com.facebook.katana" />
+        <package android:name="com.facebook.lite" />
+        <package android:name="com.reddit.frontpage" />
+        <package android:name="com.meetup" />
     </queries>
 
     <!-- usesCleartextTraffic: the test server speaks plain http on your own network -->
