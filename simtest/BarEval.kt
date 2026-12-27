@@ -1,5 +1,5 @@
 // Scores bar grids against EDM structure (9 Nov): where the low end comes back after a break or leaves for one is bar 1 of a phrase.
-// Pull <id>.beats and <id>.feat from a phone's files/library into DIR, then compile with SetBeats.kt, BeatGrid.kt, BeatDetector.kt (as SimTest) and run:
+// Pull <id>.beats and <id>.feat from a phone's files/library into DIR, then compile with SetBeats.kt and BeatGrid.kt (as SimTest) and run:
 //   java -cp ... EvalKt DIR fresh 0.8 q        (clear drops and breaks; args: mode stored|fresh, event threshold, q = summary only, then STRUCT_MODE WEIGHT REACH MAXD THRESH)
 import org.beachsync.proto.*
 import java.io.File

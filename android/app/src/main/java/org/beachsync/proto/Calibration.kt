@@ -83,9 +83,6 @@ class PathWatch(private val usualMs: Double) {
     }
 }
 
-/** What the listener saved for this route beats the table. Saving a new value replaces the old one, whichever method made it. */
-fun chooseCalibration(saved: Calibration?, table: Calibration): Calibration = saved ?: table
-
 data class HandshakeResult(val laterMs: Double, val distanceMs: Double, val plusMinusMs: Double)
 
 /**
@@ -103,33 +100,6 @@ fun handshake(atA: Readings?, atB: Readings?, clockPlusMinusMs: Double): Handsha
     if (abs(distance) > CalLimits.MAX_DISTANCE_MS) return null
     val spread = atA.scatterMs + atB.scatterMs
     return HandshakeResult((atA.medianMs + atB.medianMs) / 2, distance, 0.5 + spread / 2 + clockPlusMinusMs)
-}
-
-/** The new lag for phone A, when both phones ran the handshake at their current lags. */
-fun lagFromHandshake(lagAMs: Double, r: HandshakeResult, utcMs: Long) =
-    Calibration(lagAMs + r.laterMs, r.plusMinusMs, CalSource.HANDSHAKE, utcMs)
-
-/**
- * The earcup test: one mic hears the speaker and then the headphones, so its latency cancels, and the difference is how much
- * later the headphones are. Both legs must run at the same lag, or that lag must be added back by the caller. The speaker's
- * own value then gives the headphones': this inherits that value's error, which is why it's in the ±.
- */
-fun lagFromEarcup(speaker: Calibration, viaSpeaker: Readings?, viaHeadphones: Readings?, utcMs: Long): Calibration? {
-    if (!usable(viaSpeaker) || !usable(viaHeadphones)) return null
-    val later = viaHeadphones!!.medianMs - viaSpeaker!!.medianMs
-    return Calibration(speaker.lagMs + later, speaker.plusMinusMs + 1.0 + viaSpeaker.scatterMs + viaHeadphones.scatterMs, CalSource.EARCUP, utcMs)
-}
-
-/** The one number the second phone needs for the handshake: at 0.1 ms, as a short code. Null if it won't fit in 5 characters. */
-fun handshakeCode(ms: Double): String? {
-    val tenths = Math.round(ms * 10)
-    return if (abs(tenths) > 9999) null else (if (tenths < 0) "-" else "") + abs(tenths).toString().padStart(4, '0')
-}
-
-fun parseHandshakeCode(code: String): Double? {
-    val t = code.trim()
-    if (!Regex("-?\\d{4}").matches(t)) return null
-    return t.toInt() / 10.0
 }
 
 // ---- The earcup test's analysis ----

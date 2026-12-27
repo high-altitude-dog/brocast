@@ -1,5 +1,5 @@
 // What the bar-length finder (SetBars.kt, BL-018) makes of real sets. Pull <id>.beats, <id>.f32 and <id>.bass from a phone's files/library into DIR (no
-// audio), compile this with $P/SetBars.kt, $P/SetBeats.kt, $P/BeatGrid.kt and $P/BeatDetector.kt as SimTest.kt's header shows, and run:
+// audio), compile this with $P/SetBars.kt, $P/SetBeats.kt and $P/BeatGrid.kt as SimTest.kt's header shows, and run:
 //   java -cp ... BarLengthsKt DIR
 // EARLY-FAIL: a set known to be in 4 throughout that gets a stretch in 3, 5, 6 or 7.
 import org.beachsync.proto.*

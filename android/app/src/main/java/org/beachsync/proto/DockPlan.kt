@@ -1,27 +1,12 @@
 package org.beachsync.proto
 
-import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 /*
- * The Enter the set dock on Home (hand-off 80, BL-090): the set's bars, which layers play in each, the 32 bars on screen, and the dock's words.
+ * The Enter the set dock on Home (hand-off 80, BL-090): the set's bars, the line the music comes in on, and the dock's words.
  * Plain Kotlin, tested in simtest. ui/EnterTheSet.kt draws it.
  */
-
-enum class DockLane { KICK, BASS, MELODIC, VOCALS }
-
-/**
- * The lane an instrument of the visual file shows in, or null. Snare, hats and noise have none: in the sets looked at (26 Dec) the kick plays in 6 to 28% of
- * the bars of a breakdown and hats in up to 47%, so a lane with both would hide the very gap that says a drop is coming.
- */
-fun dockLane(instrument: String): DockLane? = when (instrument) {
-    "kick" -> DockLane.KICK
-    "bass" -> DockLane.BASS
-    "melodic", "chords", "lead", "pad" -> DockLane.MELODIC
-    "vocals" -> DockLane.VOCALS
-    else -> null
-}
 
 /** A set's bars in order: when each starts and ends in seconds of the set, its number from 0, and its beats. */
 class DockBars(val from: DoubleArray, val to: DoubleArray, val number: LongArray, val beats: IntArray) {
@@ -61,43 +46,6 @@ fun dockBars(beats: SetBeats, seconds: Double): DockBars {
         s = max(end + beat / 4, s + 0.1)   // a quarter of a beat in, never on the line itself
     }
     return DockBars(from.toDoubleArray(), to.toDoubleArray(), number.toLongArray(), n.toIntArray())
-}
-
-/** How far under its instrument's loud level a sound may be and still count as playing. Real sets split cleanly here: a layer is near its loud level or absent. */
-const val DOCK_FLOOR_DB = -12f
-
-/** Which lanes play in each bar, a bit for each. [t]: the sounds' times, in order; [lane] and [db] say each one's lane (-1 for none) and level against its loud level. */
-fun dockLanes(bars: DockBars, t: FloatArray, lane: (Int) -> Int, db: (Int) -> Float): ByteArray {
-    val on = ByteArray(bars.size)
-    if (on.isEmpty()) return on
-    var b = 0
-    for (i in t.indices) {
-        val at = t[i] + 0.04   // a hit found a moment before its bar line belongs to the bar it starts
-        while (b < bars.size - 1 && at >= bars.from[b + 1]) b++
-        val l = lane(i)
-        if (l < 0 || at < bars.from[b] || at >= bars.to[b] || db(i) < DOCK_FLOOR_DB) continue
-        on[b] = (on[b].toInt() or (1 shl l)).toByte()
-    }
-    return on
-}
-
-const val DOCK_BARS = 32
-
-/** The first of the 32 bars on screen, with the playhead at [place]: 16 to 20 bars in. It moves on by 4 bars at every fourth, over a beat. */
-fun dockWindow(place: Double, size: Int, beats: Int, slide: Boolean): Double {
-    val i = floor(place).toInt()
-    val x = (place - i) * beats
-    val still = i - i.mod(4) - 16.0
-    val first = if (slide && i.mod(4) == 0 && x < 1.0) still - 4 * (1 - x * x * (3 - 2 * x)) else still
-    return first.coerceIn(0.0, max(0, size - DOCK_BARS).toDouble())
-}
-
-/** Loudness as heights from 0.05 to 1, between the set's own quiet and loud. */
-fun dockLoud(levels: FloatArray): FloatArray {
-    if (levels.isEmpty()) return levels
-    val d = levels.sortedArray()
-    val lo = d[((d.size - 1) * 0.05).toInt()]; val hi = d[((d.size - 1) * 0.98).toInt()]
-    return FloatArray(levels.size) { if (hi <= lo) 0.5f else ((levels[it] - lo) / (hi - lo)).coerceIn(0.05f, 1f) }
 }
 
 /** The bar line the music comes in on: [inS] seconds from now, the length of its bar, and its number from 0. */

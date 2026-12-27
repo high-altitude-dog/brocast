@@ -1,7 +1,7 @@
 // Desktop tests of the app's pure timing code: NTP parsing, the GPS and NTP fits, and the playout loop.
 // Needs the Kotlin compiler (kotlinc) and the Android SDK's android.jar. From the app folder:
 //   P=android/app/src/main/java/org/beachsync/proto; J=$ANDROID_HOME/platforms/android-35/android.jar
-//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/CoHostPlan.kt $P/CarPlan.kt $P/HidePlan.kt $P/MovePlan.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/JumboPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
+//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/CoHostPlan.kt $P/CarPlan.kt $P/HidePlan.kt $P/MovePlan.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/JumboPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
 //   java -cp /tmp/simtest:$J:<kotlinc folder>/lib/kotlin-stdlib.jar SimTestKt   (kotlinc 2.4.20 is at ~/kotlinc-2.4.20/kotlinc, 5 Dec 2026)
 import org.beachsync.proto.*
 import kotlin.math.abs
@@ -1110,26 +1110,14 @@ fun testCalibration() {
     val h = handshake(atA, atB, 0.2)!!
     check(near(h.laterMs, 20.0), "handshake finds the output difference, whatever the mics and distance: ${h.laterMs}")
     check(near(h.distanceMs, dist), "handshake also recovers the distance: ${h.distanceMs}")
-    check(near(lagFromHandshake(1.5, h, 7L).lagMs, 21.5), "a phone that's later gets more lag, on top of its current lag")
     check(handshake(null, atB, 0.2) == null, "a phone that heard nothing gives no handshake")
     check(handshake(summarise(doubleArrayOf(20.0, 20.0)), atB, 0.2) == null, "too few readings give no handshake")
     check(handshake(summarise(DoubleArray(9) { 20.0 + it * 3 }), atB, 0.2) == null, "scattered readings give no handshake")
     check(handshake(steady(0.0), steady(40.0), 0.2) == null, "phones too far apart give no handshake")
 
-    val speaker = Calibration(20.0, 3.0, CalSource.TABLE)
-    val cup = lagFromEarcup(speaker, steady(100.0), steady(250.0), 9L)!!
-    check(near(cup.lagMs, 170.0) && cup.source == CalSource.EARCUP, "earcup adds the headphones' extra delay to the speaker's value: ${cup.lagMs}")
-    check(cup.plusMinusMs > speaker.plusMinusMs, "earcup's ± includes the speaker value's error")
-    check(lagFromEarcup(speaker, null, steady(250.0), 9L) == null, "an earcup test that heard nothing gives no value")
-
     check(LatencyTable.lookup(RouteKey("SM-A166B", "speaker")).source == CalSource.TABLE, "a listed route comes from the table")
     val unknown = LatencyTable.lookup(RouteKey("SM-A166B", "Bluetooth"))
     check(unknown.source == CalSource.NONE && unknown.lagMs == 0.0 && unknown.plusMinusMs >= 100.0, "an unlisted route claims nothing")
-    check(chooseCalibration(cup, speaker) == cup && chooseCalibration(null, speaker) == speaker, "a saved value beats the table")
-
-    check(handshakeCode(-20.73) == "-0207" && parseHandshakeCode("-0207") == -20.7, "the short code carries a negative value to 0.1 ms")
-    check(handshakeCode(1000.0) == null, "a value too large for the code gives no code")
-    check(parseHandshakeCode("12a4") == null && parseHandshakeCode("123") == null, "a mistyped code is refused")
 }
 
 fun testParty() {
@@ -1181,62 +1169,6 @@ fun testParty() {
     check(asked?.key == "a" && pl.next(33_000, 10_000) == null && pl.here(33_000)[0].gap?.ms == 1.0, "each is asked in turn, not too often, and keeps its figure")
     check(heardHere(7, card()) && !heardHere(0, card(test = 0)) && !heardHere(7, card(test = 8)), "heard here: only after the same speaker test")
     partyPlaces(5).let { p -> check(p[0].second > 0.99f && p.all { abs(it.first * it.first + it.second * it.second - 1) < 1e-5 }, "you stand nearest in the circle") }
-}
-
-/** A made-up track: a quiet bed, a kick every beat, hi-hat ticks, and a snare (a 1 to 5 kHz noise burst) on every second beat. The snares are what should be found. */
-fun testBeats() {
-    println("Beat detector")
-    val rate = 48000
-    val secs = 24
-    val rnd = Random(7)
-    val pcm = FloatArray(rate * secs)
-    for (i in pcm.indices) pcm[i] = (rnd.nextFloat() - 0.5f) * 0.01f + 0.02f * sin(2 * Math.PI * 110.0 * i / rate).toFloat()
-    val beat = 0.46   // seconds per beat, about 130 BPM
-    val snares = ArrayList<Int>()
-    var t = 0.30
-    var k = 0
-    while (t < secs - 1.0) {
-        val at = (t * rate).toInt()
-        for (j in 0 until 6000) if (at + j < pcm.size) pcm[at + j] += (0.8f * sin(2 * Math.PI * 60.0 * j / rate) * Math.exp(-j / 1200.0)).toFloat()   // kick
-        val hat = at + rate / 4
-        for (j in 0 until 400) if (hat + j < pcm.size) pcm[hat + j] += (rnd.nextFloat() - 0.5f) * 0.25f * Math.exp(-j / 120.0).toFloat()                // hi-hat
-        if (k % 2 == 1) {
-            snares.add(at)
-            var lp = 0f; var lp2 = 0f
-            for (j in 0 until 6000) if (at + j < pcm.size) {
-                val x = rnd.nextFloat() - 0.5f
-                lp += 0.35f * (x - lp); lp2 += 0.35f * (lp - lp2)     // roughly the 1 to 5 kHz band
-                pcm[at + j] += (3.0f * (lp - lp2) * Math.exp(-j / 2000.0)).toFloat()
-            }
-        }
-        t += beat; k++
-    }
-    val det = BeatDetector(rate)
-    val found = ArrayList<Long>()
-    for (sec in 0 until secs) {
-        val block = ShortArray(rate * 2)
-        for (i in 0 until rate) { val v = (pcm[sec * rate + i].coerceIn(-1f, 1f) * 32767).toInt().toShort(); block[2 * i] = v; block[2 * i + 1] = v }
-        det.process(sec.toLong(), block, found)
-    }
-    val matched = snares.count { s -> found.any { abs(it - s) <= 144 } }          // within 3 ms
-    val extras = found.count { f -> snares.none { abs(f - it) <= 2400 } }
-    println("   ${snares.size} snares, ${found.size} beats found, $matched within 3 ms, $extras not on a snare")
-    check(matched >= snares.size - 1, "finds the snares, each within 3 ms")
-    check(extras <= 1, "does not fire on the kick or the hi-hat")
-    val again = BeatDetector(rate); val second = ArrayList<Long>()
-    for (sec in 0 until secs) {
-        val block = ShortArray(rate * 2)
-        for (i in 0 until rate) { val v = (pcm[sec * rate + i].coerceIn(-1f, 1f) * 32767).toInt().toShort(); block[2 * i] = v; block[2 * i + 1] = v }
-        again.process(sec.toLong(), block, second)
-    }
-    check(found == second, "the same blocks give the same beats, every time")
-    val gap = BeatDetector(rate); val skipped = ArrayList<Long>()
-    for (sec in listOf(0, 1, 2, 10, 11, 12, 13)) {
-        val block = ShortArray(rate * 2)
-        for (i in 0 until rate) { val v = (pcm[sec * rate + i].coerceIn(-1f, 1f) * 32767).toInt().toShort(); block[2 * i] = v; block[2 * i + 1] = v }
-        gap.process(sec.toLong(), block, skipped)
-    }
-    check(skipped.all { it >= 0 } && skipped.any { it >= 10L * rate }, "after a jump it starts afresh and finds beats in the new place")
 }
 
 /** A made-up track at a known tempo: kick on beats 1 and 3 (1 louder), snare on 2 and 4, hi-hats on the off-beats, a little timing jitter, and a bass line. */
@@ -2209,17 +2141,6 @@ fun testDock() {
     check("dock: where the bars move, they stay in order and never overlap", (1 until m.size).all { m.from[it] > m.from[it - 1] && m.to[it - 1] <= m.from[it] + 1e-6 })
     check("dock: a set with no beats has no bars", dockBars(SetBeats(List(5) { null }), 40.0).size == 0)
 
-    val t = floatArrayOf((bars.from[3] - 0.02).toFloat(), (bars.from[3] + 1).toFloat(), (bars.from[5] + 1).toFloat(), (bars.from[6] + 1).toFloat())
-    val on = dockLanes(bars, t, { intArrayOf(0, 2, 0, -1)[it] }) { floatArrayOf(-3f, -5f, -20f, 0f)[it] }
-    check("dock: a kick just before the line belongs to its bar", on[2].toInt() == 0 && on[3].toInt() == 0b101)
-    check("dock: far under its loud level isn't playing, and an instrument with no lane isn't shown", on[5].toInt() == 0 && on[6].toInt() == 0)
-    check("dock: lanes", dockLane("lead") == DockLane.MELODIC && dockLane("hats") == null)
-
-    check("dock: window starts at the set's start", dockWindow(3.0, 200, 4, true) == 0.0)
-    check("dock: 16 to 20 bars in", listOf(100.9, 101.5, 103.9).all { dockWindow(it, 200, 4, true) == 84.0 })
-    check("dock: it slides on over a beat, with no jump", Math.abs(dockWindow(100.0, 200, 4, true) - dockWindow(99.999, 200, 4, true)) < 0.01 && dockWindow(100.0, 200, 4, false) == 84.0)
-    check("dock: and stops at the set's end", dockWindow(199.0, 200, 4, true) == 168.0)
-
     val l = nextBarLine(steady, 10.0, 0.3)!!
     check("dock: the next line is 0.5 s on", Math.abs(l.inS - 0.5) < 1e-6 && Math.abs(l.barS - 2.0) < 1e-6)
     check("dock: a line too close is passed over", Math.abs(nextBarLine(steady, 10.4, 0.3)!!.inS - 2.1) < 1e-6)
@@ -2234,7 +2155,6 @@ fun testDock() {
     check("dock: what's in the way", dockBlock(Double.NaN, 3.0, true, "speaker") == "no clock" && dockBlock(35.1, 3.0, true, "speaker") == "sync error above 5 ms" && dockBlock(0.2, 3.0, true, "speaker") == null && dockBlock(210.0, 300.0, false, "speaker") == "sync error above 5 ms" && dockBlock(0.2, 300.0, false, "headphones") == "headphones not measured")
     check("dock: header", dockHead(DockState.PLAYING, 165, 4, 124.2) == "NOW · BARS 166–167 · 4/4 · 124 BPM" && dockHead(DockState.READY, 164, 4, 124.0) == "LIVE · BAR 165 · 4/4 · 124 BPM" && dockHead(DockState.ENTERING, 165, 4, 124.0) == "ENTERING · BAR 166 · 124 BPM" && dockHead(DockState.READY, null, 4, 0.0) == "LIVE")
     check("dock: who sends it and how long", dockWait(3, false, 960_000, 1920) == "3 listeners · about 4 s" && dockWait(0, true, 960_000, 0) == "from the station" && dockWait(0, false, 960_000, 0) == "looking for someone who has it")
-    val loud = dockLoud(FloatArray(101) { it.toFloat() }); check("dock: loudness from the set's quiet to its loud", loud[0] == 0.05f && loud[100] == 1f && Math.abs(loud[51] - 0.4946f) < 0.01f)
 }
 
 /** Brocast in Android's own player (BL-020): the state, its words, and when the picture may change. */
@@ -3296,7 +3216,7 @@ fun main() {
     testTickPattern()
     testSoloGate()
     testNym(); testBenchReset(); testSun(); testMoon(); testTides(); testSkyDay(); testOrbits()
-    testNtp(); testNtpRound(); testIqrMinWidth(); testGps(); testStampGuard(); testStampLink(); testRttCap(); testNtpRank(); testNtpExplore(); testNtpHostList(); testGpsWeighting(); testGpsEstimate(); testNtpFit(); testPlayout(); testTickTiming(); testChannel(); testChannelSwitch(); testWoofer(); testBassEq(); testLowMid(); testMorePresets(); testSpeakerGuard(); testEvents(); testClockCheck(); testLibraryNow(); testNotOnAir(); testBeats(); testBeatGrid(); testNudge()
+    testNtp(); testNtpRound(); testIqrMinWidth(); testGps(); testStampGuard(); testStampLink(); testRttCap(); testNtpRank(); testNtpExplore(); testNtpHostList(); testGpsWeighting(); testGpsEstimate(); testNtpFit(); testPlayout(); testTickTiming(); testChannel(); testChannelSwitch(); testWoofer(); testBassEq(); testLowMid(); testMorePresets(); testSpeakerGuard(); testEvents(); testClockCheck(); testLibraryNow(); testNotOnAir(); testBeatGrid(); testNudge()
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures > 0) kotlin.system.exitProcess(1)
 }
