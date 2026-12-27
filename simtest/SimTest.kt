@@ -338,6 +338,21 @@ fun testNtpFit() {
     check(inside.toDouble() / total > 0.95, "true error inside the bound ${inside} of ${total} seconds")
     val last = f.add(NtpFitter.Sample(b, truth(b), 1e7))
     check(last.growth >= 5e-6 && last.errAt(b + 7_200_000_000_000L) - last.errAt(b) >= 36e6, "two hours without internet: at least 36 ms more in the bound (5 ppm)")
+    // Question 43: before there are four rounds, the one that is tightest now. 60 s of age is 3 ms.
+    val m = 60_000_000_000L
+    fun two(first: Double, second: Double) = NtpFitter().run { add(NtpFitter.Sample(m, x0, first)); add(NtpFitter.Sample(2 * m, x0 + 1_000_000L, second)) }
+    check(two(20e6, 21e6).boot0 == 2 * m, "first minutes: a fresh ±21 ms beats a ±20 ms that is a minute old")
+    check(two(20e6, 30e6).boot0 == m, "first minutes: a fresh ±30 ms doesn't")
+    check(two(20e6, 21e6).errAt(2 * m) <= 21e6 && two(20e6, 30e6).errAt(2 * m) in 22.9e6..23.1e6, "first minutes: the error is the smaller of the two")
+    // Question 42: a time held from before the start.
+    val held = ClockFit(m, x0, 0.0, 38e6, 5e-6); val slow = ClockFit(10 * m, x0 + 20_000_000L, 0.0, 70e6, 50e-6); val good = ClockFit(10 * m, x0 + 20_000_000L, 0.0, 30e6, 50e-6)
+    check(heldOrFresh(held, slow, 10 * m) === held, "held ±38 ms: a first round of ±70 ms doesn't replace it")
+    check(heldOrFresh(held, good, 10 * m) === good, "held ±38 ms: a round of ±30 ms does")
+    check(heldOrFresh(null, slow, 10 * m) === slow, "nothing held: the first round is taken, however slow")
+    check(heldOrFresh(held, ClockFit(10 * m, x0 + 900_000_000L, 0.0, 70e6, 50e-6), 10 * m) !== held, "held and fresh can't both be right: the one just measured")
+    val aged = ClockFit(0L, x0, 0.0, 38e6, 50e-6)
+    val later = ClockFit(12 * m, x0 + 20_000_000L, 0.0, 70e6, 50e-6)   // 38 ms and 12 minutes at 50 ppm are 74 ms
+    check(heldOrFresh(aged, later, 12 * m) === later, "held for 12 minutes at 50 ppm: a round of ±70 ms is better by then")
 }
 
 var lastSimJumps = 0

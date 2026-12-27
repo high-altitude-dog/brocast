@@ -559,7 +559,8 @@ class NtpFitter(private val keepNs: Long = 900_000_000_000L) {
                 )
             }
         }
-        val b = good.minBy { it.bound }
+        // The round that is tightest now, not the one that was when it was heard: each has aged since (user, 27 Dec 2026, question 43).
+        val b = list.minBy { it.bound + UNKNOWN_DRIFT * (s.boot - it.boot) }
         return ClockFit(b.boot, b.off, 0.0, b.bound, UNKNOWN_DRIFT)
     }
 
@@ -568,6 +569,17 @@ class NtpFitter(private val keepNs: Long = 900_000_000_000L) {
         /** How far the clock's rate may move after the last round: 5 ppm, as for GPS ([GpsFitter]). It was 0.02 ppm, and 23% of holds of 2 to 12 h broke it (docs/clock-drift.md; user, 26 Dec). */
         const val HOLD_NS_PER_S = 5_000.0
     }
+}
+
+/**
+ * Internet time after a start (user, 27 Dec 2026, question 42): [fresh] is this client's first fits, [held] the time that was there before it. A slow first round
+ * used to replace a better one (Moto, 26 Dec: ±70 ms in place of ±38 ms). The held fit stays while its bound, grown since, is the smaller. If the two are further
+ * apart than both bounds together, one is wrong, and the one just measured is taken.
+ */
+fun heldOrFresh(held: ClockFit?, fresh: ClockFit, boot: Long): ClockFit {
+    if (held == null) return fresh
+    val h = held.errAt(boot); val f = fresh.errAt(boot)
+    return if (h >= f || abs((held.utcAt(boot) - fresh.utcAt(boot)).toDouble()) > h + f) fresh else held
 }
 
 /**

@@ -55,6 +55,8 @@ class NtpClient(private val log: CsvLog?, private val keepFit: () -> Unit = {}) 
     /** The last good round server by server, for the clock explainer sheet. Replaced, never changed. */
     @Volatile var lastSnapshot: NtpRoundSnapshot? = null
     private val fitter = NtpFitter(FIT_KEEP_NS)
+    /** The last fit of [fitter] that flowtime took. A different one in [FlowTime.ntp] was there before this client: it stays until a round beats it ([heldOrFresh]). */
+    private var mine: ClockFit? = null
     private val rnd = SecureRandom()
     private val history = HashMap<String, ArrayDeque<Answer>>()
     // Shared by every NtpClient (IdleClock and Session run one each), so per-host limits (BL-116: NIST/NICT 256 s, 4 s gap) hold app-wide.
@@ -168,7 +170,10 @@ class NtpClient(private val log: CsvLog?, private val keepFit: () -> Unit = {}) 
         val bound = res.sample.bound * 1e9
         val prev = FlowTime.ntp
         val residual = if (prev != null) (off - (prev.utcAt(mid) - mid)).toDouble() else Double.NaN
-        FlowTime.ntp = fitter.add(NtpFitter.Sample(mid, off, bound))
+        val fitted = fitter.add(NtpFitter.Sample(mid, off, bound))
+        val use = if (prev === mine) fitted else heldOrFresh(prev, fitted, mid)
+        if (use === fitted) mine = fitted
+        FlowTime.ntp = use
         TelTrack.sample("NTP", mid, mid + off)   // logging only (7 Dec): TEL minus NTP
         // 7 Dec: NTP's long-run rate, for GPS holdover (GpsFitter): only from a line over 10+ minutes.
         FlowTime.ntpRate = fitter.lastLine?.takeIf { it.span >= 600.0 }?.let { Rate(it.slope, it.slopeSe(), it.span) }
