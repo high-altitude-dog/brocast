@@ -2,6 +2,7 @@ comms/
 __pycache__/
 measure/results.csv
 measure/sync-proof.csv
+measure/sleep-clock.csv
 measure/gain.txt
 measure/gain-music.txt
 measure/music-results.csv
