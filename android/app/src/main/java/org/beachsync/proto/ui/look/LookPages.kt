@@ -60,8 +60,8 @@ internal fun LookEverything(state: BenchState, actions: BenchActions, nav: LookN
     LaunchedEffect(l.playing?.first?.id) { val i = l.playing?.first; if (lib != null && i != null && lib.file(i.id).exists()) withContext(Dispatchers.IO) { loadSetBpm(lib, i) } }
     @Composable fun Place(name: String, now: String? = null, go: () -> Unit) = LookRow(name, word = now, wordTint = Ink.muted, min = 50.dp, onClick = go)
     LookPage("Everything", back) {
-        Place("Settings", go = nav.settings)
-        Place("You", Identity.shown.let(::nymCase), nav.settings)
+        Place("Settings") { LookSettingsAt.close(); nav.settings() }
+        Place("You", Identity.shown.let(::nymCase)) { LookSettingsAt.straightTo(SettingsPart.YOU); nav.settings() }
         Gap(16.dp)
         Place("Set list", lib?.totalSets?.takeIf { it > 0 }?.let { "$it ${if (it == 1) "set" else "sets"}" }, nav.setList)
         Place("Ahead", l.ahead.joinToString(" "), nav.ahead)
@@ -221,7 +221,7 @@ private fun rememberBpm(lib: LibraryStore?, all: List<LibraryItem>): Map<String,
 
 /** A set in a list: when, its photo, who and where from, tempo and picture, and whether it's here. [by]: when it has to be. The figures go under the name in large text. */
 @Composable
-private fun SetLine(lib: LibraryStore, i: LibraryItem, bpm: Int?, at: Long? = null, by: Long? = null, gone: Boolean = false, also: String? = null, open: () -> Unit) {
+internal fun SetLine(lib: LibraryStore, i: LibraryItem, bpm: Int?, at: Long? = null, by: Long? = null, gone: Boolean = false, also: String? = null, open: () -> Unit) {
     val here = have(lib, i); val pic = rememberHasVisual(lib, i.id); val new = rememberHasV2(lib, i.id); val reg = lib.artistOf(i.id); val codes = reg?.second.orEmpty()
     val big = bigText(); val dim = gone || here != Have.HERE
     val artist = i.artist.ifEmpty { reg?.first.orEmpty() }; val from = codes.take(2).joinToString(" and ") { countryName(it) }

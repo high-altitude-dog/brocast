@@ -232,19 +232,21 @@ private fun offName(f: String) = when (f) {
     else -> null
 }
 
-/** Last on the Settings page, for everyone: this version, and what's known of newer ones. */
-@Composable
-internal fun VersionRow() {
-    val ctx = LocalContext.current
-    LaunchedEffect(Unit) { ReleaseNews.load(ctx) }
-    val news = ReleaseNews.news
-    NavRow("Brocast ${BuildConfig.VERSION_NAME}", when {
+/** What this phone has heard of other versions. */
+internal fun versionWords(): String { val news = ReleaseNews.news; return when {
         news == null -> "Nothing heard about other versions yet"
         news.newest != null -> "Version ${news.newest} is out"
         news.withdrawn != null -> "This version has a fault. A new one is on its way"
         news.expired -> "No news of versions for a while"
         else -> "The newest version"
-    }) { ReleaseNews.openPage(ctx) }
+} }
+
+/** Last on the Settings page, for everyone: this version, and what's known of newer ones. */
+@Composable
+internal fun VersionRow() {
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) { ReleaseNews.load(ctx) }
+    NavRow("Brocast ${BuildConfig.VERSION_NAME}", versionWords()) { ReleaseNews.openPage(ctx) }
 }
 
 // ---- The 24 words, typed ----

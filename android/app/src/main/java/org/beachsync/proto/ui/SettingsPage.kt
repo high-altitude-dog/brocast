@@ -37,6 +37,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
+/** Settings, Look, in either look. */
+internal fun pickLook(ctx: android.content.Context, p: HomePreset) {
+    org.beachsync.proto.ui.look.NewLook.set(ctx, p)
+    // An arranged Home keeps its order and becomes compact, or stops being so. Otherwise the styles somebody picked tile by tile stay as they were; V3.0 and Full screen have arrangements of their own.
+    if (p == HomePreset.COMPACT || p == HomePreset.STANDARD) HomeLayoutPrefs.stored?.let { was -> if (p == HomePreset.COMPACT || was.all { it.size == it.tile.sizeIn(HomePreset.COMPACT) }) HomeLayoutPrefs.save(ctx, HomeArrangement.all(was, p)) }
+}
+
 /** Only the LISTENING section for now: the design's other sections have nothing behind them yet. */
 @Composable
 fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, openCalibration: () -> Unit, openSatellites: () -> Unit, openSync: () -> Unit, openBeat: () -> Unit, openStereo: () -> Unit, openData: () -> Unit, openIdentity: (IdentityAt) -> Unit, openKept: () -> Unit, openWhereFrom: () -> Unit, openTestCard: () -> Unit = {}, openRealign: () -> Unit = {}, openDeveloper: () -> Unit = {}, openBassEq: () -> Unit = {}, openMoments: () -> Unit = {}, openTests: () -> Unit = {}, openFlood: () -> Unit = {}, openOwn: () -> Unit = {}, openNews: () -> Unit = {}) {
@@ -105,7 +112,7 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
                     val own = org.beachsync.proto.OwnStation
                     NavRow("Your station", if (own.published) own.name.ifBlank { "Restored from its words" } else if (own.sets.isNotEmpty()) "A draft, not published yet" else "Make one from your own music and photos", openOwn)
                 }
-                NavRow("Brocast on a computer", "Run a seeder that keeps sets online") { openIdentity(IdentityAt.COMPUTER) }
+                NavRow("Brocast on a computer", "Keeps a station on air while phones are off") { openIdentity(IdentityAt.COMPUTER) }
             }
             Card {
                 var tipsReset by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -123,11 +130,7 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
             androidx.compose.runtime.LaunchedEffect(Unit) { ScreenPrefs.load(ctx); Goosebumps.load(ctx) }
             BasicText("SCREEN", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
             Card {
-                if (TestFeatures.on) LookChoice(org.beachsync.proto.ui.look.NewLook.chosen) { p ->
-                    org.beachsync.proto.ui.look.NewLook.set(ctx, p)
-                    // An arranged Home keeps its order and becomes compact, or stops being so. Otherwise the styles somebody picked tile by tile stay as they were; V3.0 and Full screen have arrangements of their own.
-                    if (p == HomePreset.COMPACT || p == HomePreset.STANDARD) HomeLayoutPrefs.stored?.let { was -> if (p == HomePreset.COMPACT || was.all { it.size == it.tile.sizeIn(HomePreset.COMPACT) }) HomeLayoutPrefs.save(ctx, HomeArrangement.all(was, p)) }
-                }
+                if (TestFeatures.on) LookChoice(org.beachsync.proto.ui.look.NewLook.chosen) { pickLook(ctx, it) }
                 if (TestFeatures.on) { SnapPrefs.load(ctx); SwitchRow("Swipe screen by screen", "Home shows whole tiles, never a piece of one. Off: one long list", SnapPrefs.on) { SnapPrefs.set(ctx, it) } }
                 if (!org.beachsync.proto.ui.look.NewLook.on) SwitchRow("New home screen", "Off shows the previous home screen", ScreenPrefs.newHome) { ScreenPrefs.setNewHome(ctx, it) }
                 if (ScreenPrefs.newHome) NavRow("Arrange Home", if (TestFeatures.on) "Move, add and take off tiles, and pick a style for each" else "Place, remove, move and resize the tiles") { HomeEditRequest.pending = true; back() }

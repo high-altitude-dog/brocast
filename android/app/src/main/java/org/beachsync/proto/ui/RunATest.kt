@@ -95,6 +95,9 @@ object TestPages {
     internal var shown by mutableStateOf<TestRecord?>(null)
     internal var fromSaved by mutableStateOf(false)
     fun open() { at = At.CHOOSE }
+    fun openSaved() { at = At.SAVED }
+    /** One page back; [out] from the first. */
+    internal fun leave(out: () -> Unit) { when (at) { At.CHOOSE -> out(); At.RESULT -> at = if (fromSaved) At.SAVED else At.CHOOSE; else -> at = At.CHOOSE } }
     /** A test ended: its result is next, after the questions. */
     fun ended(r: TestRecord) { shown = r; fromSaved = false; at = At.RESULT }
 }
@@ -104,13 +107,7 @@ fun RunATestScreen(state: BenchState, actions: BenchActions, openLog: () -> Unit
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { SavedTests.refresh(ctx.applicationContext) }
     val nav = TestPages
-    val leave = {
-        when (nav.at) {
-            TestPages.At.CHOOSE -> back()
-            TestPages.At.RESULT -> nav.at = if (nav.fromSaved) TestPages.At.SAVED else TestPages.At.CHOOSE
-            else -> nav.at = TestPages.At.CHOOSE
-        }
-    }
+    val leave = { nav.leave(back) }
     when (TestRun.phase) {
         TestRun.Phase.COUNTDOWN, TestRun.Phase.RUNNING -> Running(TestRun.phase == TestRun.Phase.COUNTDOWN)
         TestRun.Phase.ASK -> {
@@ -159,14 +156,14 @@ private fun Choose(back: () -> Unit) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (n in k.needs) BasicText(n, Modifier.border(1.dp, Ink.border, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp), Tokens.Text.small.style(Ink.textSecondary))
                 }
-                saved?.firstOrNull { it.kind == k.id }?.let { r -> BasicText("Last run ${ago(r.startMs)} · ${r.verdict} " + (r.rating?.let { "· $it/5" } ?: ""), style = Tokens.Text.small.style(Ink.textSecondary)) }
+                saved?.firstOrNull { it.kind == k.id }?.let { r -> BasicText("Last run ${testAgo(r.startMs)} · ${r.verdict} " + (r.rating?.let { "· $it/5" } ?: ""), style = Tokens.Text.small.style(Ink.textSecondary)) }
             }
         }
     }
 }
 
 /** "today 23:46", "yesterday 23:46", "Sat 5 Dec 23:46". */
-private fun ago(ms: Long): String {
+internal fun testAgo(ms: Long): String {
     val zone = java.time.ZoneId.systemDefault()
     val at = java.time.Instant.ofEpochMilli(ms).atZone(zone)
     val clock = "%02d:%02d".format(java.util.Locale.ROOT, at.hour, at.minute)
@@ -231,7 +228,7 @@ private fun FixPill(text: String, main: Boolean, tap: () -> Unit) {
     }
 }
 
-private fun mend(ctx: Context, f: TestFix, actions: BenchActions) {
+internal fun mend(ctx: Context, f: TestFix, actions: BenchActions) {
     fun open(action: String) { runCatching { ctx.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { openAppSettings(ctx) } }
     when (f) {
         TestFix.LOCATION_ON -> open(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
@@ -407,7 +404,7 @@ private fun Result(state: BenchState, r: TestRecord, openLog: () -> Unit, back: 
             if (moments > 0) MomentsTick(moments, withMoments) { withMoments = it }
             val log = TestRun.last?.id == r.id && state.eventLog != null && state.eventLog === TestRun.events
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.weight(1f)) { PillButton("Share", false) { send(ctx, listOf(r), withMoments) } }
+                Box(Modifier.weight(1f)) { PillButton("Share", false) { sendTests(ctx, listOf(r), withMoments) } }
                 if (log) Box(Modifier.weight(1f)) { PillButton("Event log", false, openLog) }
             }
             BasicText("Saved in this phone's Brocast folder: sessions/${r.id}/ (CSVs, session.json, summary.txt).", style = Tokens.Text.small.style(Ink.muted).copy(fontSize = 10.5.sp))
@@ -433,7 +430,7 @@ private fun MomentsTick(n: Int, on: Boolean, set: (Boolean) -> Unit) {
     }
 }
 
-private fun send(ctx: Context, tests: List<TestRecord>, moments: Boolean) {
+internal fun sendTests(ctx: Context, tests: List<TestRecord>, moments: Boolean) {
     SavedTests.zip(ctx.applicationContext, tests, moments) { ok -> if (!ok || !AppFile.sendTests(ctx)) Toast.makeText(ctx, "The zip couldn't be made", Toast.LENGTH_SHORT).show() }
 }
 
@@ -456,7 +453,7 @@ private fun Saved(back: () -> Unit) {
             Card {
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     BasicText("SAVED TESTS · ${list?.size ?: 0}", style = Tokens.Text.cardLabel.style(Ink.textSecondary))
-                    if (!list.isNullOrEmpty()) Box(Modifier.heightIn(min = 44.dp).clickable(role = Role.Button) { drop(); send(ctx, list, withMoments) }, Alignment.Center) { BasicText("Share all", style = Tokens.Text.body.style()) }
+                    if (!list.isNullOrEmpty()) Box(Modifier.heightIn(min = 44.dp).clickable(role = Role.Button) { drop(); sendTests(ctx, list, withMoments) }, Alignment.Center) { BasicText("Share all", style = Tokens.Text.body.style()) }
                 }
                 if (list != null && list.isEmpty()) BasicText("Nothing yet.", style = Tokens.Text.body.style(Ink.textSecondary))
                 for (r in list.orEmpty()) key(r.id) { SavedRow(r, { drop(); TestPages.shown = r; TestPages.fromSaved = true; TestPages.at = TestPages.At.RESULT }) { drop(); gone = r } }

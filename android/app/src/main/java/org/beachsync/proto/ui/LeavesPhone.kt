@@ -14,17 +14,23 @@ import org.beachsync.proto.*
 
 object LeavesPhone { var open by mutableStateOf(false) }
 
-/** Settings › What leaves this phone (R15): who sees what, from the settings as they are now. */
+/** The phone's settings as they are now, for [PrivacyPlan]. */
 @Composable
-internal fun LeavesPhonePage(state: BenchState, back: () -> Unit) {
+internal fun rememberLeaving(state: BenchState): Leaving {
     val ctx = LocalContext.current
-    BackHandler(onBack = back)
     rememberTick(2000L).value
     val view = PearsEngine.view
-    val f = Leaving(
+    return Leaving(
         view?.peers?.size ?: 0, state.counted, state.showCountry, BlossomHttp.useServers(ctx), if (News.on) News.feed(state.library)?.first else null, NtpSettings.intervalMin,
         NtpServers.pool().size, ReactPrefs.send, if (OwnStation.published && OwnStation.paused == null) OwnStation.name.ifBlank { "On air" } else null, Party.joined, state.satellitesOn(ctx), Identity.nym?.let(::nymCase),
     )
+}
+
+/** Settings › What leaves this phone (R15): who sees what, from the settings as they are now. */
+@Composable
+internal fun LeavesPhonePage(state: BenchState, back: () -> Unit) {
+    BackHandler(onBack = back)
+    val f = rememberLeaving(state)
     Screen {
         ScreenHeader("What leaves this phone", back)
         BasicText(PrivacyPlan.INTRO, style = Tokens.Text.body.style(Ink.textSecondary))

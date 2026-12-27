@@ -91,7 +91,7 @@ fun IdentityWizard(startAt: IdentityAt, playing: Boolean, state: BenchState? = n
         IdentityAt.NAME -> { BackHandler(onBack = close); NamePage(state, actions, { at = IdentityAt.MAKE }, { at = IdentityAt.BACKUP }, { at = IdentityAt.RESTORE }, close) }
         IdentityAt.BACKUP -> { val back = { if (startAt == IdentityAt.BACKUP) close() else at = startAt }; BackHandler(onBack = back); BackupPages(null, back, back) }
         IdentityAt.RESTORE -> { val back = { if (startAt == IdentityAt.RESTORE) close() else at = startAt }; BackHandler(onBack = back); RestoreName(back) }
-        IdentityAt.COMPUTER -> { BackHandler(onBack = close); Computer(close) }
+        IdentityAt.COMPUTER -> { BackHandler(onBack = close); if (NewLook.on) org.beachsync.proto.ui.look.LookKeeper(state, close) else KeeperPage(state, close) }
     }
 }
 
@@ -625,14 +625,4 @@ private fun RestoreName(back: () -> Unit) {
             WordsNo("These are a station’s words.", "Restore the station") { t -> tryWords({ org.beachsync.proto.OwnStation.restore(ctx, t); station = true }) { WordsNo("These are a listener’s words.") } }
         }
     }
-}
-
-// ---- A computer ----
-
-@Composable
-private fun Computer(close: () -> Unit) = WizardPage(null, { Primary("Done", onClick = close) }) {
-    DemoBanner("The seeder for a computer can't be set up from here yet.")
-    Row(verticalAlignment = Alignment.CenterVertically) { Tag("RECOMMENDED", Ink.warn); BasicText("  seeder", style = Tokens.Text.small.style(Ink.textSecondary)) }
-    Title("Back up the seeder's key")
-    Lead("Other phones know a computer that keeps sets online by its key. Lose it and they treat a new one as a stranger until it earns trust again.")
 }

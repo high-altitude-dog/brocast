@@ -154,11 +154,13 @@ internal fun LookFind(state: BenchState, actions: BenchActions, join: (String) -
         }
         if (q.isNotEmpty() && beforeHits.isEmpty() && otherHits.isEmpty()) { LookText("No station matches “${search.trim()}”."); LookButton("Clear", Btn.TEXT, small = true) { search = "" } }
         Gap(14.dp)
+        val none = q.isEmpty() && listed.isEmpty() && before.isEmpty() && waited
+        if (none) { BasicText("Nobody yet", style = large(L.head, 27f)); Gap(4.dp) }
         if (q.isEmpty()) BasicText(when {
             listed.isNotEmpty() -> if (mesh?.looking == true) "Still looking. New ones appear by themselves." else "New ones appear by themselves."
             mesh?.looking != false && !waited -> "Looking for stations. The ones you follow show at once."
-            else -> "No other station found yet. It can take a minute on a new network; a friend's code is quicker."
-        }, style = whatStyle)
+            else -> "No other station found. It can take a minute on a new network; a friend's code is quicker."
+        }, style = if (none) textStyle else whatStyle)
         Gap(10.dp)
         if (!ReleaseNews.off(ReleaseNews.OWN_STATION)) OwnRow(ownStation)
         var who by remember { mutableStateOf(false) }

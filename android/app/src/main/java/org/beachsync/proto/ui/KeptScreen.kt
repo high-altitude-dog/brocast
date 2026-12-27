@@ -51,7 +51,7 @@ import kotlin.math.roundToInt
  */
 
 /** What Kept shows for one set, worked out off the UI thread and cached. */
-private class KeptInfo(
+internal class KeptInfo(
     val energy: FloatArray?, val tempo: FloatArray?, val bpmLow: Int?, val bpmHigh: Int?, val bpmMain: Int?, val peakS: Long?,
 )
 
@@ -104,17 +104,31 @@ private fun clock(s: Long) = if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s % 
 private fun mb(b: Long) = if (b >= 1_000_000_000) "%.2f GB".format(b / 1e9) else "${(b / 1e6).roundToInt()} MB"
 private val DAY = SimpleDateFormat("d MMM", Locale.UK)
 
+/** Tempo and energy of the sets that are here, worked out once each, off the screen's thread. */
+@Composable
+internal fun rememberKeptInfos(lib: LibraryStore?, kept: List<LibraryItem>): Map<String, KeptInfo> {
+    var infos by remember { mutableStateOf(KeptCache.map.toMap()) }
+    LaunchedEffect(kept.map { it.id }) {
+        withContext(Dispatchers.IO) { for (it in kept) if (KeptCache.map[it.id]?.bpmMain == null) KeptCache.map[it.id] = loadInfo(lib!!, it) }
+        infos = KeptCache.map.toMap()
+    }
+    return infos
+}
+
+/** Every kept set on a line of tempo, with nothing to set (new look). */
+@Composable
+internal fun KeptTempos(kept: List<LibraryItem>, infos: Map<String, KeptInfo>) {
+    val low = ((kept.mapNotNull { infos[it.id]?.bpmLow }.minOrNull() ?: 110) - 3).let { it - Math.floorMod(it, 5) }; val high = ((kept.mapNotNull { infos[it.id]?.bpmHigh }.maxOrNull() ?: 130) + 3).let { it + Math.floorMod(-it, 5) }
+    TempoMap(kept, infos, low, high, low, high)
+}
+
 @Composable
 fun KeptScreen(state: BenchState, back: () -> Unit, openArtist: (String) -> Unit, passOn: (String) -> Unit = {}, scan: () -> Unit = {}) {
     val lib = state.library
     val items = lib?.editions?.flatMap { it.items }?.distinctBy { it.id }.orEmpty()
     val kept = items.filter { lib!!.file(it.id).exists() }
     val finishing = items.filter { !lib!!.file(it.id).exists() }
-    var infos by remember { mutableStateOf(KeptCache.map.toMap()) }
-    LaunchedEffect(kept.map { it.id }) {
-        withContext(Dispatchers.IO) { for (it in kept) if (KeptCache.map[it.id]?.bpmMain == null) KeptCache.map[it.id] = loadInfo(lib!!, it) }
-        infos = KeptCache.map.toMap()
-    }
+    val infos = rememberKeptInfos(lib, kept)
     var sort by remember { mutableIntStateOf(0) }
     var open by remember { mutableStateOf<String?>(null) }
     val allBpm = kept.mapNotNull { infos[it.id]?.bpmMain }

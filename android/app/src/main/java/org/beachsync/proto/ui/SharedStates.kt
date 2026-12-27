@@ -12,6 +12,7 @@ import org.beachsync.proto.StopNews
 import org.beachsync.proto.TestRun
 import org.beachsync.proto.ui.look.CalNews
 import org.beachsync.proto.ui.look.LookLayout
+import org.beachsync.proto.ui.look.LookSettingsAt
 import org.beachsync.proto.ui.look.NewLook
 
 /**
@@ -23,7 +24,7 @@ internal object SharedStates {
     private val all = listOf<Any>(
         ReleaseNews, StationList, HomeFlood, GnssAb, Goosebumps, OwnStation, PearsEngine, Identity, ReactPrefs, TestFeatures, TestRun, SavedTests, SeamPortal,
         ScreenPrefs, SyncNudge, JoinFlow, OrderNews, Notices, DefinitionsNav, ClockSheet, FloodPrefs, StationColour, HomeLayoutPrefs, QrScan, TestPages,
-        HomeCards, StationQuiet, StationNames, NtpServersNav, DemoSharing, StopNews, LeavesPhone, NewLook, LookLayout, SnapPrefs, FitHeights, ClockFaces, CalNews, PosterDraft,
+        HomeCards, StationQuiet, StationNames, NtpServersNav, DemoSharing, StopNews, LeavesPhone, NewLook, LookLayout, SnapPrefs, FitHeights, ClockFaces, CalNews, PosterDraft, LookSettingsAt,
     )
 
     /** Call on the main thread before setContent. Takes no time the second time. */

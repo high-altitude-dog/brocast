@@ -133,6 +133,7 @@ internal fun LookSwarm(whereFrom: () -> Unit, back: () -> Unit) {
     }
     LookPage("Swarm", back) {
         if (v == null) {
+            BasicText("Just you so far", style = large(L.head, 27f)); Gap(4.dp)
             LookText("The people your music comes from show here once you're on a station. What's on this phone plays without them.")
             return@LookPage
         }
@@ -141,7 +142,7 @@ internal fun LookSwarm(whereFrom: () -> Unit, back: () -> Unit) {
         SwarmPicture(v, only) { open = it }
         val n = peers.size + v.stations.size
         val names = peers.map { it.nym?.let(::nymCase) ?: "A listener" }
-        if (n > 0) LookCount("$n", "connected", top = 8.dp) else Gap(12.dp)
+        if (n > 0) LookCount("$n", "connected", top = 8.dp) else BasicText("Just you so far", Modifier.padding(top = 14.dp, bottom = 4.dp), large(L.head, 27f))
         LookText(swarmSaid(names, peers.firstOrNull()?.path, peers.count { it.toYouKbps > 0 }, station, offline != null && !station, only, v.moments?.allRelayed == true && n > 0), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         if (n > 0) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(28.dp)) {
@@ -150,6 +151,7 @@ internal fun LookSwarm(whereFrom: () -> Unit, back: () -> Unit) {
             }
         }
         CameFromBar(v)
+        if (n == 0) LookRow("Bring someone in", "A code, a link, or the app itself", onClick = { HomeCards.sheet = HomeSheet.BRING })
         if (peers.isNotEmpty()) {
             LookGroup(if (peers.size > 1) "Listeners, busiest first" else "Listeners")
             var all by remember { mutableStateOf(false) }
