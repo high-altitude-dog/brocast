@@ -204,7 +204,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
     val renderOne: @Composable (HomeItem, Boolean, Boolean) -> Unit = { item, oneColumn, useSize ->
         when (item.tile) {
             HomeTile.STATION -> Column(verticalArrangement = Arrangement.spacedBy(wc.gap)) {   // a column: the card goes below the name, not over it
-                StationLineV2(mesh, openSwarm, openBench)
+                StationLineV2(state.stationKey.trim().lowercase(), mesh, openSwarm, openBench)
                 if (TestFeatures.on) HomeCards.recent(state.stationKey.trim().lowercase())?.let { WasLine(it) }
                 // Notices that come and go, as on the previous Home.
                 if (!TestFeatures.on) mesh?.moments?.takeIf { !it.firstMusicDone }?.let { FirstListenCard(it, openSwarm) }
@@ -413,9 +413,10 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
 
 /** The station line: nym and listeners left, ellipsised; the source chip right. Tap for the swarm, hold for the test bench (as before). */
 @Composable
-private fun StationLineV2(mesh: MeshView?, openSwarm: () -> Unit, openBench: () -> Unit) {
-    val nym = org.beachsync.proto.Identity.shown
-    val listening = mesh?.let { listenerWords(it) } ?: "not connected yet"
+private fun StationLineV2(key: String, mesh: MeshView?, openSwarm: () -> Unit, openBench: () -> Unit) {
+    // The station's name, as the count after it is of its listeners; this phone's own is in Settings, You (user, 27 Dec 2026).
+    val ctx = LocalContext.current; val nym = if (key.isEmpty()) "Brocast" else remember(key, mesh != null) { stationName(ctx, key) }
+    val listening = if (key.isEmpty()) "no station yet" else mesh?.let { listenerWords(it) } ?: "not connected yet"
     val quiet = TestFeatures.on && StationQuiet.quiet   // a count from a day ago says nothing (hand-off 95 §5)
     // FROM STATION while a station seed is connected, FROM LISTENERS on listeners alone, LOOKING with neither (h81's chip).
     val (chip, tint) = when {

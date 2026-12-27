@@ -217,7 +217,7 @@ internal fun LookData(swarm: () -> Unit, back: () -> Unit) {
         LookText(when {
             v == null -> "Brocast fetches and passes on music while it's connected to a station. What's on this phone plays without it."
             v.sharing -> "You're on Wi-Fi, so this phone gets its music from others and passes it on."
-            else -> "You're on mobile data, or on Wi-Fi your phone counts as mobile data. Nothing goes out, so it costs only what you hear."
+            else -> "You're on mobile data, or on Wi-Fi your phone counts as mobile data. Brocast keeps the next 2 hours of music here and leaves the rest for Wi-Fi. Nothing goes out."
         })
         if (v != null) {
             Row(Modifier.fillMaxWidth().padding(top = 14.dp), Arrangement.spacedBy(32.dp)) {

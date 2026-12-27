@@ -546,7 +546,11 @@ object PearsEngine {
         val eds = lib.editions
         val due = JSONArray()
         playingAt(eds, lib.dMs, utc)?.let { (item, off) -> due.put(JSONObject().put("id", item.id).put("inS", -off)) }
-        for (n in upNextAt(eds, lib.dMs, utc, 2)) due.put(JSONObject().put("id", n.item.id).put("inS", (n.heardNs - utc) / 1_000_000_000L))
+        // On mobile data the engine fetches 2 hours ahead and no more (engine/order.js), so it has to know every set in them; else the next two are enough.
+        upNextAt(eds, lib.dMs, utc, if (sharing) 2 else 12).forEachIndexed { i, n ->
+            val inS = (n.heardNs - utc) / 1_000_000_000L
+            if (i < 2 || inS < 7_200L) due.put(JSONObject().put("id", n.item.id).put("inS", inS))
+        }
         call(CMD_PREFS, JSONObject().put("due", due)) {}
     }
 

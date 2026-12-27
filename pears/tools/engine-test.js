@@ -10,7 +10,7 @@ import b4a from 'b4a'
 import Persistent from 'hyperdht/lib/persistent.js'
 import { Sketch, SketchLink, ListenerCount, SLOT_MS, EARLY_MS } from '../engine/sketch.js'
 import { Space, setBytes, freeBytes } from '../engine/space.js'
-import { order, ahead } from '../engine/order.js'
+import { order, ahead, limitS, METERED_S, TOP_UP_S } from '../engine/order.js'
 import { makeChain, Chain, Gossip, BEATS } from '../engine/gossip.js'
 import { openRecord, packRecord, newer } from '../engine/pointer.js'
 import { encodeRecord } from '../engine/index.js'
@@ -117,6 +117,17 @@ const near = (a, b, pct) => Math.abs(a - b) <= b * pct / 100
   a.done = true; h = ahead({ due, bs: 4, view }); ok(h.s === 200 && h.next.s === b, 'the set whole: ahead to the next one')
   b.done = true; h = ahead({ due, bs: 4, view }); ok(h.s === 600 && h.next === null, 'everything due is here')
   ok(ahead({ due: [{ s: S('d', 10), inS: 30 }], bs: 4, view }).s === 30, 'nothing due for 30 s, then missing')
+  // On mobile data: up to a limit, and nothing that isn't due (user, 27 Dec 2026).
+  const e = S('e', 100, 1); const f = S('f', 100, 1); const g = S('g', 50); const p = S('p', 2)
+  const near = (limit, asked = []) => [...order({ due: [{ s: e, inS: -200 }, { s: f, inS: 200 }, { s: g, inS: 600 }], asked, sets: [e, f, g, p], bs: 4, headS: 8, limitS: limit, view })].map((x) => x.s.id + (x.vis ? 'v' : '') + x.i)
+  let m = near(300)
+  ok(m.includes('e99') && m.includes('f24') && !m.includes('f25') && m.includes('fv0'), 'mobile data, 300 s: this set to its end, 100 s of the next and its visual')
+  ok(!m.some((x) => x === 'e0' || x[0] === 'g' || x[0] === 'p'), 'not what was heard, not a set that is due later, not the rest')
+  ok(near(300, [p]).includes('p0') && near(300, [p]).includes('p1'), 'a set the listener asked for comes whole')
+  ok(new Set(near(Infinity)).size === 254 && near(undefined).join() === near(Infinity).join(), 'on Wi-Fi: everything, as before')
+  for (let i = 50; i < 100; i++) e.have.add(i); for (let i = 0; i < 25; i++) f.have.add(i); f.visHave.add(0); e.visHave.add(0)
+  ok(near(300).length === 0, 'the limit reached: nothing more is asked for')
+  ok(limitS(false, false) === Infinity && limitS(true, true) === METERED_S && limitS(true, false) === METERED_S - TOP_UP_S, 'and none until 15 minutes of it have been heard')
 }
 
 // 4. The heartbeat.

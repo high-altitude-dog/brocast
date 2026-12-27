@@ -406,7 +406,7 @@ private fun LiveSwarm(back: () -> Unit) {
         if (receiveOnly) Card {
             Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { capSheet = true }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 BasicText("Receive-only on mobile data", style = Tokens.Text.bodyStrong.style())
-                BasicText("Nothing goes out, so it costs you only what you hear. Share on mobile data…", style = Tokens.Text.small.style(Ink.textSecondary))
+                BasicText("The next 2 hours of music come now, the rest on Wi-Fi. Nothing goes out. Share on mobile data…", style = Tokens.Text.small.style(Ink.textSecondary))
             }
         }
         Row(Modifier.fillMaxWidth().height(88.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

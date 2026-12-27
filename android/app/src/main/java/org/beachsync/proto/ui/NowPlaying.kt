@@ -132,7 +132,7 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
             .padding(top = Tokens.Space.screenPaddingTop.dp, start = Tokens.Space.screenPaddingSide.dp, end = Tokens.Space.screenPaddingSide.dp, bottom = Tokens.Space.screenPaddingBottom.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Masthead(s, openBench, openSwarm, openSettings, openSignals, openCalibration, openFind) { shareOpen = true }
+        Masthead(state.stationKey.trim().lowercase(), s, openBench, openSwarm, openSettings, openSignals, openCalibration, openFind) { shareOpen = true }
         val mesh = org.beachsync.proto.PearsEngine.view
         mesh?.moments?.takeIf { !it.firstMusicDone }?.let { FirstListenCard(it, openSwarm) }
         // Station away (hand-off 69): the header says where the music comes from; cyan, not a warning.
@@ -279,11 +279,12 @@ internal fun PlayStopButton(playing: Boolean, disabled: Boolean, onClick: () -> 
 
 /** Holding the station name opens the test bench: the developer way in, with nothing on screen for listeners to trip over. */
 @Composable
-private fun Masthead(s: Session?, openBench: () -> Unit, openSwarm: () -> Unit, openSettings: () -> Unit, openSignals: () -> Unit, openCalibration: () -> Unit, openFind: () -> Unit = {}, openShare: () -> Unit = {}) {
+private fun Masthead(key: String, s: Session?, openBench: () -> Unit, openSwarm: () -> Unit, openSettings: () -> Unit, openSignals: () -> Unit, openCalibration: () -> Unit, openFind: () -> Unit = {}, openShare: () -> Unit = {}) {
     // Live from the Pears engine when a station key is set.
     val live = org.beachsync.proto.PearsEngine.view
-    val nym = org.beachsync.proto.Identity.shown
-    val listening = live?.let { listenerWords(it) } ?: "not connected yet"
+    // The station's name, as on the other Homes (user, 27 Dec 2026).
+    val ctx = LocalContext.current; val nym = if (key.isEmpty()) "Brocast" else remember(key, live != null) { stationName(ctx, key) }
+    val listening = if (key.isEmpty()) "no station yet" else live?.let { listenerWords(it) } ?: "not connected yet"
     // Hand-off 62, for everyone (a fresh install has Test features off and still needs Find): row 1 Settings top left, Time signals, Headphone lag, Archive, spacer, Find top right; row 2 the names.
     run {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

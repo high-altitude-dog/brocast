@@ -35,7 +35,7 @@ import { chatLink } from '../engine/chat.js'
 import { saneEdition, saneItem, saneVisual, sanePhoto } from '../engine/safe.js'
 import { faults } from '../engine/guard.js'
 import { Space, setBytes, freeBytes } from '../engine/space.js'
-import { order, ahead, firstBlock } from '../engine/order.js'
+import { order, ahead, firstBlock, limitS } from '../engine/order.js'
 import { BlossomFetcher, blossomInfo } from '../engine/blossom-fetch.js'
 import { ROUND_S } from '../engine/blossom.js'
 
@@ -195,7 +195,7 @@ rpc = new RPC(Bare.IPC, async (req) => {
       if ('clockOffsetMs' in body) run.mesh.setClockOffset(Number(body.clockOffsetMs))
       if ('blossom' in body) run.bf.phone({ blossomOff: body.blossom === false }) // Settings › Data and sharing › Use Blossom servers
       if ('blossomLeftBytes' in body) run.bf.phone({ meteredLeftBytes: body.blossomLeftBytes == null ? null : Number(body.blossomLeftBytes) })
-      if (Array.isArray(body.due)) { run.due = body.due.filter((d) => d && typeof d.id === 'string' && Number.isFinite(d.inS)).slice(0, 4); run.dueAt = Date.now() }
+      if (Array.isArray(body.due)) { run.due = body.due.filter((d) => d && typeof d.id === 'string' && Number.isFinite(d.inS)).slice(0, 16); run.dueAt = Date.now() }
       if ('storageLimitBytes' in body) run.allowSpace(Number(body.storageLimitBytes)) // the listener allows this station more
       return reply({})
     case CMD.react: // a silent reaction from this listener (hand-off 53)
@@ -424,6 +424,7 @@ class Run {
     }
     // Where blocks come from (engine/cost.js): this phone's own link, each peer's kind, how fast each has been, and who is waited for.
     this.metered = metered === true
+    this.filling = true // on mobile data: fetching up to METERED_S ahead, or waiting to top up (engine/order.js)
     this.kinds = linkKinds // { hex key: kind }: laptop tests only, where every address is this computer's
     this.word = word(hex(pk))
     this.kindSeen = new Map() // hex key -> { kind, at }
@@ -1367,7 +1368,9 @@ class Run {
     const waits = new Set()
     let asked = 0
     let saved = 0
-    for (const { s, i, vis } of order({ due, asked: this.asked, sets: this.todo, bs: this.bs, view: this.view })) {
+    let wanting = false
+    for (const { s, i, vis } of order({ due, asked: this.asked, sets: this.todo, bs: this.bs, limitS: limitS(this.metered, this.filling), view: this.view })) {
+      wanting = true
       const x = vis ? s.vis : s
       const peers = x.core.replicator?.peers ?? []
       let best = Infinity
@@ -1384,6 +1387,7 @@ class Run {
       if (v.ask === 'save') saved++; else waits.add(v.for)
       if (++x.passed > LOOK_BLOCKS) skip(v.ask === 'save' ? RANK.billed : RANK.listener)
     }
+    if (due.length) this.filling = wanting
     this.saving = !asked && !waits.size && saved > 0
     if (asked) return
     this.lookAt = t + LOOK_AGAIN_MS
