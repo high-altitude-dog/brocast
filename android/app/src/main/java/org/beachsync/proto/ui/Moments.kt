@@ -183,7 +183,8 @@ fun MomentsScreen(state: BenchState, back: () -> Unit) {
                 item {
                     ScreenHeader("", back)
                     BasicText("Your moments", Modifier.semantics { heading() }, big(44f))
-                    BasicText("Only on this phone.", Modifier.padding(top = 4.dp), Tokens.Text.body.style(Ink.textSecondary))
+                    if (org.beachsync.proto.ui.look.NewLook.on && list.isNotEmpty()) org.beachsync.proto.ui.look.LookCount("${list.size}", "${if (list.size == 1) "moment" else "moments"}, only on this phone", 14.dp)   // the count first (hand-off 100)
+                    else BasicText("Only on this phone.", Modifier.padding(top = 4.dp), Tokens.Text.body.style(Ink.textSecondary))
                     if (rows != null && list.isEmpty()) BasicText("Nothing yet. Tap the circle when a moment gets you.", Modifier.padding(top = 28.dp), Tokens.Text.body.style())
                 }
                 // The set with the latest tap first; inside a set, in the order of the music.
