@@ -22,6 +22,8 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -84,7 +86,7 @@ private class DockSet(val id: String, val bars: DockBars, val map: VizMap?) {
 }
 
 @Stable
-private class DockView {
+internal class DockView {
     var state by mutableStateOf(DockState.READY)
     var head by mutableStateOf("LIVE")
     var title by mutableStateOf("Enter the set")
@@ -95,6 +97,13 @@ private class DockView {
     var beats = 4
     var mark by mutableDoubleStateOf(-1.0)    // the bar line this phone comes in on
     var ring by mutableFloatStateOf(0f)       // how much of the wait for it is left
+    // The same place in parts, for the new Home: "Drop, bar 166, beat 3" and the tempo; 0 and "" for none.
+    var bar by mutableLongStateOf(0L)
+    var beat by mutableIntStateOf(0)
+    var bpm by mutableDoubleStateOf(0.0)
+    var section by mutableStateOf("")
+    var joinBar by mutableLongStateOf(0L)
+    var hasBars = false
 }
 
 private fun dockSet(lib: LibraryStore, item: LibraryItem, beats: SetBeats?, nodes: SeamNodes?): DockSet {
@@ -104,8 +113,9 @@ private fun dockSet(lib: LibraryStore, item: LibraryItem, beats: SetBeats?, node
     return DockSet(item.id, bars, map)
 }
 
+/** The dock's state, kept up to date while the caller is on screen: the old Home's dock and the new Home's player both read it. */
 @Composable
-internal fun EnterTheSet(seam: SeamState, lib: LibraryStore?, playing: Pair<LibraryItem, Long>?, s: Session?, locked: Boolean, dueMissing: Boolean, hearNs: Double, cal: org.beachsync.proto.Calibration, sound: String, mesh: MeshView?, listen: () -> Unit, openVisual: () -> Unit, openCalibration: () -> Unit) {
+internal fun rememberDock(seam: SeamState, lib: LibraryStore?, playing: Pair<LibraryItem, Long>?, s: Session?, locked: Boolean, dueMissing: Boolean, hearNs: Double, cal: org.beachsync.proto.Calibration, sound: String, mesh: MeshView?): DockView {
     val v = remember { DockView() }
     var set by remember { mutableStateOf(DockSet.last) }   // there at once for the way back from the visualiser
     val item = playing?.first
@@ -122,11 +132,17 @@ internal fun EnterTheSet(seam: SeamState, lib: LibraryStore?, playing: Pair<Libr
             delay(2000)
         }
     }
-    val still = seam.still
     val input = rememberUpdatedState(listOf(s, set, locked, dueMissing, hearNs, mesh, item, cal.source != org.beachsync.proto.CalSource.NONE, sound))
     // About 20 times a second, and only while the screen is on: the playhead moves some 5 dp a second.
     LaunchedEffect(lib) { while (true) { withFrameNanos { }; val i = input.value; look(v, lib, i[0] as Session?, i[1] as DockSet?, i[2] as Boolean, i[3] as Boolean, i[4] as Double, i[5] as MeshView?, i[6] as LibraryItem?, i[7] as Boolean, i[8] as String); delay(45) } }
+    v.hasBars = (set?.bars?.size ?: 0) > 0
+    return v
+}
 
+@Composable
+internal fun EnterTheSet(seam: SeamState, lib: LibraryStore?, playing: Pair<LibraryItem, Long>?, s: Session?, locked: Boolean, dueMissing: Boolean, hearNs: Double, cal: org.beachsync.proto.Calibration, sound: String, mesh: MeshView?, listen: () -> Unit, openVisual: () -> Unit, openCalibration: () -> Unit) {
+    val v = rememberDock(seam, lib, playing, s, locked, dueMissing, hearNs, cal, sound, mesh)
+    val still = seam.still
     val enter = rememberEnter(seam, lib, openVisual)
     val shape = RoundedCornerShape(18.dp)
     val state = v.state
@@ -150,7 +166,7 @@ internal fun EnterTheSet(seam: SeamState, lib: LibraryStore?, playing: Pair<Libr
             DockButton(s != null, state, locked, v, still) {
                 if (s == null) seam.deafUntil = android.os.SystemClock.elapsedRealtime() + 800
                 listen()
-                if (s == null && (set?.bars?.size ?: 0) > 0) MainActivity.session?.let { EntryFade.begin(it) }
+                if (s == null && v.hasBars) MainActivity.session?.let { EntryFade.begin(it) }
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f).clickable(enabled = seam.nodes != null, role = Role.Button, onClickLabel = "Open the visualiser", onClick = enter), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -193,7 +209,13 @@ private fun look(v: DockView, lib: LibraryStore?, s: Session?, set: DockSet?, lo
     v.mark = line?.toDouble() ?: -1.0
     v.ring = if (state != DockState.ENTERING) 0f else if (from == 0L) 1f else ((from - boot).toDouble() / (from - entry!!.asked)).coerceIn(0.0, 1.0).toFloat()
     val number = (if (state == DockState.ENTERING) line else i)?.let { bars!!.number[it] }
-    v.head = dockHead(state, number, v.beats, i?.let { v.beats * 60.0 / (bars!!.to[it] - bars.from[it]) } ?: 0.0)
+    val bpm = i?.let { v.beats * 60.0 / (bars!!.to[it] - bars.from[it]) } ?: 0.0
+    v.head = dockHead(state, number, v.beats, bpm)
+    v.bar = i?.let { bars!!.number[it] + 1 } ?: 0L
+    v.beat = i?.let { floor((v.place - it) * v.beats).toInt().coerceIn(0, v.beats - 1) + 1 } ?: 0
+    v.bpm = bpm
+    v.section = at?.let { set?.map?.at((it * 1000).toLong())?.section } ?: ""
+    v.joinBar = line?.let { bars!!.number[it] + 1 } ?: 0L
 
     val changing = HomeCards.changing
     v.title = when {
@@ -223,7 +245,7 @@ private fun look(v: DockView, lib: LibraryStore?, s: Session?, set: DockSet?, lo
 }
 
 /** Flowtime's own ± now, in ms; NaN with no clock. */
-private fun clockMs(): Double = FlowTime.fit()?.errAt(org.beachsync.proto.Session.nowBoot())?.div(1e6) ?: Double.NaN
+internal fun clockMs(): Double = FlowTime.fit()?.errAt(org.beachsync.proto.Session.nowBoot())?.div(1e6) ?: Double.NaN
 
 private fun tenths(s: Double) = "%.1f".format(Locale.ROOT, max(0.0, s))
 

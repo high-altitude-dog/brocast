@@ -74,7 +74,7 @@ private fun viewIntent(link: String) = Intent(Intent.ACTION_VIEW, Uri.parse(link
 private fun explained(ctx: Context) = ctx.getSharedPreferences("proto", Context.MODE_PRIVATE).getBoolean(PREF_EXPLAINED, false)
 
 /** The tap: Keet missing → Get Keet; Privacy mode → the warning; the first time → the explainer; else straight into Keet. */
-private fun tap(ctx: Context, k: KeetChat, privacy: Boolean) {
+internal fun openChat(ctx: Context, k: KeetChat, privacy: Boolean) {
     val link = PearsEngine.chat ?: return
     k.installed = keetInstalled(ctx, link)
     k.sheet = when {
@@ -113,7 +113,7 @@ internal fun KeetChatChip(k: KeetChat, privacy: Boolean) {
     val ctx = LocalContext.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!k.installed) BasicText("Chat app missing", Modifier.widthIn(max = 120.dp), Tokens.Text.small.style(Ink.textSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Chip(if (k.installed) "Chat" else "Get chat app", k.installed, privacy) { tap(ctx, k, privacy) }
+        Chip(if (k.installed) "Chat" else "Get chat app", k.installed, privacy) { openChat(ctx, k, privacy) }
     }
 }
 
@@ -125,7 +125,7 @@ internal fun KeetChatSaysChat(k: KeetChat, privacy: Boolean) {
     val colour = if (privacy && k.installed) Ink.muted else Ink.text
     val station = PearsEngine.STATION_NAME
     Column(
-        Modifier.wrapContentHeight(Alignment.Bottom, unbounded = true).padding(horizontal = 2.dp).clickable(role = Role.Button) { tap(ctx, k, privacy) }
+        Modifier.wrapContentHeight(Alignment.Bottom, unbounded = true).padding(horizontal = 2.dp).clickable(role = Role.Button) { openChat(ctx, k, privacy) }
             .semantics(mergeDescendants = true) { contentDescription = if (k.installed) "Chat" + (if (privacy) ". Privacy mode is on" else "") + ". Opens $station's room in the Keet app" else "Chat. Get the chat app: chat runs in Keet, which isn't on this phone" },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
@@ -149,7 +149,7 @@ internal fun KeetStationRow(k: KeetChat, privacy: Boolean) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         BasicText("Chat", Modifier.width(96.dp).padding(top = 12.dp), Tokens.Text.body.style(Ink.textSecondary))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Chip(if (k.installed) "Open in Keet" else "Get chat app", k.installed, privacy) { tap(ctx, k, privacy) }
+            Chip(if (k.installed) "Open in Keet" else "Get chat app", k.installed, privacy) { openChat(ctx, k, privacy) }
             BasicText("${PearsEngine.STATION_NAME}'s room · keet:// link signed with the station's catalog", style = Tokens.Text.small.style(Ink.textSecondary))
         }
     }

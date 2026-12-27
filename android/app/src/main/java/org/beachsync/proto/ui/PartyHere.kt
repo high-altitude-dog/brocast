@@ -39,10 +39,10 @@ import kotlin.math.exp
 private const val SHOWN = 12
 
 /** The party as the screens see it, once a second, and listened for while the caller is on screen. */
-private class PartyNow(val joined: Boolean, val mine: PartyCard?, val guests: List<PartyGuest>, val near: Int) { val face = partyFace(joined, mine, guests, near) }
+internal class PartyNow(val joined: Boolean, val mine: PartyCard?, val guests: List<PartyGuest>, val near: Int) { val face = partyFace(joined, mine, guests, near) }
 
 @Composable
-private fun rememberParty(): PartyNow {
+internal fun rememberParty(): PartyNow {
     DisposableEffect(Unit) { Party.watch(true); onDispose { Party.watch(false) } }
     rememberTick(1000L).value
     val joined = Party.joined

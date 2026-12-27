@@ -22,8 +22,9 @@ const int LOOK = 0;
 const int LIQUID = 0; const int LAVA = 1; const int OIL = 2; const int DIFFUSION = 3; const int INK = 4;
 const int AURORA = 5; const int FROST = 6; const int CIRCUIT = 7; const int GRAIN = 8; const int STRANDS = 9;
 
-float h1(float n) { return fract(sin(n * 127.1) * 43758.5453); }
-float h2(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+// No sin() in these: some graphics chips round it differently from one spot to the next, and the lines broke there (the Galaxy A16, 26 Dec 2026).
+float h1(float n) { float a = fract(n * 0.1031); a *= a + 33.33; a *= a + a; return fract(a); }
+float h2(float2 p) { float3 a = fract(p.xyx * 0.1031); a += dot(a, a.yzx + 33.33); return fract((a.x + a.y) * a.z); }
 float ns(float2 p) {
   float2 i = floor(p); float2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(h2(i), h2(i + float2(1.0, 0.0)), f.x), mix(h2(i + float2(0.0, 1.0)), h2(i + float2(1.0, 1.0)), f.x), f.y);

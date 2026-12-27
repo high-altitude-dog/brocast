@@ -49,6 +49,10 @@ object KeptLedger {
         }
     }
 
+    /** How many different people in the seven days to today: one who came back is one. */
+    @Synchronized
+    fun peopleThisWeek(ctx: Context): Int = load(ctx).filterKeys { it >= LocalDate.now().minusDays(6).toString() }.values.flatMap { d -> d.filterValues { it / bytesPerSecond >= MIN_S }.keys }.toSet().size
+
     private fun load(ctx: Context): HashMap<String, HashMap<String, Long>> {
         days?.let { return it }
         val out = HashMap<String, HashMap<String, Long>>()

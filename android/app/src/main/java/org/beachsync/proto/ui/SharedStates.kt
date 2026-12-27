@@ -9,6 +9,8 @@ import org.beachsync.proto.SavedTests
 import org.beachsync.proto.StationList
 import org.beachsync.proto.StopNews
 import org.beachsync.proto.TestRun
+import org.beachsync.proto.ui.look.LookLayout
+import org.beachsync.proto.ui.look.NewLook
 
 /**
  * Every object that holds something the screens watch, made before the first screen is drawn. Kotlin makes an object when it's first used. If a background
@@ -19,7 +21,7 @@ internal object SharedStates {
     private val all = listOf<Any>(
         ReleaseNews, StationList, HomeFlood, GnssAb, Goosebumps, OwnStation, PearsEngine, Identity, ReactPrefs, TestFeatures, TestRun, SavedTests, SeamPortal,
         ScreenPrefs, SyncNudge, JoinFlow, OrderNews, Notices, DefinitionsNav, ClockSheet, FloodPrefs, StationColour, HomeLayoutPrefs, QrScan, TestPages,
-        HomeCards, StationQuiet, NtpServersNav, DemoSharing, StopNews, LeavesPhone,
+        HomeCards, StationQuiet, NtpServersNav, DemoSharing, StopNews, LeavesPhone, NewLook, LookLayout,
     )
 
     /** Call on the main thread before setContent. Takes no time the second time. */

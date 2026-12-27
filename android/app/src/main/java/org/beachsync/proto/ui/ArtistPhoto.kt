@@ -70,7 +70,7 @@ internal fun rememberPhoto(file: File?, maxPx: Int): ImageBitmap? {
     return bitmap
 }
 
-private fun initials(text: String): String =
+internal fun initialsOf(text: String): String =
     text.split(' ', '&', '-').filter { it.isNotBlank() && it[0].isLetterOrDigit() }.take(2).joinToString("") { it.take(1).uppercase() }.ifEmpty { "?" }
 
 /** A 52 px artist photo beside the title; with no photo yet, the artist's initials. Opens the full-screen viewer. */
@@ -87,7 +87,7 @@ internal fun ArtistThumb(lib: LibraryStore?, item: LibraryItem?, size: androidx.
         Alignment.Center,
     ) {
         if (photo != null) Image(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else BasicText(initials(label), style = Tokens.Text.bodyStrong.style(Ink.textSecondary))
+        else BasicText(initialsOf(label), style = Tokens.Text.bodyStrong.style(Ink.textSecondary))
     }
     // The artist's flag (hand-off 71): 35x27 on the photo's bottom-right corner, a 3 dp card-colour ring, 8 dp overhang; two artists side by side.
     if (flags.isNotEmpty()) Row(Modifier.align(Alignment.BottomEnd).offset(8.dp, 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -109,7 +109,7 @@ fun ArtistPhotoScreen(state: BenchState, itemId: String? = null, back: () -> Uni
     val photo = rememberPhoto(item?.let { lib?.photo(it.id, "9x16") }, 1440)
     Box(Modifier.fillMaxSize().background(Color.Black).clickable(onClick = back)) {
         if (photo != null) Image(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else BasicText(initials(item?.artist?.ifEmpty { null } ?: item?.title ?: "?"), Modifier.align(Alignment.Center), Tokens.Text.screenTitle.style(Ink.textSecondary).copy(fontSize = 72.sp))
+        else BasicText(initialsOf(item?.artist?.ifEmpty { null } ?: item?.title ?: "?"), Modifier.align(Alignment.Center), Tokens.Text.screenTitle.style(Ink.textSecondary).copy(fontSize = 72.sp))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f))))
         Box(
             Modifier.safeDrawingPadding().padding(12.dp).size(Tokens.Space.touchTarget.dp).background(Color.Black.copy(alpha = 0.5f), CircleShape).align(Alignment.TopEnd)

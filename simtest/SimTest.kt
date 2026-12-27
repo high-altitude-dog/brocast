@@ -1,7 +1,7 @@
 // Desktop tests of the app's pure timing code: NTP parsing, the GPS and NTP fits, and the playout loop.
 // Needs the Kotlin compiler (kotlinc) and the Android SDK's android.jar. From the app folder:
 //   P=android/app/src/main/java/org/beachsync/proto; J=$ANDROID_HOME/platforms/android-35/android.jar
-//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt
+//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt
 //   java -cp /tmp/simtest:$J:<kotlinc folder>/lib/kotlin-stdlib.jar SimTestKt   (kotlinc 2.4.20 is at ~/kotlinc-2.4.20/kotlinc, 5 Dec 2026)
 import org.beachsync.proto.*
 import kotlin.math.abs
@@ -2861,7 +2861,40 @@ fun testFlood() {
     check(FloodPace().let { p -> var at = 0L; repeat(100) { p.frame(at); p.rest(); at += 60_000_000L }; !p.slow }, "pauses between floods don't count as late")
 }
 
+fun testLookPlan() {
+    println("The new look: Home's order, sizes and words (h99, h100)")
+    val home = LookPlan.HOME
+    check(LookPlan.groups(home).map { it.size } == listOf(1, 1, 1, 3, 5), "Home: the beat counter, the clock, the sources, three figures in a row, five lines")
+    check(LookPlan.read(LookPlan.store(home)) == home, "a layout reads back as it was stored")
+    check(LookPlan.read(null) == null && LookPlan.read("") == null && LookPlan.read("NOPE:FULL,?") == null, "nothing readable: no layout")
+    val odd = LookPlan.read("EVENT:FULL,GONE:LINE,CLOCK:LINE,EVENT:LINE")!!
+    check(odd == listOf(LookItem(LookPiece.EVENT, LookSize.LINE), LookItem(LookPiece.CLOCK, LookSize.LINE), LookItem(LookPiece.SOURCES)), "a size it hasn't, a piece from another version, one twice: put right, and Time sources comes back")
+    // Arranged on the Home as it was: the order stays, a Line is a line, Full the card, Small a figure.
+    val old = LookPlan.fromOld(listOf("PLAY" to "FULL", "MESH" to "SMALL", "REACT" to "FULL", "LOCAL" to "LINE", "SOURCES" to "FULL", "AHEAD" to "FULL", "RECEIVING" to "FULL", "SYNC" to "LINE", "LIVE" to "TALL"))
+    check(old.map { it.piece.name + ":" + it.size.name } == listOf("CONNECTED:SMALL", "REACTIONS:FULL", "CLOCK:LINE", "SOURCES:FULL", "AHEAD:LINE", "ARRIVING:LINE", "SYNC:LINE", "LIVE:FULL"), "an arranged Home keeps its order and sizes")
+    check(LookPlan.fromOld(listOf("TIME" to "FULL")).map { it.piece } == listOf(LookPiece.CLOCK, LookPiece.SOURCES), "Time and sky is the clock and the sources")
+    check(LookPiece.entries.all { p -> p.sizes.isNotEmpty() && generateSequence(LookItem(p)) { it.next() }.take(p.sizes.size + 1).last() == LookItem(p) }, "tapping a size goes round")
+    val four = List(4) { i -> LookItem(listOf(LookPiece.CONNECTED, LookPiece.AHEAD, LookPiece.REACTIONS, LookPiece.PARTY)[i], LookSize.SMALL) }
+    check(LookPlan.groups(four).map { it.size } == listOf(3, 1) && LookPlan.figuresName(four.take(3)) == "Three figures" && LookPlan.figuresName(four.take(2)) == "Swarm and ahead", "at most three figures in a row, and their name in Arrange Home")
+    check(listOf("Tidewater", "Hello World", "Hello Worlds", "Eighteen letters!!", "Nineteen letters !!").map { LookPlan.titleSp(it) } == listOf(50f, 50f, 38f, 38f, 30f), "a set's name: 50, 38 over 11 letters, 30 over 18")
+    // Never "in step" for more than 5 ms, or an output nobody measured.
+    check(LookPlan.step(0.9, 0.9, true, "headphones", "±0.9 ms") == "in step, within ±0.9 ms", "in step")
+    check(LookPlan.step(6.0, 24.0, true, "headphones", "±24 ms") == "within ±24 ms of everyone", "not in step at 24 ms")
+    check(LookPlan.step(0.9, 80.0, false, "headphones", "±80 ms") == "on time · headphones not set", "an output nobody measured")
+    check(LookPlan.step(Double.NaN, Double.NaN, true, "speaker", "—") == "getting the time", "no clock yet")
+    for (c in listOf(0.2, 4.0, 50.0, 200.0)) for (h in listOf(0.3, 5.0, 5.1, 300.0)) for (m in listOf(true, false)) {
+        val w = LookPlan.step(c, h, m, "speaker", "±x")
+        if (w.startsWith("in step") && (h > 5.0 || (!m && c <= DOCK_WAIT_MS))) check(false, "in step where it isn't: $c $h $m")
+        if (w.startsWith("in step") != dockStep(c, h, m, "speaker", "±x").startsWith("in step")) check(false, "the two Homes disagree: $c $h $m")
+    }
+    check(LookPlan.place("DROP", 166, 3) == "Drop, bar 166, beat 3" && LookPlan.place(null, 166, 3) == "Bar 166, beat 3" && LookPlan.place("", 0, 0) == "" && LookPlan.place("Break", 0, 2) == "Break", "where the music is, in words")
+    check(LookPlan.ahead(true, false, 15_600) == listOf("4", "h", "20") && LookPlan.ahead(true, false, 3_900) == listOf("1", "h", "05") && LookPlan.ahead(true, false, 200) == listOf("3", "min") && LookPlan.ahead(true, true, null) == listOf("all") && LookPlan.ahead(false, false, 5) == listOf("none") && LookPlan.ahead(true, false, null) == listOf("none"), "music ahead, never a dash")
+    check(LookPlan.length(5_400) == "1 h 30" && LookPlan.length(2_130) == "36 min" && LookPlan.length(3_575) == "1 h 00" && LookPlan.length(3_569) == "59 min" && LookPlan.megabytes(138_400_000) == "138 MB" && LookPlan.megabytes(1_120_000_000) == "1.1 GB" && LookPlan.rate(1.24e6) == "1.2 MB/s" && LookPlan.rate(640_000.0) == "640 kB/s", "lengths, sizes and speeds")
+    check(LookPlan.plain("agrees · 0.4 ms apart") == "agrees, 0.4 ms apart" && LookPlan.plain("turn on ›") == "turn on", "one sentence, no signs")
+}
+
 fun main() {
+    testLookPlan()
     testPatterns()
     testSharedStates()
     testStops()

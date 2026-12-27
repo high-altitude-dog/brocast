@@ -5,6 +5,15 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.SystemClock
+import org.beachsync.proto.ui.look.LookAhead
+import org.beachsync.proto.ui.look.LookEverything
+import org.beachsync.proto.ui.look.LookHome
+import org.beachsync.proto.ui.look.LookNav
+import org.beachsync.proto.ui.look.LookNews
+import org.beachsync.proto.ui.look.LookReact
+import org.beachsync.proto.ui.look.LookSet
+import org.beachsync.proto.ui.look.LookSetList
+import org.beachsync.proto.ui.look.NewLook
 import org.beachsync.proto.ui.PocketGuard
 import org.beachsync.proto.ui.NewsSettingsScreen
 import org.beachsync.proto.ui.SyncLineScreen
@@ -352,11 +361,18 @@ class MainActivity : ComponentActivity(), BenchActions {
         org.beachsync.proto.ui.TestFeatures.load(this)   // before the first page: which page a station's code opens depends on it
         if (savedInstanceState == null) { takeShared(intent); takeStation(intent) }
         org.beachsync.proto.ui.SharedStates.ready()
+        NewLook.load(this)   // before the first page, so the old Home never shows for a moment
         if (org.beachsync.proto.ui.TestFeatures.on) StopNews.atStart(this)
         setContent {
             val fromTestScript = intent?.hasExtra("tickPattern") == true || intent?.hasExtra("soloSlot") == true
             val home = if (fromTestScript) Page.BENCH else Page.NOW
             var page by remember { mutableStateOf(home) }
+            // The new look's way back (h99, h100): each page it opened, and from where. A page opened any other way goes back as it always did.
+            val trail = remember { ArrayList<Pair<Page, Page>>() }
+            val go = { to: Page -> trail.add(to to page); page = to }
+            val upOr = { usual: Page -> if (trail.lastOrNull()?.first == page) trail.removeAt(trail.lastIndex).second else usual }
+            LaunchedEffect(page) { if (page == home) trail.clear() }
+            var setId by remember { mutableStateOf("") }
             var benchFromSettings by remember { mutableStateOf(false) }   // Developer options opened the bench, so Back returns to Settings
             var from by remember { mutableStateOf(home) }   // where the event log and nudge screens go back to
             var logLane by remember { mutableStateOf<Lane?>(null) }
@@ -394,51 +410,66 @@ class MainActivity : ComponentActivity(), BenchActions {
             var cardSetup by remember { mutableStateOf<org.beachsync.proto.ui.TestCardSetup?>(null) }
             var momentsFrom by remember { mutableStateOf(Page.SETTINGS) }
             var visFromSeam by remember { mutableStateOf(false) }   // the visualiser was entered from the Live Seam, so it folds back into Now playing
-            val leaveVisual = { if (visFromSeam) { visFromSeam = false; org.beachsync.proto.ui.SeamPortal.returning = true; page = home } else page = Page.BENCH }
+            val leaveVisual = { if (visFromSeam) { visFromSeam = false; org.beachsync.proto.ui.SeamPortal.returning = true; page = home } else page = upOr(Page.BENCH) }
             BackHandler(page == Page.VIS) { leaveVisual() }
             BackHandler(page != home && page != Page.VIS && page != Page.JOIN) {
                 incomingStation = null
                 if (page == Page.EARCUP) cancelEarcup()
                 if (page == Page.SPEAKERS) endSpeakers()
-                page = when (page) { Page.LOG, Page.NUDGE -> from; Page.SPEAKERS -> speakersFrom; Page.EARCUP, Page.PLACING -> Page.CALIBRATION; Page.ADVANCED, Page.DATALOG -> Page.DATA; Page.SYNC_LINE -> Page.SYNC; Page.DATA, Page.IDENTITY, Page.CARD_SETUP, Page.NEWS, Page.FLOOD -> Page.SETTINGS; Page.CARD -> Page.CARD_SETUP; Page.PASS_GIVE -> passFrom; Page.KEPT -> keptFrom; Page.WHERE -> whereFrom; Page.WHERE_PICK, Page.BASS_EQ -> Page.SETTINGS; Page.VIS -> Page.BENCH; Page.MOMENTS -> momentsFrom; Page.BENCH -> if (benchFromSettings) Page.SETTINGS else home; Page.ARTIST -> if (artistFrom == Page.KEPT) Page.KEPT else home; else -> home }
+                val usual = when (page) { Page.LOG, Page.NUDGE -> from; Page.SPEAKERS -> speakersFrom; Page.EARCUP, Page.PLACING -> Page.CALIBRATION; Page.ADVANCED, Page.DATALOG -> Page.DATA; Page.SYNC_LINE -> Page.SYNC; Page.DATA, Page.IDENTITY, Page.CARD_SETUP, Page.NEWS, Page.FLOOD -> Page.SETTINGS; Page.CARD -> Page.CARD_SETUP; Page.PASS_GIVE -> passFrom; Page.KEPT -> keptFrom; Page.WHERE -> whereFrom; Page.WHERE_PICK, Page.BASS_EQ -> Page.SETTINGS; Page.VIS -> Page.BENCH; Page.MOMENTS -> momentsFrom; Page.BENCH -> if (benchFromSettings) Page.SETTINGS else home; Page.ARTIST -> artistFrom.also { artistFrom = home }; else -> home }
+                page = upOr(usual)
             }
             LaunchedEffect(Unit) { kotlinx.coroutines.delay(3000); if (org.beachsync.proto.ui.TestFeatures.on) StopNews.look(applicationContext); kotlinx.coroutines.delay(20_000); Logs.tidy(applicationContext, org.beachsync.proto.ui.TestFeatures.on) }   // after the first seconds, which are busy
+            // Where the new look's lines and words lead; built once, and it only sets the page.
+            val look = remember {
+                LookNav(
+                    log = { logLane = null; from = page; go(Page.LOG) }, nudge = { from = page; go(Page.NUDGE) }, bench = { benchFromSettings = false; page = Page.BENCH }, settings = { go(Page.SETTINGS) }, signals = { go(Page.SIGNALS) },
+                    calibration = { go(Page.CALIBRATION) }, satellites = { go(Page.SATELLITES) }, stereo = { go(Page.STEREO) }, aSet = { id -> setId = id; go(Page.A_SET) }, swarm = { go(Page.SWARM) }, ahead = { go(Page.BUFFER) },
+                    kept = { keptFrom = page; go(Page.KEPT) }, whereFrom = { id -> whereId = id; whereFrom = page; go(Page.WHERE) }, wherePick = { go(Page.WHERE_PICK) }, party = { go(Page.PARTY) }, find = { go(Page.FIND) },
+                    visuals = { visFromSeam = false; go(Page.VIS) }, visualsFromHome = { visFromSeam = true; page = Page.VIS }, setList = { go(Page.SET_LIST) }, react = { go(Page.REACT) }, everything = { go(Page.EVERYTHING) },
+                    news = { go(Page.NEWS) }, beat = { go(Page.BEAT) }, sync = { go(Page.SYNC) }, ownStation = { go(Page.OWN) }, moments = { momentsFrom = page; go(Page.MOMENTS) },
+                )
+            }
             val stop = StopNews.open
             if (stop != null) org.beachsync.proto.ui.StopPage(stop) { StopNews.open = null }
             else when (page) {
                 // Hand-off 84: the new Home by default; Settings › Screen › New home screen off brings back the previous one.
                 // Nothing to show yet: no station and no music on the phone (hand-off 91 §3).
                 Page.NOW -> if (org.beachsync.proto.ui.TestFeatures.on && state.stationKey.isBlank() && state.session == null && (state.library?.totalSets ?: 0) == 0) org.beachsync.proto.ui.WelcomeScreen(joining, { incomingPass = it }) { page = Page.SETTINGS }
+                    else if (NewLook.on && home == Page.NOW) LookHome(state, this, look)
                     else if (org.beachsync.proto.ui.ScreenPrefs.newHome) org.beachsync.proto.ui.HomeV2(state, this, { logLane = null; from = Page.NOW; page = Page.LOG }, { from = Page.NOW; page = Page.NUDGE }, { benchFromSettings = false; page = Page.BENCH }, { page = Page.SETTINGS }, { page = Page.SIGNALS }, { page = Page.CALIBRATION }, { page = Page.SATELLITES }, { page = Page.STEREO }, { page = Page.ARTIST }, { page = Page.SWARM }, { page = Page.BUFFER }, { keptFrom = Page.NOW; page = Page.KEPT }, { id -> whereId = id; whereFrom = Page.NOW; page = Page.WHERE }, openParty = { page = Page.PARTY }, openFind = { page = Page.FIND }, openVisual = { visFromSeam = true; page = Page.VIS }) { page = Page.SET_LIST }
                     else NowPlaying(state, this, { logLane = null; from = Page.NOW; page = Page.LOG }, { from = Page.NOW; page = Page.NUDGE }, { benchFromSettings = false; page = Page.BENCH }, { page = Page.SETTINGS }, { page = Page.SIGNALS }, { page = Page.CALIBRATION }, { page = Page.SATELLITES }, { page = Page.STEREO }, { page = Page.ARTIST }, { page = Page.SWARM }, { page = Page.BUFFER }, { keptFrom = Page.NOW; page = Page.KEPT }, { id -> whereId = id; whereFrom = Page.NOW; page = Page.WHERE }, openFind = { page = Page.FIND }, openVisual = { visFromSeam = true; page = Page.VIS }) { page = Page.SET_LIST }
-                Page.KEPT -> KeptScreen(state, { page = keptFrom }, { id -> artistFrom = Page.KEPT; artistItem = id; page = Page.ARTIST }, { id -> passGive = id; passFrom = Page.KEPT; page = Page.PASS_GIVE }) {
+                Page.KEPT -> KeptScreen(state, { page = upOr(keptFrom) }, { id -> artistFrom = Page.KEPT; artistItem = id; page = Page.ARTIST }, { id -> passGive = id; passFrom = Page.KEPT; page = Page.PASS_GIVE }) {
                     org.beachsync.proto.ui.scanPassCode(this) { link -> if (link != null) incomingPass = link else android.widget.Toast.makeText(this, "That isn't a Brocast code", android.widget.Toast.LENGTH_SHORT).show() }
                 }
-                Page.PASS_GIVE -> passGive?.let { org.beachsync.proto.ui.PassGiveScreen(state.library, it, state.stationKey.trim().lowercase()) { page = passFrom } }
-                Page.SET_LIST -> org.beachsync.proto.ui.SetListScreen(state, { page = home }, { keptFrom = Page.SET_LIST; page = Page.KEPT }, { id -> whereId = id; whereFrom = Page.SET_LIST; page = Page.WHERE }, { id -> passGive = id; passFrom = Page.SET_LIST; page = Page.PASS_GIVE }, { visFromSeam = false; page = Page.VIS })
+                Page.EVERYTHING -> LookEverything(state, this, look) { page = upOr(home) }
+                Page.REACT -> LookReact(state) { page = upOr(home) }
+                Page.A_SET -> LookSet(state, this, setId, look, { id -> passGive = id; passFrom = Page.A_SET; page = Page.PASS_GIVE }, { id -> artistFrom = Page.A_SET; artistItem = id; page = Page.ARTIST }) { page = upOr(home) }
+                Page.PASS_GIVE -> passGive?.let { org.beachsync.proto.ui.PassGiveScreen(state.library, it, state.stationKey.trim().lowercase()) { page = upOr(passFrom) } }
+                Page.SET_LIST -> if (NewLook.on) LookSetList(state, this, look) { page = upOr(home) } else org.beachsync.proto.ui.SetListScreen(state, { page = upOr(home) }, { keptFrom = Page.SET_LIST; page = Page.KEPT }, { id -> whereId = id; whereFrom = Page.SET_LIST; page = Page.WHERE }, { id -> passGive = id; passFrom = Page.SET_LIST; page = Page.PASS_GIVE }, { visFromSeam = false; page = Page.VIS })
                 Page.PASS_RECEIVE -> incomingPass?.let { link -> org.beachsync.proto.ui.PassReceiveScreen(state.library, link, state.stationKey.trim().lowercase(), { st -> state.stationKey = st; save(); applyStation() }) { incomingPass = null; page = home } }
-                Page.CALIBRATION -> CalibrationPage(state, this, { page = home }, { resetEarcup(); page = Page.EARCUP }, { partySize = 2; speakersFrom = Page.CALIBRATION; page = Page.SPEAKERS }, { page = Page.PLACING })
+                Page.CALIBRATION -> CalibrationPage(state, this, { page = upOr(home) }, { resetEarcup(); page = Page.EARCUP }, { partySize = 2; speakersFrom = Page.CALIBRATION; page = Page.SPEAKERS }, { page = Page.PLACING })
                 Page.PLACING -> org.beachsync.proto.ui.PlacingPage(state, this) { page = Page.CALIBRATION }
                 Page.SPEAKERS -> SpeakerTestPage(state, this, partySize, { endSpeakers(); page = Page.PARTY }) { endSpeakers(); page = speakersFrom }
-                Page.PARTY -> org.beachsync.proto.ui.PartyPage(state, this, { page = home }) { n -> partySize = n; speakersFrom = Page.PARTY; page = Page.SPEAKERS }
+                Page.PARTY -> org.beachsync.proto.ui.PartyPage(state, this, { page = upOr(home) }) { n -> partySize = n; speakersFrom = Page.PARTY; page = Page.SPEAKERS }
                 Page.EARCUP -> EarcupPage(state, this) { page = Page.CALIBRATION }
-                Page.SIGNALS -> TimeSignalsScreen(state, this, { page = Page.SATELLITES }) { page = home }
-                Page.SYNC -> SyncScope(state, this, { page = Page.SETTINGS }, { page = Page.SYNC_LINE }) { page = Page.CARD_SETUP }
+                Page.SIGNALS -> TimeSignalsScreen(state, this, { page = Page.SATELLITES }) { page = upOr(home) }
+                Page.SYNC -> SyncScope(state, this, { page = upOr(Page.SETTINGS) }, { page = Page.SYNC_LINE }) { page = Page.CARD_SETUP }
                 Page.SYNC_LINE -> SyncLineScreen(state) { page = Page.SYNC }
-                Page.BEAT -> BeatSyncScope(state) { page = Page.SETTINGS }
-                Page.STEREO -> StereoScreen(state, this, openBassEq = { page = Page.BASS_EQ }) { page = home }
+                Page.BEAT -> BeatSyncScope(state) { page = upOr(Page.SETTINGS) }
+                Page.STEREO -> StereoScreen(state, this, openBassEq = { page = Page.BASS_EQ }) { page = upOr(home) }
                 Page.FLOOD -> org.beachsync.proto.ui.FloodPage(state) { page = Page.SETTINGS }
                 Page.BASS_EQ -> org.beachsync.proto.ui.BassEqScreen(state, this) { page = Page.SETTINGS }
-                Page.ARTIST -> ArtistPhotoScreen(state, if (artistFrom == Page.KEPT) artistItem else null) { page = if (artistFrom == Page.KEPT) Page.KEPT else home; artistFrom = home }
-                Page.SWARM -> SwarmScreen { page = home }
-                Page.WHERE -> org.beachsync.proto.ui.WhereFromScreen(state.library, whereId, { page = whereFrom }) { page = Page.SWARM }
-                Page.WHERE_PICK -> org.beachsync.proto.ui.WhereFromPickScreen(state.library, { page = Page.SETTINGS }) { id -> whereId = id; whereFrom = Page.WHERE_PICK; page = Page.WHERE }
-                Page.BUFFER -> BufferScreen(state, { page = home }) { page = Page.SWARM }
-                Page.SATELLITES -> SatellitesScreen(state, this, { page = home }, { page = Page.SIGNALS })
-                Page.SETTINGS -> SettingsPage(state, this, { page = home }, { page = Page.CALIBRATION }, { page = Page.SATELLITES }, { page = Page.SYNC }, { page = Page.BEAT }, { page = Page.STEREO }, { page = Page.DATA }, { at -> identityAt = at; page = Page.IDENTITY }, { keptFrom = Page.SETTINGS; page = Page.KEPT }, { page = Page.WHERE_PICK }, { page = Page.CARD_SETUP }, openRealign = { from = Page.SETTINGS; page = Page.NUDGE }, openDeveloper = { benchFromSettings = true; page = Page.BENCH }, openBassEq = { page = Page.BASS_EQ }, openMoments = { momentsFrom = Page.SETTINGS; page = Page.MOMENTS }, openTests = { testFrom = Page.SETTINGS; org.beachsync.proto.ui.TestPages.open(); page = Page.TEST }, openFlood = { page = Page.FLOOD }) { page = Page.NEWS }
+                Page.ARTIST -> ArtistPhotoScreen(state, if (artistFrom == home) null else artistItem) { page = artistFrom; artistFrom = home }
+                Page.SWARM -> SwarmScreen { page = upOr(home) }
+                Page.WHERE -> org.beachsync.proto.ui.WhereFromScreen(state.library, whereId, { page = upOr(whereFrom) }) { page = Page.SWARM }
+                Page.WHERE_PICK -> org.beachsync.proto.ui.WhereFromPickScreen(state.library, { page = upOr(Page.SETTINGS) }) { id -> whereId = id; whereFrom = Page.WHERE_PICK; page = Page.WHERE }
+                Page.BUFFER -> if (NewLook.on) LookAhead(state, this, look) { page = upOr(home) } else BufferScreen(state, { page = upOr(home) }) { page = Page.SWARM }
+                Page.SATELLITES -> SatellitesScreen(state, this, { page = upOr(home) }, { page = Page.SIGNALS })
+                Page.SETTINGS -> SettingsPage(state, this, { page = upOr(home) }, { page = Page.CALIBRATION }, { page = Page.SATELLITES }, { page = Page.SYNC }, { page = Page.BEAT }, { page = Page.STEREO }, { page = Page.DATA }, { at -> identityAt = at; page = Page.IDENTITY }, { keptFrom = Page.SETTINGS; page = Page.KEPT }, { page = Page.WHERE_PICK }, { page = Page.CARD_SETUP }, openRealign = { from = Page.SETTINGS; page = Page.NUDGE }, openDeveloper = { benchFromSettings = true; page = Page.BENCH }, openBassEq = { page = Page.BASS_EQ }, openMoments = { momentsFrom = Page.SETTINGS; page = Page.MOMENTS }, openTests = { testFrom = Page.SETTINGS; org.beachsync.proto.ui.TestPages.open(); page = Page.TEST }, openFlood = { page = Page.FLOOD }) { page = Page.NEWS }
                 Page.CARD_SETUP -> TestCardSetupScreen(state, this, { page = Page.SETTINGS }) { cardSetup = it; page = Page.CARD }
                 Page.CARD -> cardSetup?.let { TestCardScreen(state, this, it) { page = Page.CARD_SETUP } }
-                Page.NEWS -> NewsSettingsScreen(state.library) { page = Page.SETTINGS }
+                Page.NEWS -> if (NewLook.on) LookNews(state.library) { page = upOr(Page.SETTINGS) } else NewsSettingsScreen(state.library) { page = upOr(Page.SETTINGS) }
                 Page.IDENTITY -> androidx.compose.runtime.key(identityAt) { IdentityWizard(identityAt, state.session != null) { page = Page.SETTINGS } }
                 Page.DATA -> DataSharingScreen({ page = Page.SETTINGS }, { page = Page.DATALOG }, { page = Page.ADVANCED })
                 Page.ADVANCED -> DataSharingAdvancedScreen { page = Page.DATA }
@@ -447,11 +478,11 @@ class MainActivity : ComponentActivity(), BenchActions {
                 Page.TEST -> org.beachsync.proto.ui.RunATestScreen(state, this, { logLane = null; from = Page.TEST; page = Page.LOG }) { page = testFrom }
                 Page.FIND -> org.beachsync.proto.ui.FindStationScreen(state, state.stationKey.trim().lowercase(), { key -> incomingStation = null; state.stationKey = key; save(); applyStation(); page = home }, { link -> incomingPass = link }, { page = Page.OWN }, incomingStation, if (org.beachsync.proto.ui.TestFeatures.on) joining else null) { incomingStation = null; page = home }
                 Page.JOIN -> org.beachsync.proto.ui.JoiningScreen(state, this, { page = Page.FIND }) { if (page == Page.JOIN) page = home }
-                Page.OWN -> org.beachsync.proto.ui.OwnStationScreen({ key -> if (state.stationKey.trim().lowercase() != key) { state.stationKey = key; save(); applyStation() } }, { page = Page.SETTINGS }) { page = Page.FIND }
+                Page.OWN -> org.beachsync.proto.ui.OwnStationScreen({ key -> if (state.stationKey.trim().lowercase() != key) { state.stationKey = key; save(); applyStation() } }, { page = upOr(Page.SETTINGS) }) { page = upOr(Page.FIND) }
                 Page.VIS -> androidx.compose.runtime.key(visRequest) { org.beachsync.proto.ui.VisualiserScreen(state, visRequest.second, visFromSeam, { momentsFrom = Page.VIS; page = Page.MOMENTS }) { leaveVisual() } }
-                Page.MOMENTS -> org.beachsync.proto.ui.MomentsScreen(state) { page = momentsFrom }
-                Page.LOG -> EventLogScreen(state, logLane) { page = from }
-                Page.NUDGE -> StreamGapScreen(state, this) { page = from }
+                Page.MOMENTS -> org.beachsync.proto.ui.MomentsScreen(state) { page = upOr(momentsFrom) }
+                Page.LOG -> EventLogScreen(state, logLane) { page = upOr(from) }
+                Page.NUDGE -> StreamGapScreen(state, this) { page = upOr(from) }
             }
             if (state.musicFound) { BackHandler {}; org.beachsync.proto.ui.FoundMusicScreen(state.musicChoiceError, ::answerFoundMusic) }
             else if (state.musicChoiceOpen) {
@@ -874,7 +905,7 @@ class MainActivity : ComponentActivity(), BenchActions {
         if (state.library != null) applyStation()
     }
 
-    private enum class Page { NOW, PARTY, TEST, MOMENTS, BENCH, LOG, NUDGE, SETTINGS, SIGNALS, CALIBRATION, EARCUP, SPEAKERS, SATELLITES, SYNC, SYNC_LINE, BEAT, STEREO, ARTIST, SWARM, BUFFER, DATA, ADVANCED, DATALOG, IDENTITY, KEPT, CARD_SETUP, CARD, NEWS, PASS_GIVE, PASS_RECEIVE, SET_LIST, WHERE, WHERE_PICK, VIS, FIND, JOIN, OWN, BASS_EQ, FLOOD, PLACING }
+    private enum class Page { NOW, PARTY, TEST, MOMENTS, BENCH, LOG, NUDGE, SETTINGS, SIGNALS, CALIBRATION, EARCUP, SPEAKERS, SATELLITES, SYNC, SYNC_LINE, BEAT, STEREO, ARTIST, SWARM, BUFFER, DATA, ADVANCED, DATALOG, IDENTITY, KEPT, CARD_SETUP, CARD, NEWS, PASS_GIVE, PASS_RECEIVE, SET_LIST, WHERE, WHERE_PICK, VIS, FIND, JOIN, OWN, BASS_EQ, FLOOD, PLACING, EVERYTHING, REACT, A_SET }
 
     companion object {
         /** Where the screen stays on. The visualiser, the sync view and the beat view see to it themselves. */

@@ -192,6 +192,36 @@ val generateTokens = tasks.register("generateTokens") {
             )
         }
 
+        // The new look (hand-off 99): its own type, sizes and colours, so the screens as they were keep theirs. A style's other numbers (long, min, line) stand
+        // beside it as figureLong and so on; a pair is up-and-down, then across. "accent" isn't written: it's the station's colour, known only while running.
+        @Suppress("UNCHECKED_CAST")
+        val look = root.getValue("look") as Map<String, Any?>
+        val lookText = StringBuilder()
+        @Suppress("UNCHECKED_CAST")
+        for ((name, raw) in look.getValue("type") as Map<String, Map<String, Any?>>) {
+            val tracking = (raw["tracking"] as? String)?.removeSuffix("em")?.toDouble() ?: 0.0
+            val tint = (raw["color"] as? String)?.let { resolve(it) }?.let { "${it}L" } ?: "null"
+            lookText.append("        val $name = TextToken(numeric = ${raw["font"] == "numeric"}, size = ${(raw["size"] as Number).toDouble()}f, weight = ${(raw["weight"] as? Number)?.toInt() ?: 400}, trackingEm = ${tracking}f, color = $tint)\n")
+            for ((k, v) in raw) if (v is Number && k != "size" && k != "weight") lookText.append("        const val ${camel(listOf(name, k))} = ${v.toDouble()}f\n")
+        }
+        val lookSize = StringBuilder()
+        @Suppress("UNCHECKED_CAST")
+        numbers(emptyList(), look.getValue("size") as Map<String, Any?>, lookSize)
+        @Suppress("UNCHECKED_CAST")
+        for ((k, v) in look.getValue("size") as Map<String, Any?>) if (v is List<*> && v.size == 2) lookSize.append("        const val ${k}V = ${(v[0] as Number).toDouble()}f\n        const val ${k}H = ${(v[1] as Number).toDouble()}f\n")
+        val lookMotion = StringBuilder()
+        @Suppress("UNCHECKED_CAST")
+        numbers(emptyList(), look.getValue("motion") as Map<String, Any?>, lookMotion)
+        val lookColors = StringBuilder()
+        fun walkLook(path: List<String>, node: Map<String, Any?>) {
+            for ((k, v) in node) {
+                if (v is String) argb(v)?.let { lookColors.append("        const val ${camel(path + k)} = ${it}L\n") }
+                else if (v is Map<*, *>) @Suppress("UNCHECKED_CAST") walkLook(path + k, v as Map<String, Any?>)
+            }
+        }
+        @Suppress("UNCHECKED_CAST")
+        walkLook(emptyList(), look.getValue("color") as Map<String, Any?>)
+
         val file = generatedTokens.get().file("org/beachsync/proto/ui/Tokens.kt").asFile
         file.parentFile.mkdirs()
         file.writeText(
@@ -212,6 +242,18 @@ val generateTokens = tasks.register("generateTokens") {
             |${section("space")}    }
             |    object Stroke {
             |${section("stroke")}    }
+            |}
+            |
+            |/** The new look (hand-off 99), for the screens in ui/look/. */
+            |object LookTokens {
+            |    object Text {
+            |$lookText    }
+            |    object Size {
+            |$lookSize    }
+            |    object Motion {
+            |$lookMotion    }
+            |    object Colors {
+            |$lookColors    }
             |}
             |
             """.trimMargin(),

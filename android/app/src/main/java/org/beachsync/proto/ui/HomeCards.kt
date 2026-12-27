@@ -186,7 +186,7 @@ fun HomeCardsDriver(state: BenchState, visible: Boolean) {
     LaunchedEffect(Unit) { while (true) { Notices.tick(ctx, state.stationKey.trim().lowercase()); if (TestFeatures.on) HomeCards.tick(ctx, state, onHome && Notices.card == null); delay(1000) } }
 }
 
-private fun stationName(ctx: Context, key: String) = StationHistory.nym(ctx, key)?.let(::nymCase) ?: "Station ${keyShort(key)}"
+internal fun stationName(ctx: Context, key: String) = StationHistory.nym(ctx, key)?.let(::nymCase) ?: "Station ${keyShort(key)}"
 
 /** The slot itself, under Home's station line. */
 @Composable

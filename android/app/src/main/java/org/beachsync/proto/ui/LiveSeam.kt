@@ -87,7 +87,7 @@ private val COLOURS = mapOf(
     "chords" to Color(0xFF3FE0A0), "lead" to Color(0xFFFFF07A), "pad" to Color(0xFFC77DFF),   // Visuals 2.0 split of melodic
 )
 
-internal class SeamNodes(val id: String, val t: FloatArray, val inst: ByteArray, val y: FloatArray, val amp: FloatArray, val seconds: Float, val colours: List<Color>, val ref: FloatArray)
+internal class SeamNodes(val id: String, val t: FloatArray, val inst: ByteArray, val y: FloatArray, val amp: FloatArray, val seconds: Float, val colours: List<Color>, val ref: FloatArray, val names: List<String>, val plain: Boolean = false)
 
 /** The nodes the strip needs, or null unless the file is complete: a file still being copied has arrays that run past its end. */
 private fun loadSeamNodes(id: String, f: File): SeamNodes? = runCatching {
@@ -128,7 +128,34 @@ private fun loadSeamNodes(id: String, f: File): SeamNodes? = runCatching {
         header.getDouble("seconds").toFloat(),
         colours,
         ref,
+        List(names.length()) { names.getJSONObject(it).getString("name") },
     )
+}.getOrNull()
+
+/**
+ * For a set without a picture (new look): three lanes, low, middle and high, from the band energies the beat analysis keeps beside every set. A cell is a
+ * sound starting: how far a band rises above what was there just before. Null until the set has been analysed.
+ */
+private fun loadPlainNodes(id: String, f: File): SeamNodes? = runCatching {
+    val bands = org.beachsync.proto.BeatFeatures.BANDS; val perS = org.beachsync.proto.BeatFeatures.PER_S
+    if (f.length() < 4L * bands * perS) return null
+    val v = ByteBuffer.wrap(f.readBytes()).order(ByteOrder.BIG_ENDIAN).asFloatBuffer()
+    val frames = v.remaining() / bands
+    val lanes = listOf(0 until 5, 5 until 11, 11 until bands)   // 40 to 210 Hz, to 1.5 kHz, to 8 kHz
+    val group = perS / 8; val cells = frames / group; val n = cells * lanes.size
+    val t = FloatArray(n); val inst = ByteArray(n); val amp = FloatArray(n)
+    val loud = Array(lanes.size) { FloatArray(group + 1) }   // the last frames, as amplitudes, oldest overwritten first
+    for (c in 0 until cells) {
+        for ((l, r) in lanes.withIndex()) { t[c * lanes.size + l] = c.toFloat() * group / perS; inst[c * lanes.size + l] = l.toByte() }
+        for (fr in c * group until (c + 1) * group) for ((l, r) in lanes.withIndex()) {
+            var e = 0f; for (k in r) e += kotlin.math.exp(v.get(fr * bands + k)) - 1f
+            val a = sqrt(max(0f, e)); val rise = a - loud[l].min(); val at = c * lanes.size + l
+            if (rise > amp[at]) { amp[at] = rise; t[at] = fr.toFloat() / perS }
+            loud[l][fr % loud[l].size] = a
+        }
+    }
+    val ref = FloatArray(lanes.size) { l -> FloatArray(cells) { amp[it * lanes.size + l] }.also { it.sort() }.let { if (it.isEmpty()) 0f else 20f * kotlin.math.log10(max(1e-6f, it[((it.size - 1) * 0.9).toInt()])) } }
+    SeamNodes(id, t, inst, FloatArray(n), amp, frames.toFloat() / perS, listOf(COLOURS.getValue("kick"), COLOURS.getValue("bass"), COLOURS.getValue("hats")), ref, listOf("low", "middle", "high"), true)
 }.getOrNull()
 
 /** Kept across the trip into the visualiser, so the strip is there at once for the fold back. */
@@ -164,7 +191,7 @@ private fun toBarLine(lib: LibraryStore, id: String, s: Double): Pair<Double, Do
 }
 
 @Composable
-internal fun rememberSeam(lib: LibraryStore?, playing: Boolean): SeamState {
+internal fun rememberSeam(lib: LibraryStore?, playing: Boolean, plain: Boolean = false): SeamState {
     val ctx = LocalContext.current
     val still = remember(ScreenPrefs.noFlashing) {
         ScreenPrefs.noFlashing || runCatching { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
@@ -180,6 +207,11 @@ internal fun rememberSeam(lib: LibraryStore?, playing: Boolean): SeamState {
             val ft = ready && ctx.getSharedPreferences("visualiser", 0).getString("stems", null) != "htdemucs" && lib.visFile(id!!, "ft.nodes").let { it.exists() && it.length() > 0 }
             val key = if (ft) "$id.ft" else id
             when {
+                !ready && plain && id != null -> if (seam.nodes?.id != id || SeamPortal.cacheKey != "$id.plain") {
+                    val loaded = withContext(Dispatchers.IO) { loadPlainNodes(id, lib.featuresFile(id)) }
+                    if (loaded != null) { SeamPortal.cacheKey = "$id.plain"; SeamPortal.cache = loaded }
+                    seam.nodes = loaded
+                }
                 !ready -> seam.nodes = null
                 seam.nodes?.id != id || SeamPortal.cacheKey != key -> {
                     val loaded = SeamPortal.cache?.takeIf { it.id == id && SeamPortal.cacheKey == key } ?: withContext(Dispatchers.IO) { loadSeamNodes(id!!, lib.visFile(id, if (ft) "ft.nodes" else "nodes")) }
@@ -263,7 +295,7 @@ private fun DrawScope.drawNodes(n: SeamNodes, flow: Double, reveal: Float, still
  * coming ones 65-100%. The node file has no note length or hit/held flag, so every cell is a short tick of a sixteenth of a beat or more.
  * Still mode scrolls the same way; it only skips the flashing and reveal effects.
  */
-private fun DrawScope.drawRoll(n: SeamNodes, flowNow: Double, bpm: Double, toBar: Double, bar: Long, perBar: Int, reveal: Float, still: Boolean, area: Rect) {
+internal fun DrawScope.drawRoll(n: SeamNodes, flowNow: Double, bpm: Double, toBar: Double, bar: Long, perBar: Int, reveal: Float, still: Boolean, area: Rect) {
     val ni = n.colours.size
     if (ni == 0) return
     val flow = flowNow

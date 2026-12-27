@@ -53,14 +53,14 @@ import java.util.Locale
  */
 
 /** One set's place in the running order: when it's first heard, in UTC ns. */
-private class Slot(val item: LibraryItem, val startNs: Long)
+internal class Slot(val item: LibraryItem, val startNs: Long)
 
 /** Today's played sets (oldest first), the set at the ear, and the rest of one loop after it. Null when nothing is published. */
-private class Order(val earlier: List<Slot>, val now: Slot?, val next: List<Slot>, val edition: Edition, val againNs: Long)
+internal class Order(val earlier: List<Slot>, val now: Slot?, val next: List<Slot>, val edition: Edition, val againNs: Long)
 
 private const val S = 1_000_000_000L
 
-private fun runningOrder(editions: List<Edition>, dMs: Long, utcNow: Long): Order? {
+internal fun runningOrder(editions: List<Edition>, dMs: Long, utcNow: Long): Order? {
     val d = dMs * 1_000_000L
     val t = utcNow - d   // the stream time heard now
     val ed = editionAt(editions, t) ?: return null
@@ -100,7 +100,7 @@ internal fun nextStartNs(lib: LibraryStore, id: String, utcNow: Long): Long? =
     runningOrder(lib.editions, lib.dMs, utcNow)?.let { o -> (listOfNotNull(o.now) + o.next).firstOrNull { it.item.id == id }?.startNs }
 
 private val HM = SimpleDateFormat("HH:mm", Locale.UK)
-private fun hm(utcNs: Long) = HM.format(Date(utcNs / 1_000_000L))
+internal fun hmOf(utcNs: Long) = HM.format(Date(utcNs / 1_000_000L))
 internal fun lengthText(s: Long) = if (s >= 3600) "${s / 3600} h ${"%02d".format(s % 3600 / 60)} m" else if (s >= 60) "${s / 60} min" else "$s s"
 internal fun gb(b: Long) = if (b >= 1_000_000_000) "%.1f GB".format(b / 1e9) else "${b / 1_000_000} MB"
 
@@ -122,9 +122,9 @@ private fun FlagColumn(lib: LibraryStore, item: LibraryItem) {
     }
 }
 
-private enum class Have { HERE, ARRIVING, NOT_YET }
+internal enum class Have { HERE, ARRIVING, NOT_YET }
 
-private fun have(lib: LibraryStore, item: LibraryItem): Have = when {
+internal fun have(lib: LibraryStore, item: LibraryItem): Have = when {
     lib.file(item.id).exists() -> Have.HERE
     lib.partPct in 0..99 && lib.partTitle == item.title -> Have.ARRIVING
     else -> Have.NOT_YET
@@ -132,7 +132,7 @@ private fun have(lib: LibraryStore, item: LibraryItem): Have = when {
 
 /** Whether set [id]'s visual is on this phone (hand-off 73 §3: shown to everyone). Looked at again every 5 s, so a visual that arrives shows up. */
 @Composable
-private fun rememberHasVisual(lib: LibraryStore, id: String): Boolean {
+internal fun rememberHasVisual(lib: LibraryStore, id: String): Boolean {
     val here by produceState(false, lib, id) {
         while (true) { value = withContext(Dispatchers.IO) { lib.hasVisual(id) }; delay(5000) }
     }
@@ -256,12 +256,12 @@ fun SetListScreen(state: BenchState, back: () -> Unit, openKept: () -> Unit, whe
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             BasicText(if (earlierOpen) "⌃" else "⌄", Modifier.width(24.dp), Tokens.Text.body.style(Ink.textSecondary))
-                            BasicText("Earlier today · ${order.earlier.size} played since ${hm(order.earlier.first().startNs)}", style = Tokens.Text.body.style(Ink.textSecondary))
+                            BasicText("Earlier today · ${order.earlier.size} played since ${hmOf(order.earlier.first().startNs)}", style = Tokens.Text.body.style(Ink.textSecondary))
                         }
-                        if (earlierOpen) for (slot in order.earlier) SetRow(lib, slot.item, hm(slot.startNs), bpm[slot.item.id], null, null, dim = true) { sheet = slot.item.id }
+                        if (earlierOpen) for (slot in order.earlier) SetRow(lib, slot.item, hmOf(slot.startNs), bpm[slot.item.id], null, null, dim = true) { sheet = slot.item.id }
                     }
                     order.now?.let { now ->
-                        SetRow(lib, now.item, hm(now.startNs), bpm[now.item.id], "NOW · ENDS ${hm(now.startNs + now.item.seconds * S)}", null) { sheet = now.item.id }
+                        SetRow(lib, now.item, hmOf(now.startNs), bpm[now.item.id], "NOW · ENDS ${hmOf(now.startNs + now.item.seconds * S)}", null) { sheet = now.item.id }
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         BasicText(if (order.now != null) "UP NEXT" else "STARTS", Modifier.weight(1f), Tokens.Text.cardLabel.style())
@@ -269,7 +269,7 @@ fun SetListScreen(state: BenchState, back: () -> Unit, openKept: () -> Unit, whe
                     }
                     var prev = order.now?.startNs ?: utcNow
                     for (slot in order.next) {
-                        SetRow(lib, slot.item, hm(slot.startNs), bpm[slot.item.id], null, hm(prev)) { sheet = slot.item.id }
+                        SetRow(lib, slot.item, hmOf(slot.startNs), bpm[slot.item.id], null, hmOf(prev)) { sheet = slot.item.id }
                         prev = slot.startNs
                     }
                     val ed = order.edition
@@ -277,8 +277,8 @@ fun SetListScreen(state: BenchState, back: () -> Unit, openKept: () -> Unit, whe
                     val upcoming = upcomingEdition(lib.editions, lib.dMs, utcNow)
                     Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.grid))
                     BasicText(
-                        (if (ed.number > 0) "Edition ${ed.number} · " else "") + "loops every ${lengthText(loop)} · starts again at ${hm(order.againNs)}" +
-                            (upcoming?.let { " · a new order takes over at ${hm(it.startNs + lib.dMs * 1_000_000L)}" } ?: ""),
+                        (if (ed.number > 0) "Edition ${ed.number} · " else "") + "loops every ${lengthText(loop)} · starts again at ${hmOf(order.againNs)}" +
+                            (upcoming?.let { " · a new order takes over at ${hmOf(it.startNs + lib.dMs * 1_000_000L)}" } ?: ""),
                         style = Tokens.Text.small.style(Ink.textSecondary),
                     )
                 }
@@ -296,7 +296,7 @@ fun SetListScreen(state: BenchState, back: () -> Unit, openKept: () -> Unit, whe
         }
         sheet?.let { id -> all.firstOrNull { it.id == id } }?.let { item ->
             val slot = order?.let { o -> (listOfNotNull(o.now) + o.next).firstOrNull { it.item.id == item.id } }
-            SetSheet(lib!!, item, slot?.startNs?.let(::hm), bpm[item.id], { sheet = null }, { sheet = null; openKept() }, { sheet = null; whereFrom(item.id) }, { sheet = null; openVisual() }) { sheet = null; passOn(item.id) }
+            SetSheet(lib!!, item, slot?.startNs?.let(::hmOf), bpm[item.id], { sheet = null }, { sheet = null; openKept() }, { sheet = null; whereFrom(item.id) }, { sheet = null; openVisual() }) { sheet = null; passOn(item.id) }
         }
     }
 }

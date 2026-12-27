@@ -63,7 +63,7 @@ private val GMT = DateTimeFormatter.ofPattern("HH:mm:ss 'GMT · 'EEE d MMM", Loc
 private val SUBTILE = Color(0xFF0E1217)
 
 @Composable
-private fun calm(): Boolean { val ctx = LocalContext.current; return remember { reducedMotion(ctx) } || ScreenPrefs.noFlashing }
+internal fun calm(): Boolean { val ctx = LocalContext.current; return remember { reducedMotion(ctx) } || ScreenPrefs.noFlashing }
 
 /** One glow for each second of flowtime, 300 ms, shared by the seconds digits and the dot of the source in charge. Read it only while drawing, so a glow never recomposes a tile. */
 @Composable
@@ -75,7 +75,7 @@ private fun secondPulse(boot: Long, on: Boolean): () -> Float {
 }
 
 private fun stateColour(mode: ClockMode?) = when (mode) { null -> Ink.muted; ClockMode.HOLD -> Ink.warn; else -> Ink.accent }
-private fun fedBy(mode: ClockMode) = when (mode) { ClockMode.GPS -> "satellites"; ClockMode.NTP -> "internet"; ClockMode.PEER -> "nearby"; ClockMode.HOLD -> "hold" }
+internal fun fedBy(mode: ClockMode) = when (mode) { ClockMode.GPS -> "satellites"; ClockMode.NTP -> "internet"; ClockMode.PEER -> "nearby"; ClockMode.HOLD -> "hold" }
 
 /** The flood on Home's clock now, for the source boxes that flash with it, wherever they are. */
 internal object HomeFlood { var run by mutableStateOf<FloodRun?>(null) }
@@ -162,9 +162,12 @@ private fun Modifier.dashedEdge(c: Color, radiusDp: Float) = drawBehind {
     drawRoundRect(c, cornerRadius = CornerRadius(radiusDp.dp.toPx()), style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
 }
 
-/** The four sources: who sets the time, who is about to, and the live sky. */
+/** The four sources as the tiles say them, with what's behind them. [news]: spoken at a take-over's start and at the switch. */
+internal class SourcesNow(val now: Long, val mode: ClockMode?, val chosen: Source?, val tiles: List<SourceTile>, val sats: List<Sat>, val places: Int, val since: Long, val news: String)
+
+/** Once a second with [boot], five times a second while one source is taking over. Both Homes read it. */
 @Composable
-internal fun TimeSourcesTile(state: BenchState, boot: Long, openSignals: () -> Unit, openSatellites: () -> Unit) {
+internal fun rememberSources(state: BenchState, boot: Long): SourcesNow {
     val ctx = LocalContext.current
     val s = state.session
     val gps = s?.gps ?: state.idleGps
@@ -199,6 +202,14 @@ internal fun TimeSourcesTile(state: BenchState, boot: Long, openSignals: () -> U
         FlowTime.netUp, FlowTime.ntpLive(now), places, NtpClient.board?.takeIf { it.method != "none" }?.used, ntp?.rttMs?.takeIf { !it.isNaN() }, if (g != null && n != null) abs(g.utcAt(now) - n.utcAt(now)).toDouble() else null,
         mesh != null, FlowTime.peerNym?.let(::nymCase), lan.map { it.nym?.let(::nymCase) ?: "a phone nearby" }, if (chosen != null) (now - FlowTime.lastInputBoot(chosen)) / 1e9 else 0.0,
     ))
+    return SourcesNow(now, mode, chosen, tiles, sats, places, since, news)
+}
+
+/** The four sources: who sets the time, who is about to, and the live sky. */
+@Composable
+internal fun TimeSourcesTile(state: BenchState, boot: Long, openSignals: () -> Unit, openSatellites: () -> Unit) {
+    val src = rememberSources(state, boot)
+    val now = src.now; val mode = src.mode; val chosen = src.chosen; val tiles = src.tiles; val sats = src.sats; val since = src.since; val news = src.news
     val pulse = secondPulse(boot, mode != null)
     val ring = FlowTime.challenger?.let { ((now - since) / 1e10).toFloat().coerceIn(0f, 1f) } ?: 0f
     var wide by remember { mutableIntStateOf(0) }
@@ -287,7 +298,7 @@ private fun StateMark(word: SourceWord, tint: Color, pulse: (() -> Float)?, ring
 
 /** Hold's own error since the last fit: it only grows. */
 @Composable
-private fun HoldLine(fit: ClockFit, from: Long, now: Long) = Canvas(Modifier.padding(top = 2.dp).fillMaxWidth().height(20.dp)) {
+internal fun HoldLine(fit: ClockFit, from: Long, now: Long) = Canvas(Modifier.padding(top = 2.dp).fillMaxWidth().height(20.dp)) {
     val a = fit.errAt(from); val b = fit.errAt(now); if (now <= from || b <= 0) return@Canvas
     val pad = 3.dp.toPx(); val path = Path()
     for (i in 0..20) {
@@ -301,7 +312,7 @@ private fun HoldLine(fit: ClockFit, from: Long, now: Long) = Canvas(Modifier.pad
 
 /** The live sky: satellites where they are, sized by strength, ringed in lime when they set the time. One that drops out fades over 30 s. */
 @Composable
-private fun SourceSky(sats: List<Sat>, word: SourceWord, now: Long, modifier: Modifier) {
+internal fun SourceSky(sats: List<Sat>, word: SourceWord, now: Long, modifier: Modifier) {
     val seen = remember { HashMap<Int, Pair<Sat, Long>>() }
     if (word == SourceWord.OFF) seen.clear()
     for (s in sats) seen[s.system * 1000 + s.svid] = s to now

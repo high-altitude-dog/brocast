@@ -118,7 +118,8 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
             androidx.compose.runtime.LaunchedEffect(Unit) { ScreenPrefs.load(ctx); Goosebumps.load(ctx) }
             BasicText("SCREEN", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
             Card {
-                SwitchRow("New home screen", "Off shows the previous home screen", ScreenPrefs.newHome) { ScreenPrefs.setNewHome(ctx, it) }
+                if (TestFeatures.on) SwitchRow("New look", "Off brings back the screens as they were", org.beachsync.proto.ui.look.NewLook.on) { org.beachsync.proto.ui.look.NewLook.set(ctx, it) }
+                if (!org.beachsync.proto.ui.look.NewLook.on) SwitchRow("New home screen", "Off shows the previous home screen", ScreenPrefs.newHome) { ScreenPrefs.setNewHome(ctx, it) }
                 if (ScreenPrefs.newHome) NavRow("Arrange Home", "Place, remove, move and resize the tiles") { HomeEditRequest.pending = true; back() }
                 if (TestFeatures.on) { FloodPrefs.load(ctx); NavRow("Clock colours", if (FloodPrefs.look == org.beachsync.proto.FloodLook.OFF) "Off" else "${FloodPrefs.look.label} · ${FloodPrefs.speed.label.lowercase()}", openFlood) }
                 SwitchRow("No flashing", "Nothing on screen ever flashes, whatever else is set", ScreenPrefs.noFlashing) { ScreenPrefs.set(ctx, noFlashing = it) }

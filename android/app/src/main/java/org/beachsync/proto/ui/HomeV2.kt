@@ -355,7 +355,7 @@ private fun StationLineV2(mesh: MeshView?, openSwarm: () -> Unit, openBench: () 
 
 /** For seven days after a station's change of name: the new one, and what it was (hand-off 95 §3). */
 @Composable
-private fun WasLine(c: NameChange) {
+internal fun WasLine(c: NameChange) {
     val ctx = LocalContext.current
     val (old, new) = remember(c.to) { org.beachsync.proto.StationHistory.nym(ctx, c.from)?.let(::nymCase) to org.beachsync.proto.StationHistory.nym(ctx, c.to)?.let(::nymCase) }
     if (old != null && new != null) BasicText("$new · was $old", style = Tokens.Text.small.style(Ink.muted).copy(fontSize = 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)

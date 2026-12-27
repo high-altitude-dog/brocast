@@ -81,7 +81,7 @@ object FloodPrefs {
 }
 
 /** Each source's own colour, wherever the flood is on. */
-internal fun sourceColour(k: SourceKind) = when (k) {
+internal fun sourceColour(k: SourceKind) = if (org.beachsync.proto.ui.look.NewLook.on) org.beachsync.proto.ui.look.lookColour(k) else when (k) {
     SourceKind.INTERNET -> Color(Tokens.Colors.gnssGalileo); SourceKind.NEARBY -> Color(Tokens.Colors.gnssBeidou); SourceKind.HOLD -> Ink.warn; SourceKind.SATELLITES -> Color(Tokens.Colors.accent)
 }
 
