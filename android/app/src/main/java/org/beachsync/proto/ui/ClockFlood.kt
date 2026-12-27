@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -170,7 +171,7 @@ class FloodRun(val map: FloodMap?, private val round: Boolean) {
     val way get() = inlet
 
     @RequiresApi(33)
-    fun effect(w: Float, h: Float, dens: Float, cornerDp: Float, ground: Color, rim: Color): RenderEffect? {
+    fun effect(w: Float, h: Float, dens: Float, cornerDp: Float, ground: Color, rim: Color, mapDens: Float = dens): RenderEffect? {
         val s = shader as? RuntimeShader ?: return null
         if (w < 1 || h < 1) return null
         if (map == null) inlet = Flood.inlet(Flood.Box(0f, 0f, w, h), null, kind, round) else if (began < 0) aim()
@@ -178,7 +179,7 @@ class FloodRun(val map: FloodMap?, private val round: Boolean) {
         s.setFloatUniform("size", w, h); s.setFloatUniform("dens", dens); s.setFloatUniform("corner", cornerDp)
         s.setFloatUniform("t", (drift % 3600).toFloat()); s.setFloatUniform("age", (age(began) - Flood.HEAD_S).coerceAtMost(60f)); s.setFloatUniform("power", 1f)
         s.setFloatUniform("fresh", if (fresh) 1f else 0f); s.setFloatUniform("level", level.coerceAtLeast(0f)); s.setFloatUniform("hold", if (kind == SourceKind.HOLD) 1f else 0f)
-        s.setFloatUniform("inlet", inlet.x / dens, inlet.y / dens); s.setFloatUniform("dir", inlet.dx, inlet.dy)
+        s.setFloatUniform("inlet", inlet.x / mapDens, inlet.y / mapDens); s.setFloatUniform("dir", inlet.dx, inlet.dy)
         c("cur", sourceColour(kind)); c("prv", before?.let(::sourceColour) ?: ground); c("acc", Ink.accent); c("ground", ground); c("rim", rim)
         return RenderEffect.createRuntimeShaderEffect(s, "content")
     }
@@ -196,12 +197,13 @@ internal fun rememberFlood(map: FloodMap?, round: Boolean, fps: Int, lookMs: Lon
     val look = FloodPrefs.look; val speed = FloodPrefs.speed
     val run = remember(map) { FloodRun(map, round) }
     val calm = remember { reducedMotion(ctx) } || ScreenPrefs.noFlashing
-    val stillNow by rememberUpdatedState(still); val leadNow by rememberUpdatedState(lead); val levelNow by rememberUpdatedState(level); val feedsNow by rememberUpdatedState(feeds)
+    val stillNow by rememberUpdatedState(still); val leadNow by rememberUpdatedState(lead); val levelNow by rememberUpdatedState(level); val feedsNow by rememberUpdatedState(feeds); val busy by rememberUpdatedState(inFlight.current)
     LaunchedEffect(look) { if (Build.VERSION.SDK_INT >= 33) run.shader = withContext(Dispatchers.Default) { FloodShaders.make(ctx, look) } }
     LaunchedEffect(look, speed, calm) {
         run.rate = speed.rate
         var last = System.nanoTime(); var drawn = last
         while (true) {
+            if (busy()) { delay(50); last = System.nanoTime(); continue }   // Home is moving under a finger: the flood waits
             val quiet = calm || stillNow()
             for (f in feedsNow(Session.nowBoot())) if (!quiet) run.feed(f, System.nanoTime())
             val now = System.nanoTime()
@@ -229,13 +231,32 @@ internal fun rememberClockFlood(map: FloodMap?, round: Boolean, fps: Int, lookMs
     ) { boot -> for (s in Source.entries) at[s.ordinal] = FlowTime.lastInputBoot(s); watch.look(boot, FlowTime.shown(boot), at) }
 }
 
-/** Fills this with the flood, under whatever it holds. [cornerDp] null: a circle. */
+/**
+ * Fills this with the flood, under whatever it holds. [cornerDp] null: a circle. Kept as a picture of its own (the first layer): otherwise the graphics chip works it all out again for every
+ * frame in which anything on the screen moves, 25 ms each on a Moto g32 (measured 26 Dec 2026), also while the flood stands still.
+ */
 internal fun Modifier.flood(run: FloodRun, cornerDp: Float?, ground: Color, rim: Color): Modifier =
-    (if (run.map != null) onGloballyPositioned { run.map.clockAt(it) } else this).graphicsLayer {
+    (if (run.map != null) onGloballyPositioned { run.map.clockAt(it) } else this).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.graphicsLayer {
         run.frame
         clip = true
         if (Build.VERSION.SDK_INT >= 33) renderEffect = run.effect(size.width, size.height, density, cornerDp ?: (size.minDimension / 2 / density), ground, rim)?.asComposeRenderEffect()
     }
+
+/**
+ * The flood over a whole screen. Worked out at [WIDE]th of the size each way and stretched, which takes the chip no more than the tile does; it is all soft edges, so nobody sees it. It has no
+ * words in it: they stand above.
+ */
+@Composable
+internal fun WideFlood(run: FloodRun, ground: Color) = androidx.compose.foundation.layout.BoxWithConstraints((if (run.map != null) Modifier.onGloballyPositioned { run.map.clockAt(it) } else Modifier).fillMaxSize().clip(RoundedCornerShape(0.dp))) {
+    androidx.compose.foundation.layout.Box(
+        Modifier.requiredSize(maxWidth / WIDE, maxHeight / WIDE).align(androidx.compose.ui.Alignment.Center).graphicsLayer { scaleX = WIDE * 1.01f; scaleY = WIDE * 1.01f }.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.graphicsLayer {
+            run.frame
+            clip = true
+            if (Build.VERSION.SDK_INT >= 33) renderEffect = run.effect(size.width, size.height, density / WIDE, 0f, ground, ground, density)?.asComposeRenderEffect()
+        }.drawBehind { drawRect(Color.Black.copy(alpha = 0.004f)) },   // next to nothing: with nothing at all there is no picture for the flood to work on
+    )
+}
+private const val WIDE = 2.5f
 
 /** A source's box: remembers where it is, and flashes when the source gives a reading, its colour leaving by the side that faces the clock. */
 internal fun Modifier.floodSource(run: FloodRun?, map: FloodMap, k: SourceKind, radiusDp: Float): Modifier {

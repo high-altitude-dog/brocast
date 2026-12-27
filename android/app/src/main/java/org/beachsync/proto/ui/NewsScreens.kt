@@ -300,7 +300,7 @@ internal fun PlayNewsBox() {
 private const val HOLD_MS = 2000L
 
 @Composable
-private fun HoldButton(modifier: Modifier, fire: () -> Unit, mark: @Composable () -> Unit) {
+internal fun HoldButton(modifier: Modifier, fire: () -> Unit, high: androidx.compose.ui.unit.Dp = 64.dp, mark: @Composable () -> Unit) {
     var heldFrom by remember { mutableStateOf<Long?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(heldFrom) {
@@ -312,7 +312,7 @@ private fun HoldButton(modifier: Modifier, fire: () -> Unit, mark: @Composable (
         }
     }
     Box(
-        modifier.height(64.dp).background(Ink.track, RoundedCornerShape(12.dp)).border(1.dp, if (progress > 0f) Ink.accent else Ink.border, RoundedCornerShape(12.dp))
+        modifier.height(high).background(Ink.track, RoundedCornerShape(12.dp)).border(1.dp, if (progress > 0f) Ink.accent else Ink.border, RoundedCornerShape(12.dp))
             .pointerInput(Unit) { detectTapGestures(onPress = { heldFrom = android.os.SystemClock.uptimeMillis(); tryAwaitRelease(); heldFrom = null }) },
         contentAlignment = Alignment.Center,
     ) {
@@ -323,12 +323,12 @@ private fun HoldButton(modifier: Modifier, fire: () -> Unit, mark: @Composable (
 
 /** Stand-ins in the style of the broadcasters' marks: three letter blocks each. */
 @Composable
-private fun BbcMark() = Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+internal fun BbcMark() = Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
     for (c in "BBC") BasicText(c.toString(), Modifier.size(26.dp).background(Color.White).wrapContentSize(Alignment.Center), Tokens.Text.bodyStrong.style(Color.Black).copy(fontSize = 18.sp))
 }
 
 @Composable
-private fun NprMark() = Row {
+internal fun NprMark() = Row {
     for ((c, bg) in listOf('n' to Color(0xFFD62021), 'p' to Color(0xFF000000), 'r' to Color(0xFF237BBD)))
         BasicText(c.toString(), Modifier.size(26.dp).background(bg).border(if (bg == Color.Black) 1.dp else 0.dp, Color.White).wrapContentSize(Alignment.Center), Tokens.Text.bodyStrong.style(Color.White).copy(fontSize = 18.sp))
 }

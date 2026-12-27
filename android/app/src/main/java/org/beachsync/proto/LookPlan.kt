@@ -8,47 +8,76 @@ import kotlin.math.roundToInt
  * the drawing is in ui/look/.
  */
 
-/** How a piece of Home is shown: the card or block, a line with its figure, or one of up to three figures in a row. */
-enum class LookSize(val label: String) { FULL("Full"), LINE("Line"), SMALL("Small") }
+/** How a piece of Home is shown: the card or block, the same but higher, a line with its figure, one of up to three figures in a row, or a screen of its own. */
+enum class LookSize(val label: String) { FULL("Full"), TALL("Tall"), LINE("Line"), SMALL("Figure"), JUMBO("Full screen") }
+
+/** Where a piece stands in the list of what can be added. */
+enum class LookKind(val label: String) { MUSIC("The music"), TIME("The time"), PEOPLE("The people") }
 
 /** A piece of Home below the player. The player, the message and "Arrange this screen" aren't pieces: they're always there. [sizes]: the first is what it gets when added. */
-enum class LookPiece(val label: String, val what: String, val sizes: List<LookSize>) {
-    CLOCK("Local time", "The time the music runs on", listOf(LookSize.FULL, LookSize.LINE)),
-    SOURCES("Time sources", "Who sets the time, and the sky", listOf(LookSize.FULL)),   // can move, can't go: the satellites stay on Home
-    CONNECTED("Swarm", "Who you get the music from", listOf(LookSize.SMALL, LookSize.LINE, LookSize.FULL)),
-    AHEAD("Ahead", "How much music is already here", listOf(LookSize.SMALL, LookSize.LINE)),
-    REACTIONS("React", "What everyone sends in the last minute", listOf(LookSize.SMALL, LookSize.LINE, LookSize.FULL)),
-    PARTY("Party here", "The people with Brocast in the same place as you", listOf(LookSize.LINE, LookSize.SMALL)),
-    ONAIR("On air today", "How many sets, and where they're from", listOf(LookSize.LINE)),
-    ARRIVING("Arriving", "What is coming in, and how fast", listOf(LookSize.LINE)),
-    NEWS("News on the button", "Your headphone button can play the news", listOf(LookSize.LINE)),
-    EVENT("Last event", "The latest thing the app noticed", listOf(LookSize.LINE)),
-    LIVE("Live picture", "The visualiser, in a tile", listOf(LookSize.FULL)),
-    BEAT("Beat", "Bar, beat and tempo", listOf(LookSize.FULL, LookSize.LINE)),
-    SYNC("Sync", "How close you are to the others", listOf(LookSize.LINE, LookSize.FULL));
+enum class LookPiece(val label: String, val what: String, val kind: LookKind, val sizes: List<LookSize>) {
+    CLOCK("Local time", "The time the music runs on", LookKind.TIME, listOf(LookSize.FULL, LookSize.LINE, LookSize.JUMBO)),
+    SOURCES("Time sources", "Who sets the time, and the sky", LookKind.TIME, listOf(LookSize.FULL)),   // can move, can't go: the satellites stay on Home
+    CONNECTED("Swarm", "Who you get the music from", LookKind.PEOPLE, listOf(LookSize.FULL, LookSize.LINE, LookSize.SMALL)),
+    AHEAD("Ahead", "How much music is already here", LookKind.MUSIC, listOf(LookSize.LINE, LookSize.SMALL)),
+    REACTIONS("React", "Send one, and see what everyone sends", LookKind.PEOPLE, listOf(LookSize.FULL, LookSize.LINE, LookSize.SMALL)),
+    PARTY("Party here", "The people with Brocast in the same place as you", LookKind.PEOPLE, listOf(LookSize.FULL, LookSize.LINE, LookSize.SMALL)),
+    ONAIR("On air today", "How many sets, and where they're from", LookKind.PEOPLE, listOf(LookSize.FULL, LookSize.LINE)),
+    ARRIVING("Arriving", "What is coming in, piece by piece, and how fast", LookKind.MUSIC, listOf(LookSize.FULL, LookSize.LINE)),
+    NEWS("News", "Play the latest bulletin over the music", LookKind.MUSIC, listOf(LookSize.FULL, LookSize.LINE)),
+    EVENT("Last event", "The latest thing the app noticed", LookKind.TIME, listOf(LookSize.LINE)),
+    LIVE("Live picture", "The visualiser, in a tile", LookKind.MUSIC, listOf(LookSize.FULL, LookSize.TALL)),
+    BEAT("Beat", "Bar, beat and tempo, while music plays", LookKind.MUSIC, listOf(LookSize.FULL, LookSize.LINE)),
+    SKY("Satellites in 3D", "The Earth and what flies over you, on a screen of its own", LookKind.TIME, listOf(LookSize.JUMBO)),
+    SYNC("Sync", "How close you are to the others, and why", LookKind.TIME, listOf(LookSize.FULL, LookSize.LINE));
 
     val removable get() = this != SOURCES
 }
 
 data class LookItem(val piece: LookPiece, val size: LookSize = piece.sizes.first()) {
-    /** The next size on a tap, round and round. */
-    fun next() = copy(size = piece.sizes[(piece.sizes.indexOf(size) + 1) % piece.sizes.size])
+    val small get() = size == LookSize.SMALL
+    val name get() = if (small) "${piece.label}, as a figure" else piece.label
+}
+
+/**
+ * A set's name as a listener would say it: without what the file's name carried along ("[4K]", "[@channel]") and without the artist in front, who stands right beside it.
+ * Whatever would leave nothing leaves it as it was.
+ */
+fun setName(title: String, artist: String): String {
+    var t = title.replace(Regex("\\s*\\[[^\\]]*(\\]|$)"), "").replace('｜', '|').replace(Regex("\\s+"), " ").trim()
+    if (artist.isNotEmpty() && t.startsWith(artist, true)) t = t.substring(artist.length).trimStart().let { r -> if (r.isNotEmpty() && r[0] in "-–—|:") r.drop(1).trim() else t }
+    return t.trim(' ', '|', '-', '–').ifEmpty { title }
 }
 
 object LookPlan {
-    /** Home as it's designed (h100 §1), with the beat counter under the player (user, 26 Dec 2026). */
-    val HOME: List<LookItem> = listOf(LookPiece.BEAT, LookPiece.CLOCK, LookPiece.SOURCES, LookPiece.CONNECTED, LookPiece.AHEAD, LookPiece.REACTIONS, LookPiece.PARTY, LookPiece.ONAIR, LookPiece.ARRIVING, LookPiece.NEWS, LookPiece.EVENT).map { LookItem(it) }
+    /** The Clean Home as it comes: short, for somebody new (user, 26 Dec 2026). The set, the clock, three figures, and a line for the rest; everything else can be added in Arrange Home. */
+    val HOME: List<LookItem> = listOf(
+        LookItem(LookPiece.BEAT), LookItem(LookPiece.CLOCK), LookItem(LookPiece.SOURCES),
+        LookItem(LookPiece.CONNECTED, LookSize.SMALL), LookItem(LookPiece.AHEAD, LookSize.SMALL), LookItem(LookPiece.REACTIONS, LookSize.SMALL),
+        LookItem(LookPiece.PARTY, LookSize.LINE), LookItem(LookPiece.SYNC, LookSize.LINE), LookItem(LookPiece.ONAIR, LookSize.LINE), LookItem(LookPiece.ARRIVING, LookSize.LINE), LookItem(LookPiece.NEWS, LookSize.LINE), LookItem(LookPiece.EVENT, LookSize.LINE),
+    )
+    /** How it came on 26 Dec 2026, for an hour. Saved word for word, it was never anyone's own choice. */
+    private const val WAS = "CLOCK:FULL,SOURCES:FULL,CONNECTED:SMALL,AHEAD:SMALL,REACTIONS:SMALL,PARTY:LINE,ONAIR:LINE,ARRIVING:LINE,NEWS:LINE,EVENT:LINE"
+    private const val AS_IT_COMES = "HOME"
 
-    /** Each piece once, a size it has, and Time sources always there. */
+    /** Each piece at most twice, once as a figure and once as itself; a size it has; and Time sources always there. */
     fun tidy(list: List<LookItem>): List<LookItem> {
-        val out = list.distinctBy { it.piece }.map { if (it.size in it.piece.sizes) it else LookItem(it.piece) }
+        val out = list.map { if (it.size in it.piece.sizes) it else LookItem(it.piece) }.distinctBy { it.piece to it.small }
         return if (out.any { it.piece == LookPiece.SOURCES }) out else out + LookItem(LookPiece.SOURCES)
     }
 
-    fun store(list: List<LookItem>) = list.joinToString(",") { "${it.piece.name}:${it.size.name}" }
+    /** The sizes [i] can have among [others]: never a second one of a kind that's there already. */
+    fun sizes(i: LookItem, others: List<LookItem>): List<LookSize> = i.piece.sizes.filter { s -> others.none { it.piece == i.piece && it.small == (s == LookSize.SMALL) } }
+
+    /** What isn't on Home and could be, as itself or as a figure. */
+    fun missing(list: List<LookItem>): List<LookItem> = LookPiece.entries.flatMap { p ->
+        listOfNotNull(p.sizes.firstOrNull { it != LookSize.SMALL }, p.sizes.firstOrNull { it == LookSize.SMALL }).map { LookItem(p, it) }.filter { a -> list.none { it.piece == p && it.small == a.small } }
+    }
+
+    fun store(list: List<LookItem>) = if (list == HOME) AS_IT_COMES else list.joinToString(",") { "${it.piece.name}:${it.size.name}" }
 
     /** A stored list, or null when there is none that can be read. A piece this version doesn't know is left out. */
-    fun read(s: String?): List<LookItem>? = s?.split(',')?.mapNotNull { t ->
+    fun read(s: String?): List<LookItem>? = if (s == AS_IT_COMES || s == WAS || s == "BEAT:FULL,$WAS") HOME else s?.split(',')?.mapNotNull { t ->
         val (p, z) = t.split(':').let { it[0] to it.getOrNull(1) }
         LookPiece.entries.firstOrNull { it.name == p }?.let { piece -> LookItem(piece, LookSize.entries.firstOrNull { it.name == z } ?: piece.sizes.first()) }
     }?.takeIf { it.isNotEmpty() }?.let(::tidy)
@@ -61,10 +90,8 @@ object LookPlan {
             "TIME" -> { add(LookPiece.CLOCK, "full"); add(LookPiece.SOURCES, "full") }
             "LOCAL" -> add(LookPiece.CLOCK, size)
             "MESH" -> add(LookPiece.CONNECTED, size)
-            "AHEAD" -> add(LookPiece.AHEAD, if (size.equals("small", true)) size else "line")
             "REACT" -> add(LookPiece.REACTIONS, size)
-            "PARTY" -> add(LookPiece.PARTY, if (size.equals("small", true)) size else "line")
-            "RECEIVING" -> add(LookPiece.ARRIVING, "line")
+            "RECEIVING" -> add(LookPiece.ARRIVING, "full")
             "PLAY", "STATION" -> {}
             else -> LookPiece.entries.firstOrNull { it.name == tile }?.let { add(it, size) }
         }
@@ -82,9 +109,6 @@ object LookPlan {
         return out
     }
 
-    /** A row of figures as one line in Arrange Home. */
-    fun figuresName(run: List<LookItem>): String = if (run.size == 3) "Three figures" else run.joinToString(" and ") { it.piece.label.lowercase() }.replaceFirstChar { it.uppercase() }
-
     // -- sizes and words --
 
     /** A set's name on Home, in sp: 50, 38 over 11 letters, 30 over 18 (h100 §1). */
@@ -98,8 +122,8 @@ object LookPlan {
         else -> "in step, within $within"
     }
 
-    /** "Drop, bar 166, beat 3": what is known of it. [bar] and [beat] from 1; 0 for none. */
-    fun place(section: String?, bar: Long, beat: Int): String = listOfNotNull(section?.ifBlank { null }?.lowercase(), if (bar > 0) "bar $bar" else null, if (bar > 0 && beat > 0) "beat $beat" else null)
+    /** "Drop, bar 166, beat 3 of 4": what is known of it. [bar] and [beat] from 1; 0 for none. */
+    fun place(section: String?, bar: Long, beat: Int, of: Int = 0): String = listOfNotNull(section?.ifBlank { null }?.lowercase(), if (bar > 0) "bar $bar" else null, if (bar > 0 && beat > 0) "beat $beat" + (if (of > 0) " of $of" else "") else null)
         .joinToString(", ").replaceFirstChar { it.uppercase() }
 
     /** Music on the phone past the playhead, as its parts: "4" "h" "20", "35" "min", or "all". Null: not known. */
@@ -112,6 +136,9 @@ object LookPlan {
 
     /** "3 h 05" or "35 min": a length at the end of a line. */
     fun length(seconds: Long): String { val m = (seconds + 30) / 60; return if (m >= 60) "${m / 60} h ${"%02d".format(Locale.ROOT, m % 60)}" else "$m min" }
+
+    /** Under "connected": how fast the music comes in, or where from. */
+    fun linked(inKbps: Int, station: Boolean, listeners: Boolean): String = when { inKbps >= 80 -> "%.1f MB/s in".format(Locale.ROOT, inKbps / 8000.0); station -> "to the station"; listeners -> "to listeners"; else -> "looking" }
 
     fun megabytes(b: Long): String = if (b >= 1_000_000_000L) "%.1f GB".format(Locale.ROOT, b / 1e9) else "${(b / 1e6).roundToInt()} MB"
 

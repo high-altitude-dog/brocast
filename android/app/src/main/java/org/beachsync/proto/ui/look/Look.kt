@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -72,13 +73,25 @@ import kotlin.math.roundToInt
  * the `look` block of design/tokens.json.
  */
 
-/** Settings › New look: on shows the screens in this folder, off the ones as they were. Read at once. Test features only, like everything not yet released. */
+/**
+ * Settings › Look (user, 26 Dec 2026): Compact and Standard are the app's own screens, Clean the ones Desktop designed, in this folder. Somebody new starts with Clean, which asks the least of
+ * them; a phone that already had Brocast keeps Standard. Read at once. Test features only.
+ */
 object NewLook {
-    private var stored by mutableStateOf(true)
-    val on get() = stored && TestFeatures.on
+    var chosen by mutableStateOf(HomePreset.STANDARD); private set
+    val on get() = chosen == HomePreset.CLEAN && TestFeatures.on
     private var loaded = false
-    fun load(ctx: Context) { if (loaded) return; loaded = true; stored = prefs(ctx).getBoolean("newLook", true); LookLayout.load(ctx) }
-    fun set(ctx: Context, to: Boolean) { stored = to; prefs(ctx).edit().putBoolean("newLook", to).apply() }
+    fun load(ctx: Context) {
+        if (loaded) return
+        loaded = true
+        val was = prefs(ctx).getString("look", null)
+        // Decided once and kept, or the first update would move a new listener to another look.
+        val new = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).let { it.firstInstallTime == it.lastUpdateTime } }.getOrDefault(false)
+        chosen = HomePreset.entries.firstOrNull { it.name == was } ?: if (new) HomePreset.CLEAN else HomePreset.STANDARD
+        if (was == null) prefs(ctx).edit().putString("look", chosen.name).apply()
+        LookLayout.load(ctx)
+    }
+    fun set(ctx: Context, to: HomePreset) { chosen = to; prefs(ctx).edit().putString("look", to.name).apply() }
     internal fun prefs(ctx: Context) = ctx.getSharedPreferences("screen", Context.MODE_PRIVATE)
 }
 
@@ -86,6 +99,9 @@ internal typealias L = LookTokens.Text
 internal typealias LS = LookTokens.Size
 
 private val SIDE = LS.side.dp
+
+/** How far a card reaches past the text beside it. None among the cards of the Standard Home. */
+internal val cardOut = androidx.compose.runtime.staticCompositionLocalOf { LS.cardOut.dp }
 
 /** Large styles stop growing at a text size of 1.3 (h99 §5). */
 @Composable
@@ -117,7 +133,7 @@ private val DOT_OFF = Color(LookTokens.Colors.dotOff)
 /** An icon as Desktop draws it: 24 by 24, a line of 1.7. */
 internal enum class Glyph(vararg val paths: String) {
     BACK("M15 5l-7 7 7 7"), FIND("M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3", "M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"),
-    SHARE("M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"), ALL("M4 7h16M4 12h16M4 17h10"), CHEVRON("M6 9l6 6 6-6"), CROSS("M7 7l10 10M17 7L7 17"), GRIP("M5 9h14M5 15h14"),
+    SHARE("M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"), ALL("M4 7h16M4 12h16M4 17h10"), CHEVRON("M6 9l6 6 6-6"), CROSS("M7 7l10 10M17 7L7 17"), GRIP("M5 9h14M5 15h14"), TICK("M5 13l4.5 4.5L19 7"),
     LOCK("M7 11h10a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2H7a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2z", "M8 11V8a4 4 0 0 1 8 0v3");
 
     val drawn by lazy { paths.map { PathParser().parsePathString(it).toPath() } }
@@ -162,13 +178,13 @@ internal fun sidePadding(): PaddingValues {
  * bottom. A page is never wider than a hand can read, 560.
  */
 @Composable
-internal fun LookPage(title: String?, back: () -> Unit, lead: String? = null, foot: (@Composable ColumnScope.() -> Unit)? = null, over: (@Composable BoxScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+internal fun LookPage(title: String?, back: () -> Unit, lead: String? = null, foot: (@Composable ColumnScope.() -> Unit)? = null, over: (@Composable BoxScope.() -> Unit)? = null, scroll: androidx.compose.foundation.ScrollState = rememberScrollState(), onView: ((Int) -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     val pad = sidePadding(); val i = WindowInsets.safeDrawing.asPaddingValues()
     Box(Modifier.fillMaxSize().background(Ink.bg), Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 600.dp).fillMaxSize().pageFade().padding(top = i.calculateTopPadding())) {
             Row(Modifier.fillMaxWidth().padding(pad).offset(x = (-13).dp).height(52.dp), verticalAlignment = Alignment.CenterVertically) { IconButton(Glyph.BACK, "Back", onClick = back) }
             if (title != null) BasicText(title, Modifier.padding(pad).offset(x = (-2).dp, y = (-8).dp).semantics { heading() }, large(L.title, if (title.length > 14) L.titleLong else L.title.size))
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(pad).padding(top = if (title == null) 4.dp else if (lead != null) 2.dp else 14.dp, bottom = if (foot == null) 28.dp + i.calculateBottomPadding() else 14.dp)) {
+            Column(Modifier.weight(1f).then(if (onView != null) Modifier.onSizeChanged { onView(it.height) } else Modifier).verticalScroll(scroll).padding(pad).padding(top = if (title == null) 4.dp else if (lead != null) 2.dp else 14.dp, bottom = if (foot == null) 28.dp + i.calculateBottomPadding() else 14.dp)) {
                 if (lead != null) { BasicText(lead, style = textStyle); Gap(14.dp) }
                 content()
             }
@@ -309,7 +325,7 @@ internal fun LookButton(text: String, kind: Btn = Btn.FILLED, small: Boolean = f
 /** Only for the clock, the time sources, a message and what's on now. */
 @Composable
 internal fun LookCard(modifier: Modifier = Modifier, gap: Dp = 14.dp, content: @Composable ColumnScope.() -> Unit) =
-    Column(Modifier.outset(LS.cardOut.dp).clip(RoundedCornerShape(LS.cardRadius.dp)).background(Ink.surface).then(modifier).padding(horizontal = LS.cardPaddingH.dp, vertical = LS.cardPaddingV.dp), Arrangement.spacedBy(gap), content = content)
+    Column(Modifier.outset(cardOut.current).clip(RoundedCornerShape(LS.cardRadius.dp)).background(Ink.surface).then(modifier).padding(horizontal = LS.cardPaddingH.dp, vertical = LS.cardPaddingV.dp), Arrangement.spacedBy(gap), content = content)
 
 /** How far along, with no numbers on it. */
 @Composable

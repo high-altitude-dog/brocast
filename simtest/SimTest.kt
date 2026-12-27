@@ -1,7 +1,7 @@
 // Desktop tests of the app's pure timing code: NTP parsing, the GPS and NTP fits, and the playout loop.
 // Needs the Kotlin compiler (kotlinc) and the Android SDK's android.jar. From the app folder:
 //   P=android/app/src/main/java/org/beachsync/proto; J=$ANDROID_HOME/platforms/android-35/android.jar
-//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt
+//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
 //   java -cp /tmp/simtest:$J:<kotlinc folder>/lib/kotlin-stdlib.jar SimTestKt   (kotlinc 2.4.20 is at ~/kotlinc-2.4.20/kotlinc, 5 Dec 2026)
 import org.beachsync.proto.*
 import kotlin.math.abs
@@ -932,6 +932,8 @@ fun testEvents() {
     for (i in 1..3) log.add(Event(i.toLong(), null, Lane.AUDIO, "e$i"))
     check(log.total == 3 && sunk == 3, "every event reaches the file, even past the screen limit")
     check(log.latest()?.text == "e3" && log.recent(10).map { it.text } == listOf("e3", "e2"), "the screen gets the newest first, within its limit")
+    log.add(Event(4, null, Lane.NET, "Mesh: conn {\"peer\":\"ce19\"}"))
+    check(log.latest()!!.text.startsWith("Mesh: ") && log.told()?.text == "e3", "Home shows no line of the engine's own, the log does")
 }
 
 /**
@@ -2864,18 +2866,30 @@ fun testFlood() {
 fun testLookPlan() {
     println("The new look: Home's order, sizes and words (h99, h100)")
     val home = LookPlan.HOME
-    check(LookPlan.groups(home).map { it.size } == listOf(1, 1, 1, 3, 5), "Home: the beat counter, the clock, the sources, three figures in a row, five lines")
-    check(LookPlan.read(LookPlan.store(home)) == home, "a layout reads back as it was stored")
+    check(LookPlan.groups(home).map { it.size } == listOf(1, 1, 1, 3, 6), "the Clean Home: the beat, the clock, the sources, three figures in a row, then one line for each other thing")
+    check(LookPiece.entries.all { p -> p == LookPiece.LIVE || p == LookPiece.SKY || home.any { it.piece == p } } && LookPlan.tidy(home) == home, "nothing the old Home showed on a phone is missing")
+    check(LookPlan.read(LookPlan.store(home)) == home && LookPlan.store(home) == "HOME" && LookPlan.read(LookPlan.store(home.reversed())) == home.reversed(), "a layout reads back as it was stored; the one it comes with stays the one it comes with")
+    check(LookPlan.read("BEAT:FULL,CLOCK:FULL,SOURCES:FULL,CONNECTED:SMALL,AHEAD:SMALL,REACTIONS:SMALL,PARTY:LINE,ONAIR:LINE,ARRIVING:LINE,NEWS:LINE,EVENT:LINE") == home, "the short Home of 26 Dec, saved as it came, becomes the full one")
     check(LookPlan.read(null) == null && LookPlan.read("") == null && LookPlan.read("NOPE:FULL,?") == null, "nothing readable: no layout")
     val odd = LookPlan.read("EVENT:FULL,GONE:LINE,CLOCK:LINE,EVENT:LINE")!!
     check(odd == listOf(LookItem(LookPiece.EVENT, LookSize.LINE), LookItem(LookPiece.CLOCK, LookSize.LINE), LookItem(LookPiece.SOURCES)), "a size it hasn't, a piece from another version, one twice: put right, and Time sources comes back")
     // Arranged on the Home as it was: the order stays, a Line is a line, Full the card, Small a figure.
     val old = LookPlan.fromOld(listOf("PLAY" to "FULL", "MESH" to "SMALL", "REACT" to "FULL", "LOCAL" to "LINE", "SOURCES" to "FULL", "AHEAD" to "FULL", "RECEIVING" to "FULL", "SYNC" to "LINE", "LIVE" to "TALL"))
-    check(old.map { it.piece.name + ":" + it.size.name } == listOf("CONNECTED:SMALL", "REACTIONS:FULL", "CLOCK:LINE", "SOURCES:FULL", "AHEAD:LINE", "ARRIVING:LINE", "SYNC:LINE", "LIVE:FULL"), "an arranged Home keeps its order and sizes")
+    check(old.map { it.piece.name + ":" + it.size.name } == listOf("CONNECTED:SMALL", "REACTIONS:FULL", "CLOCK:LINE", "SOURCES:FULL", "AHEAD:LINE", "ARRIVING:FULL", "SYNC:LINE", "LIVE:TALL"), "an arranged Home keeps its order and sizes")
     check(LookPlan.fromOld(listOf("TIME" to "FULL")).map { it.piece } == listOf(LookPiece.CLOCK, LookPiece.SOURCES), "Time and sky is the clock and the sources")
-    check(LookPiece.entries.all { p -> p.sizes.isNotEmpty() && generateSequence(LookItem(p)) { it.next() }.take(p.sizes.size + 1).last() == LookItem(p) }, "tapping a size goes round")
+    // A piece can be there as a figure and as itself, never twice as the same.
+    val twice = LookPlan.tidy(listOf(LookItem(LookPiece.CONNECTED, LookSize.SMALL), LookItem(LookPiece.CONNECTED, LookSize.FULL), LookItem(LookPiece.CONNECTED, LookSize.LINE), LookItem(LookPiece.SOURCES)))
+    check(twice.map { it.size } == listOf(LookSize.SMALL, LookSize.FULL, LookSize.FULL), "a figure and the thing itself, once each")
+    check(LookPlan.sizes(twice[1], twice - twice[1]) == listOf(LookSize.FULL, LookSize.LINE) && LookPlan.sizes(LookItem(LookPiece.PARTY), emptyList()).size == 3, "the sizes on offer never make a second one of a kind")
+    check(LookPlan.missing(home).none { m -> m.piece in listOf(LookPiece.CLOCK, LookPiece.SOURCES, LookPiece.NEWS) } && LookPlan.missing(home).any { it.name == "Live picture" }, "what can still be added to Home as it comes")
+    // A set's name, without what its file carried along.
+    check(setName("Ben Böhmer - Live At The Roundhouse, London [4K] [@anjunadeep]", "Ben Böhmer") == "Live At The Roundhouse, London", "the tags and the artist go")
+    check(setName("Lynnic & ItsArius - SURROUNDED (VOL. 3) [Li", "Lynnic & ItsArius") == "SURROUNDED (VOL. 3)" && setName("Tidewater", "Tidewater") == "Tidewater" && setName("[4K]", "") == "[4K]", "a cut tag goes; what would leave nothing stays")
+    check(setName("Emotional House 2024 - Vol  1 ｜ Ben Böhmer, Tinlicker", "Ben Böhmer") == "Emotional House 2024 - Vol 1 | Ben Böhmer, Tinlicker" && setName("Maldonado at dusk", "Maldo") == "Maldonado at dusk", "a name that only starts like the artist stays whole")
+    check(LookPlan.missing(emptyList()).size == LookPiece.entries.sumOf { p -> p.sizes.map { it == LookSize.SMALL }.distinct().size }, "an empty Home can have everything")
     val four = List(4) { i -> LookItem(listOf(LookPiece.CONNECTED, LookPiece.AHEAD, LookPiece.REACTIONS, LookPiece.PARTY)[i], LookSize.SMALL) }
-    check(LookPlan.groups(four).map { it.size } == listOf(3, 1) && LookPlan.figuresName(four.take(3)) == "Three figures" && LookPlan.figuresName(four.take(2)) == "Swarm and ahead", "at most three figures in a row, and their name in Arrange Home")
+    check(LookPlan.groups(four).map { it.size } == listOf(3, 1), "at most three figures in a row")
+    check(LookPlan.linked(9600, true, false) == "1.2 MB/s in" && LookPlan.linked(0, true, true) == "to the station" && LookPlan.linked(0, false, true) == "to listeners" && LookPlan.linked(0, false, false) == "looking", "what the figure of who is connected says")
     check(listOf("Tidewater", "Hello World", "Hello Worlds", "Eighteen letters!!", "Nineteen letters !!").map { LookPlan.titleSp(it) } == listOf(50f, 50f, 38f, 38f, 30f), "a set's name: 50, 38 over 11 letters, 30 over 18")
     // Never "in step" for more than 5 ms, or an output nobody measured.
     check(LookPlan.step(0.9, 0.9, true, "headphones", "±0.9 ms") == "in step, within ±0.9 ms", "in step")
@@ -2887,14 +2901,102 @@ fun testLookPlan() {
         if (w.startsWith("in step") && (h > 5.0 || (!m && c <= DOCK_WAIT_MS))) check(false, "in step where it isn't: $c $h $m")
         if (w.startsWith("in step") != dockStep(c, h, m, "speaker", "±x").startsWith("in step")) check(false, "the two Homes disagree: $c $h $m")
     }
-    check(LookPlan.place("DROP", 166, 3) == "Drop, bar 166, beat 3" && LookPlan.place(null, 166, 3) == "Bar 166, beat 3" && LookPlan.place("", 0, 0) == "" && LookPlan.place("Break", 0, 2) == "Break", "where the music is, in words")
+    check(LookPlan.place("DROP", 166, 3, 4) == "Drop, bar 166, beat 3 of 4" && LookPlan.place("DROP", 166, 3) == "Drop, bar 166, beat 3" && LookPlan.place(null, 166, 3) == "Bar 166, beat 3" && LookPlan.place("", 0, 0) == "" && LookPlan.place("Break", 0, 2) == "Break", "where the music is, in words")
     check(LookPlan.ahead(true, false, 15_600) == listOf("4", "h", "20") && LookPlan.ahead(true, false, 3_900) == listOf("1", "h", "05") && LookPlan.ahead(true, false, 200) == listOf("3", "min") && LookPlan.ahead(true, true, null) == listOf("all") && LookPlan.ahead(false, false, 5) == listOf("none") && LookPlan.ahead(true, false, null) == listOf("none"), "music ahead, never a dash")
     check(LookPlan.length(5_400) == "1 h 30" && LookPlan.length(2_130) == "36 min" && LookPlan.length(3_575) == "1 h 00" && LookPlan.length(3_569) == "59 min" && LookPlan.megabytes(138_400_000) == "138 MB" && LookPlan.megabytes(1_120_000_000) == "1.1 GB" && LookPlan.rate(1.24e6) == "1.2 MB/s" && LookPlan.rate(640_000.0) == "640 kB/s", "lengths, sizes and speeds")
     check(LookPlan.plain("agrees · 0.4 ms apart") == "agrees, 0.4 ms apart" && LookPlan.plain("turn on ›") == "turn on", "one sentence, no signs")
 }
 
+/** Home as a stack of whole tiles: nothing over the edge wherever a swipe stops, every tile reachable, and a swipe goes as far as the finger meant. */
+fun testFitPlan() {
+    println("Home by whole tiles")
+    fun t(h: Int, line: Int = 0, cost: Float = 2f, grows: Int = 0, top: Boolean = true) = if (line == 0) FitTile(listOf(h), grows = grows, top = top) else FitTile(listOf(h, line), listOf(0f, cost), grows, top)
+    // Home as it comes: top bar, station, play, beat, clock, sources, small ones, event, react, party, mesh, sync, news, foot.
+    fun home(plays: Boolean) = listOf(t(46), t(24, top = false), t(if (plays) 330 else 244), if (plays) t(84, 44, 2.5f) else t(0), t(164, 50, 5f, 64), t(298, 50, 4f), t(66), t(46), t(90, 50), t(148, 44, 1.5f), t(198, 44, 4f), t(182, 44), t(122, 56, 1.5f), t(48, top = false))
+    fun high(w: FitWindow, tiles: List<FitTile>): Float { var h = 0f; for (i in w.from until w.to) { val x = tiles[i].high[w.styleOf(i)]; if (x > 0) h += (x + w.moreOf(i)) * w.zoom + if (h > 0) w.gap else 0f }; return h }
+    var screens = 0; var emptiest = 0f
+    for (plays in listOf(false, true)) for (room in 420..1300 step 10) for (gap in listOf(8, 20)) for (zoom in listOf(true, false)) {
+        val tiles = home(plays); val w = FitPlan.windows(tiles, room, room - 80, 2, gap, zoom); screens++
+        var ok = w.isNotEmpty() && w.first().from == 0 && w.last().to == tiles.size && w.zipWithNext().all { (a, b) -> b.from > a.from && b.from <= a.to }
+        for ((n, q) in w.withIndex()) {
+            val r = if (q.from > 2) room - 80 else room; val h = high(q, tiles)
+            if (h > r + 0.6f || q.zoom !in 0.9499f..1.0121f || q.gap < gap / 2f - 0.01f || q.gap > 2 * gap + 0.01f || (!zoom && q.zoom != 1f)) ok = false
+            if (n < w.lastIndex && room >= 700) emptiest = maxOf(emptiest, (r - h) / r)
+        }
+        val seen = FitPlan.screens(w).flatMap { w[it].from until w[it].to }.toSet(); if (seen.size != tiles.size) ok = false
+        // As many long swipes back as it took, and Home is at its top again.
+        var at = w.lastIndex; var n = 0; while (at > 0 && n < 30) { val b = FitPlan.back(w, at); if (b >= at) ok = false; at = b; n++ }; if (at != 0) ok = false
+        if (!ok) check(false, "room $room, gap $gap, playing $plays, zoom $zoom: over the edge, missing or stuck")
+    }
+    check(true, "$screens kinds of screen: whole tiles at every stop, none skipped, none over the edge, and the way back")
+    check(emptiest < 0.23f, "never much of a screen empty before the end (%.0f %% at worst)".format(emptiest * 100))
+    val moto = FitPlan.windows(home(false), 810, 730, 2, 8)
+    check(FitPlan.screens(moto).size == 2, "Home as it comes is two screens on the Moto")
+    // Nine tenths of the next tile fit: gaps and sizes give for it. One tenth: it waits for the next stop.
+    val near = FitPlan.windows(listOf(t(300), t(200, 44), t(200, 44), t(150), t(500)), 860, 860, 0, 8)[0]
+    check(near.to == 4 && near.style.sum() == 0 && near.gap < 8f, "nine tenths of a tile fit: the gaps tighten and it is in")
+    val tighter = FitPlan.windows(listOf(t(300), t(200, 44), t(200, 44), t(180), t(500)), 860, 860, 0, 8)[0]
+    check(tighter.to == 4 && tighter.style.sum() == 0 && tighter.gap == 4f && tighter.zoom < 1f, "a little more is missing: everything a little smaller as well")
+    val far = FitPlan.windows(listOf(t(300), t(260, 44), t(260, 44), t(300), t(500)), 860, 860, 0, 8)[0]
+    check(far.to == 3 && far.style.sum() == 0 && far.gap > 8f, "a tenth of a tile fits: nothing shrinks, the gaps open and it waits whole")
+    val hole = FitPlan.windows(listOf(t(300), t(200, 44, 1.5f), t(300), t(300), t(500)), 860, 860, 0, 8)
+    check(hole[0].to >= 3 && high(hole[0], listOf(t(300), t(200, 44, 1.5f), t(300), t(300), t(500))) <= 860.5f, "a tile as a line only where it lets another in")
+    check(FitPlan.windows(listOf(t(300), t(0, 44), t(200)), 860, 780, 0, 8)[0].let { it.to == 3 && it.style[1] == 0 }, "a tile with nothing to show doesn't turn up as a line")
+    // Tiles with a screen of their own.
+    fun full() = FitTile(listOf(700), full = true)
+    fun foot() = FitTile(listOf(48), top = false)
+    val own = FitPlan.windows(listOf(t(300), t(300), t(200), full(), t(400), t(300), full(), foot()), 860, 780, 0, 8)
+    check(own.map { it.from to it.to } == listOf(0 to 3, 3 to 4, 4 to 6, 6 to 8), "a full tile stands alone, with only the foot on it, and the screens before it show all there is")
+    check(FitPlan.next(own, 0) == 1 && FitPlan.next(own, 1) == 2 && FitPlan.back(own, 2) == 1 && FitPlan.back(own, 1) == 0, "a long swipe goes to a full tile and past it, both ways")
+    val after = listOf(t(300), full(), t(200), t(300), t(400), full(), foot())
+    check(FitPlan.order(after, 860, 780, 8) == listOf(0, 2, 3, 1, 4, 5, 6), "the next ones move up, so there's no half empty screen before a full tile")
+    check(FitPlan.order(home(true), 860, 780, 8) == home(true).indices.toList(), "with no full tile the order stays")
+    check(FitPlan.order(listOf(t(800), full(), t(200), foot()), 860, 780, 8) == listOf(0, 1, 2, 3), "a screen that is full already takes nothing more")
+    val one = FitPlan.windows(listOf(t(300), FitTile(listOf(50, 164), listOf(0f, -2f), 120), t(200)), 860, 780, 0, 8)[0]
+    check(one.style[1] == 1 && one.more[1] == 120, "all of Home on one screen: the clock takes what is left")
+    // Long swipes alone show every tile, whatever fills the screen and wherever it stands (Moto, 26 Dec 2026: six tiles were jumped over on the way to a full one).
+    var ways = 0; var missed = ""; var uneven = 0
+    for (plays in listOf(false, true)) for (room in 500..1100 step 10) for (at in 3..12) for (many in 1..2) {
+        val all = ArrayList(home(plays)); repeat(many) { all.add(at, full()) }; val tiles = FitPlan.order(all, room, room - 80, 8).map { all[it] }
+        val w = FitPlan.windows(tiles, room, room - 80, 2, 8); val on = FitPlan.screens(w); ways++
+        val gone = tiles.indices.filter { i -> tiles[i].high[0] > 0 && on.none { i in w[it].from until w[it].to } }
+        if (gone.isNotEmpty() && missed.isEmpty()) missed = "$gone at $room, full at $at x$many, plays $plays: ${w.map { it.from to it.to }}"
+        val back = arrayListOf(w.lastIndex); while (back.last() > 0) back.add(FitPlan.back(w, back.last()))
+        val lost = tiles.indices.filter { i -> tiles[i].high[0] > 0 && back.none { i in w[it].from until w[it].to } }
+        if (lost.isNotEmpty() && missed.isEmpty()) missed = "on the way back $lost at $room, full at $at x$many: ${w.map { it.from to it.to }}"
+        // From the end the way may differ, as the last screen is as full as it can be; from a full tile it never does.
+        if (on.zipWithNext().any { (a, b) -> w[b].full && FitPlan.back(w, b) != a }) uneven++
+    }
+    check(missed.isEmpty(), "$ways Homes with full screens: long swipes show every tile, there and back $missed")
+    check(uneven == 0, "back from a full screen is the screen before it, as it was ($uneven)")
+    // The music starts: the player grows and the beat counter comes, and the same tiles still fit, only closer (Moto, 26 Dec 2026: the fit was found and not used).
+    fun moto(main: Int, beat: Int) = listOf(t(44), t(20), t(main), t(beat, 44), t(278, 50), t(66), full(), t(48))
+    val quiet = FitPlan.windows(moto(245, 84), 854, 782, 2, 8)[0]; val plays = FitPlan.windows(moto(326, 118), 854, 782, 2, 8)[0]
+    fun low(w: FitWindow, high: List<FitTile>) = (w.from until w.to).sumOf { ((high[it].high[w.styleOf(it)] + w.moreOf(it)) * w.zoom).toDouble() } + (w.to - w.from - 1) * w.gap
+    check(quiet.to == plays.to && quiet.style.toList() == plays.style.toList() && quiet.face() != plays.face(), "the same tiles, closer together, count as another fit")
+    check(low(plays, moto(326, 118)) <= 855 && low(quiet, moto(326, 118)) > 900, "which the screen needs: the old one would hang ${low(quiet, moto(326, 118)).toInt() - 854} dp over the edge")
+    val huge = FitPlan.windows(listOf(t(100), t(1200, 1000), t(100)), 700, 700, 0, 8)
+    check(huge.count { it.from == 1 } == 2 && huge.last { it.from == 1 }.shift == 300 && huge.last().to == 3, "a tile higher than the screen: seen in steps, down to its own end")
+    check(FitPlan.windows(emptyList(), 700, 700, 0, 8).isEmpty() && FitPlan.windows(home(false), 0, 0, 2, 8).isEmpty(), "nothing to show, or no room yet")
+    fun up(h: Int, big: Int, gain: Float) = FitTile(listOf(h, big), listOf(0f, -gain))
+    val roomy = FitPlan.windows(listOf(t(300), up(50, 164, 2f), up(50, 298, 1.5f), t(200)), 860, 780, 0, 8)
+    check(roomy.size == 1 && roomy[0].style.toList() == listOf(0, 1, 0, 0), "Compact with room to spare: the clock opens up, the sources wouldn't fit as well")
+    val tight = FitPlan.windows(listOf(t(300), up(50, 164, 2f), up(50, 298, 1.5f), t(400)), 860, 780, 0, 8)
+    check(tight.size == 1 && tight[0].style.sum() == 0, "no room: both stay lines, still one screen")
+    // Swipes. Ten tiles of 100, four to a screen.
+    val ten = FitPlan.windows(List(10) { t(100) }, 424, 424, 0, 8); val path = FloatArray(ten.size) { it * 108f }
+    fun land(from: Int, moved: Float, carry: Float = 0f) = FitPlan.land(ten, path, from, path[from] + moved, carry, 500f)
+    check(land(0, 60f) == 1 && land(0, 35f, 20f) == 1 && land(2, -60f) == 1, "a short swipe: one tile, either way")
+    check(land(0, 200f) == 2 && land(5, -200f) == 3, "twice as far: two tiles")
+    check(land(0, 90f, 200f) == 4 && land(0, 300f) == 4 && land(6, -300f) == ten.indexOfFirst { it.to >= ten[6].from }, "a long or a fast one: the whole screen")
+    check(land(0, 400f, 3000f) == 4 && land(0, 12f) == 0 && land(0, -300f) == 0 && land(ten.lastIndex, 300f) == ten.lastIndex, "never more than a screen, nothing for a twitch, and no further than the ends")
+    check(FitPlan.rubber(100f, 200f) in 30f..60f && FitPlan.rubber(-5000f, 200f) in -200f..-180f && FitPlan.rubber(0f, 200f) == 0f, "past the end it gives less and less")
+    val t0 = System.nanoTime(); repeat(20) { FitPlan.windows(home(true), 890, 810, 2, 8) }; val ms = (System.nanoTime() - t0) / 2e7
+    check(ms < 40, "worked out in %.1f ms".format(ms))
+}
+
 fun main() {
-    testLookPlan()
+    testLookPlan(); testFitPlan()
     testPatterns()
     testSharedStates()
     testStops()

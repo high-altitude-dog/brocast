@@ -141,7 +141,7 @@ internal fun rememberHasVisual(lib: LibraryStore, id: String): Boolean {
 
 /** Whether set [id] has a Visuals 2.0 render (<id>.ft.nodes, htdemucs_ft stems). Disk read off the UI thread; looked at again every 5 s, so one that arrives shows up. */
 @Composable
-private fun rememberHasV2(lib: LibraryStore, id: String): Boolean {
+internal fun rememberHasV2(lib: LibraryStore, id: String): Boolean {
     val here by produceState(false, lib, id) {
         while (true) { value = withContext(Dispatchers.IO) { lib.visFile(id, "ft.nodes").length() > 0 }; delay(5000) }
     }
@@ -341,7 +341,7 @@ private fun SetRow(lib: LibraryStore, item: LibraryItem, time: String?, bpm: Int
         Spacer(Modifier.width(6.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             if (now) BasicText(nowLabel!!, style = Tokens.Text.cardLabel.style(Ink.accent).copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
-            BasicText(item.title, style = Tokens.Text.bodyStrong.style(fade), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicText(org.beachsync.proto.setName(item.title, item.artist), style = Tokens.Text.bodyStrong.style(fade), maxLines = 1, overflow = TextOverflow.Ellipsis)
             val artist = artistLine(lib, item)
             if (compact) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 BasicText(listOf(artist, lengthText(item.seconds)).filter { it.isNotEmpty() }.joinToString(" · ") + if (outOfOrder) " · not in today's order" else "",

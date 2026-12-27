@@ -106,6 +106,9 @@ To keep tokens low:
 | `android/.../MessagePlan.kt`, `ui/OneThing.kt` | The one card and one page for every message (hand-off 97). Use `MessageCard` or `MessagePage` for any new message, and `TypeWordsPage` for the 24 words. `Notices` picks Home's one card. `MessagePlan.kt` is the rules, plain Kotlin, tested in `simtest/`. |
 | `android/.../Adjudication.kt`, `ui/WhoSetsTime.kt` | Which source sets the time, and which would later (hand-off 96; Test features). Reads `FlowTime`, never changes it. `Adjudication.kt` is plain Kotlin, tested in `simtest/`. |
 | `pears/engine/guard.js` | Stands in front of every message channel, ours and Hypercore's: register new ones with `guarded(…)`. After updating hypercore or protomux, run `pears/tools/hypercore-fuzz.js`. |
+| `android/.../FitPlan.kt`, `ui/SnapHome.kt` | Home as a stack of whole tiles (Test features): where a swipe stops, what gives way so nothing hangs over the edge (gaps, size, a tile as a line), how far a swipe goes, tiles with a screen of their own. Stops are worked out once, off the main thread and never during a swipe; a moving tile is a finished picture. `FitPlan.kt` is the rules, plain Kotlin, tested in `simtest/`: long swipes alone must show every tile, there and back. |
+| `android/.../ui/HomeLayout.kt`, `ui/TileStyles.kt`, `ui/FullTiles.kt`, `LookPlan.kt`, `ui/look/` | Three looks (Settings, Screen, Look): Compact, Standard (the tiles tuned over months; phones that had Brocast keep it) and Clean (hand-offs 99 to 104; new installs start with it). In Arrange each tile has its own style, "Full screen" among them. **Improve the tuned tiles; never replace one without offering both.** Put a page's tile on Home at full screen with `FullPage`. |
+| `android/.../ui/ClockFaces.kt` | Home's clock: five faces, sideways, round and round, each also for the whole screen. |
 | `android/.../Events.kt` | The plain event log: detects changes in the app's counters on a low-priority thread, never the audio thread. Plain Kotlin, tested in `simtest/`. |
 | `android/.../TestPlan.kt`, `TestRun.kt`, `ui/RunATest.kt` | Run a test (hand-off 79): what each test waits for and its verdict (plain Kotlin, tested in `simtest/`), the runner with the saved tests in `sessions/`, the screens. Clock trust has no audio thread. |
 | `android/.../MainActivity.kt` | The screen |
@@ -161,6 +164,7 @@ Don't change timing behaviour to make a build pass.
 - `~/Android` and `~/.android` exist, so the SDK is probably at `~/Android/Sdk`. Write `sdk.dir=<path>` into `android/local.properties`.
 - File copying may have dropped the executable bit, so run `chmod +x android/gradlew` first.
 - `-Pplay` builds the Google Play edition: `src/play/AndroidManifest.xml` takes permissions out and `BuildConfig.PLAY` hides what needed them. Check both when a permission or a plain-http address is added.
+- The build stops on `NewApi`: a call newer than Android 12 crashed the Moto twice (26 Dec 2026) and the compiler says nothing.
 - Build with `cd android && ./gradlew assembleDebug`. The APK lands at `app/build/outputs/apk/debug/app-debug.apk`.
 - For tests over mobile data, the server runs as the `brocast-test` and `brocast-admin` containers on a test VM (`http://<server-ip>:8765`). That VM also runs other services, so keep the limits in `docs/prototype-test-guide.md`, stop `brocast-test` between tests, never publish the upload page's port, and change nothing else there. This repo is public, so the server's address, login and key names stay out of it.
 

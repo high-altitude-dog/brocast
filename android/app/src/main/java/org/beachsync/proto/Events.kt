@@ -502,6 +502,9 @@ class EventLog(private val keep: Int = 20000, private val sink: (Event) -> Unit 
 
     @Synchronized fun latest(): Event? = list.lastOrNull()
 
+    /** The latest in plain words: the engine's own trace lines are for the log and the file. */
+    @Synchronized fun told(): Event? = list.lastOrNull { !it.text.startsWith("Mesh: ") }
+
     /** Newest first. */
     @Synchronized fun recent(max: Int): List<Event> = list.takeLast(max).reversed()
 }

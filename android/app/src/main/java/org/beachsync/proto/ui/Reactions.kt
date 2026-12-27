@@ -74,7 +74,7 @@ object ReactPrefs {
 }
 
 /** `1.4 k` above 100, else the number. */
-private fun count(n: Int) = when { n >= 100_000 -> "${n / 1000} k"; n >= 1000 -> "%.1f k".format(n / 1000.0); n > 100 -> "${(n + 5) / 10 * 10}"; else -> "$n" }
+internal fun reactCount(n: Int) = when { n >= 100_000 -> "${n / 1000} k"; n >= 1000 -> "%.1f k".format(n / 1000.0); n > 100 -> "${(n + 5) / 10 * 10}"; else -> "$n" }
 
 /** Milliseconds from flowtime [utc] to the next beat 1 at the ear, from the set's beat grid; null without one. */
 fun msToNextBar(lib: LibraryStore, utc: Long): Long? {
@@ -118,7 +118,7 @@ fun ReactionTray(v: MeshView, lib: LibraryStore?, chat: @Composable () -> Unit =
                     else Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         top.forEachIndexed { n, t ->
                             if (n > 0) BasicText("·", style = Tokens.Text.small.style(Ink.textSecondary))
-                            ReactGlyph(t.index, 14.dp); BasicText(count(t.value), style = Tokens.Text.small.style(Ink.textSecondary))
+                            ReactGlyph(t.index, 14.dp); BasicText(reactCount(t.value), style = Tokens.Text.small.style(Ink.textSecondary))
                         }
                         BasicText("· last min", style = Tokens.Text.small.style(Ink.textSecondary))
                     }
@@ -140,7 +140,7 @@ fun ReactionTray(v: MeshView, lib: LibraryStore?, chat: @Composable () -> Unit =
                             ReactGlyph(i, 24.dp)
                         }
                         // hideZeroCounts (new Home only): no blank count line under the emoji while nobody has reacted.
-                        if (ReactPrefs.show && !(hideZeroCounts && v.reactCounts.all { it == 0 })) BasicText(if (v.reactCounts[i] > 0) count(v.reactCounts[i]) else " ", style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 10.sp))
+                        if (ReactPrefs.show && !(hideZeroCounts && v.reactCounts.all { it == 0 })) BasicText(if (v.reactCounts[i] > 0) reactCount(v.reactCounts[i]) else " ", style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 10.sp))
                     }
                 }
                 if (chatInline != null && hasChat) {

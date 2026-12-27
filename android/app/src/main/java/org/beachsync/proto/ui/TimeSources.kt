@@ -1,5 +1,10 @@
 package org.beachsync.proto.ui
 
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
@@ -67,7 +72,7 @@ internal fun calm(): Boolean { val ctx = LocalContext.current; return remember {
 
 /** One glow for each second of flowtime, 300 ms, shared by the seconds digits and the dot of the source in charge. Read it only while drawing, so a glow never recomposes a tile. */
 @Composable
-private fun secondPulse(boot: Long, on: Boolean): () -> Float {
+internal fun secondPulse(boot: Long, on: Boolean): () -> Float {
     val glow = remember { Animatable(0f) }
     val still = calm()
     LaunchedEffect(boot, on) { if (on && !still) { glow.snapTo(1f); glow.animateTo(0f, tween(300, easing = LinearOutSlowInEasing)) } else glow.snapTo(0f) }
@@ -77,6 +82,14 @@ private fun secondPulse(boot: Long, on: Boolean): () -> Float {
 private fun stateColour(mode: ClockMode?) = when (mode) { null -> Ink.muted; ClockMode.HOLD -> Ink.warn; else -> Ink.accent }
 internal fun fedBy(mode: ClockMode) = when (mode) { ClockMode.GPS -> "satellites"; ClockMode.NTP -> "internet"; ClockMode.PEER -> "nearby"; ClockMode.HOLD -> "hold" }
 
+/** 0 to 1 every [ms], some 20 times a second and only in view: enough for a slow sweep, a third of the drawing, and none for a tile nobody sees. */
+@Composable
+internal fun rememberTurn(ms: Int): State<Float> {
+    val at = remember { mutableFloatStateOf(0f) }; val seen by rememberUpdatedState(inView.current); val busy by rememberUpdatedState(inFlight.current)
+    LaunchedEffect(ms) { while (true) { if (seen() && !busy()) { withFrameNanos { at.floatValue = (it / 1_000_000L % ms) / ms.toFloat() }; delay(38) } else delay(120) } }
+    return at
+}
+
 /** The flood on Home's clock now, for the source boxes that flash with it, wherever they are. */
 internal object HomeFlood { var run by mutableStateOf<FloodRun?>(null) }
 
@@ -85,7 +98,7 @@ internal object HomeFlood { var run by mutableStateOf<FloodRun?>(null) }
 internal fun zoneCity(z: ZoneId): String? = z.id.takeIf { '/' in it && !it.startsWith("Etc/") }?.substringAfterLast('/')?.replace('_', ' ')?.ifBlank { null }
 
 @Composable
-internal fun LocalTimeTile(boot: Long, hearNs: Double, line: Boolean, gaps: SoundGaps? = null, open: () -> Unit) {
+internal fun LocalTimeTile(boot: Long, hearNs: Double, line: Boolean, gaps: SoundGaps? = null, small: Modifier? = null, lib: LibraryStore? = null, from: String? = null, open: () -> Unit) {
     val fit = FlowTime.fit(); val mode = FlowTime.shown(boot)
     val synced = fit != null && mode != null
     val now = if (synced) Instant.ofEpochSecond(0, fit!!.utcAt(boot)) else Instant.now()   // before any source, the phone's own clock, said as such
@@ -112,6 +125,8 @@ internal fun LocalTimeTile(boot: Long, hearNs: Double, line: Boolean, gaps: Soun
         .drawBehind { if (synced && flood == null) drawRoundRect(tint, Offset(0f, 14.dp.toPx()), Size(3.dp.toPx(), size.height - 28.dp.toPx()), CornerRadius(1.5.dp.toPx())) }
         .clickable(role = Role.Button, onClick = open).clearAndSetSemantics { contentDescription = talk }
     val density = LocalDensity.current
+    // The wave runs behind the words: a dark edge round each letter keeps them readable where it crosses.
+    val lift = if (flood != null) Shadow(Ink.surface, Offset.Zero, density.density * 5) else null
     fun digits() = buildAnnotatedString {
         append(HM.withZone(zone).format(now))
         withStyle(SpanStyle(color = if (!synced) Ink.faint else if (line) Ink.text else tint.copy(alpha = 0.8f))) { append(SS.withZone(zone).format(now)) }
@@ -119,35 +134,76 @@ internal fun LocalTimeTile(boot: Long, hearNs: Double, line: Boolean, gaps: Soun
     // The glow is a second copy of the seconds, laid over them and faded.
     @Composable
     fun Clock(sp: Float) = Box {
-        val style = Tokens.Text.clock.style(if (synced) Ink.text else Ink.muted).copy(fontSize = sp.sp)
+        val style = Tokens.Text.clock.style(if (synced) Ink.text else Ink.muted).copy(fontSize = sp.sp, shadow = lift)
         BasicText(digits(), style = style, maxLines = 1, softWrap = false)
         if (synced && !line && flood == null) BasicText(buildAnnotatedString {
             withStyle(SpanStyle(color = Color.Transparent)) { append(HM.withZone(zone).format(now)) }
             withStyle(SpanStyle(color = tint, shadow = Shadow(tint, Offset.Zero, sp * density.density * 0.35f))) { append(SS.withZone(zone).format(now)) }
         }, Modifier.graphicsLayer { alpha = pulse() }, style, maxLines = 1, softWrap = false)
     }
+    if (small != null) {
+        Column(small.then(base).fillMaxHeight().padding(horizontal = 10.dp, vertical = 7.dp), Arrangement.spacedBy(1.dp)) {
+            BasicText("TIME", style = Tokens.Text.cardLabel.style().copy(fontSize = 9.5.sp), maxLines = 1)
+            BasicText(digits(), style = Tokens.Text.value.style(if (synced) Ink.text else Ink.muted).copy(fontSize = 16.sp), maxLines = 1, softWrap = false)
+            BasicText(if (synced) err else "not synced", style = Tokens.Text.small.style(if (flood != null) Ink.text else Ink.muted).copy(fontSize = 10.5.sp), maxLines = 1)
+        }
+        return
+    }
     if (line) {
         Row(base.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             Clock(20f)
             // Over a flood the words are white, as in the full tile: the source's own colour can't be read on itself.
-            BasicText(gmt, Modifier.weight(1f), Tokens.Text.valueSmall.style(if (flood != null) Ink.text else Ink.muted).copy(fontSize = 11.sp), maxLines = 1)
-            if (synced) { Dot(tint, pulse); BasicText("${fedBy(mode!!)} $err", style = Tokens.Text.valueSmall.style(if (flood != null) Ink.text else tint).copy(fontSize = 11.sp), maxLines = 1) }
+            BasicText(gmt, Modifier.weight(1f), Tokens.Text.valueSmall.style(if (flood != null) Ink.text else Ink.muted).copy(fontSize = 11.sp, shadow = lift), maxLines = 1)
+            if (synced) { Dot(tint, pulse); BasicText("${fedBy(mode!!)} $err", style = Tokens.Text.valueSmall.style(if (flood != null) Ink.text else tint).copy(fontSize = 11.sp, shadow = lift), maxLines = 1) }
             else BasicText("not synced", style = Tokens.Text.valueSmall.style(Ink.muted).copy(fontSize = 11.sp), maxLines = 1)
         }
         return
     }
     var wide by remember { mutableIntStateOf(0) }
     val sp = if (wide == 0) 44f else minOf(44f, wide / density.density / (8 * 0.62f) / density.fontScale)   // shrinks rather than wraps on a narrow column or a large font
-    Column(base.padding(horizontal = 16.dp, vertical = 12.dp).onSizeChanged { wide = it.width }, Arrangement.spacedBy(6.dp)) {
+    val ctx = LocalContext.current
+    val faces = TestFeatures.on
+    @Composable fun Digits(m: Modifier) = Column(m.padding(horizontal = 16.dp, vertical = 12.dp).onSizeChanged { wide = it.width }, Arrangement.spacedBy(6.dp)) {
         BasicText("LOCAL TIME · ${zoneCity(zone) ?: gmt}", style = Tokens.Text.cardLabel.style(), maxLines = 1)
         Clock(sp)
-        BasicText(if (synced) GMT.format(now) else "phone clock · may be off by seconds", style = Tokens.Text.valueSmall.style(if (flood != null) Ink.textSecondary else Ink.muted).copy(fontSize = 11.5.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BasicText(if (synced) GMT.format(now) else "phone clock · may be off by seconds", style = Tokens.Text.valueSmall.style(if (flood != null) Ink.textSecondary else Ink.muted).copy(fontSize = 11.5.sp, shadow = lift), maxLines = 1, overflow = TextOverflow.Ellipsis)
         val pill = RoundedCornerShape(Tokens.Radius.pill.dp)
-        if (flood != null) BasicText("fed by ${fedBy(mode!!)} $err", style = Tokens.Text.valueSmall.style(Ink.text).copy(fontSize = 12.sp), maxLines = 1)
+        if (flood != null) BasicText("fed by ${fedBy(mode!!)} $err", style = Tokens.Text.valueSmall.style(Ink.text).copy(fontSize = 12.sp, shadow = lift), maxLines = 1)
         else if (synced) Row(Modifier.heightIn(min = 26.dp).background(tint.copy(alpha = 0.08f), pill).border(1.dp, tint.copy(alpha = 0.7f), pill).padding(start = 8.dp, end = 11.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
             Dot(tint, pulse); BasicText("fed by ${fedBy(mode!!)} $err", style = Tokens.Text.valueSmall.style(tint).copy(fontSize = 10.5.sp), maxLines = 1)
         } else Box(Modifier.heightIn(min = 26.dp).dashedEdge(Ink.faint, 13f).padding(horizontal = 11.dp), Alignment.CenterStart) { BasicText("phone clock · not synced", style = Tokens.Text.valueSmall.style(Ink.muted).copy(fontSize = 10.5.sp), maxLines = 1) }
-        BasicText(note, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 11.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BasicText(note, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 11.sp, shadow = lift), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    val room = LocalRoom.current
+    if (room != null) {
+        // The whole screen: hours and minutes as wide as it is, the seconds in the source's colour, and the flood from edge to edge under every face.
+        val city = zoneCity(zone) ?: gmt; val plain = org.beachsync.proto.ui.look.NewLook.on
+        Box(Modifier.fillMaxSize().background(Ink.bg).semantics { customActions = listOf(CustomAccessibilityAction("Next clock face") { ClockFaces.next(ctx, 1); true }, CustomAccessibilityAction("Previous clock face") { ClockFaces.next(ctx, -1); true }) }) {
+            if (flood != null) WideFlood(flood, Ink.bg)
+            ClockPager(ClockFacts(synced, zone, fit?.errAt(boot) ?: Double.NaN, if (synced) "fed by ${fedBy(mode!!)} $err" else "phone clock, not synced", note, tint, lib, from), room = room) {
+                BoxWithConstraints(Modifier.fillMaxSize().clearAndSetSemantics { contentDescription = talk; onClick("open Time signals") { open(); true } }, Alignment.CenterStart) {
+                    val huge = minOf(maxWidth.value / (5 * 0.61f), maxHeight.value / 3.4f) / density.fontScale
+                    fun face(tint: Color) = Tokens.Text.clock.style(tint).copy(fontSize = huge.sp, lineHeight = (huge * 0.96f).sp, shadow = lift)
+                    // The font keeps room above and below its figures; at this size that's a hole between the lines.
+                    val snug = Modifier.layout { m, c -> val p = m.measure(c); val cut = (huge * 0.16f).sp.roundToPx(); layout(p.width, (p.height - 2 * cut).coerceAtLeast(0)) { p.place(0, -cut) } }
+                    Column {
+                        BasicText(if (plain) "$city, ${DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK).withZone(zone).format(now)}" else "LOCAL TIME · $city ›", Modifier.clickable(role = Role.Button, onClick = open).padding(vertical = 10.dp), if (plain) Tokens.Text.body.style(Ink.textSecondary) else Tokens.Text.cardLabel.style(Ink.textSecondary), maxLines = 1)
+                        BasicText(HM.withZone(zone).format(now), snug, style = face(if (synced) Ink.text else Ink.muted), maxLines = 1, softWrap = false)
+                        BasicText(SS.withZone(zone).format(now).drop(1), snug, style = face(if (synced) tint else Ink.faint), maxLines = 1, softWrap = false)
+                        Column(Modifier.padding(top = 18.dp), Arrangement.spacedBy(6.dp)) {
+                            BasicText(if (synced) GMT.format(now) else "phone clock · may be off by seconds", style = Tokens.Text.valueSmall.style(Ink.textSecondary).copy(fontSize = 15.sp, shadow = lift), maxLines = 1)
+                            if (synced) BasicText("fed by ${fedBy(mode!!)} $err", style = Tokens.Text.valueSmall.style(Ink.text).copy(fontSize = 15.sp, shadow = lift), maxLines = 1)
+                            BasicText(note, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 14.sp, shadow = lift), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+    if (!faces) Digits(base)
+    else Box((if (flood != null) Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).clearAndSetSemantics { contentDescription = talk } else base).semantics { customActions = listOf(CustomAccessibilityAction("Next clock face") { ClockFaces.next(ctx, 1); true }, CustomAccessibilityAction("Previous clock face") { ClockFaces.next(ctx, -1); true }) }, propagateMinConstraints = true) {
+        ClockPager(ClockFacts(synced, zone, fit?.errAt(boot) ?: Double.NaN, if (synced) "fed by ${fedBy(mode!!)} $err" else "phone clock, not synced", note, tint, lib, from), under = if (flood != null) Modifier.flood(flood, Tokens.Radius.card, Ink.surface, Ink.border) else Modifier) { Digits(Modifier.fillMaxWidth()) }
     }
 }
 
@@ -215,7 +271,7 @@ internal fun TimeSourcesTile(state: BenchState, boot: Long, openSignals: () -> U
     var wide by remember { mutableIntStateOf(0) }
     val big = wide / LocalDensity.current.density >= 400
     val shape = RoundedCornerShape(Tokens.Radius.card.dp)
-    Column(Modifier.fillMaxWidth().background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.border, shape).onSizeChanged { wide = it.width }.padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.border, shape).onSizeChanged { wide = it.width }.padding(start = 12.dp, end = 12.dp, bottom = 10.dp), Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             // The countdown is told at its start and at the switch, not every second.
             BasicText("TIME SOURCES", Modifier.weight(1f).clearAndSetSemantics { contentDescription = "Time sources. $news"; liveRegion = LiveRegionMode.Polite }, Tokens.Text.cardLabel.style())
@@ -320,7 +376,7 @@ internal fun SourceSky(sats: List<Sat>, word: SourceWord, now: Long, modifier: M
     val drawn = seen.values.toList()
     val here = sats.mapTo(HashSet()) { it.system * 1000 + it.svid }
     val sweeping = word == SourceWord.SEARCHING && !calm()
-    val turn = if (sweeping) rememberInfiniteTransition(label = "sweep").animateFloat(0f, 360f, infiniteRepeatable(tween(4_000, easing = LinearEasing)), label = "sweep") else null
+    val turn = if (sweeping) rememberTurn(4_000) else null
     val lead = word == SourceWord.IN_CHARGE
     Canvas(modifier) {
         val c = center; val r = size.minDimension / 2 - 3.dp.toPx(); val thin = 1.dp.toPx()
@@ -329,7 +385,7 @@ internal fun SourceSky(sats: List<Sat>, word: SourceWord, now: Long, modifier: M
         drawCircle(grid, r / 2, c, style = Stroke(thin))
         drawLine(grid, Offset(c.x - r, c.y), Offset(c.x + r, c.y), thin); drawLine(grid, Offset(c.x, c.y - r), Offset(c.x, c.y + r), thin)
         turn?.let { t ->
-            rotate(t.value, c) {
+            rotate(t.value * 360f, c) {
                 drawArc(Brush.sweepGradient(0f to Color.Transparent, 0.18f to Ink.cyan.copy(alpha = 0.28f), 0.181f to Color.Transparent, center = c), 0f, 65f, true, Offset(c.x - r, c.y - r), Size(2 * r, 2 * r))
             }
         }

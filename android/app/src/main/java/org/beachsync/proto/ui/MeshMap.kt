@@ -84,11 +84,13 @@ private fun rememberServer(lib: LibraryStore?, playing: Pair<LibraryItem, Long>?
     }
 }
 
-/** [playing]: what's at the ear, null while nothing is. [boot]: now, once a second. */
+/** What the picture of the swarm shows and says now: both Homes read it. */
+internal class MeshNow(
+    val peers: List<MapPeer>, val shown: List<MapPeer>, val serving: String?, val news: MeshNews?, val chip: String, val tint: androidx.compose.ui.graphics.Color, val who: Pair<String, String>, val figures: List<Pair<String, String>>,
+)
+
 @Composable
-internal fun MeshCardCompact(
-    v: MeshView, lib: LibraryStore?, playing: Pair<LibraryItem, Long>?, s: Session?, boot: Long, orderEndMs: Long?, openSwarm: () -> Unit, openNudge: () -> Unit,
-) {
+internal fun rememberMeshNow(v: MeshView, lib: LibraryStore?, playing: Pair<LibraryItem, Long>?, s: Session?, boot: Long, orderEndMs: Long?): MeshNow {
     val ctx = LocalContext.current
     Flags.init(ctx)
     val peers = v.peers.map { MapPeer(it.key, it.station, it.path, it.toYouKbps, it.fromYouKbps, it.countryCode, it.rttMs, it.nym) }
@@ -106,6 +108,16 @@ internal fun MeshCardCompact(
     val count = peerWords(peers)
     val figures = if (alone) aloneWords(v.announcing, (boot - aloneSince) / 60_000_000_000L, server.kind != Server.Kind.NOTHING)
         else listOf(rateWords(peers.sumOf { it.inKbps }, peers.sumOf { it.outKbps }) to if (v.sharing) "in · out" else "in · out (this phone only receives)", count, who)
+    return MeshNow(peers, shown, serving, news, chip, tint, who, figures)
+}
+
+/** [playing]: what's at the ear, null while nothing is. [boot]: now, once a second. */
+@Composable
+internal fun MeshCardCompact(
+    v: MeshView, lib: LibraryStore?, playing: Pair<LibraryItem, Long>?, s: Session?, boot: Long, orderEndMs: Long?, openSwarm: () -> Unit, openNudge: () -> Unit,
+) {
+    val n = rememberMeshNow(v, lib, playing, s, boot, orderEndMs)
+    val peers = n.peers; val shown = n.shown; val serving = n.serving; val news = n.news; val chip = n.chip; val tint = n.tint; val who = n.who; val figures = n.figures
     val shape = RoundedCornerShape(Tokens.Radius.card.dp)
     Column(
         Modifier.fillMaxWidth().background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.cardBorder, shape).clickable(role = Role.Button, onClickLabel = "open Swarm", onClick = openSwarm)
@@ -155,14 +167,14 @@ private val FOOT: TextStyle get() = Tokens.Text.valueSmall.style(Ink.muted).copy
 
 /** 150 × 112 dp: YOU on the left, flags on an arc to the right. [more]: how many aren't drawn. */
 @Composable
-private fun PeerMap(peers: List<MapPeer>, more: Int, serving: String?) {
+internal fun PeerMap(peers: List<MapPeer>, more: Int, serving: String?, you: String = "YOU") {
     val ctx = LocalContext.current
     val still = remember(ScreenPrefs.noFlashing) {
         ScreenPrefs.noFlashing || runCatching { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false)
     }
     // A block is a second of music, so it takes a second to arrive. Read only while drawing, so nothing is laid out again for it.
     val phase: State<Float>? = if (still || peers.none { it.inKbps > 0 || it.outKbps > 0 }) null else
-        rememberInfiniteTransition(label = "mesh").animateFloat(0f, 1f, infiniteRepeatable(tween(1000, easing = LinearEasing), RepeatMode.Restart), label = "block")
+        rememberTurn(1000)
     val places = remember(peers.size) { mapPlaces(peers.size) }
     Box(Modifier.size(150.dp, 112.dp)) {
         Canvas(Modifier.fillMaxSize()) {
@@ -183,7 +195,7 @@ private fun PeerMap(peers: List<MapPeer>, more: Int, serving: String?) {
             drawCircle(Ink.text, RING.dp.toPx() - 1.dp.toPx(), you, style = Stroke(2.dp.toPx()))
             drawCircle(Ink.text, 4.dp.toPx(), you)
         }
-        BasicText("YOU", Modifier.offset(x = (YOU_X - 20).dp, y = (YOU_Y + RING + 3).dp).width(40.dp), Tokens.Text.valueSmall.style(Ink.muted).copy(fontSize = 9.sp, textAlign = TextAlign.Center), maxLines = 1)
+        BasicText(you, Modifier.offset(x = (YOU_X - 20).dp, y = (YOU_Y + RING + 3).dp).width(40.dp), Tokens.Text.valueSmall.style(Ink.muted).copy(fontSize = 9.sp, textAlign = TextAlign.Center), maxLines = 1)
         if (more > 0) BasicText("+$more", Modifier.align(Alignment.BottomEnd), Tokens.Text.valueSmall.style(Ink.textSecondary).copy(fontSize = 11.sp), maxLines = 1)
     }
 }

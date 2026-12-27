@@ -17,6 +17,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +34,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
@@ -230,7 +232,7 @@ private fun skyRatePerHour(o: org.beachsync.proto.Orbit): Double {
 private fun hm(hours: Double): String { val m = (hours * 60).roundToInt(); return if (m >= 60) "${m / 60} h ${m % 60} m" else "$m m" }
 
 @Composable
-internal fun Sky3D(sats: List<Sat>, position: Pair<Double, Double>?, picked: String?, pick: (String?) -> Unit, barClock: () -> Double? = { null }, flat: () -> Unit, side: androidx.compose.ui.unit.Dp = Tokens.Space.screenPaddingSide.dp, fill: Boolean = false) {
+internal fun Sky3D(sats: List<Sat>, position: Pair<Double, Double>?, picked: String?, pick: (String?) -> Unit, barClock: () -> Double? = { null }, flat: (() -> Unit)?, side: androidx.compose.ui.unit.Dp = Tokens.Space.screenPaddingSide.dp, fill: Boolean = false, room: PaddingValues? = null, words: Boolean = true, still: () -> Boolean = { false }) {   // [room]: on Home, what to keep clear of; [words]: the lines under the picture; [still]: nothing may move by itself now
     val ctx = LocalContext.current
     val measurer = rememberTextMeasurer()
     val reduceMotion = remember { runCatching { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false) }
@@ -240,17 +242,20 @@ internal fun Sky3D(sats: List<Sat>, position: Pair<Double, Double>?, picked: Str
     var pinching by remember { mutableStateOf(false) }
     // Entry: tilt a little, then turn slowly anticlockwise as seen from above (the near side moving right; reversed from BL-119) until the first touch of this visit. Reduced motion: still.
     var autoRotate by remember { mutableStateOf(!reduceMotion) }
+    // On Home it moves only while it's the screen in view and nothing else moves, some 30 times a second; on its page with every frame.
+    val seen by rememberUpdatedState(inView.current); val busy by rememberUpdatedState(inFlight.current); val quiet by rememberUpdatedState(still)
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
-        if (reduceMotion) return@LaunchedEffect
-        val t0 = withFrameMillis { it }
-        var last = t0
-        while (autoRotate) {
+        var t0 = 0L; var last = 0L
+        while (true) {
+            if (!seen() || busy()) { kotlinx.coroutines.delay(100); last = 0L; continue }
+            if (quiet()) { now = System.currentTimeMillis(); last = 0L; kotlinx.coroutines.delay(1000); continue }
             val t = withFrameMillis { it }
-            val dt = (t - last) / 1000f; last = t
-            if (!autoRotate) break
-            val e = ease((t - t0) / AUTO_TILT_MS.toFloat())
-            tilt = TILT0 + (AUTO_TILT - TILT0) * e
-            if (t - t0 > AUTO_TILT_MS) heading = (heading - AUTO_DEG_PER_S * dt + 360f) % 360f
+            if (t0 == 0L) t0 = t
+            val dt = if (last == 0L) 0f else ((t - last) / 1000f).coerceAtMost(0.2f); last = t
+            if (autoRotate) { tilt = TILT0 + (AUTO_TILT - TILT0) * ease((t - t0) / AUTO_TILT_MS.toFloat()); if (t - t0 > AUTO_TILT_MS) heading = (heading - AUTO_DEG_PER_S * dt + 360f) % 360f }
+            now = System.currentTimeMillis()
+            if (room != null) kotlinx.coroutines.delay(22)
         }
     }
     val zoom by animateFloatAsState(zoomTarget, if (pinching || reduceMotion) snap() else tween(450), label = "zoom")
@@ -274,8 +279,6 @@ internal fun Sky3D(sats: List<Sat>, position: Pair<Double, Double>?, picked: Str
             if (abs(lat - first) > 0.3) rising[s.label] = lat > first
         }
     }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) withFrameMillis { now = System.currentTimeMillis() } }
     // The gesture hint (hand-off 48): opening 1 always; opening 3 if no two-finger gesture yet. An opening counts after 2 s in 3D.
     val prefs = remember { ctx.getSharedPreferences("ui", Context.MODE_PRIVATE) }
     val opening = remember { prefs.getInt("sat3d_opens", 0) + 1 }
@@ -285,6 +288,7 @@ internal fun Sky3D(sats: List<Sat>, position: Pair<Double, Double>?, picked: Str
     var stillCard by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         val wantHint = opening == 1 || (opening == 3 && !gestureUsed)
+        while (!seen()) kotlinx.coroutines.delay(200)
         kotlinx.coroutines.delay(600)
         if (wantHint) { if (reduceMotion) stillCard = true else hintAt = System.currentTimeMillis() }
         kotlinx.coroutines.delay(1400)
@@ -360,14 +364,16 @@ internal fun Sky3D(sats: List<Sat>, position: Pair<Double, Double>?, picked: Str
         Row(Modifier.fillMaxWidth().padding(top = if (fill) 0.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
             BasicText(LEVELS[level], style = Tokens.Text.cardLabel.style(Ink.text))
             for (i in 0..2) Box(Modifier.padding(start = if (i == 0) 8.dp else 3.dp).size(if (i == level) 14.dp else 6.dp, 6.dp).background(if (i == level) Ink.accent else Ink.muted, RoundedCornerShape(3.dp)))
-            BasicText(if (zoom < 0.5f) "Dome not to scale · distances are real" else "True scale", Modifier.weight(1f), Tokens.Text.small.style(Ink.textSecondary).copy(textAlign = androidx.compose.ui.text.style.TextAlign.End, fontSize = 11.sp))
+            if (room == null) BasicText(if (zoom < 0.5f) "Dome not to scale · distances are real" else "True scale", Modifier.weight(1f), Tokens.Text.small.style(Ink.textSecondary).copy(textAlign = androidx.compose.ui.text.style.TextAlign.End, fontSize = 11.sp))
         }
         if (hintEndedAt != null && !gestureUsed && now - hintEndedAt!! < 20_000) Row(verticalAlignment = Alignment.CenterVertically) {
             BasicText("◯◯", style = Tokens.Text.small.style(Ink.textSecondary))
             BasicText("Drag to rotate · two fingers: pinch to zoom, slide to tilt · or use − +", Modifier.padding(start = 8.dp), Tokens.Text.small.style(Ink.textSecondary))
         }
         if (position == null) BasicText("The map is drawn without a fix, centred on 0°, 0°; it turns to you, and the paths appear, once there is a fix. Your position stays on this phone.", style = Tokens.Text.small.style(Ink.textSecondary))
-        else if (picked == null) Row(verticalAlignment = Alignment.CenterVertically) {
+        else if (sats.isEmpty() && room != null) BasicText("Turn it with a finger, pinch it with two. Satellites show as the phone hears them.", style = Tokens.Text.small.style(Ink.textSecondary))
+        else if (picked != null) { if (room != null) sel?.let { BasicText("${it.label}, ${it.systemName}: ${it.elevationDeg.roundToInt()}° up in the ${compass(it.azimuthDeg)}, %,d km away".format(rangeOf(it).roundToInt()), style = Tokens.Text.small.style(Ink.text)) } }
+        else Row(verticalAlignment = Alignment.CenterVertically) {
             if (!reduceMotion) Canvas(Modifier.size(16.dp)) {
                 drawCircle(Ink.track, size.minDimension / 2 - 1.dp.toPx(), style = Stroke(2.dp.toPx()))
                 drawArc(Ink.accent, -90f, 360f * (if (bars != null) cycleLeft else 1f - (sinceSwitch.coerceAtMost(TOUR_MS) / TOUR_MS.toFloat())), false, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
@@ -381,9 +387,11 @@ internal fun Sky3D(sats: List<Sat>, position: Pair<Double, Double>?, picked: Str
             )
         }
     }
-    val ins = if (fill) rememberSafeInsets() else null
+    val ins = if (fill && room == null) rememberSafeInsets() else null
+    val clearTop = room?.calculateTopPadding() ?: ins?.top ?: 0.dp; val clearFoot = room?.calculateBottomPadding() ?: ins?.bottom ?: 0.dp; val clearLeft = room?.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr) ?: ins?.let { it.left + 12.dp } ?: 0.dp
+    val clearRight = room?.calculateRightPadding(androidx.compose.ui.unit.LayoutDirection.Ltr) ?: 10.dp
     val modes: @Composable (Modifier) -> Unit = { m ->
-        Row(m.background(Color(0xCC0B0F14), RoundedCornerShape(10.dp)).border(1.dp, Ink.border, RoundedCornerShape(10.dp)).padding(3.dp)) {
+        if (flat != null) Row(m.background(Color(0xCC0B0F14), RoundedCornerShape(10.dp)).border(1.dp, Ink.border, RoundedCornerShape(10.dp)).padding(3.dp)) {
             Seg("3D", true) {}
             Seg("Flat", false, flat)
         }
@@ -617,16 +625,16 @@ internal fun Sky3D(sats: List<Sat>, position: Pair<Double, Double>?, picked: Str
         if (stillCard) GestureHelperCard("◯◯", listOf("Drag to rotate", "Pinch to zoom · slide two fingers to tilt"), Modifier.align(Alignment.Center)) { stillCard = false; hintEndedAt = now }
         // Controls stay in the box, all 44 dp.
         // Filling a pane, the page's title has the top left corner, so these go to the bottom with the captions.
-        if (ins == null) modes(Modifier.align(Alignment.TopStart).padding(10.dp))
-        else Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = ins.left + 12.dp, end = 116.dp, bottom = ins.bottom + 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (!fill) modes(Modifier.align(Alignment.TopStart).padding(10.dp))
+        else if (words) Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = clearLeft, end = 106.dp + clearRight, bottom = clearFoot + 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             modes(Modifier)
             Column(Modifier.background(Color(0xB305070A), RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) { captions() }
         }
-        Row(Modifier.align(Alignment.TopEnd).padding(10.dp).padding(top = ins?.top ?: 0.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.align(Alignment.TopEnd).padding(vertical = 10.dp).padding(top = clearTop, end = clearRight), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OverlayButton("Face north", { CompassGlyph(heading) }) { heading = 0f }
             OverlayButton("Recentre", { BasicText("⌖", style = Tokens.Text.bodyStrong.style().copy(fontSize = 20.sp)) }) { heading = 0f; tilt = TILT0; zoomTarget = 0f }
         }
-        Row(Modifier.align(Alignment.BottomEnd).padding(10.dp).padding(bottom = ins?.bottom ?: 0.dp).background(Color(0xCC0B0F14), RoundedCornerShape(10.dp)).border(1.dp, Ink.border, RoundedCornerShape(10.dp))) {
+        Row(Modifier.align(Alignment.BottomEnd).padding(vertical = 10.dp).padding(bottom = clearFoot, end = clearRight).background(Color(0xCC0B0F14), RoundedCornerShape(10.dp)).border(1.dp, Ink.border, RoundedCornerShape(10.dp))) {
             OverlayButton("Zoom out", { BasicText("−", style = Tokens.Text.bodyStrong.style().copy(fontSize = 20.sp)) }, plain = true) { zoomTarget = (zoomTarget.roundToInt() + 1).coerceAtMost(2).toFloat() }
             OverlayButton("Zoom in", { BasicText("+", style = Tokens.Text.bodyStrong.style().copy(fontSize = 20.sp)) }, plain = true) { zoomTarget = (zoomTarget.roundToInt() - 1).coerceAtLeast(0).toFloat() }
         }

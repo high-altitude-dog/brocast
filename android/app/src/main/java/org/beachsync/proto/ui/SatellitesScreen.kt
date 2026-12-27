@@ -77,7 +77,7 @@ internal fun mstEdges(pts: List<Offset>): List<Pair<Int, Int>> {
     return edges
 }
 
-private fun compass(az: Float): String {
+internal fun compass(az: Float): String {
     val names = arrayOf("N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW")
     return names[(((az % 360f) + 360f) % 360f / 22.5f + 0.5f).toInt() % 16]
 }
@@ -426,7 +426,7 @@ private fun FactRow(label: String, body: @Composable () -> Unit) {
 }
 
 /** The music's place in bars (bar number + how far through it), at the ear, from the playing set's beat grid; null when nothing with a grid is playing. */
-private fun barClock(state: BenchState): () -> Double? = clock@{
+internal fun barClock(state: BenchState): () -> Double? = clock@{
     val s = state.session ?: return@clock null
     val lib = state.library ?: return@clock null
     if (!s.s.library) return@clock null

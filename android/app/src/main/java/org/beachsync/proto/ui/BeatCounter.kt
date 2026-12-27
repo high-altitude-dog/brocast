@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -39,7 +40,8 @@ import kotlin.math.roundToInt
  * It redraws every display frame, on the UI thread, reading only what the timing code already publishes. Shown only while the library is playing.
  */
 @Composable
-fun BeatCounter(state: BenchState, open: () -> Unit) {
+fun BeatCounter(state: BenchState, open: () -> Unit, plain: Boolean = false) {   // [plain]: the new look, without the box and the capitals
+    @Composable fun Lab(t: String, tint: Color = Ink.textSecondary) = BasicText(if (plain) t.lowercase().replace("bpm", "BPM") else t, style = if (plain) Tokens.Text.small.style(if (tint == Ink.accent) tint else Ink.muted).copy(fontSize = 13.sp) else Tokens.Text.cardLabel.style(tint).copy(fontSize = 9.5.sp))
     val s = state.session ?: return
     val lib = state.library ?: return
     if (!s.s.library) return
@@ -109,14 +111,14 @@ fun BeatCounter(state: BenchState, open: () -> Unit) {
     val dim = if (idle && grid != null) Ink.muted else Ink.text
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
     RealignBar(s, frame)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = if (plain) 0.dp else 4.dp).clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
         // For two bars after the bar start moved (a DJ mixed the next record in off the bar), the label says so, in accent.
-        BasicText(if (grid == null) "BEATS" else if (p?.realigned == true) "BAR ↻" else "BAR", style = Tokens.Text.cardLabel.style(if (p?.realigned == true) Ink.accent else Ink.textSecondary).copy(fontSize = 9.5.sp))
+        Lab(if (grid == null) "BEATS" else if (p?.realigned == true) "BAR ↻" else "BAR", if (p?.realigned == true) Ink.accent else Ink.textSecondary)
         Spacer(Modifier.width(6.dp))
         BasicText(if (grid == null) "$working%" else p?.let { "${it.bar + 1}" } ?: "—", style = Tokens.Text.value.style(dim).copy(fontSize = 14.sp))
         if (grid != null) {
             Spacer(Modifier.width(14.dp))
-            BasicText("BEAT", style = Tokens.Text.cardLabel.style(Ink.textSecondary).copy(fontSize = 9.5.sp))
+            Lab("BEAT")
             Spacer(Modifier.width(6.dp))
             BasicText(p?.let { "${it.beatInBar + 1}" } ?: "—", style = Tokens.Text.value.style(dim).copy(fontSize = 14.sp))
         }
@@ -127,23 +129,23 @@ fun BeatCounter(state: BenchState, open: () -> Unit) {
         Spacer(Modifier.weight(1f))
         if (p == null) BasicText(if (grid == null) "working them out" else if (idle) "starts when you hear the music" else "no steady beat", style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 11.sp))
         else {
-            BasicText("BPM", style = Tokens.Text.cardLabel.style().copy(fontSize = 9.5.sp))
+            if (plain) BasicText("$bpm", style = Tokens.Text.value.style(if (p.bar == seen.accentBar) Ink.accent else Ink.text).copy(fontSize = 14.sp)) else Lab("BPM", Tokens.Text.cardLabel.style().color)
             Spacer(Modifier.width(6.dp))
-            BasicText("$bpm", style = Tokens.Text.value.style(if (p.bar == seen.accentBar) Ink.accent else Ink.text).copy(fontSize = 14.sp))
+            if (plain) Lab("BPM") else BasicText("$bpm", style = Tokens.Text.value.style(if (p.bar == seen.accentBar) Ink.accent else Ink.text).copy(fontSize = 14.sp))
         }
     }
     Column(
-        Modifier.fillMaxWidth().background(Ink.surface, shape)
-            .border(if (flash || p?.realigned == true) 2.dp else Tokens.Stroke.card.dp, if (flash || p?.realigned == true) Ink.accent else Ink.border, shape)
+        Modifier.fillMaxWidth().then(if (plain) Modifier else Modifier.background(Ink.surface, shape))
+            .border(if (flash || p?.realigned == true) 2.dp else Tokens.Stroke.card.dp, if (flash || p?.realigned == true) Ink.accent else if (plain) Color.Transparent else Ink.border, shape)
             .pointerInput(item.id) { detectTapGestures(onLongPress = { if (lib.beats(item.id) != null) { mark.menu = true; mark.on = false; mark.taps = emptyList(); mark.note = null } }, onTap = { if (mark.on) tap() else mark.note = "Press and hold to report a wrong beat. Buffer is on the AHEAD tile" to android.os.SystemClock.uptimeMillis() }) }
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = if (plain) 0.dp else 12.dp, vertical = 8.dp)
             .semantics { contentDescription = if (idle && grid != null) "Beat counter waiting for the music to be heard" else if (p != null) "Bar ${p.bar + 1}, beat ${p.beatInBar + 1}, $bpm beats per minute. Press and hold to report a wrong beat." else if (grid == null) "Working out the beats, $working percent" else "No steady beat" },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         // One cell for each beat of the bar. The number changes only on a bar's first beat, with a short fade.
         androidx.compose.animation.Crossfade(p?.beats ?: 4, animationSpec = androidx.compose.animation.core.tween(150), label = "bar") { n ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                for (i in 0 until n) BeatCell(i, p, Modifier.weight(if (i == 0) 1.35f else 1f))
+                for (i in 0 until n) BeatCell(i, p, Modifier.weight(if (i == 0) 1.35f else 1f), plain)
             }
         }
         // Screen readers hear a new bar length once, when it changes.
@@ -182,12 +184,12 @@ fun BeatCounter(state: BenchState, open: () -> Unit) {
 private const val MARK_TAPS = 4
 
 @Composable
-private fun BeatCell(i: Int, p: org.beachsync.proto.SetBeats.Pos?, modifier: Modifier) {
+private fun BeatCell(i: Int, p: org.beachsync.proto.SetBeats.Pos?, modifier: Modifier, large: Boolean) {
     val lit = p != null && p.beatInBar == i
     val played = p != null && i < p.beatInBar
     val r = 7.dp
     Box(
-        modifier.height(34.dp).drawBehind {
+        modifier.height(if (large) 56.dp else 34.dp).drawBehind {
             val cr = CornerRadius(r.toPx())
             when {
                 p == null -> drawRoundRect(Ink.faint, cornerRadius = cr, style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
@@ -202,7 +204,7 @@ private fun BeatCell(i: Int, p: org.beachsync.proto.SetBeats.Pos?, modifier: Mod
             }
         },
         Alignment.Center,
-    ) { BasicText("${i + 1}", style = Tokens.Text.valueSmall.style(if (lit) Ink.bg else if (p == null) Ink.muted else Ink.textSecondary).copy(fontSize = 13.sp)) }
+    ) { BasicText("${i + 1}", style = Tokens.Text.valueSmall.style(if (lit) Ink.bg else if (p == null) Ink.muted else Ink.textSecondary).copy(fontSize = if (large) 22.sp else 13.sp)) }
 }
 
 /**

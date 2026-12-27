@@ -200,7 +200,7 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
         when {
             news != null && lib != null -> OrderChangeCard(lib, news, FlowTime.fit()?.utcAt(boot) ?: (System.currentTimeMillis() * 1_000_000L), openLog)
             off != null && lib != null -> CalledOffCard(off.first, lib.dMs)
-            else -> EventRow(state.eventLog, SECOND_MS, openLog)
+            else -> EventRow(state.eventLog, SECOND_MS, true, openLog)
         }
         SyncCard(s, boot, lagUncNs, out.kind.label.lowercase(), out.external, openSignals)
         // Flowtime realignment (was the Stream gap row) lives in Settings › Time now (user, 29 Nov); the slim bar above BAR · BEAT · BPM shows one in progress.
@@ -512,7 +512,7 @@ internal fun SyncCard(s: Session?, boot: Long, lagUncNs: Double, outputWord: Str
  * It stays readable whether the error is microseconds or hundreds of milliseconds. The band is centred on the held gap.
  */
 @Composable
-private fun SyncWindow(heldNs: Double, halfNs: Double) {
+internal fun SyncWindow(heldNs: Double, halfNs: Double, words: List<String> = listOf("CLOCK", "EARLIER", "LATER")) {
     val centre = heldNs   // dragging (positive) is heard later
     // Signed log: 0 at the clock, ±1 at ±1 s, with 1 ms, 10 ms and 100 ms evenly between (the knee is 100 µs).
     fun pos(ns: Double): Float = (Math.signum(ns) * log10(1.0 + abs(ns) / 1e5) / 4.0).toFloat().coerceIn(-1f, 1f)
@@ -531,9 +531,9 @@ private fun SyncWindow(heldNs: Double, halfNs: Double) {
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 9.sp.toPx(); color = Ink.textSecondary.toArgb(); typeface = android.graphics.Typeface.MONOSPACE; textAlign = Paint.Align.CENTER }
             val ly = y + 26.dp.toPx()
             for ((m, label) in listOf(1e6 to "1 ms", 1e7 to "10 ms", 1e8 to "100 ms")) for (sign in listOf(-1.0, 1.0)) c.nativeCanvas.drawText(label, x(sign * m), ly, p)
-            p.color = Ink.text.toArgb(); c.nativeCanvas.drawText("CLOCK", w / 2f, ly, p)
-            p.color = Ink.textSecondary.toArgb(); p.textAlign = Paint.Align.LEFT; c.nativeCanvas.drawText("EARLIER", 0f, y + 40.dp.toPx(), p)
-            p.textAlign = Paint.Align.RIGHT; c.nativeCanvas.drawText("LATER", w, y + 40.dp.toPx(), p)
+            p.color = Ink.text.toArgb(); c.nativeCanvas.drawText(words[0], w / 2f, ly, p)
+            p.color = Ink.textSecondary.toArgb(); p.textAlign = Paint.Align.LEFT; c.nativeCanvas.drawText(words[1], 0f, y + 40.dp.toPx(), p)
+            p.textAlign = Paint.Align.RIGHT; c.nativeCanvas.drawText(words[2], w, y + 40.dp.toPx(), p)
         }
     }
 }

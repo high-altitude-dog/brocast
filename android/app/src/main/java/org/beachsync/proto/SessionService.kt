@@ -80,7 +80,7 @@ class SessionService : Service() {
                 override fun onStop() { if (player != null) endRun() }
                 override fun onCustomAction(action: String, extras: android.os.Bundle?) { if (action == LockPlayer.SATELLITES) turnSatellites() }
                 override fun onMediaButtonEvent(intent: Intent): Boolean {
-                    val k = intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java) ?: return false
+                    val k = androidx.core.content.IntentCompat.getParcelableExtra(intent, Intent.EXTRA_KEY_EVENT, KeyEvent::class.java) ?: return false
                     if (k.action != KeyEvent.ACTION_DOWN || k.repeatCount > 0) return true
                     when (k.keyCode) {
                         KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP ->

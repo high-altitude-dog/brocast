@@ -38,33 +38,52 @@ import androidx.compose.ui.unit.sp
  * Edited: the stored list flows into the columns in order.
  */
 
-enum class TileSize(val label: String) { FULL("Full"), SMALL("Small"), LINE("Line"), SHORT("Short"), TALL("Tall") }
+/** A tile's style (user, 26 Dec 2026): Line and Small for as much as possible on one screen, Standard as it was tuned, Clean as Desktop drew it, Full screen as a stop of its own in Home's swipe. The names are stored: don't rename them. */
+enum class TileSize(val label: String) { FULL("Standard"), SMALL("Small"), LINE("Line"), SHORT("Short"), TALL("Tall"), LARGE("Clean"), JUMBO("Full screen") }
 
-/** h87 §4: id, drawer name, one-line description, drawer group, and the two sizes the tile has (short form first), if any. */
-enum class HomeTile(val label: String, val blurb: String, val group: String, val sizes: List<TileSize> = emptyList()) {
+/** Every tile at once. */
+enum class HomePreset(val label: String, val what: String) { COMPACT("Compact", "As much as fits on one screen"), STANDARD("Standard", "Every tile with its picture and figures"), CLEAN("Clean", "Larger and calmer, one thing at a time") }
+
+private val ALL = listOf(TileSize.LINE, TileSize.SMALL, TileSize.FULL, TileSize.LARGE)
+private val WIDE = listOf(TileSize.LINE, TileSize.FULL, TileSize.LARGE)
+
+/** h87 §4: id, drawer name, one-line description, drawer group, and the styles the tile has, smallest first, if any. [before]: those it had without Test features. */
+enum class HomeTile(val label: String, val blurb: String, val group: String, private val styles: List<TileSize> = emptyList(), private val before: List<TileSize> = emptyList()) {
     STATION("Station", "", ""),   // station line and the notices that come and go: not a tile (h87 §6), always above the tiles
-    PLAY("Now playing · Enter the set", "", "", ),   // always on Home, always first
-    LIVE("Live picture", "The visualiser, live, in a tile. Tap for full screen.", "PLAY", listOf(TileSize.SHORT, TileSize.TALL)),
-    BEAT("Beat counter", "Bar, beat and BPM.", "PLAY"),
+    PLAY("Now playing · Enter the set", "", "", WIDE),   // always on Home, always first
+    LIVE("Live picture", "The visualiser, live, in a tile. Tap for full screen.", "PLAY", listOf(TileSize.SHORT, TileSize.TALL), listOf(TileSize.SHORT, TileSize.TALL)),
+    BEAT("Beat counter", "Bar, beat and BPM.", "PLAY", ALL),
     TIME("Time and sky", "Local time, source, the sky.", "TIME"),
     // Hand-off 90 (BL-184): these two take its place while Test features are on ([HomeArrangement.timeTiles]).
-    LOCAL("Local time", "The time the music runs on, and what feeds it.", "TIME", listOf(TileSize.LINE, TileSize.FULL)),
-    SOURCES("Time sources", "Who sets the time, who is next, and the sky.", "TIME"),   // can move, can't be removed: the satellites stay on Home
-    SYNC("Sync", "How close you are to the others.", "TIME", listOf(TileSize.LINE, TileSize.FULL)),
-    REACT("React", "Reactions and Chat.", "PEOPLE", listOf(TileSize.SMALL, TileSize.FULL)),
-    MESH("Mesh", "Who you get the music from.", "PEOPLE", listOf(TileSize.SMALL, TileSize.FULL)),
-    PARTY("Party here", "The people with Brocast in the same place as you.", "PEOPLE", listOf(TileSize.SMALL, TileSize.FULL)),   // Test features (user, 26 Dec)
-    AHEAD("Ahead", "How much music is downloaded ahead.", "LISTENING", listOf(TileSize.SMALL, TileSize.FULL)),
-    ONAIR("On air today", "Today's running order.", "PEOPLE"),
-    RECEIVING("Receiving", "What is arriving, and how fast.", "LISTENING"),
-    NEWS("News on the button", "Headphone-button news.", "LISTENING"),
-    EVENT("Last event", "The latest thing the app noticed.", "LISTENING");
+    LOCAL("Local time", "The time the music runs on, and what feeds it.", "TIME", ALL + TileSize.JUMBO, listOf(TileSize.LINE, TileSize.FULL)),
+    SOURCES("Time sources", "Who sets the time, who is next, and the sky.", "TIME", WIDE),   // can move, can't be removed: the satellites stay on Home
+    // From the pages (user, 26 Dec 2026): each also has its page. Test features.
+    SKY("Satellites in 3D", "The Earth and what flies over you. Turn it, pinch it.", "TIME", listOf(TileSize.FULL, TileSize.JUMBO)),
+    PLACES("Internet time", "The places in the world your time comes from.", "TIME", listOf(TileSize.FULL, TileSize.JUMBO)),
+    COURT("Who sets the time", "Which source is in charge, and a look ahead.", "TIME", listOf(TileSize.FULL, TileSize.JUMBO)),
+    SYNC("Sync", "How close you are to the others.", "TIME", ALL, listOf(TileSize.LINE, TileSize.FULL)),
+    REACT("React", "Reactions and Chat.", "PEOPLE", ALL, listOf(TileSize.SMALL, TileSize.FULL)),
+    MESH("Mesh", "Who you get the music from.", "PEOPLE", ALL, listOf(TileSize.SMALL, TileSize.FULL)),
+    PARTY("Party here", "The people with Brocast in the same place as you.", "PEOPLE", ALL, listOf(TileSize.SMALL, TileSize.FULL)),   // Test features (user, 26 Dec)
+    AHEAD("Ahead", "How much music is downloaded ahead.", "LISTENING", ALL, listOf(TileSize.SMALL, TileSize.FULL)),
+    ONAIR("On air today", "Today's running order.", "PEOPLE", ALL),
+    RECEIVING("Receiving", "What is arriving, and how fast.", "LISTENING", ALL),
+    NEWS("News on the button", "Headphone-button news.", "LISTENING", WIDE),
+    EVENT("Last event", "The latest thing the app noticed.", "LISTENING", listOf(TileSize.SMALL, TileSize.FULL, TileSize.LARGE));
 
+    /** The styles on offer: the new ones only while Test features are on. */
+    val sizes: List<TileSize> get() = if (TestFeatures.on) styles else before
     val removable get() = this != PLAY && this != STATION && this != SOURCES
     /** On offer now: Time and sky, or the two tiles that replace it. */
-    val offered get() = if (TestFeatures.on) this != TIME else this != LOCAL && this != SOURCES && this != PARTY
-    /** The size a tile gets when it is added or has none stored: the full form (Live picture: Short). */
-    val defaultSize: TileSize get() = if (this == LIVE) TileSize.SHORT else TileSize.FULL
+    val offered get() = if (TestFeatures.on) this != TIME else this != LOCAL && this != SOURCES && this != PARTY && this != SKY && this != PLACES && this != COURT
+    /** The size a tile gets when it is added or has none stored: the full form (Live picture: Short; those as high as a screen: one of their own). */
+    val defaultSize: TileSize get() = if (this == LIVE) TileSize.SHORT else if (this == SKY || this == PLACES || this == COURT) TileSize.JUMBO else TileSize.FULL
+    /** Its style in [p]: the smallest that still says enough, the one it always had, or Desktop's. */
+    fun sizeIn(p: HomePreset): TileSize = when (p) {
+        HomePreset.STANDARD -> if (this == AHEAD) TileSize.SMALL else defaultSize   // as Home always had it
+        HomePreset.CLEAN -> if (TileSize.LARGE in sizes) TileSize.LARGE else sizes.lastOrNull() ?: TileSize.FULL
+        HomePreset.COMPACT -> when (this) { PLAY, BEAT, LOCAL, SOURCES, REACT, NEWS -> TileSize.LINE; MESH, AHEAD, SYNC, PARTY, ONAIR, RECEIVING -> TileSize.SMALL; else -> defaultSize }.let(::sizeOrDefault)
+    }
     fun sizeOrDefault(s: TileSize) = if (sizes.isEmpty()) TileSize.FULL else if (s in sizes) s else defaultSize
 
     /** Where the tile sits in each shape in the DEFAULT layout; -1 = not shown there. An edited layout flows in order instead ([layoutColumns]). */
@@ -94,7 +113,13 @@ object HomeArrangement {
     private val STATION = HomeItem(HomeTile.STATION)
     /** The default layout, h84/h86 exactly (h87 §7): the glance row and the full cards are the same tiles twice. Never stored. */
     // Built once: fresh HomeItems on every call gave new uids each recomposition, so keyed tiles were recreated and the artist photo flickered (11 Dec).
-    fun default(): List<HomeItem> = if (TestFeatures.on) SPLIT_TIME else DEFAULT
+    fun default(): List<HomeItem> = if (AppLook.compact) COMPACT else if (TestFeatures.on) SPLIT_TIME else DEFAULT
+    /** Compact, never arranged: lines for what is used, three small ones in a row for what is glanced at. */
+    private val COMPACT: List<HomeItem> by lazy {
+        listOf(HomeTile.PLAY, HomeTile.BEAT, HomeTile.LOCAL, HomeTile.SOURCES, HomeTile.REACT, HomeTile.MESH, HomeTile.AHEAD, HomeTile.SYNC, HomeTile.PARTY, HomeTile.ONAIR, HomeTile.RECEIVING, HomeTile.NEWS, HomeTile.EVENT).map { HomeItem(it, it.sizeIn(HomePreset.COMPACT)) }
+    }
+    /** [list] with every tile in the style of [p]. */
+    fun all(list: List<HomeItem>, p: HomePreset) = list.map { it.copy(size = it.tile.sizeIn(p)) }
     /**
      * [list] with Time and sky ([split] false), or with Local time and Time sources in its place ([split], hand-off 90). Time sources is always there: a
      * layout without it gets it at the end.
@@ -121,16 +146,19 @@ object HomeArrangement {
     /** The default as edit mode starts from it: each tile once (the Full card wins over its glance tile), and Live picture only where it was shown. */
     fun editable(withLive: Boolean): List<HomeItem> {
         val d = default()
-        return d.filter { it.tile != HomeTile.LIVE || withLive }.filter { i -> !(i.small && i.tile != HomeTile.AHEAD) }
+        if (AppLook.compact) return d.filter { it.tile.offered }
+        return d.filter { it.tile != HomeTile.LIVE || withLive }.filter { i -> !(i.small && i.tile != HomeTile.AHEAD) && (i.tile != HomeTile.ONAIR || ScreenPrefs.showOnAirToday) }
     }
 
     /** Rough heights (dp) for flowing an edited list into columns. */
     private fun weight(i: HomeItem): Int = when (i.tile) {
-        HomeTile.STATION -> 60; HomeTile.PLAY -> 340; HomeTile.LIVE -> if (i.size == TileSize.TALL) 340 else 196; HomeTile.BEAT -> 150
-        HomeTile.LOCAL -> if (i.size == TileSize.LINE) 48 else 170; HomeTile.SOURCES -> 300
-        HomeTile.TIME -> 260; HomeTile.SYNC -> if (i.size == TileSize.LINE) 60 else 260; HomeTile.REACT -> if (i.small) 24 else 120
-        HomeTile.PARTY -> if (i.small) 24 else 160; HomeTile.MESH -> if (i.small) 24 else 200; HomeTile.AHEAD -> if (i.small) 24 else 70; HomeTile.ONAIR -> 180; HomeTile.RECEIVING -> 150
-        HomeTile.NEWS -> 160; HomeTile.EVENT -> 60
+        HomeTile.STATION -> 60; HomeTile.PLAY -> if (i.size == TileSize.LINE) 72 else 340; HomeTile.LIVE -> if (i.size == TileSize.TALL) 340 else 196; HomeTile.BEAT -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 150
+        HomeTile.LOCAL -> if (i.small) 24 else if (i.size == TileSize.LINE) 48 else 170; HomeTile.SOURCES -> if (i.size == TileSize.LINE) 48 else 300
+        HomeTile.SKY -> 300; HomeTile.PLACES -> 560; HomeTile.COURT -> 430
+        HomeTile.TIME -> 260; HomeTile.SYNC -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 260; HomeTile.REACT -> if (i.small) 24 else if (i.size == TileSize.LINE) 48 else 120
+        HomeTile.PARTY -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 160; HomeTile.MESH -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 200; HomeTile.AHEAD -> if (i.small) 24 else 70
+        HomeTile.ONAIR -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 180; HomeTile.RECEIVING -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 150
+        HomeTile.NEWS -> if (i.size == TileSize.LINE) 56 else 160; HomeTile.EVENT -> if (i.small) 24 else 60
     }
 
     /**
@@ -167,6 +195,9 @@ fun groupSmalls(items: List<HomeItem>): List<List<HomeItem>> {
     flush()
     return out
 }
+
+/** Compact: chosen in Settings, for the tiles nobody arranged. */
+object AppLook { val compact get() = TestFeatures.on && org.beachsync.proto.ui.look.NewLook.chosen == HomePreset.COMPACT }
 
 /** Edit mode is asked for from outside Home (Settings › Screen › Arrange Home). */
 object HomeEditRequest { var pending by mutableStateOf(false) }

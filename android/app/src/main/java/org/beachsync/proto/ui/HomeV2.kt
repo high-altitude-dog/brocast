@@ -82,6 +82,20 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.beachsync.proto.ClockMode
+import org.beachsync.proto.FitPlan
+import org.beachsync.proto.ui.look.ArrivingBlock
+import org.beachsync.proto.ui.look.ClockCard
+import org.beachsync.proto.ui.look.Listening
+import org.beachsync.proto.ui.look.LookNav
+import org.beachsync.proto.ui.look.NewsBlock
+import org.beachsync.proto.ui.look.OnAirBlock
+import org.beachsync.proto.ui.look.PartyBlock
+import org.beachsync.proto.ui.look.Player
+import org.beachsync.proto.ui.look.ReactBlock
+import org.beachsync.proto.ui.look.SoundSheet
+import org.beachsync.proto.ui.look.SourcesCard
+import org.beachsync.proto.ui.look.SwarmBlock
+import org.beachsync.proto.ui.look.SyncBlock
 import org.beachsync.proto.FlowTime
 import org.beachsync.proto.GpsTime
 import org.beachsync.proto.LibraryItem
@@ -113,7 +127,7 @@ private val LOCAL_SS = DateTimeFormatter.ofPattern(":ss", Locale.ROOT)
 private val GMT_LINE = DateTimeFormatter.ofPattern("HH:mm:ss 'GMT · 'd MMM", Locale.UK).withZone(ZoneId.of("UTC"))
 
 @Composable
-fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNudge: () -> Unit, openBench: () -> Unit, openSettings: () -> Unit, openSignals: () -> Unit, openCalibration: () -> Unit, openSatellites: () -> Unit, openStereo: () -> Unit, openArtist: () -> Unit, openSwarm: () -> Unit, openBuffer: () -> Unit, openKept: () -> Unit = {}, openWhere: (String) -> Unit = {}, openParty: () -> Unit = {}, openFind: () -> Unit = {}, openVisual: () -> Unit = {}, openSetList: () -> Unit = {}) {
+internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNudge: () -> Unit, openBench: () -> Unit, openSettings: () -> Unit, openSignals: () -> Unit, openCalibration: () -> Unit, openSatellites: () -> Unit, openStereo: () -> Unit, openArtist: () -> Unit, openSwarm: () -> Unit, openBuffer: () -> Unit, openKept: () -> Unit = {}, openWhere: (String) -> Unit = {}, openParty: () -> Unit = {}, openFind: () -> Unit = {}, openVisual: () -> Unit = {}, look: LookNav, openSetList: () -> Unit = {}) {
     val boot by rememberSecondTick()
     val s = state.session
     val listen = { if (s == null) { state.stream = true; actions.listen() } else actions.startOrStop() }
@@ -129,11 +143,17 @@ fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNu
     val dueMissing = playing != null && !lib.file(playing.first.id).exists()
     val ahead = lib?.let { l -> editionAt(l.editions, utcNow - l.dMs * 1_000_000L)?.let { ed -> playing?.let { musicAhead(l, ed, it.first, it.second) } } }
     val everythingHere = lib != null && playing != null && !dueMissing && ahead == null
+    val ctx0 = LocalContext.current
     val chUi = rememberChannelUi()
-    val seam = rememberSeam(lib, s != null)
+    remember { HomeLayoutPrefs.load(ctx0) }
+    val styles = HomeLayoutPrefs.items()
+    val cleanPlay = styles.any { it.tile == HomeTile.PLAY && it.size == TileSize.LARGE }   // Desktop's player shows the lanes for everyone, also while this phone is silent
+    val seam = rememberSeam(lib, s != null || cleanPlay, plain = cleanPlay)
+    var soundOpen by remember { mutableStateOf(false) }
     var shareOpen by remember { mutableStateOf(false) }
     var qrLink by remember { mutableStateOf<String?>(null) }
     val keet = rememberKeetChat()
+    val snapOn = TestFeatures.on && SnapPrefs.on; val snap = rememberSnapState()
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     var meshY by remember { mutableFloatStateOf(-1f) }
@@ -149,23 +169,34 @@ fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNu
     val ctx = LocalContext.current
     remember { HomeLayoutPrefs.load(ctx) }
     var editing by remember { mutableStateOf(false) }
+    val scaleNow = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    remember { SnapPrefs.load(ctx) }
     LaunchedEffect(HomeEditRequest.pending) { if (HomeEditRequest.pending) { HomeEditRequest.pending = false; editing = true } }
     val haptic = LocalHapticFeedback.current
-    val edited = HomeLayoutPrefs.edited
+    val edited = HomeLayoutPrefs.edited || AppLook.compact
+    // The same facts for the tiles in Desktop's style.
+    val l = Listening(boot, utcNow, lib, s, playing, silentS, dueMissing, lockedByDownload, ahead, everythingHere, hearNs, lagUncNs, cal, out, mesh)
+    val aheadMore = if (everythingHere) "${(lib?.editions?.flatMap { it.items }?.distinctBy { it.id }?.filter { lib.file(it.id).exists() }?.sumOf { it.seconds } ?: 0L) / 3600} h kept" else if (dueMissing) "arriving" else "downloading"
+    val reactWords: () -> Pair<String, String> = { val c = mesh?.reactCounts; val top = c?.indices?.filter { it != FACE && c[it] > 0 }?.maxByOrNull { c[it] }; (if (c == null) "—" else if (top == null) "quiet" else "${EMOJI[top].ifEmpty { "" }} ${c.sum()}".trim()) to if (c == null) "no mesh" else "last min" }
     // One glance tile (Mesh, Ahead or React), as one of up to three in a row, or alone at Full for Ahead.
     val glance: @Composable (HomeTile, Modifier, Boolean) -> Unit = { t, mod, oneColumn ->
         when (t) {
-            HomeTile.MESH -> { val m = meshGlance(mesh); GlanceTile("MESH", m.first, m.second, mod, mono = true, valueTint = Ink.accent) { if (oneColumn && meshY >= 0f) scope.launch { scroll.animateScrollTo(meshY.toInt()) } else openSwarm() } }
+            HomeTile.MESH -> { val m = meshGlance(mesh); GlanceTile("MESH", m.first, m.second, mod, mono = true, valueTint = Ink.accent) { if (oneColumn && snapOn) { if (!snap.goTo(HomeTile.MESH, scope)) openSwarm() } else if (oneColumn && meshY >= 0f) scope.launch { scroll.animateScrollTo(meshY.toInt()) } else openSwarm() } }
             HomeTile.PARTY -> { val g = partyGlance(); GlanceTile("HERE", g.first, g.second, mod, mono = true, valueTint = Ink.accent, onClick = openParty) }
             HomeTile.AHEAD -> {
-                val keptS = lib?.editions?.flatMap { it.items }?.distinctBy { it.id }?.filter { lib.file(it.id).exists() }?.sumOf { it.seconds } ?: 0L
-                GlanceTile("AHEAD", aheadGlance(lib != null && playing != null, everythingHere, ahead), if (everythingHere) "${keptS / 3600} h kept" else if (dueMissing) "arriving" else "downloading", mod, mono = true, onClick = openBuffer)
+                GlanceTile("AHEAD", aheadGlance(lib != null && playing != null, everythingHere, ahead), aheadMore, mod, mono = true, onClick = openBuffer)
             }
             HomeTile.REACT -> {
                 val reacts = mesh?.reactCounts
                 val top = reacts?.indices?.filter { EMOJI[it].isNotEmpty() && it != FACE }?.maxByOrNull { reacts[it] } ?: 0
-                GlanceTile("REACT", if (reacts == null) "—" else "${EMOJI[top]} ${reacts.sum()}", if (reacts == null) "no mesh" else "last min", mod) { if (oneColumn && reactY >= 0f) scope.launch { scroll.animateScrollTo(reactY.toInt()) } }
+                GlanceTile("REACT", if (reacts == null) "—" else "${EMOJI[top]} ${reacts.sum()}", if (reacts == null) "no mesh" else "last min", mod) { if (oneColumn && snapOn) { if (!snap.goTo(HomeTile.REACT, scope)) look.react() } else if (oneColumn && reactY >= 0f) scope.launch { scroll.animateScrollTo(reactY.toInt()) } else look.react() }
             }
+            HomeTile.BEAT -> { val b = rememberBeat(state); GlanceTile("BEAT", if (b == null || b.beat < 0) "—" else "${b.bar + 1}.${b.beat + 1}", if (b == null || b.beat < 0) "when it plays" else "${b.bpm} BPM", mod, mono = true, onClick = look.beat) }
+            HomeTile.LOCAL -> LocalTimeTile(boot, hearNs, line = false, s?.gaps, small = mod) { openSignals() }
+            HomeTile.SYNC -> GlanceTile("SYNC", if (hearNs.isNaN()) "—" else "±" + fmtDuration(hearNs), if (hearNs.isNaN()) "getting time" else if (s != null) "you hear it" else "if you play now", mod, mono = true, valueTint = Ink.accent, onClick = openSignals)
+            HomeTile.ONAIR -> { val f = onAirFlags(lib, utcNow); GlanceTile("ON AIR", f?.let { "${it.second} ${if (it.second == 1) "set" else "sets"}" } ?: "—", f?.let { "${it.first.size} ${if (it.first.size == 1) "country" else "countries"}" } ?: "no order yet", mod, onClick = openSetList) }
+            HomeTile.RECEIVING -> { val r = lib?.let { rememberReceiving(it) }; GlanceTile("ARRIVING", if (r == null) (if (everythingHere) "Done" else "—") else if (r.ready) "Ready" else "${(r.frac * 100).toInt()} %", if (r == null) "nothing now" else if (r.metered) "waits for Wi-Fi" else if (r.ready) "checked" else mbps(r.rate), mod, mono = r != null, onClick = openBuffer) }
+            HomeTile.EVENT -> { val e = state.eventLog?.told(); GlanceTile("EVENT", e?.let { eventTime(it).take(5) } ?: "None", e?.text ?: "nothing yet", mod, mono = e != null, onClick = openLog) }
             else -> {}
         }
     }
@@ -191,17 +222,26 @@ fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNu
                 }
             }
             // Now playing and Enter the set are one tile (h87), the one that is always on Home.
-            HomeTile.PLAY -> Column(verticalArrangement = Arrangement.spacedBy(wc.gap)) {
+            HomeTile.PLAY -> if (item.size == TileSize.LINE || item.size == TileSize.LARGE) {
+                val v = rememberDock(seam, lib, playing, s, lockedByDownload, dueMissing, hearNs, cal, out.kind.label.lowercase(), mesh)
+                if (item.size == TileSize.LINE) PlayLine(seam, lib, playing?.first, silentS, s, v, lockedByDownload, listen, openArtist, openVisual, openSetList)
+                else CleanTile { Player(state, l, seam, v, keet, look, listen, s != null && styles.any { it.tile == HomeTile.BEAT }, styles.any { it.tile == HomeTile.REACT && !it.small }) { soundOpen = true } }
+            } else Column(verticalArrangement = Arrangement.spacedBy(wc.gap)) {
                 NowPlayingCompact(state, lib, playing?.first, silentS, chUi, out.kind == org.beachsync.proto.OutputKind.HEADPHONES, openArtist, openKept, openSetList, s)
                 if (TestFeatures.on) EnterTheSet(seam, lib, playing, s, lockedByDownload, dueMissing, hearNs, cal, out.kind.label.lowercase(), mesh, listen, openVisual, openCalibration)
                 else EnterDock(seam, lib, playing, s != null, lockedByDownload, dueMissing, hearNs, listen, openVisual)
             }
             HomeTile.LIVE -> LivePictureTile(square = if (useSize) item.size == TileSize.TALL else wc == WindowClass.MEDIUM, openVisual)
-            HomeTile.BEAT -> BeatCounter(state, openBuffer)
-            HomeTile.LOCAL -> LocalTimeTile(boot, hearNs, line = useSize && item.size == TileSize.LINE, s?.gaps) { openSignals() }
-            HomeTile.SOURCES -> TimeSourcesTile(state, boot, openSignals, openSatellites)
+            HomeTile.BEAT -> when (item.size) { TileSize.LINE -> BeatLine(state, look.beat); TileSize.LARGE -> if (s != null) CleanTile { BeatCounter(state, openBuffer, plain = true) }; else -> BeatCounter(state, openBuffer) }
+            HomeTile.LOCAL -> if (item.size == TileSize.LARGE) CleanTile(card = false) { ClockCard(l, openSignals) } else LocalTimeTile(boot, hearNs, line = useSize && item.size == TileSize.LINE, s?.gaps, lib = lib, from = playing?.first?.id?.let { lib?.artistOf(it)?.second?.firstOrNull() }) { openSignals() }
+            HomeTile.SOURCES -> when (item.size) { TileSize.LINE -> SourcesLine(state, boot, openSignals, openSatellites); TileSize.LARGE -> CleanTile(card = false) { SourcesCard(state, boot, look) }; else -> TimeSourcesTile(state, boot, openSignals, openSatellites) }
+            HomeTile.SKY -> SkyTile(state, openSatellites)
+            HomeTile.PLACES -> FullPage { InternetTimeTile(state) { NtpServersNav.open = true } }
+            HomeTile.COURT -> FullPage { AdjudicationTile(state, "Who sets the time") }
             HomeTile.TIME -> TimeSkyCard(s?.gps ?: state.idleGps, state.satellitesOn(ctx), boot, hearNs, openSignals, openSatellites)
-            HomeTile.AHEAD -> Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) { glance(HomeTile.AHEAD, Modifier.weight(1f), oneColumn) }
+            HomeTile.AHEAD -> if (item.size == TileSize.LINE) LineTile("AHEAD", if (everythingHere) "All of it is here" else aheadGlance(lib != null && playing != null, everythingHere, ahead), aheadMore, open = openBuffer)
+            else if (item.size == TileSize.LARGE) CleanFigure("Ahead", if (everythingHere) "All here" else l.ahead.joinToString(" "), if (everythingHere) "$aheadMore, it plays with no network" else "of music already on this phone, $aheadMore", openBuffer)
+            else Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) { glance(HomeTile.AHEAD, Modifier.weight(1f), oneColumn) }
             // Last event (or the running-order news that replaces it).
             HomeTile.EVENT -> {
                 val news = OrderNews.upcoming
@@ -209,31 +249,59 @@ fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNu
                 when {
                     news != null && lib != null -> OrderChangeCard(lib, news, utcNow, openLog)
                     off != null && lib != null -> CalledOffCard(off.first, lib.dMs)
-                    else -> EventRow(state.eventLog, 1000L, openLog)
+                    item.size == TileSize.LARGE -> { val e = state.eventLog?.told(); CleanFigure("Last event", e?.let { eventTime(it).take(5) } ?: "None yet", e?.text ?: "What the app notices shows here", openLog) }
+                    else -> EventRow(state.eventLog, 1000L, true, openLog)
                 }
             }
-            HomeTile.REACT -> mesh?.let { Box(Modifier.onGloballyPositioned { c -> reactY = c.positionInParent().y }) { ReactionTray(it, lib, hideZeroCounts = true, hideFace = true, chatInline = { KeetChatSaysChat(keet, privacy = !state.counted) }) } }
-            HomeTile.MESH -> mesh?.let { Box(Modifier.onGloballyPositioned { c -> meshY = c.positionInParent().y }) {
+            HomeTile.REACT -> if (item.size == TileSize.LINE) mesh?.let { ReactLine(it, lib) } else if (item.size == TileSize.LARGE) mesh?.let { CleanTile { ReactBlock(it, lib, look.react) } } else mesh?.let { Box(Modifier.onGloballyPositioned { c -> reactY = c.positionInParent().y }) { ReactionTray(it, lib, hideZeroCounts = true, hideFace = true, chatInline = { KeetChatSaysChat(keet, privacy = !state.counted) }) } }
+            HomeTile.MESH -> if (item.size == TileSize.LINE) { val m = meshGlance(mesh); LineTile("MESH", m.first + if (mesh == null) "" else if (mesh.stations.isNotEmpty()) ", from the station" else if (mesh.peers.isNotEmpty()) ", from listeners" else "", m.second, Ink.accent, openSwarm) }
+            else if (item.size == TileSize.LARGE) CleanTile { SwarmBlock(l, look) }
+            else mesh?.let { Box(Modifier.onGloballyPositioned { c -> meshY = c.positionInParent().y }) {
                 if (TestFeatures.on) MeshCardCompact(it, lib, playing.takeIf { silentS == 0L }, s, boot, orderEndMs(lib), openSwarm, openNudge) else MeshCard(it, openSwarm, orderEndMs(lib))
             } }
-            HomeTile.SYNC -> if (useSize && item.size == TileSize.LINE) SyncOneLine(hearNs, openSignals) else SyncCard(s, boot, lagUncNs, out.kind.label.lowercase(), out.external, openSignals)
-            HomeTile.PARTY -> PartyTile(openParty)
-            HomeTile.RECEIVING -> ReceivingBox(lib, openSwarm, openWhere)
-            HomeTile.ONAIR -> if (ScreenPrefs.showOnAirToday) OnAirToday(lib, playing?.first, openSetList)
-            HomeTile.NEWS -> Column(verticalArrangement = Arrangement.spacedBy(wc.gap)) { NewsCard(); PlayNewsBox() }
+            HomeTile.SYNC -> if (item.size == TileSize.LARGE) CleanTile { SyncBlock(l, look) } else if (useSize && item.size == TileSize.LINE) SyncOneLine(hearNs, s != null, openSignals) else SyncCard(s, boot, lagUncNs, out.kind.label.lowercase(), out.external, openSignals)
+            HomeTile.PARTY -> when (item.size) { TileSize.LINE -> { val g = partyGlance(); LineTile("PARTY HERE", if (g.first == "—") g.second else "${g.first} here", if (g.first == "—") "" else g.second, open = openParty) }; TileSize.LARGE -> CleanTile { PartyBlock(openParty) }; else -> PartyTile(openParty) }
+            HomeTile.RECEIVING -> when (item.size) {
+                TileSize.LINE -> lib?.let { rememberReceiving(it) }?.let { r -> LineTile(if (r.ready) "READY" else if (r.metered) "PAUSED" else "ARRIVING", r.title, if (r.ready) "" else "${(r.frac * 100).toInt()} % · ${mbps(r.rate)}", open = openBuffer) }
+                TileSize.LARGE -> if (lib != null && rememberReceiving(lib) != null) CleanTile { ArrivingBlock(lib, look) }
+                else -> ReceivingBox(lib, openSwarm, openWhere)
+            }
+            HomeTile.ONAIR -> when (item.size) { TileSize.LINE -> OnAirLine(lib, utcNow, playing?.first, openSetList); TileSize.LARGE -> if (onAirFlags(lib, utcNow) != null) CleanTile { OnAirBlock(l, openSetList) }; else -> if (ScreenPrefs.showOnAirToday || editing) OnAirToday(lib, playing?.first, openSetList) }
+            HomeTile.NEWS -> if (item.size == TileSize.LINE) NewsLine() else if (item.size == TileSize.LARGE) CleanTile { NewsBlock(look.news) } else Column(verticalArrangement = Arrangement.spacedBy(wc.gap)) { NewsCard(); PlayNewsBox() }
         }
     }
     // A glance run in a row, or one tile; null content is skipped before the wrapper so it adds no gap.
     val renderGroup: @Composable (List<HomeItem>, Boolean) -> Unit = { g, oneColumn ->
         val first = g.first()
-        val empty = (first.tile == HomeTile.PARTY && !TestFeatures.on) || (first.tile == HomeTile.ONAIR && !ScreenPrefs.showOnAirToday) || (!first.small && (first.tile == HomeTile.REACT || first.tile == HomeTile.MESH) && mesh == null)
+        val empty = (!TestFeatures.on && (first.tile == HomeTile.PARTY || first.tile == HomeTile.SKY || first.tile == HomeTile.PLACES || first.tile == HomeTile.COURT)) || (first.tile == HomeTile.ONAIR && first.size == TileSize.FULL && !ScreenPrefs.showOnAirToday) || (!first.small && (first.tile == HomeTile.REACT || (first.tile == HomeTile.MESH && first.size != TileSize.LINE)) && mesh == null)
         if (!empty) {
             val hold = if (first.tile == HomeTile.STATION || first.tile == HomeTile.PLAY) Modifier else Modifier.holdLabelToEdit { haptic.performHapticFeedback(HapticFeedbackType.LongPress); editing = true }
-            Box(hold) {
+            Box(hold, propagateMinConstraints = true) {
                 if (first.small) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (i in g) glance(i.tile, Modifier.weight(1f), oneColumn) }
-                else renderOne(first, oneColumn, edited)
+                else renderOne(first, oneColumn, edited || first.size == TileSize.LINE)
             }
         }
+    }
+    // Home as things with styles, for whole screens (SnapHome.kt): each as it was picked, and as a line where that lets another one in.
+    val unitsOf: (List<HomeItem>, @Composable () -> Unit, @Composable () -> Unit) -> List<HomeUnit> = { items, bar, foot ->
+        val out = ArrayList<HomeUnit>()
+        val compact = AppLook.compact && items.all { it.size == it.tile.sizeIn(HomePreset.COMPACT) }
+        out.add(HomeUnit("BAR", listOf(""), listOf(0f), listOf(46)) { bar() })
+        out.add(HomeUnit("STATION", listOf(""), listOf(0f), listOf(24), top = false) { renderGroup(listOf(HomeItem(HomeTile.STATION)), true) })
+        for (g in groupSmalls(items.filter { it.tile != HomeTile.STATION && !(it.tile == HomeTile.ONAIR && it.size == TileSize.FULL && !ScreenPrefs.showOnAirToday) })) {
+            // A small tile with nobody beside it would have a row to itself: a line says the same in less.
+            val i = g.first().let { if (g.size == 1 && it.small && TileSize.LINE in it.tile.sizes) it.copy(size = TileSize.LINE) else it }; val t = i.tile
+            if (i.small) { out.add(HomeUnit(g.joinToString("+") { it.tile.name }, listOf("SMALL"), listOf(0f), listOf(66)) { renderGroup(g, true) }); continue }
+            if (i.size == TileSize.JUMBO) { out.add(HomeUnit(t.name, listOf("JUMBO"), listOf(0f), listOf(700), holds = { it == t }, full = true) { renderGroup(g, true) }); continue }
+            val loses = shrinkCost(t)?.takeIf { i.size != TileSize.LINE && TileSize.LINE in t.sizes }
+            // Compact with room to spare: the clock opens up first, then the sources. Never for a screen more, and not once a tile has been given a style by hand.
+            val gains = if (!compact || i.size != TileSize.LINE) null else when (t) { HomeTile.LOCAL -> 2f; HomeTile.SOURCES -> 1.5f; else -> null }
+            val other = if (loses != null) TileSize.LINE else if (gains != null) TileSize.FULL else null
+            out.add(HomeUnit(t.name + if (t == HomeTile.PLAY && s != null) "+" else "", listOfNotNull(i.size.name, other?.name), listOfNotNull(0f, loses ?: gains?.let { -it }), listOfNotNull(guessHigh(t, i.size, s != null), other?.let { guessHigh(t, it, s != null) }),
+                grows = if (t == HomeTile.LOCAL && (i.size != TileSize.LINE || gains != null)) 120 else 0, main = t == HomeTile.PLAY, holds = { it == t }) { z -> renderGroup(listOf(if (z == 0) i else i.copy(size = other!!)), true) })
+        }
+        out.add(HomeUnit("FOOT", listOf(""), listOf(0f), listOf(48), top = false) { foot() })
+        out
     }
     val withLiveGrid = hasVisuals
     Box(Modifier.fillMaxSize().background(Ink.bg)) {
@@ -254,12 +322,26 @@ fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNu
                 val initial = if (edited) HomeLayoutPrefs.items() else HomeArrangement.editable(withLive)
                 ArrangeHome(
                     initial = initial, defaultList = HomeArrangement.editable(withLive), wc = wc, pad = pad,
-                    preview = { item -> if (item.small) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) { glance(item.tile, Modifier.weight(1f), false) } else renderOne(item, false, true) },
+                    // A small tile at the size it will have: a third of the row.
+                    preview = { item -> if (item.small) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                        glance(item.tile, Modifier.weight(1f), false)
+                        BasicText("Small tiles next to each other share a row, up to three", Modifier.weight(2f).padding(horizontal = 8.dp), Tokens.Text.small.style(Ink.muted).copy(fontSize = 11.5.sp))
+                    } else renderOne(item, false, true) },
                     onDone = { list, changed ->
+                        if (changed && list.any { it.tile == HomeTile.ONAIR }) ScreenPrefs.setShowOnAirToday(ctx, true)   // put on Home by hand: then it shows
                         if (changed) HomeLayoutPrefs.save(ctx, if (list.map { it.tile to it.size } == HomeArrangement.editable(withLive).map { it.tile to it.size }) null else list)
                         editing = false
                     },
                     onCancel = { editing = false },
+                    // Where each tile will stand on Home: which screen, and whether it is a line there.
+                    screens = if (!oneColumn || !snapOn) null else { list ->
+                        val all = unitsOf(list, {}, {}); val room = this@BoxWithConstraints.maxHeight - pad.calculateTopPadding() - pad.calculateBottomPadding(); val wide = this@BoxWithConstraints.maxWidth - startPad - endPad
+                        val u = homeOrder(all, wide, room, wc.gap, scaleNow, true).map { all[it] }
+                        val w = homeWindows(u, wide, room, wc.gap, scaleNow, true); val stops = FitPlan.screens(w); val out = HashMap<HomeTile, Pair<Int, Boolean>>()
+                        // The first of the screens a long swipe makes that has it.
+                        for ((n, k) in stops.withIndex()) for (i in w[k].from until w[k].to) for (t in HomeTile.entries) if (t !in out && t.name in u[i].id.removeSuffix("+").split('+')) out[t] = n + 1 to (u[i].styles[w[k].styleOf(i)] == "LINE" && u[i].styles[0] != "LINE")
+                        stops.size to out
+                    },
                 )
             } else {
             val cols = HomeArrangement.columns(HomeLayoutPrefs.items(), shape, edited, withLiveGrid)
@@ -283,7 +365,10 @@ fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNu
                                 TopScrim(Modifier.align(Alignment.TopCenter))
                             }
                         }
-                        else -> Box(Modifier.fillMaxSize()) {
+                        else -> if (oneColumn && snapOn) SnapHome(
+                            snap, unitsOf(cols[0], { if (rail == null && !landscape) HomeTopBar(openers) }, arrangeLink), pad, wc.gap,
+                            { PlayLine(seam, lib, playing?.first, silentS, s, rememberDock(seam, lib, playing, s, lockedByDownload, dueMissing, hearNs, cal, out.kind.label.lowercase(), mesh), lockedByDownload, listen, openArtist, openVisual, openSetList) },
+                        ) else Box(Modifier.fillMaxSize()) {
                             Column(Modifier.fillMaxSize().verticalScroll(scrollL).padding(pad), verticalArrangement = Arrangement.spacedBy(wc.gap)) {
                                 if (rail == null && !landscape) HomeTopBar(openers)
                                 // Medium: the station line runs across both columns.
@@ -303,6 +388,8 @@ fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNu
             }
         }
         ChannelOverlays(chUi, state, actions)
+        if (soundOpen) SoundSheet(state, actions, l, chUi, look) { soundOpen = false }
+        BottomScrim(Modifier.align(Alignment.BottomCenter))
         OrderNews.toast?.let { Toast(it.first, null, {}, Modifier.align(Alignment.BottomCenter)) }
         NewsToast()
         ThankYouNote()
@@ -372,7 +459,7 @@ private fun NowPlayingCompact(state: BenchState, lib: LibraryStore?, item: Libra
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 // Wraps to two lines rather than scrolling or cutting (user, 6 Dec); ellipsis only past two.
-                BasicText(item?.title?.ifEmpty { null } ?: s?.stream?.manifest?.source?.ifEmpty { null } ?: "Brocast Radio", Modifier.semantics { heading() }, Tokens.Text.screenTitle.style().copy(fontSize = 17.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                BasicText(item?.let { org.beachsync.proto.setName(it.title, it.artist.ifEmpty { lib?.artistOf(it.id)?.first.orEmpty() }) }?.ifEmpty { null } ?: s?.stream?.manifest?.source?.ifEmpty { null } ?: "Brocast Radio", Modifier.semantics { heading() }, Tokens.Text.screenTitle.style().copy(fontSize = 17.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (silentS > 0) BasicText("Starts in ${silentS / 60}:${"%02d".format(silentS % 60)}", style = Tokens.Text.small.style(Ink.accent).copy(fontSize = 13.sp), maxLines = 1)
                 else if (item != null && lib != null) {
                     val reg = lib.artistOf(item.id)
@@ -685,12 +772,12 @@ private fun GlanceTile(label: String, value: String, detail: String, modifier: M
 
 /** BL-162's one line for Sync (h87 §4): the headline only. */
 @Composable
-internal fun SyncOneLine(hearNs: Double, open: () -> Unit) {
+internal fun SyncOneLine(hearNs: Double, plays: Boolean, open: () -> Unit) {
     val shape = RoundedCornerShape(Tokens.Radius.tile.dp)
     Row(Modifier.fillMaxWidth().background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.cardBorder, shape).clickable(role = Role.Button, onClick = open).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         BasicText("SYNC", style = Tokens.Text.cardLabel.style())
         Spacer(Modifier.width(10.dp))
-        BasicText(if (hearNs.isNaN()) "Getting time…" else "You hear it within ±" + fmtDuration(hearNs), Modifier.weight(1f), Tokens.Text.bodyStrong.style(Ink.accent), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BasicText(if (hearNs.isNaN()) "Getting time…" else (if (plays) "You hear it within ±" else "You’d hear it within ±") + fmtDuration(hearNs), Modifier.weight(1f), Tokens.Text.bodyStrong.style(Ink.accent), maxLines = 1, overflow = TextOverflow.Ellipsis)
         BasicText("›", style = Tokens.Text.small.style(Ink.muted))
     }
 }
@@ -721,4 +808,18 @@ internal fun Modifier.holdLabelToEdit(onHold: () -> Unit): Modifier = pointerInp
         }
         if (held == null) onHold()
     }
+}
+
+/** What Home loses with [t] as a line instead of a tile, against a screen more to swipe (8). Null: never by itself. */
+internal fun shrinkCost(t: HomeTile): Float? = when (t) {
+    HomeTile.LOCAL -> 5f; HomeTile.SOURCES, HomeTile.MESH -> 4f; HomeTile.BEAT -> 2.5f; HomeTile.REACT, HomeTile.SYNC -> 2f; HomeTile.PARTY, HomeTile.RECEIVING, HomeTile.NEWS -> 1.5f; HomeTile.ONAIR -> 1f; else -> null
+}
+
+/** About how high a tile is, in dp, until it has been on this phone's screen once. */
+internal fun guessHigh(t: HomeTile, z: TileSize, plays: Boolean): Int = when (z) {
+    TileSize.LINE -> when (t) { HomeTile.PLAY -> 72; HomeTile.BEAT -> if (plays) 44 else 0; HomeTile.LOCAL, HomeTile.SOURCES -> 50; HomeTile.REACT -> 50; HomeTile.NEWS -> 56; HomeTile.RECEIVING -> 0; else -> 44 }
+    TileSize.SMALL -> 66
+    TileSize.LARGE -> when (t) { HomeTile.PLAY -> 330; HomeTile.BEAT -> if (plays) 120 else 0; HomeTile.LOCAL -> 190; HomeTile.SOURCES -> 250; HomeTile.MESH -> 230; HomeTile.SYNC -> 230; HomeTile.REACT -> 150; HomeTile.PARTY -> 190; HomeTile.NEWS -> 170; HomeTile.ONAIR -> 150; HomeTile.RECEIVING -> 0; else -> 110 }
+    else -> when (t) { HomeTile.PLAY -> if (plays) 330 else 244; HomeTile.LIVE -> if (z == TileSize.TALL) 380 else 196; HomeTile.BEAT -> if (plays) 84 else 0; HomeTile.LOCAL -> 164; HomeTile.SOURCES -> 298; HomeTile.TIME -> 260; HomeTile.MESH -> 198; HomeTile.SYNC -> 182; HomeTile.REACT -> 90
+        HomeTile.PARTY -> 148; HomeTile.NEWS -> 122; HomeTile.AHEAD -> 66; HomeTile.SKY -> 300; HomeTile.PLACES -> 560; HomeTile.COURT -> 430; HomeTile.ONAIR -> 110; HomeTile.RECEIVING -> 0; else -> 46 }
 }

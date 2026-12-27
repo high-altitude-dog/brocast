@@ -160,12 +160,13 @@ private fun jump(state: BenchState): Float {
 
 /** Everyone in a circle seen from above, you nearest. Phones that heard each other in a speaker test are joined by a line. [beat] null: it stands still. */
 @Composable
-private fun Circle(p: PartyNow, beat: BenchState?, height: Dp, modifier: Modifier, names: Boolean) {
+internal fun Circle(p: PartyNow, beat: BenchState?, height: Dp, modifier: Modifier, names: Boolean) {
     val text = rememberTextMeasurer()
     var at by remember { mutableFloatStateOf(0f) }
+    val seen by androidx.compose.runtime.rememberUpdatedState(inView.current)
     LaunchedEffect(beat) {
         if (beat == null) at = 0f
-        else { var odd = false; while (true) withFrameNanos { odd = !odd; if (odd) at = jump(beat) } }   // every other frame is plenty
+        else { var odd = false; while (true) if (!seen()) kotlinx.coroutines.delay(150) else withFrameNanos { odd = !odd; if (odd) at = jump(beat) } }   // every other frame is plenty
     }
     val my = PearsEngine.view?.nym
     val shown = p.guests.take(SHOWN - 1)

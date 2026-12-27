@@ -393,7 +393,7 @@ internal fun shortZone(line: String): String {
 @Composable
 fun Card(modifier: Modifier = Modifier, borderColor: Color = Ink.border, content: @Composable () -> Unit) {
     Column(
-        modifier.fillMaxWidth().background(Ink.surface, RoundedCornerShape(Tokens.Radius.card.dp))
+        if (LocalBare.current) modifier.fillMaxWidth().padding(horizontal = 6.dp) else modifier.fillMaxWidth().background(Ink.surface, RoundedCornerShape(Tokens.Radius.card.dp))
             .border(Tokens.Stroke.card.dp, borderColor, RoundedCornerShape(Tokens.Radius.card.dp))
             .padding(vertical = 10.dp, horizontal = Tokens.Space.cardPaddingHorizontal.dp),
         verticalArrangement = Arrangement.spacedBy(Tokens.Space.rowGap.dp),
@@ -542,9 +542,9 @@ private fun Chevron(tint: Color, size: Dp) {
 }
 
 @Composable
-internal fun EventRow(log: EventLog?, tickMs: Long = STATUS_MS, openLog: () -> Unit) {
+internal fun EventRow(log: EventLog?, tickMs: Long = STATUS_MS, plain: Boolean = false, openLog: () -> Unit) {
     rememberTick(tickMs).value
-    val last = log?.latest()
+    val last = if (plain) log?.told() else log?.latest()
     LinkRow(openLog) {
         if (last == null) {
             BasicText("No events yet", style = Tokens.Text.body.style(Ink.muted))
@@ -555,7 +555,7 @@ internal fun EventRow(log: EventLog?, tickMs: Long = STATUS_MS, openLog: () -> U
             Spacer(Modifier.width(4.dp))
             BasicText(last.kind.label.uppercase(), style = Tokens.Text.valueSmall.style(last.markColor()).copy(fontSize = 10.sp, letterSpacing = 1.sp))
             Spacer(Modifier.width(8.dp))
-            BasicText(last.text, Modifier.weight(1f).padding(vertical = 8.dp), Tokens.Text.body.style())
+            BasicText(last.text, Modifier.weight(1f).padding(vertical = 8.dp), Tokens.Text.body.style(), maxLines = if (plain) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
         }
     }
 }

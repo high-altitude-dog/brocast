@@ -69,6 +69,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true; buildConfig = true }
+    // Something this Android version has and an older one lacks stops the release build, not a phone (26 Dec 2026).
+    lint { fatal += "NewApi" }
 }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }

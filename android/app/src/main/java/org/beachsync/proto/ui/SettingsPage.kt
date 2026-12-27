@@ -118,9 +118,14 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
             androidx.compose.runtime.LaunchedEffect(Unit) { ScreenPrefs.load(ctx); Goosebumps.load(ctx) }
             BasicText("SCREEN", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
             Card {
-                if (TestFeatures.on) SwitchRow("New look", "Off brings back the screens as they were", org.beachsync.proto.ui.look.NewLook.on) { org.beachsync.proto.ui.look.NewLook.set(ctx, it) }
+                if (TestFeatures.on) LookChoice(org.beachsync.proto.ui.look.NewLook.chosen) { p ->
+                    org.beachsync.proto.ui.look.NewLook.set(ctx, p)
+                    // An arranged Home keeps its order and takes the style; one never arranged follows by itself.
+                    if (p != HomePreset.CLEAN) HomeLayoutPrefs.stored?.let { HomeLayoutPrefs.save(ctx, HomeArrangement.all(it, p)) }
+                }
+                if (TestFeatures.on) { SnapPrefs.load(ctx); SwitchRow("Swipe screen by screen", "Home shows whole tiles, never a piece of one. Off: one long list", SnapPrefs.on) { SnapPrefs.set(ctx, it) } }
                 if (!org.beachsync.proto.ui.look.NewLook.on) SwitchRow("New home screen", "Off shows the previous home screen", ScreenPrefs.newHome) { ScreenPrefs.setNewHome(ctx, it) }
-                if (ScreenPrefs.newHome) NavRow("Arrange Home", "Place, remove, move and resize the tiles") { HomeEditRequest.pending = true; back() }
+                if (ScreenPrefs.newHome) NavRow("Arrange Home", if (TestFeatures.on) "Move, add and take off tiles, and pick a style for each" else "Place, remove, move and resize the tiles") { HomeEditRequest.pending = true; back() }
                 if (TestFeatures.on) { FloodPrefs.load(ctx); NavRow("Clock colours", if (FloodPrefs.look == org.beachsync.proto.FloodLook.OFF) "Off" else "${FloodPrefs.look.label} · ${FloodPrefs.speed.label.lowercase()}", openFlood) }
                 SwitchRow("No flashing", "Nothing on screen ever flashes, whatever else is set", ScreenPrefs.noFlashing) { ScreenPrefs.set(ctx, noFlashing = it) }
                 SwitchRow("On air today card", "Countries on air today, on Now playing", ScreenPrefs.showOnAirToday) { ScreenPrefs.setShowOnAirToday(ctx, it) }

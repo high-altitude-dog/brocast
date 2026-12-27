@@ -78,11 +78,14 @@ private enum class Ask { DISCARD, RESET }
 internal fun ArrangeHome(
     initial: List<HomeItem>, defaultList: List<HomeItem>, wc: WindowClass, pad: PaddingValues,
     preview: @Composable (HomeItem) -> Unit, onDone: (List<HomeItem>, Boolean) -> Unit, onCancel: () -> Unit,
+    screens: ((List<HomeItem>) -> Pair<Int, Map<HomeTile, Pair<Int, Boolean>>>)? = null,
 ) {
+
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val draft = remember { mutableStateListOf<HomeItem>().also { it.addAll(initial) } }
+    val places = screens?.invoke(draft.toList())
     fun sig(l: List<HomeItem>) = l.map { it.tile to it.size }
     val changed = sig(draft) != sig(initial)
     var drawer by remember { mutableStateOf(false) }
@@ -147,7 +150,14 @@ internal fun ArrangeHome(
         say("Removed ${it.tile.label}") { draft.add(i.coerceAtMost(draft.size), it) }
     }
     fun moveTo(i: Int, j: Int) { if (draft[i].tile == HomeTile.PLAY || j < 1 || j >= draft.size || i == j) return; draft.add(j, draft.removeAt(i)) }
-    fun resize(i: Int) { val t = draft[i]; val s = t.tile.sizes; if (s.size == 2) draft[i] = t.copy(size = if (t.size == s[0]) s[1] else s[0]) }
+    // Every tile in one style, with a way back. Which one it is now, if any.
+    val preset = HomePreset.entries.firstOrNull { p -> draft.all { it.size == it.tile.sizeIn(p) } }
+    fun all(p: HomePreset) {
+        val before = draft.toList(); val now = HomeArrangement.all(before, p)
+        draft.clear(); draft.addAll(now)
+        say("Every tile is ${p.label}") { draft.clear(); draft.addAll(before) }
+    }
+    val drawn = remember { androidx.compose.runtime.mutableStateMapOf<Long, Int>() }
     fun add(t: HomeTile) {
         if (draft.any { it.tile == t }) return
         draft.add(HomeItem(t, t.defaultSize))
@@ -172,7 +182,19 @@ internal fun ArrangeHome(
                         val pill = RoundedCornerShape(Tokens.Radius.pill.dp)
                         BasicText("Done", Modifier.heightIn(min = 40.dp).background(Ink.accent, pill).clickable(role = Role.Button) { onDone(draft.toList(), changed) }.padding(horizontal = 18.dp).wrapMid(), Tokens.Text.bodyStrong.style(Ink.onAccent))
                     }
-                    BasicText("Drag ⠿ to move · − to remove · sizes where a tile has them. Playback carries on.", Modifier.padding(vertical = 6.dp), Tokens.Text.small.style(Ink.muted).copy(fontSize = 11.5.sp))
+                    BasicText(if (TestFeatures.on) "Drag ⠿ to move · − to remove · the signs change a tile's style. Playback carries on." else "Drag ⠿ to move · − to remove · sizes where a tile has them. Playback carries on.", Modifier.padding(vertical = 6.dp), Tokens.Text.small.style(Ink.muted).copy(fontSize = 11.5.sp))
+                    if (TestFeatures.on) Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                        val pill = RoundedCornerShape(Tokens.Radius.pill.dp)
+                        for (p in HomePreset.entries) BasicText(p.label, Modifier.heightIn(min = 36.dp).background(if (p == preset) Ink.accent.copy(alpha = 0.14f) else Color.Transparent, pill).border(1.dp, if (p == preset) Ink.accent else Ink.border, pill)
+                            .clickable(role = Role.RadioButton, onClickLabel = "every tile ${p.label}") { all(p) }.padding(horizontal = 12.dp).wrapMid(), Tokens.Text.bodyStrong.style(if (p == preset) Ink.accent else Ink.textSecondary).copy(fontSize = 13.sp), maxLines = 1)
+                        // How much of it one screen shows: the tiles as they are now, under the buttons and the station's name.
+                        if (places != null) BasicText(if (places.first <= 1) "fits one screen" else "${places.first} screens", Modifier.weight(1f), Tokens.Text.valueSmall.style(if (places.first <= 1) Ink.accent else Ink.muted).copy(fontSize = 11.5.sp, textAlign = TextAlign.End), maxLines = 1)
+                        else if (wc == WindowClass.COMPACT) {
+                            val high = with(density) { groupSmalls(draft).sumOf { g -> g.maxOf { drawn[it.uid] ?: 0 }.let { h -> if (h > 0) h + wc.gap.toPx().toInt() else 0 } }.toDp() } + 104.dp + pad.calculateTopPadding()
+                            val screens = high / (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp - 8.dp)
+                            BasicText(if (screens <= 1f) "fits one screen" else "%.1f screens".format(java.util.Locale.ROOT, screens), Modifier.weight(1f), Tokens.Text.valueSmall.style(if (screens <= 1f) Ink.accent else Ink.muted).copy(fontSize = 11.5.sp, textAlign = TextAlign.End), maxLines = 1)
+                        }
+                    }
                     Column(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { viewportPx = it.size.height.toFloat() }.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         for ((index, item) in draft.toList().withIndex()) key(item.uid) {
                             EditTile(
@@ -182,7 +204,7 @@ internal fun ArrangeHome(
                                 onRemove = { removeAt(draft.indexOfFirst { it.uid == item.uid }) },
                                 onSize = { s -> val i = draft.indexOfFirst { it.uid == item.uid }; if (i >= 0) draft[i] = draft[i].copy(size = s) },
                                 onMove = { off -> val i = draft.indexOfFirst { it.uid == item.uid }; if (i >= 0) moveTo(i, if (off == Int.MIN_VALUE) 1 else i + off) },
-                                onResize = { val i = draft.indexOfFirst { it.uid == item.uid }; if (i >= 0) resize(i) },
+                                onDrawn = { drawn[item.uid] = it }, place = places?.takeIf { it.first > 1 }?.second?.get(item.tile),
                             )
                         }
                         // "+ Add a tile": 52 dp, dashed.
@@ -232,7 +254,7 @@ private fun Modifier.dashed(color: Color, radius: Float = 14f, width: Float = 1.
 private fun EditTile(
     index: Int, count: Int, item: HomeItem, lifted: Boolean, delta: Float, reduceMotion: Boolean, preview: @Composable (HomeItem) -> Unit,
     onBox: (Float, Float) -> Unit, onLift: () -> Unit, onDrag: (Float) -> Unit, onDrop: () -> Unit,
-    onRemove: () -> Unit, onSize: (TileSize) -> Unit, onMove: (Int) -> Unit, onResize: () -> Unit,
+    onRemove: () -> Unit, onSize: (TileSize) -> Unit, onMove: (Int) -> Unit, onDrawn: (Int) -> Unit, place: Pair<Int, Boolean>? = null,
 ) {
     val t = item.tile
     val actions = buildList {
@@ -242,7 +264,7 @@ private fun EditTile(
             if (index > 1) add(CustomAccessibilityAction("Move to top") { onMove(Int.MIN_VALUE); true })
         }
         if (t.removable) add(CustomAccessibilityAction("Remove") { onRemove(); true })
-        if (t.sizes.size == 2) add(CustomAccessibilityAction("Change size, now ${item.size.label}") { onResize(); true })
+        for (z in t.sizes) if (z != item.size) add(CustomAccessibilityAction("Style ${z.label}") { onSize(z); true })
     }
     val shape = RoundedCornerShape(16.dp)
     Column(
@@ -252,7 +274,7 @@ private fun EditTile(
             .graphicsLayer { if (lifted) { translationY = delta; rotationZ = if (reduceMotion) 0f else 1f; shadowElevation = 24.dp.toPx(); this.shape = shape; clip = false } }
             .then(if (lifted) Modifier.background(Ink.bg, shape).border(1.5.dp, Ink.accent, shape) else Modifier.dashed(Ink.accent.copy(alpha = 0.45f)))
             .padding(6.dp)
-            .semantics(mergeDescendants = false) { customActions = actions; contentDescription = "Place ${index + 1} of $count, ${t.label}" },
+            .semantics(mergeDescendants = false) { customActions = actions; contentDescription = "Place ${index + 1} of $count, ${t.label}" + if (t.sizes.isEmpty()) "" else ", ${item.size.label}" },
     ) {
         // The 30 dp strip: place, handle, name, size control, remove.
         Row(Modifier.fillMaxWidth().heightIn(min = 30.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -262,8 +284,15 @@ private fun EditTile(
                     .semantics { contentDescription = "Drag handle" },
                 Alignment.Center,
             ) { BasicText("⠿", style = Tokens.Text.body.style(Ink.textSecondary).copy(fontSize = 16.sp)) }
-            BasicText(t.label.uppercase(), Modifier.weight(1f), Tokens.Text.cardLabel.style().copy(fontSize = 10.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (t.sizes.size == 2) {
+            Column(Modifier.weight(1f)) {
+                BasicText(t.label.uppercase(), style = Tokens.Text.cardLabel.style().copy(fontSize = 10.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (t.sizes.size > 2) BasicText(androidx.compose.ui.text.buildAnnotatedString { append(item.size.label); if (place != null) { pushStyle(androidx.compose.ui.text.SpanStyle(color = Ink.muted)); append(if (place.second) ", a line on screen ${place.first}" else ", screen ${place.first}"); pop() } }, style = Tokens.Text.small.style(Ink.accent).copy(fontSize = 11.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                else if (place != null) BasicText("screen ${place.first}", style = Tokens.Text.small.style(Ink.muted).copy(fontSize = 11.sp), maxLines = 1)
+            }
+            if (t.sizes.size > 2) Row {
+                for (z in t.sizes) Box(Modifier.size(if (t.sizes.size > 4) 32.dp else 38.dp, 40.dp).clickable(role = Role.RadioButton, onClickLabel = z.label) { onSize(z) }.semantics { contentDescription = z.label + if (z == item.size) ", chosen" else "" }, Alignment.Center) { StyleSign(z, z == item.size) }
+            }
+            else if (t.sizes.size == 2) {
                 val sh = RoundedCornerShape(6.dp)
                 Row(Modifier.padding(end = 8.dp).height(22.dp).border(1.dp, Ink.cardBorder, sh)) {
                     for (s in t.sizes) {
@@ -274,13 +303,13 @@ private fun EditTile(
             }
             if (t.removable) Box(Modifier.size(34.dp).clickable(role = Role.Button, onClickLabel = "Remove ${t.label}", onClick = onRemove), Alignment.Center) {
                 Box(Modifier.size(26.dp).border(1.dp, Ink.danger, CircleShape), Alignment.Center) { BasicText("−", style = Tokens.Text.bodyStrong.style(Ink.danger)) }
-            } else BasicText("🔒 always on Home", style = Tokens.Text.small.style(Ink.muted).copy(fontSize = 10.sp), maxLines = 1)
+            } else BasicText(if (t.sizes.size > 2) "🔒" else "🔒 always on Home", Modifier.widthIn(min = 34.dp).semantics { contentDescription = "Always on Home" }, Tokens.Text.small.style(Ink.muted).copy(fontSize = 10.sp, textAlign = TextAlign.Center), maxLines = 1)
         }
         // The tile itself, still live; taps on it do nothing, and holding it lifts it.
         Box(Modifier.fillMaxWidth().heightIn(min = 24.dp)) {
             // A tile with nothing to draw now (the beat counter while nothing plays) says what it is, not an empty frame (26 Dec 2026).
             var drawn by remember(item.uid) { mutableStateOf(-1) }
-            Box(Modifier.fillMaxWidth().onSizeChanged { drawn = it.height }) { preview(item) }
+            Box(Modifier.fillMaxWidth().onSizeChanged { drawn = it.height; onDrawn(it.height) }) { preview(item) }
             if (drawn == 0 && t.blurb.isNotEmpty()) BasicText("${t.blurb} Nothing to show right now.", Modifier.padding(horizontal = 8.dp, vertical = 6.dp), Tokens.Text.small.style(Ink.textSecondary))
             Box(
                 Modifier.matchParentSize()
@@ -308,14 +337,14 @@ private fun AddDrawer(onHome: Set<HomeTile>, close: () -> Unit, add: (HomeTile) 
             for (t in all.filter { it.group == g }) {
                 val here = t in onHome
                 Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 4.dp).then(if (here) Modifier.graphicsLayer { alpha = 0.6f } else Modifier), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(width = 52.dp, height = 40.dp).background(Ink.bg, RoundedCornerShape(8.dp)).border(1.dp, Ink.border, RoundedCornerShape(8.dp)))
+                    Box(Modifier.size(width = 52.dp, height = 40.dp).background(Ink.bg, RoundedCornerShape(8.dp)).border(1.dp, Ink.border, RoundedCornerShape(8.dp)), Alignment.Center) { StyleSign(t.defaultSize, false) }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             BasicText(t.label, style = Tokens.Text.bodyStrong.style(), maxLines = 1)
                             if (HomeLayoutPrefs.isNew(t) && !here) BasicText("NEW", Modifier.padding(start = 6.dp).background(Ink.cyan.copy(alpha = 0.15f), RoundedCornerShape(6.dp)).padding(horizontal = 5.dp, vertical = 1.dp), Tokens.Text.valueSmall.style(Ink.cyan).copy(fontSize = 9.sp))
                         }
-                        BasicText(t.blurb, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 11.5.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        BasicText(t.blurb, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 11.5.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     Spacer(Modifier.width(8.dp))
                     if (here) BasicText("On Home", style = Tokens.Text.small.style(Ink.muted))

@@ -73,6 +73,13 @@ internal fun pagePadding(wc: WindowClass, gutter: Dp = wc.gutter, startIsRail: B
 }
 
 /** h86 §3.2: tiles scroll under the status bar behind a 24 dp gradient from bg at 95 % to 0. Place at the top of the page's Box. */
+/** Behind the phone's own three buttons, so a tile scrolling under them doesn't mix with them. Nothing with gestures. */
+@Composable
+internal fun BottomScrim(modifier: Modifier = Modifier) {
+    val bottom = rememberSafeInsets().bottom
+    if (bottom >= 32.dp) Box(modifier.fillMaxWidth().height(bottom + 20.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Ink.bg.copy(alpha = 0.92f), Ink.bg.copy(alpha = 0.96f)))))
+}
+
 @Composable
 internal fun TopScrim(modifier: Modifier = Modifier) {
     val top = rememberSafeInsets().top

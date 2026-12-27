@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package org.beachsync.proto.ui.look
 
 import androidx.compose.foundation.Canvas
@@ -25,6 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
@@ -60,6 +63,9 @@ internal fun LookEverything(state: BenchState, actions: BenchActions, nav: LookN
         if (share) StationShareSheet(state.stationKey, lib, l.playing?.first, l.silentS, { share = false }) { link -> share = false; qr = link }
         qr?.let { WebQrSheet(it) { qr = null } }
     }) {
+        Place("Settings", go = nav.settings)
+        Place("You", Identity.shown.let(::nymCase), nav.settings)
+        Gap(16.dp)
         Place("Set list", lib?.totalSets?.takeIf { it > 0 }?.let { "$it ${if (it == 1) "set" else "sets"}" }, nav.setList)
         Place("Ahead", l.ahead.joinToString(" "), nav.ahead)
         Place("Visuals", go = nav.visuals)
@@ -83,7 +89,6 @@ internal fun LookEverything(state: BenchState, actions: BenchActions, nav: LookN
         Place("Kept", remember(lib?.haveSets) { lib?.let { x -> LookPlan.megabytes(x.editions.flatMap { it.items }.distinctBy { it.id }.map { x.file(it.id) }.filter { it.exists() }.sumOf { it.length() }) } }, nav.kept)
         Place("News on the button", if (News.on) "on" else "off", nav.news)
         Place("Event log", go = nav.log)
-        Place("Settings", go = nav.settings)
     }
 }
 
@@ -178,9 +183,12 @@ internal fun LookAhead(state: BenchState, actions: BenchActions, nav: LookNav, b
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp)) { BasicText("now", Modifier.weight(1f), whatStyle); BasicText("the next 6 h", style = whatStyle) }
             }
         }
+        // First listen's last stage carries on here once the music plays.
+        v?.moments?.takeIf { it.firstMusicDone && it.stageS[3] == null }?.let { m -> LookRow("The rest of the sets", "${m.elapsedS.toInt()} s so far. It carries on while you listen, usually 30 to 70 s on home Wi-Fi", figure = "${m.heldPct} %") }
         if (lib.partPct >= 0 && lib.partTotal > 0) {
             LookRow("Next to arrive", listOf(lib.partTitle, sets.firstOrNull { it.title == lib.partTitle }?.artist.orEmpty()).filter { it.isNotEmpty() }.joinToString(", "), figure = "${lib.partPct} %")
-            LookRow("Coming in", "From ${if (lib.partMesh) "listeners" else "the station"}", figure = LookPlan.rate(rememberArriving(lib)))
+            val rate = rememberArriving(lib); val plays = l.playing.first.let { if (it.seconds > 0) it.bytes.toDouble() / it.seconds else 0.0 }
+            LookRow("Coming in", "From ${if (lib.partMesh) "listeners" else "the station"}" + if (plays > 0 && rate >= plays) ", ${(rate / plays).toInt()} times as fast as it plays" else "", figure = LookPlan.rate(rate))
         }
         Gap(10.dp)
         LookRow("Kept on this phone", "${kept.size} of ${sets.size} sets, ${LookPlan.megabytes(keptB)}", figure = LookPlan.length(keptS), onClick = nav.kept)
@@ -214,6 +222,39 @@ private fun rememberBpm(lib: LibraryStore?, all: List<LibraryItem>): Map<String,
     return bpm
 }
 
+/** A set in a list: when, its photo, who and where from, tempo and picture, and whether it's here. [by]: when it has to be. The figures go under the name in large text. */
+@Composable
+private fun SetLine(lib: LibraryStore, i: LibraryItem, bpm: Int?, at: Long? = null, by: Long? = null, gone: Boolean = false, also: String? = null, open: () -> Unit) {
+    val here = have(lib, i); val pic = rememberHasVisual(lib, i.id); val new = rememberHasV2(lib, i.id); val reg = lib.artistOf(i.id); val codes = reg?.second.orEmpty()
+    val big = bigText(); val dim = gone || here != Have.HERE
+    val artist = i.artist.ifEmpty { reg?.first.orEmpty() }; val from = codes.take(2).joinToString(" and ") { countryName(it) }
+    val more = listOfNotNull(bpm?.let { "$it BPM" }, if (pic) (if (new) "visuals 2.0" else "visuals") else null, also).joinToString(", ")
+    val state = when (here) { Have.HERE -> "on this phone"; Have.ARRIVING -> "arriving, ${lib.partPct} percent"; Have.NOT_YET -> "not here yet" + (by?.let { ", here by ${hmOf(it)}" } ?: "") }
+    @Composable fun Time() { if (at != null) BasicText(hmOf(at), Modifier.widthIn(min = 46.dp), L.mono.style(if (gone) Ink.muted else Ink.textSecondary), maxLines = 1, softWrap = false) }
+    @Composable fun State() = when (here) {
+        Have.HERE -> if (!gone) Icon(Glyph.TICK, 16.dp, Ink.accent) else Unit
+        Have.ARRIVING -> BasicText("${lib.partPct} %", style = L.mono.style(Ink.accent).copy(fontSize = 13.sp), maxLines = 1)
+        Have.NOT_YET -> BasicText(by?.let { "by ${hmOf(it)}" } ?: "not yet", style = whatStyle, maxLines = 1)
+    }
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).padding(vertical = 8.dp).clearAndSetSemantics {
+        contentDescription = listOfNotNull(at?.let { hmOf(it) }, i.title, artist.ifEmpty { null }, from.ifEmpty { null }?.let { "from $it" }, LookPlan.length(i.seconds), more.ifEmpty { null }, state).joinToString(", ")
+    }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        if (!big) Time()
+        Box(Modifier.alpha(if (gone) 0.5f else 1f)) { SetPhoto(lib, i, 46.dp, 10.dp, null) }
+        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+            if (big) Time()
+            BasicText(setName(i.title, artist), style = nameStyle.copy(color = if (dim) Ink.textSecondary else Ink.text), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                for (c in codes.take(2)) FlagRect(c, 16.dp, 12.dp)
+                BasicText(listOf(artist, from).filter { it.isNotEmpty() }.joinToString(", "), style = whatStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (more.isNotEmpty()) BasicText(more, style = whatStyle, maxLines = 2)
+            if (big) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { BasicText(LookPlan.length(i.seconds), style = monoStyle); State() }
+        }
+        if (!big) Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) { BasicText(LookPlan.length(i.seconds), style = monoStyle.copy(color = if (dim) Ink.textSecondary else Ink.text), maxLines = 1); State() }
+    }
+}
+
 @Composable
 internal fun LookSetList(state: BenchState, actions: BenchActions, nav: LookNav, back: () -> Unit) {
     val l = rememberListening(state, actions); val lib = l.lib
@@ -223,20 +264,22 @@ internal fun LookSetList(state: BenchState, actions: BenchActions, nav: LookNav,
     val bpm = rememberBpm(lib, all)
     if (lib == null || all.isEmpty()) { LookPage("Set list", back) { LookText("The station hasn’t sent a set list yet."); lib?.status?.let { LookText(it, tint = Ink.muted) } }; return }
     val here = all.filter { lib.file(it.id).exists() }
-    fun sub(i: LibraryItem, extra: String? = null) = listOfNotNull(i.artist.ifEmpty { lib.artistOf(i.id)?.first }, bpm[i.id]?.let { "$it BPM" }, extra).joinToString(" · ")
-    fun state(i: LibraryItem) = when (have(lib, i)) { Have.HERE -> null; Have.ARRIVING -> "${lib.partPct} % here"; Have.NOT_YET -> "not here yet" }
-    @Composable fun At(ns: Long) = BasicText(hmOf(ns), Modifier.widthIn(min = 50.dp), L.mono.style(Ink.muted), maxLines = 1, softWrap = false)
-    LookPage("Set list", back, lead = if (here.size == all.size) "Every set is on this phone. It plays with no network at all." else "${here.size} of ${all.size} sets are on this phone. ${if (all.size - here.size == 1) "The last arrives" else "The rest arrive"} before ${if (all.size - here.size == 1) "it plays" else "they play"}.") {
+    val gb = LookPlan.megabytes(remember(here.size) { here.sumOf { lib.file(it.id).length() } })
+    LookPage("Set list", back, lead = if (here.size == all.size) "Every set is on this phone, $gb. It plays with no network at all." else "${here.size} of ${all.size} sets are on this phone, $gb. ${if (all.size - here.size == 1) "The last arrives" else "The rest arrive"} before ${if (all.size - here.size == 1) "it plays" else "they play"}.") {
+        if (here.size < all.size) LookBar(here.size / all.size.toFloat(), Ink.accent, modifier = Modifier.padding(bottom = 10.dp))
         LookWords(listOf("Running order", "All ${all.size} sets"), tab) { tab = it }
         if (tab == 0) {
             if (order == null) { LookText("Nothing is on air yet."); return@LookPage }
             upcomingEdition(lib.editions, lib.dMs, l.utc)?.let { up -> LookText("A new running order takes over at ${hmOf(up.startNs + lib.dMs * 1_000_000L)}.", Modifier.padding(bottom = 12.dp), Ink.text) }
+            // The day's artists by their flags, each once, in the order they play.
+            val flags = remember(order.edition, l.boot / 30_000_000_000L) { order.edition.items.mapNotNull { lib.artistOf(it.id)?.second?.firstOrNull() }.distinct() }
+            if (flags.size > 1) FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 14.dp).semantics(mergeDescendants = true) { contentDescription = "Artists from " + flags.joinToString(", ") { countryName(it) } }, Arrangement.spacedBy(7.dp), Arrangement.spacedBy(7.dp)) { for (c in flags) FlagRect(c, 24.dp, 18.dp) }
             order.now?.let { now ->
                 val at = l.playing?.takeIf { it.first.id == now.item.id }?.second ?: ((l.utc - now.startNs) / 1_000_000_000L)
                 LookCard(Modifier.clickable(role = Role.Button) { nav.aSet(now.item.id) }, gap = 12.dp) {
                     BasicText("On now, until ${hmOf(now.startNs + now.item.seconds * 1_000_000_000L)}", style = L.text.style(Ink.muted))
                     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) { FitTitle(now.item.title, 34f, small = 26f); Artist(lib, now.item, 15f, Ink.textSecondary) }
+                        Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) { FitTitle(setName(now.item.title, now.item.artist), 34f, small = 26f); Artist(lib, now.item, 15f, Ink.textSecondary, country = true); val m = listOfNotNull(bpm[now.item.id]?.let { "$it BPM" }, if (rememberHasVisual(lib, now.item.id)) "visuals" else null); if (m.isNotEmpty()) BasicText(m.joinToString(", "), style = whatStyle) }
                         SetPhoto(lib, now.item, 72.dp, 12.dp, null)
                     }
                     LookBar(at.toFloat() / now.item.seconds.coerceAtLeast(1))
@@ -244,17 +287,18 @@ internal fun LookSetList(state: BenchState, actions: BenchActions, nav: LookNav,
                 }
             }
             LookGroup(if (order.now != null) "Next, the same second for everyone" else "Starts, the same second for everyone")
-            for (s in order.next) LookRow(s.item.title, sub(s.item, state(s.item)), figure = LookPlan.length(s.item.seconds), dim = state(s.item) != null, lead = { At(s.startNs) }) { nav.aSet(s.item.id) }
+            // A set not here yet has to be by the time the one before it starts.
+            order.next.forEachIndexed { n, s -> SetLine(lib, s.item, bpm[s.item.id], s.startNs, by = if (n == 0) order.now?.startNs?.coerceAtLeast(l.utc) ?: s.startNs else order.next[n - 1].startNs) { nav.aSet(s.item.id) } }
             if (order.earlier.isNotEmpty()) LookFold("Earlier today", "${order.earlier.size} played since ${hmOf(order.earlier.first().startNs)}", earlier, { earlier = it }) {
-                for (s in order.earlier) LookRow(s.item.title, sub(s.item), figure = LookPlan.length(s.item.seconds), dim = true, lead = { At(s.startNs) }) { nav.aSet(s.item.id) }
+                for (s in order.earlier) SetLine(lib, s.item, bpm[s.item.id], s.startNs, gone = true) { nav.aSet(s.item.id) }
             }
             LookText((if (order.edition.number > 0) "Order ${order.edition.number}. " else "") + "It goes round every ${LookPlan.length(order.edition.totalSeconds)}, and starts again at ${hmOf(order.againNs)}.", Modifier.padding(top = 16.dp), Ink.muted)
         } else {
-            LookCount("${here.size}", "on this phone, ${LookPlan.megabytes(here.sumOf { lib.file(it.id).length() })}", top = 12.dp)
+            LookCount("${here.size}", "on this phone, $gb", top = 12.dp)
             if (here.size < all.size) LookWords(listOf("All", "Here", "Not yet, ${all.size - here.size}"), filter) { filter = it }
             val today = order?.edition?.items?.map { it.id }?.toSet().orEmpty()
             for (i in all.filter { here.size == all.size || when (filter) { 1 -> it in here; 2 -> it !in here; else -> true } }.sortedBy { it.title.lowercase() })
-                LookRow(i.title, sub(i, listOfNotNull(state(i), if (i.id !in today) "not in today’s order" else null).joinToString(" · ").ifEmpty { null }), figure = LookPlan.length(i.seconds), dim = state(i) != null) { nav.aSet(i.id) }
+                key(i.id) { SetLine(lib, i, bpm[i.id], also = if (i.id !in today) "not in today’s order" else null) { nav.aSet(i.id) } }
             if (here.size < all.size) LookText("Sets that aren’t in today’s order are fetched when an order puts them in.", Modifier.padding(top = 16.dp), Ink.muted)
         }
     }
@@ -271,7 +315,7 @@ internal fun LookSet(state: BenchState, actions: BenchActions, id: String, nav: 
         val slot = order?.let { o -> (listOfNotNull(o.now) + o.next + o.earlier.reversed()).firstOrNull { it.item.id == id } }
         Row(Modifier.fillMaxWidth().padding(bottom = 18.dp), Arrangement.spacedBy(16.dp), Alignment.Bottom) {
             SetPhoto(lib, item, 120.dp, 16.dp) { photo(id) }
-            Column(Modifier.weight(1f), Arrangement.spacedBy(8.dp)) { FitTitle(item.title, 40f, small = 26f); Artist(lib, item) }
+            Column(Modifier.weight(1f), Arrangement.spacedBy(8.dp)) { FitTitle(item.title, 40f, small = 26f); Artist(lib, item, country = true) }
         }
         val where = have(lib, item); val file = lib.file(id)
         LookRow("Plays", when (slot) { null -> null; order.now -> "On now"; else -> null }, figure = slot?.let { "${hmOf(it.startNs)} to ${hmOf(it.startNs + item.seconds * 1_000_000_000L)}" } ?: "not in today’s order")
@@ -279,7 +323,8 @@ internal fun LookSet(state: BenchState, actions: BenchActions, id: String, nav: 
         LookRow("Tempo", if (bpm != null) "Counted from the music itself" else "Counted once the set is here", figure = bpm?.let { "$it BPM" } ?: "not yet")
         LookRow("On this phone", when (where) { Have.HERE -> "Every piece checked"; Have.ARRIVING -> "Arriving now"; Have.NOT_YET -> "Fetched before it plays" }, figure = when (where) { Have.HERE -> LookPlan.megabytes(file.length()); Have.ARRIVING -> "${lib.partPct} %"; Have.NOT_YET -> "not yet" })
         val pic = rememberHasVisual(lib, id)
-        LookRow("Visuals", if (pic) "The picture plays with it" else "No picture of this set here", word = if (pic) "ready" else "not yet", onClick = if (pic && slot != null && slot === order.now) nav.visuals else null)
+        val onNow = slot != null && slot === order.now
+        LookRow("Visuals", if (!pic) "No picture of this set here" else if (onNow) "Opens the picture of the music on now" else "Ready for when it plays. Opens the one on now", word = if (!pic) "not yet" else if (rememberHasV2(lib, id)) "ready, 2.0" else "ready", onClick = if (pic) nav.visuals else null)
         LookRow("Keep", "In the beta every set stays", word = if (where == Have.HERE) "kept" else "not yet", onClick = nav.kept)
         Gap(10.dp)
         if (where != Have.NOT_YET) LookRow("Where it came from", "Who sent each piece") { nav.whereFrom(id) }
@@ -300,7 +345,7 @@ internal fun LookNews(lib: LibraryStore?, back: () -> Unit) {
     var sees by remember { mutableStateOf(false) }
     val busy = News.phase != News.Phase.IDLE
     fun secs(s: Float) = (if (s % 1f == 0f) "${s.toInt()}" else "$s") + " s"
-    LookPage("News on\nthe button", back, lead = "Press play/pause on your headphones. The music dips, the latest bulletin plays, and the music comes back. You stay in step throughout.",
+    LookPage("News on\nthe button", back, lead = "Press play/pause on your headphones. The music dips, the latest bulletin plays, and the music comes back. Only the volume changes: the set plays on underneath, so you stay in step.",
         foot = { LookButton(if (busy) "Stop" else "Try it for 10 seconds", Btn.LINE) { News.playPreview(ctx) } }, over = { NewsToast() }) {
         val down = News.DOWN_S[News.fadeDown]; val up = News.UP_S[News.fadeUp]; val low = News.underPct / 100f
         val accent = Ink.accent
@@ -319,6 +364,9 @@ internal fun LookNews(lib: LibraryStore?, back: () -> Unit) {
                 val n = y(1f) + 13.dp.toPx(); drawLine(Ink.text, Offset(x1, n), Offset(x2, n), 1.5.dp.toPx(), StrokeCap.Round)
             }
             BasicText("the news", Modifier.align(Alignment.Center).offset(y = (-8).dp), whatStyle)
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp).clearAndSetSemantics {}, Arrangement.SpaceBetween) {
+            BasicText("down in ${secs(down)}", style = whatStyle); BasicText(if (News.underPct == 0) "music silent" else "music at ${News.underPct} %", style = whatStyle); BasicText("back in ${secs(up)}", style = whatStyle)
         }
         Gap(10.dp)
         LookSwitch("Use the headphone button for this", if (News.on) "On: play/pause gets the news" else "Off: the button stops the music", News.on) { News.on = it; save() }
@@ -346,55 +394,3 @@ internal fun LookNews(lib: LibraryStore?, back: () -> Unit) {
         LookFold("What the news service sees", open = sees, set = { sees = it }) { LookText("Your phone fetches the bulletin straight from the news service, which sees your internet address. Nothing goes through the station or the other listeners. It needs an internet connection.") }
     }
 }
-
-// -- Arrange Home --
-
-/** Home as a plain list: a grip to move a line, its size as a word, a cross. Saved with Done; Back leaves Home as it was. A row of figures is one line. */
-@Composable
-internal fun LookArrange(close: () -> Unit) {
-    val ctx = LocalContext.current
-    var groups by remember { mutableStateOf(split(LookLayout.items)) }
-    val flat = groups.flatten()
-    androidx.activity.compose.BackHandler { close() }
-    var held by remember { mutableStateOf<LookPiece?>(null) }; var dy by remember { mutableFloatStateOf(0f) }; var high by remember { mutableIntStateOf(1) }
-    fun move(from: Int, to: Int) { if (to in groups.indices && from != to) groups = groups.toMutableList().apply { add(to, removeAt(from)) } }
-    LookPage("Arrange Home", close, lead = "Drag to move. Tap a size to change it. The music carries on.", foot = {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            LookButton("Done", small = true) { LookLayout.save(ctx, if (flat == LookPlan.HOME) null else flat); close() }
-            LookButton("Reset", Btn.TEXT, small = true) { groups = split(LookPlan.HOME) }
-        }
-    }) {
-        LookRow("Now playing", word = "always here", wordTint = Ink.muted, min = 54.dp, lead = { Icon(Glyph.LOCK, 20.dp, Ink.muted) })
-        groups.forEachIndexed { n, g ->
-            key(g.first().piece) {
-                val first = g.first(); val run = first.size == LookSize.SMALL; val name = if (run) LookPlan.figuresName(g) else first.piece.label
-                val here by rememberUpdatedState(n); val mine = held == first.piece
-                Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).onSizeChanged { high = it.height }.graphicsLayer { if (mine) { translationY = dy; alpha = 0.85f } }
-                    .semantics(mergeDescendants = true) { customActions = listOfNotNull(if (here > 0) CustomAccessibilityAction("Move up") { move(here, here - 1); true } else null, if (here < groups.lastIndex) CustomAccessibilityAction("Move down") { move(here, here + 1); true } else null) },
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(width = 34.dp, height = 54.dp).pointerInput(Unit) {
-                        detectVerticalDragGestures(onDragStart = { held = first.piece; dy = 0f }, onDragEnd = { held = null; dy = 0f }, onDragCancel = { held = null; dy = 0f }) { c, d ->
-                            c.consume(); dy += d
-                            if (dy > high * 0.6f && here < groups.lastIndex) { move(here, here + 1); dy -= high } else if (dy < -high * 0.6f && here > 0) { move(here, here - 1); dy += high }
-                        }
-                    }, Alignment.CenterStart) { Icon(Glyph.GRIP, 20.dp, Ink.muted) }
-                    BasicText(name, Modifier.weight(1f), nameStyle, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (first.piece == LookPiece.SOURCES) BasicText("always here", style = endStyle.copy(color = Ink.muted))
-                    else {
-                        // A figure in a row of its own can become a line; a row of two or three stays a row.
-                        if (first.piece.sizes.size > 1 && (!run || g.size == 1)) Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "change the size") { groups = groups.toMutableList().also { it[n] = listOf(first.next()) } }, Alignment.CenterEnd) { BasicText(if (run) "Figure" else first.size.label, style = endStyle.copy(color = Ink.muted)) }
-                        else if (!run) BasicText(first.size.label, style = endStyle.copy(color = Ink.muted))
-                        IconButton(Glyph.CROSS, "Remove $name", 18.dp, Ink.muted) { groups = groups.toMutableList().apply { removeAt(n) } }
-                    }
-                }
-            }
-        }
-        val off = LookPiece.entries.filter { p -> flat.none { it.piece == p } }; val figures = off.filter { it.sizes.first() == LookSize.SMALL }
-        if (off.isNotEmpty()) LookGroup("Not on Home")
-        if (figures.size > 1) LookRow(if (figures.size == 3) "Three figures" else LookPlan.figuresName(figures.map { LookItem(it) }), figures.joinToString(", ") { it.label.lowercase() }.replaceFirstChar { it.uppercase() }, word = "add", wordTint = Ink.accent) { groups = groups + listOf(figures.map { LookItem(it) }) }
-        for (p in off) if (p !in figures || figures.size == 1) LookRow(p.label, p.what, word = "add", wordTint = Ink.accent) { groups = groups + listOf(listOf(LookItem(p))) }
-    }
-}
-
-/** One entry to a line: the figures of a row stay together, lines are on their own. */
-private fun split(list: List<LookItem>) = LookPlan.groups(list).flatMap { g -> if (g.first().size == LookSize.LINE) g.map { listOf(it) } else listOf(g) }

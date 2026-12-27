@@ -99,7 +99,7 @@ import kotlin.math.log2
 import kotlin.math.pow
 
 private const val SCREEN_TICK_MS = 1000L
-private const val SAFETY_LIMIT_US = 50_000.0    // 50 ms, from the badge rules in design/ui-spec.md
+internal const val SAFETY_LIMIT_US = 50_000.0    // 50 ms, from the badge rules in design/ui-spec.md
 
 /** The back arrow and title every detail screen shares, with room for one icon button. */
 @Composable
@@ -206,7 +206,7 @@ private fun Chip(label: String, on: Boolean, lane: Lane?, onClick: () -> Unit) {
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun Timeline(events: List<org.beachsync.proto.Event>, boot: Long) {
+internal fun Timeline(events: List<org.beachsync.proto.Event>, boot: Long) {
     Card {
         BasicText("TIMELINE · LOG TIME · 1 S TO 1 H", style = Tokens.Text.cardLabel.style())
         Row {
@@ -271,9 +271,9 @@ private val TIMELINE_TICKS = listOf(
 
 // ---- Flowtime realignment (was "Stream gap"; user, 29 Nov: now opened from Settings › Time) ----
 
-private fun periodToProgress(s: Double) = (ln(s / NudgeControl.MIN_PERIOD_S) / ln(NudgeControl.MAX_PERIOD_S / NudgeControl.MIN_PERIOD_S)).toFloat()
+internal fun periodToProgress(s: Double) = (ln(s / NudgeControl.MIN_PERIOD_S) / ln(NudgeControl.MAX_PERIOD_S / NudgeControl.MIN_PERIOD_S)).toFloat()
 
-private fun progressToPeriod(p: Float) = NudgeControl.MIN_PERIOD_S * (NudgeControl.MAX_PERIOD_S / NudgeControl.MIN_PERIOD_S).pow(p.toDouble())
+internal fun progressToPeriod(p: Float) = NudgeControl.MIN_PERIOD_S * (NudgeControl.MAX_PERIOD_S / NudgeControl.MIN_PERIOD_S).pow(p.toDouble())
 
 @Composable
 fun StreamGapScreen(state: BenchState, actions: BenchActions, back: () -> Unit) {
@@ -493,7 +493,7 @@ fun TimeSignalsScreen(state: BenchState, actions: BenchActions, openSatellites: 
 }
 
 @Composable
-private fun SourcesField(s: Session?, boot: Long, picked: Int?, state: BenchState, onPick: (Int) -> Unit) {
+internal fun SourcesField(s: Session?, boot: Long, picked: Int?, state: BenchState, onPick: (Int) -> Unit) {
     // Hand-off 52: a picture, not a node diagram. Satellites (GPS), a far-too-tall Alexandra Palace-style mast (NTP), the phone on the
     // ground (FLOWTIME) with an hourglass (hold), and the sun on its arc between this place's sunrise and sunset.
     val ctx = LocalContext.current
@@ -691,8 +691,10 @@ internal fun lastPosition(ctx: android.content.Context): Pair<Double, Double>? {
 }
 
 /** Tap a source (user, 5 Nov): what the node is, in plain words, then its live details. */
-@Composable
-private fun SourceSheet(which: Int, s: Session?, boot: Long, openSatellites: () -> Unit, close: () -> Unit) {
+/** What a source is, whether it's in charge, and its figures. [which]: 0 flowtime, 1 GPS, 2 Hold, 3 internet time. */
+internal class SourceFactSheet(val name: String, val stateWord: String, val definition: String, val rows: List<Pair<String, String>>)
+
+internal fun sourceFactSheet(which: Int, s: Session?, boot: Long): SourceFactSheet {
     val chosen = FlowTime.chosen   // the idle clock chooses too, with nothing playing
     val holding = chosen != null && FlowTime.shown(boot) == org.beachsync.proto.ClockMode.HOLD
     val gpsFit = FlowTime.gps
@@ -735,6 +737,12 @@ private fun SourceSheet(which: Int, s: Session?, boot: Long, openSatellites: () 
             "Error" to err(ntpFit),
         )
     }
+    return SourceFactSheet(name, stateWord, definition, rows)
+}
+
+@Composable
+internal fun SourceSheet(which: Int, s: Session?, boot: Long, openSatellites: () -> Unit, close: () -> Unit) {
+    val x = sourceFactSheet(which, s, boot); val name = x.name; val stateWord = x.stateWord; val definition = x.definition; val rows = x.rows
     Sheet(close) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             BasicText(name, style = Tokens.Text.screenTitle.style().copy(fontSize = 20.sp))
@@ -754,9 +762,9 @@ private fun SourceSheet(which: Int, s: Session?, boot: Long, openSatellites: () 
 // ---- Clock diagnosis (user, 2 Dec; redesigned in hand-off 76, 5 Dec) ----
 
 /** [noFix]: GPS with no fix for [NO_FIX_NS] (7 Dec): the dial is grey and the row shows "no fix since HH:mm" instead of a figure. */
-private class DiagClock(val name: String, val utc: Long?, val errNs: Double?, val status: String, val amber: Boolean, val live: Boolean, val why: String, val src: UtcSource? = null, val noFix: String? = null)
+internal class DiagClock(val name: String, val utc: Long?, val errNs: Double?, val status: String, val amber: Boolean, val live: Boolean, val why: String, val src: UtcSource? = null, val noFix: String? = null)
 
-private enum class Verdict(val label: String) { AGREES("agrees"), DRIFTING("drifting"), FAR("far off"), PHONE("phone clock"), NONE("no reading") }
+internal enum class DiagVerdict(val label: String) { AGREES("agrees"), DRIFTING("drifting"), FAR("far off"), PHONE("phone clock"), NONE("no reading") }
 
 /**
  * Hand-off 76: NTP, GPS, Hold and Telecom, each compared with one reference, the clock flowtime uses (NTP, GPS or HOLD). Dials row, a log-scaled
@@ -766,7 +774,7 @@ private enum class Verdict(val label: String) { AGREES("agrees"), DRIFTING("drif
  * Telecom is the phone's wall clock (see [org.beachsync.proto.TelecomTime]), also diagnostics only.
  */
 @Composable
-private fun ClockDiagnosis() {
+internal fun rememberDiag(): DiagNow {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var boot by remember { mutableLongStateOf(Session.nowBoot()) }
     LaunchedEffect(Unit) {
@@ -821,22 +829,21 @@ private fun ClockDiagnosis() {
     var flashSet by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     fun flashing(n: String) = flashSet.split(',').contains(n)
     fun toggleFlash(n: String) { flashSet = flashSet.split(',').filter { it.isNotEmpty() && it != n }.let { if (flashing(n)) it else it + n }.joinToString(",") }
-    var allPairs by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
 
     // Verdicts, each held for 2 s before it changes.
-    fun raw(c: DiagClock): Verdict {
-        val r = ref ?: return Verdict.NONE
-        val u = c.utc ?: return Verdict.NONE
+    fun raw(c: DiagClock): DiagVerdict {
+        val r = ref ?: return DiagVerdict.NONE
+        val u = c.utc ?: return DiagVerdict.NONE
         val gap = abs((u - (r.utc ?: u)).toDouble())
-        if (c.name == "TEL") return if (gap >= 1e9 && autoTime == false) Verdict.FAR else Verdict.PHONE
+        if (c.name == "TEL") return if (gap >= 1e9 && autoTime == false) DiagVerdict.FAR else DiagVerdict.PHONE
         val sum = (c.errNs ?: 0.0) + (r.errNs ?: 0.0)
-        return when { gap <= sum -> Verdict.AGREES; gap <= sum * 10 -> Verdict.DRIFTING; else -> Verdict.FAR }
+        return when { gap <= sum -> DiagVerdict.AGREES; gap <= sum * 10 -> DiagVerdict.DRIFTING; else -> DiagVerdict.FAR }
     }
-    val held = remember { HashMap<String, Triple<Verdict, Verdict, Long>>() }   // shown, candidate, since (boot ns)
-    fun shown(c: DiagClock): Verdict {
+    val held = remember { HashMap<String, Triple<DiagVerdict, DiagVerdict, Long>>() }   // shown, candidate, since (boot ns)
+    fun shown(c: DiagClock): DiagVerdict {
         val v = raw(c)
         val h = held[c.name]
-        if (h == null || v == Verdict.NONE || h.first == Verdict.NONE) { held[c.name] = Triple(v, v, boot); return v }
+        if (h == null || v == DiagVerdict.NONE || h.first == DiagVerdict.NONE) { held[c.name] = Triple(v, v, boot); return v }
         if (v == h.first) { held[c.name] = Triple(h.first, v, boot); return h.first }
         val since = if (v == h.second) h.third else boot
         val next = if (boot - since >= 2_000_000_000L) v else h.first
@@ -848,12 +855,33 @@ private fun ClockDiagnosis() {
     fun gapNs(c: DiagClock): Long? = c.utc?.let { u -> ref?.utc?.let { u - it } }
     fun said(c: DiagClock): String {
         val g = gapNs(c)
-        val v = verdicts[c.name] ?: Verdict.NONE
+        val v = verdicts[c.name] ?: DiagVerdict.NONE
         if (g == null) return "${if (c.name == "TEL") "Phone clock" else c.name.lowercase().replaceFirstChar { it.uppercase() }}: no reading, ${c.why}."
         val us = Math.abs(Math.round(g / 1e3)); val dir = if (g < 0) "behind" else "ahead"
         val amount = if (us >= 1000) "${us / 1000} milliseconds" else "$us microseconds"
-        return "${if (c.name == "TEL") "Phone clock" else c.name.lowercase().replaceFirstChar { it.uppercase() }} $amount $dir" + (if (v == Verdict.PHONE) "." else ", ${v.label}.")
+        return "${if (c.name == "TEL") "Phone clock" else c.name.lowercase().replaceFirstChar { it.uppercase() }} $amount $dir" + (if (v == DiagVerdict.PHONE) "." else ", ${v.label}.")
     }
+    return DiagNow(clocks, ref, hi, inUse, peer, verdicts, ::flashing, ::toggleFlash, ::said)
+}
+
+/** The clocks beside each other now. [ref]: the one in charge, that the others are compared with; null when none is, or time is borrowed ([peer]). */
+internal class DiagNow(
+    val clocks: List<DiagClock>, val ref: DiagClock?, val hi: Int, val inUse: String?, val peer: Boolean, val verdicts: Map<String, DiagVerdict>,
+    val flashing: (String) -> Boolean, val toggleFlash: (String) -> Unit, val said: (DiagClock) -> String,
+) {
+    val others get() = clocks.filter { it !== ref }
+    fun gapNs(c: DiagClock): Long? = c.utc?.let { u -> ref?.utc?.let { u - it } }
+}
+
+@Composable
+private fun ClockDiagnosis() {
+    val d = rememberDiag()
+    val clocks = d.clocks; val ref = d.ref; val hi = d.hi; val inUse = d.inUse; val peer = d.peer; val others = d.others; val verdicts = d.verdicts
+    fun flashing(n: String) = d.flashing(n)
+    fun toggleFlash(n: String) = d.toggleFlash(n)
+    fun gapNs(c: DiagClock) = d.gapNs(c)
+    fun said(c: DiagClock) = d.said(c)
+    var allPairs by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val summary = buildString {
         append("Clock diagnosis. ")
         if (ref != null && !peer) { append("${ref.name} in charge. "); for (c in others) append(said(c) + " ") }
@@ -895,15 +923,15 @@ private fun ClockDiagnosis() {
         else {
             DiagLine(ref, if (peer) null else others, ::gapNs, peer, if (peer) org.beachsync.proto.peerSourceName() else null)
             if (ref != null && !peer) for (c in others) {
-                val v = verdicts[c.name] ?: Verdict.NONE
+                val v = verdicts[c.name] ?: DiagVerdict.NONE
                 val g = gapNs(c)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BasicText(dName(c), Modifier.widthIn(min = 38.dp, max = 96.dp), Tokens.Text.cardLabel.style().copy(fontSize = 10.sp), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     Column(Modifier.weight(1f)) {
                         BasicText(c.noFix ?: if (g == null) "—" else fmtUs(Math.round(g / 1e3)), style = Tokens.Text.valueSmall.style(if (g == null || c.noFix != null) Ink.muted else Ink.text).copy(fontSize = 13.sp))
-                        BasicText(if (c.name == "TEL" && v == Verdict.FAR) "Brocast doesn't use it" else c.why, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 10.sp))
+                        BasicText(if (c.name == "TEL" && v == DiagVerdict.FAR) "Brocast doesn't use it" else c.why, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 10.sp))
                     }
-                    val col = when (v) { Verdict.DRIFTING -> Ink.warn; Verdict.FAR -> Ink.danger; else -> Ink.textSecondary }
+                    val col = when (v) { DiagVerdict.DRIFTING -> Ink.warn; DiagVerdict.FAR -> Ink.danger; else -> Ink.textSecondary }
                     BasicText(v.label, Modifier.border(Tokens.Stroke.control.dp, col, RoundedCornerShape(Tokens.Radius.pill.dp)).padding(horizontal = 8.dp, vertical = 2.dp), Tokens.Text.small.style(col).copy(fontSize = 10.sp), maxLines = 1)
                 }
             }
@@ -916,7 +944,7 @@ private fun ClockDiagnosis() {
 }
 
 /** Where a clock sits on the line: 0 = the reference; linear to ±10 µs, then a decade per step to ±1 s. Returns -6..6. */
-private fun lineX(ns: Double): Float {
+internal fun lineX(ns: Double): Float {
     val a = abs(ns); val k = if (a <= 1e4) a / 1e4 else (1.0 + log10(a / 1e4))
     return (if (ns < 0) -k else k).coerceIn(-6.0, 6.0).toFloat()
 }
@@ -969,7 +997,7 @@ private fun DiagLine(ref: DiagClock?, others: List<DiagClock>?, gap: (DiagClock)
 
 /** The old comparison as a triangle, each pair once (row minus column), the column of the clock in charge tinted; for debugging. */
 @Composable
-private fun AllPairsGrid(clocks: List<DiagClock>, hi: Int, close: () -> Unit) {
+internal fun AllPairsGrid(clocks: List<DiagClock>, hi: Int, close: () -> Unit) {
     val head = Tokens.Text.cardLabel.style().copy(fontSize = 9.5.sp)
     val num = Tokens.Text.valueSmall.style().copy(fontSize = 10.sp)
     val shape = RoundedCornerShape(6.dp)
@@ -1028,7 +1056,7 @@ private object HoldSnap {
 }
 
 /** Signed whole µs with comma grouping, Locale-independent: +1,234 µs, −500,000 µs. */
-private fun fmtUs(us: Long): String {
+internal fun fmtUs(us: Long): String {
     val n = java.text.DecimalFormat("#,##0", java.text.DecimalFormatSymbols(Locale.ROOT)).format(Math.abs(us))
     return (if (us < 0) "−" else "+") + n + " µs"
 }

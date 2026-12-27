@@ -53,7 +53,7 @@ import org.beachsync.proto.*
  */
 
 /** What every source is doing now. UI thread; reads only. */
-private fun benchNow(state: BenchState, satellitesOn: Boolean): Bench {
+internal fun benchNow(state: BenchState, satellitesOn: Boolean): Bench {
     val now = Session.nowBoot(); val mesh = PearsEngine.view
     fun w(s: Source, f: ClockFit?) = Witness(f, FlowTime.live(s, now), FlowTime.lastInputBoot(s))
     return Bench(
@@ -65,7 +65,7 @@ private fun benchNow(state: BenchState, satellitesOn: Boolean): Bench {
 }
 
 @Composable
-internal fun AdjudicationTile(state: BenchState) {
+internal fun AdjudicationTile(state: BenchState, title: String = "Flowtime adjudication") {
     val ctx = LocalContext.current
     val still = remember { reducedMotion(ctx) } || ScreenPrefs.noFlashing
     val sats by rememberUpdatedState(state.satellitesOn(ctx))
@@ -82,7 +82,7 @@ internal fun AdjudicationTile(state: BenchState) {
     val c = court(b, quiet, aheadAt(knob))
     Card(Modifier.onGloballyPositioned { if (held != null && it.boundsInWindow().isEmpty) back() }) {
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            BasicText(if (c.whatIf) "What if" else "Flowtime adjudication", style = Tokens.Text.body.style(if (c.whatIf) Ink.text else Ink.muted).copy(fontSize = 14.5.sp))
+            BasicText(if (c.whatIf) "What if" else title, style = Tokens.Text.body.style(if (c.whatIf) Ink.text else Ink.muted).copy(fontSize = 14.5.sp))
             if (c.whatIf) Box(Modifier.heightIn(min = 44.dp).clickable(role = Role.Button) { back() }.padding(start = 16.dp), Alignment.CenterEnd) {
                 BasicText("Back to now", style = Tokens.Text.bodyStrong.style(Ink.accent).copy(fontSize = 14.5.sp))
             }
@@ -113,6 +113,7 @@ internal fun AdjudicationTile(state: BenchState) {
 private fun SourceLine(r: CourtRow, c: Court, still: Boolean, tap: (() -> Unit)?, silenced: Boolean) {
     val talk = courtTalk(r, c) + if (tap == null) "" else if (silenced) " Tap to hear from it again." else " Tap to see what happens without it."
     val ease = if (still) snap<Float>() else tween(250)
+    val ground = if (LocalBare.current) Ink.bg else Ink.surface
     val long by animateFloatAsState(((r.errNs ?: 0.0) / c.scaleNs).toFloat(), ease, label = "long")
     val off by animateFloatAsState((r.offNs / c.scaleNs).toFloat(), ease, label = "off")
     val fill by animateFloatAsState(r.fill, if (still) snap() else tween(if (r.fill > 0f) 200 else 300, easing = LinearEasing), label = "fill")
@@ -123,8 +124,8 @@ private fun SourceLine(r: CourtRow, c: Court, still: Boolean, tap: (() -> Unit)?
                 Canvas(Modifier.size(11.dp)) { if (r.answering) drawCircle(tint) else drawCircle(tint, size.minDimension / 2 - 0.75.dp.toPx(), style = Stroke(1.5.dp.toPx())) }
                 // The words cover the thin middle line, so it never runs through them.
                 val name = when (r.source) { Source.GPS -> "Satellites"; Source.NTP -> "Internet"; Source.PEER -> "Nearby" }
-                BasicText(name, Modifier.padding(start = 4.dp).background(Ink.surface).padding(start = 5.dp, end = 9.dp), Tokens.Text.body.style(if (r.lead) Ink.text else Ink.textSecondary).copy(fontSize = 17.sp), maxLines = 1)
-                BasicText(r.state, Modifier.weight(1f, fill = false).background(Ink.surface).padding(end = 5.dp), Tokens.Text.body.style(Ink.muted).copy(fontSize = 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BasicText(name, Modifier.padding(start = 4.dp).background(ground).padding(start = 5.dp, end = 9.dp), Tokens.Text.body.style(if (r.lead) Ink.text else Ink.textSecondary).copy(fontSize = 17.sp), maxLines = 1)
+                BasicText(r.state, Modifier.weight(1f, fill = false).background(ground).padding(end = 5.dp), Tokens.Text.body.style(Ink.muted).copy(fontSize = 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             r.errNs?.let { BasicText(pmWords(it), style = Tokens.Text.valueSmall.style(if (r.amber) Ink.warn else if (r.lead) Ink.text else Ink.muted).copy(fontSize = 14.5.sp), maxLines = 1) }
         }
@@ -148,7 +149,7 @@ private val MARKS = listOf("now" to 0f, "10 min" to knobAt(600_000_000_000L), "1
 
 /** From now to 6 h. Sideways is the knob's; up or down scrolls the page. */
 @Composable
-private fun AheadKnob(at: Float, move: (Float) -> Unit) {
+internal fun AheadKnob(at: Float, move: (Float) -> Unit) {
     val go by rememberUpdatedState(move)
     val t = aheadAt(at)
     Column {

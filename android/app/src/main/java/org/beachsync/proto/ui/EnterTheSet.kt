@@ -151,7 +151,7 @@ internal fun EnterTheSet(seam: SeamState, lib: LibraryStore?, playing: Pair<Libr
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(Modifier.fillMaxWidth().height(22.dp), verticalAlignment = Alignment.CenterVertically) {
-            BasicText(v.head, Modifier.weight(1f), Tokens.Text.valueSmall.style(if (state == DockState.PLAYING) Ink.accent else Ink.textSecondary).copy(fontSize = 10.5.sp, letterSpacing = 0.12.em), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicText(if (dockBlock(if (hearNs.isNaN()) Double.NaN else clockMs(), cal.plusMinusMs, cal.source != org.beachsync.proto.CalSource.NONE, sound) != null) v.head.replace(" · 4/4", "").let { if (s != null) it.substringBefore(" · ", it) + " · " + it.split(" · ").drop(1).filter { x -> !x.endsWith("BPM") }.joinToString(" · ") else it } else v.head, Modifier.weight(1f), Tokens.Text.valueSmall.style(if (state == DockState.PLAYING) Ink.accent else Ink.textSecondary).copy(fontSize = 10.5.sp, letterSpacing = 0.12.em), maxLines = 1, overflow = TextOverflow.Ellipsis)
             // Only when something is in the way (user, 8 Dec): the ± itself is on the time card.
             val blocked = when {
                 locked || (s != null && dueMissing) -> "DOWNLOADING ${(lib?.partPct ?: 0).coerceAtLeast(0)} %"
@@ -164,9 +164,7 @@ internal fun EnterTheSet(seam: SeamState, lib: LibraryStore?, playing: Pair<Libr
         LiveSeam(seam, lib, openVisual)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             DockButton(s != null, state, locked, v, still) {
-                if (s == null) seam.deafUntil = android.os.SystemClock.elapsedRealtime() + 800
-                listen()
-                if (s == null && v.hasBars) MainActivity.session?.let { EntryFade.begin(it) }
+                pressPlay(seam, s, v, listen)
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f).clickable(enabled = seam.nodes != null, role = Role.Button, onClickLabel = "Open the visualiser", onClick = enter), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -179,6 +177,13 @@ internal fun EnterTheSet(seam: SeamState, lib: LibraryStore?, playing: Pair<Libr
             }
         }
     }
+}
+
+/** Play or Stop. A second tap on Play mustn't land on the strip and open Visuals; with bars, the music comes in on one. */
+internal fun pressPlay(seam: SeamState, s: Session?, v: DockView, listen: () -> Unit) {
+    if (s == null) seam.deafUntil = android.os.SystemClock.elapsedRealtime() + 800
+    listen()
+    if (s == null && v.hasBars) MainActivity.session?.let { EntryFade.begin(it) }
 }
 
 /** Everything the dock says at this moment. UI thread; reads only. */
@@ -220,7 +225,7 @@ private fun look(v: DockView, lib: LibraryStore?, s: Session?, set: DockSet?, lo
     val changing = HomeCards.changing
     v.title = when {
         changing -> "Changing over"
-        state == DockState.PLAYING -> item?.title?.ifEmpty { null } ?: "Playing"
+        state == DockState.PLAYING -> item?.let { org.beachsync.proto.setName(it.title, it.artist.ifEmpty { lib?.artistOf(it.id)?.first.orEmpty() }) }?.ifEmpty { null } ?: "Playing"
         state == DockState.ENTERING -> "Coming in on the bar…"
         state == DockState.WAITING -> "Waiting for the clock"
         state == DockState.DOWNLOADING -> "Getting the next minute"
@@ -250,7 +255,7 @@ internal fun clockMs(): Double = FlowTime.fit()?.errAt(org.beachsync.proto.Sessi
 private fun tenths(s: Double) = "%.1f".format(Locale.ROOT, max(0.0, s))
 
 @Composable
-private fun DockButton(running: Boolean, state: DockState, locked: Boolean, v: DockView, still: Boolean, onClick: () -> Unit) {
+internal fun DockButton(running: Boolean, state: DockState, locked: Boolean, v: DockView, still: Boolean, onClick: () -> Unit) {
     val waiting = !running && (state == DockState.WAITING || state == DockState.DOWNLOADING)
     val off = !running && locked   // nothing to play yet
     var turn by remember { mutableFloatStateOf(0f) }
