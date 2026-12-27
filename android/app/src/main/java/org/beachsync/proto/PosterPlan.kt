@@ -20,6 +20,19 @@ enum class PosterShape(val label: String, val what: String, val w: Int, val h: I
 data class Poster(val station: String, val line: String, val place: String, val day: String, val hour: String, val headphones: Boolean, val speaker: Boolean, val words: String, val link: String, val title: String = "")
 
 object PosterPlan {
+    /** In place of a set's number: the photo of the event itself. */
+    const val EVENT = -1
+    /** The looks in their order: the event's own photo, whoever's station it is; the pictures of the listener's own station ([own], by number, four at most); then the two there always are. */
+    fun looks(photo: Boolean, own: List<Int>): List<Pair<PosterLook, Int>> =
+        (if (photo) listOf(PosterLook.PHOTO to EVENT) else emptyList()) + own.take(4).map { PosterLook.PHOTO to it } + listOf(PosterLook.RINGS to 0, PosterLook.COLOUR to 0)
+
+    /** How dark the shade over an event's photo is, from the top (0) to the foot (1), as places and strengths: enough for the words on a white sky. [logo]: the foot of the name Brocast; [name], [time]: the tops of the largest words and of the time; [rule]: the line under them. */
+    fun shade(logo: Float, name: Float, time: Float, rule: Float): List<Pair<Float, Float>> {
+        val open = name - logo > .14f   // some of the photo is left as it is, where no words are
+        val l = listOfNotNull(0f to .6f, logo to .6f, if (open) logo + .05f to .15f else null, if (open) name - .05f to .15f else null, name to .6f, time to .74f, rule to .9f, 1f to .96f)
+        var at = 0f; return l.map { (y, a) -> at = maxOf(at, y).coerceAtMost(1f); at to a }
+    }
+
     const val APP = "github.com/high-altitude-dog/brocast"
     const val PROMISE = "Everyone hears the same beat at the same moment."
 

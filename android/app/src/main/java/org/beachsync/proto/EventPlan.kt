@@ -11,8 +11,8 @@ import java.util.TimeZone
  * EventStore.kt keeps them, ui/EventPages.kt shows them.
  */
 
-/** [key]: its station. [endMs] null: no end was given. [zone]: the time zone it's in, wherever the phone is later. */
-data class StationEvent(val id: Long, val key: String, val name: String, val place: String, val startMs: Long, val endMs: Long?, val zone: String, val headphones: Boolean, val speaker: Boolean) {
+/** [key]: its station. [endMs] null: no end was given. [zone]: the time zone it's in, wherever the phone is later. [photo]: when its photo was picked, or 0 without one. */
+data class StationEvent(val id: Long, val key: String, val name: String, val place: String, val startMs: Long, val endMs: Long?, val zone: String, val headphones: Boolean, val speaker: Boolean, val photo: Long = 0L) {
     /** Never the name or the place: a place can be somebody's home, and this is what a log would show. */
     override fun toString() = "Event($id)"
 }
@@ -48,17 +48,26 @@ object EventPlan {
     }
 
     fun write(all: List<StationEvent>) = all.joinToString("") { e ->
-        listOf("${e.id}", e.key, "${e.startMs}", e.endMs?.toString() ?: "-", e.zone, if (e.headphones) "1" else "0", if (e.speaker) "1" else "0", out(e.name), out(e.place)).joinToString("\t") + "\n"
+        listOfNotNull("${e.id}", e.key, "${e.startMs}", e.endMs?.toString() ?: "-", e.zone, if (e.headphones) "1" else "0", if (e.speaker) "1" else "0", out(e.name), out(e.place), if (e.photo > 0) "${e.photo}" else null).joinToString("\t") + "\n"
     }
 
     fun read(text: String?): List<StationEvent> = text.orEmpty().split('\n').mapNotNull { line ->
-        val p = line.split('\t'); if (p.size != 9) return@mapNotNull null
+        val p = line.split('\t'); if (p.size !in 9..10) return@mapNotNull null   // the tenth, the photo, came later and is there only with one
         val id = p[0].toLongOrNull() ?: return@mapNotNull null; val start = p[2].toLongOrNull() ?: return@mapNotNull null
         val end = if (p[3] == "-") null else p[3].toLongOrNull() ?: return@mapNotNull null
         if (id <= 0 || p[1].length != 64 || !p[1].all { it in '0'..'9' || it in 'a'..'f' } || p[4].isBlank() || (end != null && end <= start) || p[5] !in FLAGS || p[6] !in FLAGS) return@mapNotNull null
-        StationEvent(id, p[1], back(p[7]) ?: return@mapNotNull null, back(p[8]) ?: return@mapNotNull null, start, end, p[4], p[5] == "1", p[6] == "1")
+        StationEvent(id, p[1], back(p[7]) ?: return@mapNotNull null, back(p[8]) ?: return@mapNotNull null, start, end, p[4], p[5] == "1", p[6] == "1", p.getOrNull(9)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L)
     }.distinctBy { it.id }
     private val FLAGS = setOf("0", "1")
+
+    // -- Its photo --
+
+    /** Its longest side, in pixels. */
+    const val PHOTO_SIDE = 2160
+    /** A name of its own for each photo, so that a new one never takes the old one's place before the event is saved with it. */
+    fun photoFile(e: StationEvent): String? = if (e.photo > 0) "${e.id}-${e.photo}.jpg" else null
+    /** Always another than the last. */
+    fun newPhoto(last: Long, nowMs: Long) = maxOf(nowMs, last + 1, 1L)
 
     // -- The list --
 

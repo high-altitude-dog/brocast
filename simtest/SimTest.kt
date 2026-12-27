@@ -2710,10 +2710,14 @@ fun testMyEvents() {
     val e = StationEvent(7, k, "Beach night", "Kits Beach", at(28, 20, 0), at(28, 23, 0), z, true, false)
     val r = java.util.Random(9); val odd = "\\\t\n\r\u0000\u2028\u0085|,-\"'“é中\uD83C\uDFB6\uD83C n"
     val many = (1..2000L).map { i -> fun t(n: Int) = String(CharArray(r.nextInt(n)) { odd[r.nextInt(odd.length)] })
-        e.copy(id = i, name = t(60), place = t(80), endMs = if (i % 2 == 0L) null else e.endMs, headphones = i % 3 == 0L, speaker = i % 5 == 0L) }
+        e.copy(id = i, name = t(60), place = t(80), endMs = if (i % 2 == 0L) null else e.endMs, headphones = i % 3 == 0L, speaker = i % 5 == 0L, photo = if (i % 4 == 0L) i * 1_000_003 else 0L) }
     check(EventPlan.read(String(EventPlan.write(many).toByteArray(), Charsets.UTF_8)) == many, "2000 events with any letters come back as they were")
-    val good = EventPlan.write(listOf(e)); val bad = listOf("", "nonsense", good.trim().replace(k, "xyz"), good.trim() + "\t1", good.trim().replace("Kits", "\\u12"), good.trim().replaceFirst("7", "-7"), good.trim().replace("${e.endMs}", "5"), good.trim().dropLast(30))
+    val good = EventPlan.write(listOf(e)); val bad = listOf("", "nonsense", good.trim().replace(k, "xyz"), good.trim() + "\t1\t1", good.trim().replace("Kits", "\\u12"), good.trim().replaceFirst("7", "-7"), good.trim().replace("${e.endMs}", "5"), good.trim().dropLast(30))
     check(EventPlan.read(bad.joinToString("\n") + "\n" + good) == listOf(e) && EventPlan.read(null).isEmpty(), "a spoiled line is left out, and only that")
+    val was = "7\t$k\t${e.startMs}\t${e.endMs}\t$z\t1\t0\tBeach night\tKits Beach\n"; val pic = e.copy(photo = 1_798_000_000_000L)
+    check(good == was && EventPlan.read(was) == listOf(e) && EventPlan.read(EventPlan.write(listOf(pic))) == listOf(pic), "an event kept before there were photos is read as it was, and one with a photo comes back with it")
+    check(EventPlan.read(listOf("x", "", "-5", "0").joinToString("") { good.trim().replaceFirst("7", "${9 + it.length}") + "\t$it\n" }).let { it.isNotEmpty() && it.all { p -> p.photo == 0L } }, "a spoiled photo mark is an event without a photo")
+    check(EventPlan.photoFile(e) == null && EventPlan.photoFile(pic) == "7-1798000000000.jpg" && EventPlan.newPhoto(0, 50) == 50L && EventPlan.newPhoto(90, 50) == 91L, "each photo has a file of its own")
     check("Kits" !in "$e" && "Beach" !in "$e", "the name and the place don't show in a log")
     check(EventPlan.typed("a\nb", 60) == "a b" && EventPlan.typed("x".repeat(99), EventPlan.PLACE_MAX).length == 80 && EventPlan.typed("x".repeat(59) + "\uD83C\uDFB6", EventPlan.NAME_MAX) == "x".repeat(59), "typed on one line, and never cut through a letter")
     check(EventPlan.endAt(at(28, 20, 0), 23 * 60, z) == at(28, 23, 0) && EventPlan.endAt(at(28, 20, 0), 2 * 60, z) == at(29, 2, 0) && EventPlan.endAt(at(28, 20, 0), 20 * 60, z) == at(29, 20, 0) && EventPlan.endAt(at(31, 22, 0), 60, z) == at(32, 1, 0), "an end no later than the start is on the next day")
@@ -2734,6 +2738,15 @@ fun testPosting() {
     check(PosterPlan.big(p) == "Beach night" && PosterPlan.under(p) == "Quiet Test" && PosterPlan.big(plain) == "Quiet Test" && PosterPlan.under(plain) == "By the sea", "the event's name is the largest, with the station under it")
     check(c.startsWith("Beach night\nQuiet Test\n\nKits Beach\n${p.day}, ${p.hour}\n\n") && "pick “Quiet Test”" in c && PosterPlan.steps(p)[1].contains("“Quiet Test”"), "the steps still name the station")
     check(PosterPlan.shrink(60f, 30f, 900f) { it * 10 } == 60f && PosterPlan.shrink(60f, 30f, 450f) { it * 10 } == 45f && PosterPlan.shrink(60f, 30f, 10f) { it * 10 } == 30f, "a long time is set smaller to fit")
+    val drawn = listOf(PosterLook.RINGS to 0, PosterLook.COLOUR to 0)
+    check(PosterPlan.looks(false, emptyList()) == drawn && PosterPlan.looks(true, emptyList()) == listOf(PosterLook.PHOTO to PosterPlan.EVENT) + drawn, "its own photo comes first, for any station")
+    check(PosterPlan.looks(true, (0..6).toList()).map { it.second } == listOf(PosterPlan.EVENT, 0, 1, 2, 3, 0, 0) && PosterPlan.looks(false, listOf(0, 2)) == listOf(PosterLook.PHOTO to 0, PosterLook.PHOTO to 2) + drawn, "then the station's pictures, four at most")
+    // On a white photo: how far the words stand out (3 is enough for large ones, 4.5 for small).
+    fun lin(v: Double) = if (v <= .04045) v / 12.92 else Math.pow((v + .055) / 1.055, 2.4)
+    fun under(l: List<Pair<Float, Float>>, y: Float): Double { val i = l.indexOfLast { it.first <= y }.coerceAtMost(l.size - 2); val (a, b) = l[i] to l[i + 1]; val f = if (b.first > a.first) (y - a.first) / (b.first - a.first) else 1f; val s = a.second + (b.second - a.second) * f; return lin(1.0 - s * .955) }
+    fun far(ink: Double, l: List<Pair<Float, Float>>, y: Float) = (ink + .05) / (under(l, y) + .05)
+    val shades = (0..60).map { n -> val name = .13f + n * .005f; name to PosterPlan.shade(.083f, name, .45f, .72f) }
+    check(shades.all { (name, l) -> l.zipWithNext().all { (a, b) -> b.first >= a.first } && l.last().first == 1f && far(1.0, l, 0.06f) >= 4.5 && (0..100).all { far(1.0, l, name + (1f - name) * it / 100f) >= 4.5 } && (45..60).all { far(.38, l, it / 100f) >= 3 } }, "the words can be read on a white sky, whatever the length of the name")
     fun s(a: String, vararg n: String) = n.map { PostPlan.Screen(a, "$a.x.$it") }
     val ig = "com.instagram.android"; val both = s(ig, "DirectShareHandlerActivity", "ShareHandlerActivity", "StoryShareHandlerActivity")
     check(PostPlan.choose(PostTarget.INSTAGRAM_STORY, both, setOf(ig)) == (ig to "$ig.x.StoryShareHandlerActivity") && PostPlan.choose(PostTarget.INSTAGRAM_POST, both, setOf(ig)) == (ig to "$ig.x.ShareHandlerActivity"), "a story and a post each go to their own screen")

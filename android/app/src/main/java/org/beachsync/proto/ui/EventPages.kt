@@ -6,18 +6,26 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -70,26 +78,38 @@ internal object EventDraft {
     var zone by mutableStateOf("")
     var headphones by mutableStateOf(true)
     var speaker by mutableStateOf(true)
+    /** As in [StationEvent]. [picked]: the photo itself, until the event is saved with it: before that there is no file of it. */
+    var photo by mutableLongStateOf(0L)
+        private set
+    var picked by mutableStateOf<ByteArray?>(null)
+        private set
     var shape by mutableStateOf(PosterShape.POST)
     /** Which of the looks the picture has. */
     var look by mutableIntStateOf(0)
 
-    fun event() = StationEvent(id, key, name.trim(), place.trim(), startMs, endMin?.let { EventPlan.endAt(startMs, it, zone) }, zone, headphones, speaker)
+    fun event() = StationEvent(id, key, name.trim(), place.trim(), startMs, endMin?.let { EventPlan.endAt(startMs, it, zone) }, zone, headphones, speaker, photo)
+
+    /** Another photo, or none. It comes first among the looks, so that's where the pictures begin again. */
+    fun setPhoto(jpeg: ByteArray?) { photo = if (jpeg == null) 0L else EventPlan.newPhoto(photo, System.currentTimeMillis()); picked = jpeg; look = 0 }
+    fun saved(e: StationEvent) { id = e.id; if (photo == e.photo) picked = null }
 
     fun open(e: StationEvent) {
         if (id == e.id) return
-        look = 0; id = e.id; key = e.key; name = e.name; place = e.place; startMs = e.startMs; endMin = e.endMs?.let { EventPlan.minuteOfDay(it, e.zone) }; zone = e.zone; headphones = e.headphones; speaker = e.speaker
+        look = 0; id = e.id; key = e.key; name = e.name; place = e.place; startMs = e.startMs; endMin = e.endMs?.let { EventPlan.minuteOfDay(it, e.zone) }; zone = e.zone; headphones = e.headphones; speaker = e.speaker; photo = e.photo; picked = null
     }
 
     /** A new one for [station]. One left half-way is gone on with. */
     fun fresh(station: String, onAirMs: Long) {
-        val now = System.currentTimeMillis(); val half = id == 0L && key == station && (name.isNotBlank() || place.isNotBlank())
-        if (!half) { look = 0; id = 0L; key = station; name = ""; place = ""; endMin = null; headphones = true; speaker = true }
+        val now = System.currentTimeMillis(); val half = id == 0L && key == station && (name.isNotBlank() || place.isNotBlank() || picked != null)
+        if (!half) { look = 0; id = 0L; key = station; name = ""; place = ""; endMin = null; headphones = true; speaker = true; photo = 0L; picked = null }
         if (!half || startMs < now) { zone = java.util.TimeZone.getDefault().id; startMs = PosterPlan.firstTime(now, onAirMs).let { it - it % 60_000 } }
     }
 
-    fun forget() { id = 0L; key = ""; name = ""; place = "" }
+    fun forget() { id = 0L; key = ""; name = ""; place = ""; photo = 0L; picked = null }
 }
+
+/** What reading a photo came to. */
+private class Photo(val b: Bitmap?)
 
 private enum class EventAt { LIST, EDIT, DELETE, POST, FORM }
 
@@ -127,7 +147,7 @@ internal fun EventPages(station: String, colour: String?, close: () -> Unit) {
                 else if (!busy) {
                     busy = true
                     val e = EventDraft.event().let { if (it.id == 0L) it.copy(id = EventPlan.newId(EventStore.all, System.currentTimeMillis())) else it }
-                    scope.launch { val ok = EventStore.save(ctx, e); busy = false; if (ok) { EventDraft.id = e.id; at = EventAt.POST } else say(ctx, "It couldn’t be saved. Is the phone full?") }
+                    scope.launch { val ok = EventStore.save(ctx, e, EventDraft.picked); busy = false; if (ok) { EventDraft.saved(e); at = EventAt.POST } else say(ctx, "It couldn’t be saved. Is the phone full?") }
                 }
             }
             EventAt.DELETE -> MessagePage(EventDraft.name.ifBlank { nameOf(ctx, EventDraft.key) }, "Delete this event?", "It goes from this phone. What you’ve posted stays where you posted it.", back,
@@ -137,7 +157,9 @@ internal fun EventPages(station: String, colour: String?, close: () -> Unit) {
                 }, second = Act("Keep it", Look.WORD, go = back))
             EventAt.POST, EventAt.FORM -> if (kept != null) {
                 val p = remember(kept, OwnStation.name, OwnStation.line, OwnStation.published) { posterOf(ctx, kept) }
-                if (at == EventAt.FORM) FormPage(form, p, back) else PostPage(kept, p, tintOf(kept.key, key, colour), back) { form = it; at = EventAt.FORM }
+                // The photo first: it's the first of the looks, and one that can't be read is none.
+                val photo by produceState(if (kept.photo == 0L) Photo(null) else null, kept.id, kept.photo) { if (kept.photo != 0L) value = Photo(EventStore.photo(ctx, kept)) }
+                if (at == EventAt.FORM) FormPage(form, p, back) else photo?.b.let { b -> if (photo == null) EventPage("Post it", back) {} else PostPage(kept, p, b, tintOf(kept.key, key, colour), back) { form = it; at = EventAt.FORM } }
             }
         }
     }
@@ -210,7 +232,13 @@ private fun ListPage(back: () -> Unit, make: () -> Unit, open: (StationEvent) ->
 @Composable
 private fun EditPage(kept: StationEvent?, busy: Boolean, back: () -> Unit, delete: () -> Unit, go: () -> Unit) {
     val ctx = LocalContext.current; val d = EventDraft; val same = kept != null && kept == d.event()
-    EventPage(if (kept == null) "Make an event" else "Your event", back, if (d.place.isBlank()) "Say where first" else if (same) "Post it" else "Save", d.place.isNotBlank() && !busy, go) {
+    val scope = rememberCoroutineScope(); var reading by remember { mutableStateOf(false) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u: Uri? ->
+        if (u != null) { reading = true; scope.launch { val b = EventStore.readPhoto(ctx, u); reading = false; if (b != null) d.setPhoto(b) else say(ctx, "That photo can’t be read. Try another.") } }
+    }
+    val choose = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    val photo by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, d.id, d.photo) { value = if (d.photo == 0L) null else EventStore.photo(ctx, d.event(), d.picked, 4)?.asImageBitmap() }
+    EventPage(if (kept == null) "Make an event" else "Your event", back, if (reading) "Getting the photo…" else if (d.place.isBlank()) "Say where first" else if (same) "Post it" else "Save", d.place.isNotBlank() && !busy && !reading, go) {
         Head("Its name, if it has one")
         Typed(d.name, nameOf(ctx, d.key), "The event’s name") { d.name = EventPlan.typed(it, EventPlan.NAME_MAX) }
         Head("Where people meet")
@@ -233,6 +261,13 @@ private fun EditPage(kept: StationEvent?, busy: Boolean, back: () -> Unit, delet
         Head("What to bring, with a phone")
         if (NewLook.on) { LookSwitch("Headphones", null, d.headphones) { d.headphones = it }; LookSwitch("A small speaker", null, d.speaker) { d.speaker = it } }
         else Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) { TickChip("Headphones", d.headphones, Modifier.weight(1f)) { d.headphones = it }; TickChip("A small speaker", d.speaker, Modifier.weight(1f)) { d.speaker = it } }
+        Head("A photo")
+        val shown = photo.takeIf { d.photo != 0L }
+        if (shown == null) EventLine("Add a photo", null, if (reading) null else choose)
+        else Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+            Image(shown, "The event’s photo", Modifier.size(88.dp, 110.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop)
+            Column(Modifier.weight(1f)) { EventLine("Change it", null, if (reading) null else choose); EventLine("Take it off", null, if (reading) null else ({ d.setPhoto(null) })) }
+        }
         if (kept != null) { Spacer(Modifier.height(14.dp)); EventLine("Delete this event", null, delete) }
     }
 }
@@ -251,9 +286,9 @@ private fun here(ctx: Context): Here {
 }
 
 @Composable
-private fun PostPage(e: StationEvent, p: Poster, tint: Int, back: () -> Unit, openForm: (PostForm) -> Unit) {
+private fun PostPage(e: StationEvent, p: Poster, photo: Bitmap?, tint: Int, back: () -> Unit, openForm: (PostForm) -> Unit) {
     val ctx = LocalContext.current; val scope = rememberCoroutineScope(); val d = EventDraft; val own = isOwn(e.key)
-    val all = remember(own, OwnStation.sets.map { it.pic?.rev }, OwnStation.picture?.rev) { pictureLooks(ctx, own) }
+    val all = remember(own, photo, OwnStation.sets.map { it.pic?.rev }, OwnStation.picture?.rev) { pictureLooks(ctx, own, photo != null) }
     val pager = rememberPagerState(d.look.coerceIn(all.indices)) { all.size }
     LaunchedEffect(pager.currentPage) { d.look = pager.currentPage }
     val here by produceState<Here?>(null) { value = withContext(Dispatchers.IO) { here(ctx) } }
@@ -264,7 +299,7 @@ private fun PostPage(e: StationEvent, p: Poster, tint: Int, back: () -> Unit, op
         busy = true; val (look, no) = all[pager.currentPage.coerceIn(all.indices)]
         scope.launch {
             try {
-                val b = withContext(Dispatchers.Default) { runCatching { drawPoster(ctx, p, look, shape, tint, if (look == PosterLook.PHOTO) android.graphics.BitmapFactory.decodeFile(OwnStation.pictureFile(ctx, no).path) else null, OwnStation.picOf(no), shape.w) }.getOrNull() }
+                val b = withContext(Dispatchers.Default) { runCatching { drawPoster(ctx, p, look, shape, tint, if (no == PosterPlan.EVENT) photo else if (look == PosterLook.PHOTO) android.graphics.BitmapFactory.decodeFile(OwnStation.pictureFile(ctx, no).path) else null, OwnStation.picOf(no), shape.w) }.getOrNull() }
                 if (b == null) say(ctx, "It couldn’t be made. Try again.") else then(b)
             } finally { busy = false }
         }
@@ -275,7 +310,7 @@ private fun PostPage(e: StationEvent, p: Poster, tint: Int, back: () -> Unit, op
         if (!AppFile.post(ctx, t.shape, app, screen)) say(ctx, "${t.app} didn’t open. Try Another app.")
     }
     EventPage("Post it", back) {
-        PicturePreview(pager, all, p, tint, d.shape)
+        PicturePreview(pager, all, p, tint, d.shape, remember(photo) { photo?.asImageBitmap() })
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), Arrangement.spacedBy(10.dp)) { for (s in PosterShape.entries) PickChip(s.label, s.what, d.shape == s, Modifier.weight(1f)) { d.shape = s } }
         if (own) { val (held, warn) = OwnStationPlan.beforeInviting(OwnStation.sets.filter { it.out }.map { it.holders ?: 0 }); BasicText(held, Modifier.padding(top = 10.dp), Tokens.Text.body.style(if (warn) Ink.warn else Ink.textSecondary)) }
         Head("Where to post it")

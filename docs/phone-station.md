@@ -72,7 +72,8 @@ A set that can't be used says why: `NOT_OPUS`, `CUT_SHORT`, `FRAMES` (not 20 ms)
 - **The station's own name** goes out in its set list (`library.name`), and its listeners' phones show it (`StationNames`). A station that says none goes by the name its key gives it.
 - **An event** (was the poster, BL-253): a place and a time for a station, kept in `events.txt` in the app's own folder, then pictures to post. `EventPlan.kt` and `PostPlan.kt` (rules) and `PosterPlan.kt` (what the picture says) are tested in simtest; `EventStore.kt` keeps the events, `ui/EventPages.kt` is the pages, `ui/Poster.kt` draws.
   - The picture is a post or a story: over one of the station's pictures, with rings, or in the station's colour. For a station you only listen to, rings and colour only: its photos aren't yours to post. The code on it has no relay in it.
-  - The place stays on the phone, is never logged, and goes only where the user posts it. Times read in the event's own time zone.
+  - An event can have a photo of its own, for any station: it's then the first of the pictures. A copy without place, time or camera is kept in `event-photos/`, and goes with the event.
+  - The place and the photo stay on the phone, are never logged, and go only where the user posts them. Times read in the event's own time zone.
   - Brocast hands the picture to Instagram, TikTok, Facebook or Reddit with Android's plain sharing: no account, no app id, no network. It can't see whether it was posted. Meetup, Nomads.com and Facebook events have a page to copy from.
 - **Before inviting people**, the page Post it says whether another phone has every set. What else can keep a station on air: `docs/keeping-a-station-on-air.md`.
 - **A private test network:** build with `-Pdht=host:port` and run a small DHT there. Such a build must not stay on a phone. After it, a phone passes the test station's listing on for up to 48 hours: take the station off the phone first, so that it says "off".

@@ -5,6 +5,7 @@ import android.app.TimePickerDialog
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -64,7 +65,7 @@ import kotlin.math.sin
 private const val DARK = 0xFF0A0C10.toInt()
 private const val M = 72f   // the poster's margins, in its own pixels: 1080 across
 
-/** One poster, [width] pixels across. Any thread but the audio's. */
+/** One poster, [width] pixels across. Any thread but the audio's. [photo] without a [pic] is the event's own: its middle, under a shade that follows the words. */
 internal fun drawPoster(ctx: Context, p: Poster, look: PosterLook, shape: PosterShape, tint: Int, photo: Bitmap?, pic: Pic?, width: Int): Bitmap {
     val out = Bitmap.createBitmap(width, width * shape.h / shape.w, Bitmap.Config.ARGB_8888)
     val c = Canvas(out); val s = width / shape.w.toFloat(); c.scale(s, s)
@@ -75,8 +76,10 @@ internal fun drawPoster(ctx: Context, p: Poster, look: PosterLook, shape: Poster
     fun soft(colour: Int, a: Float) = (colour and 0xFFFFFF) or ((a * 255).toInt().coerceIn(0, 255) shl 24)
 
     // What's behind it.
-    c.drawColor(if (onColour) tint else DARK)
-    if (look == PosterLook.PHOTO && photo != null) {
+    val event = look == PosterLook.PHOTO && photo != null && pic == null
+    if (!event) c.drawColor(if (onColour) tint else DARK)
+    if (event) Unit   // put under the words at the end, when it's known where they are
+    else if (look == PosterLook.PHOTO && photo != null) {
         val r = OwnStationPlan.crop(photo.width, photo.height, w / h, pic?.x ?: 0.5f, pic?.y ?: 0.5f)
         c.drawBitmap(photo, Rect(r[0], r[1], r[0] + r[2], r[1] + r[3]), RectF(0f, 0f, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
         fill.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(soft(DARK, .62f), soft(DARK, .12f), soft(DARK, .30f), soft(DARK, .86f), soft(DARK, .96f)), floatArrayOf(0f, .16f, .34f, .62f, 1f), Shader.TileMode.CLAMP)
@@ -157,6 +160,7 @@ internal fun drawPoster(ctx: Context, p: Poster, look: PosterLook, shape: Poster
     }
     val say = "${p.day}  ${p.hour}"
     val at = set(PosterPlan.shrink(60f, 30f, w - 2 * M) { z -> set(z, 700, mark).measureText(say) }, 700, mark); c.drawText(say, M, base, at)
+    val time = base - 50f
     base -= 60f + 36f
     val under = PosterPlan.under(p)
     if (under.isNotBlank()) {
@@ -168,6 +172,14 @@ internal fun drawPoster(ctx: Context, p: Poster, look: PosterLook, shape: Poster
     val name = PosterPlan.fit(PosterPlan.big(p), w - 2 * M, room, .96f, 3, (232 downTo 64 step 6).map { it.toFloat() }) { t, z -> set(z, 700, ink, spread = -.045f).measureText(t) }
     var b = base - name.size * .06f
     for (l in name.lines.reversed()) { c.drawText(l, M - name.size * .025f, b, set(name.size, 700, ink, spread = -.045f)); b -= name.size * .96f }
+    if (event && photo != null) {
+        val under = Paint(Paint.FILTER_BITMAP_FLAG).apply { blendMode = BlendMode.DST_OVER }
+        val shade = PosterPlan.shade((top + 40f) / h, (b + name.size * .2f) / h, time / h, rule / h)
+        under.shader = LinearGradient(0f, 0f, 0f, h, shade.map { soft(DARK, it.second) }.toIntArray(), shade.map { it.first }.toFloatArray(), Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w, h, under); under.shader = null
+        val r = OwnStationPlan.crop(photo.width, photo.height, w / h, 0.5f, 0.5f)
+        c.drawBitmap(photo, Rect(r[0], r[1], r[0] + r[2], r[1] + r[3]), RectF(0f, 0f, w, h), under)
+    }
     return out
 }
 
@@ -184,23 +196,22 @@ private fun thing(c: Canvas, which: Int, z: Float, line: Paint, fill: Paint, col
     }
 }
 
-/** Every look on offer: each picture this phone's own station has (four at most), then the two there always are. Another station's photos aren't the listener's to post. */
-internal fun pictureLooks(ctx: Context, own: Boolean): List<Pair<PosterLook, Int>> {
-    val drawn = listOf(PosterLook.RINGS to 0, PosterLook.COLOUR to 0)
-    if (!own) return drawn
+/** Every look on offer. [photo]: the event has one. Another station's photos aren't the listener's to post. */
+internal fun pictureLooks(ctx: Context, own: Boolean, photo: Boolean): List<Pair<PosterLook, Int>> {
+    if (!own) return PosterPlan.looks(photo, emptyList())
     // The same photo on two sets is one look.
-    val pics = (listOf(0) + OwnStation.sets.map { it.no }).filter { OwnStation.picOf(it) != null }.distinctBy { OwnStation.pictureFile(ctx, it).length() }.take(4)
-    return pics.map { PosterLook.PHOTO to it } + drawn
+    val pics = (listOf(0) + OwnStation.sets.map { it.no }).filter { OwnStation.picOf(it) != null }.distinctBy { OwnStation.pictureFile(ctx, it).length() }
+    return PosterPlan.looks(photo, pics)
 }
 
-/** The poster as it will be, in the middle, with the next ones at the sides. */
+/** The poster as it will be, in the middle, with the next ones at the sides. [mine]: the event's photo. */
 @Composable
-internal fun PicturePreview(pager: androidx.compose.foundation.pager.PagerState, all: List<Pair<PosterLook, Int>>, p: Poster, tint: Int, shape: PosterShape) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+internal fun PicturePreview(pager: androidx.compose.foundation.pager.PagerState, all: List<Pair<PosterLook, Int>>, p: Poster, tint: Int, shape: PosterShape, mine: androidx.compose.ui.graphics.ImageBitmap?) = BoxWithConstraints(Modifier.fillMaxWidth()) {
     val ctx = LocalContext.current
     val high = if (shape == PosterShape.STORY) 480.dp else 400.dp; val wide = high * shape.w / shape.h; val side = ((maxWidth - wide) / 2).coerceAtLeast(0.dp)
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         HorizontalPager(pager, Modifier.fillMaxWidth().height(high), contentPadding = PaddingValues(horizontal = side), pageSpacing = 14.dp, key = { all[it].toString() }) { n ->
-            val (look, no) = all[n]; val pic = if (look == PosterLook.PHOTO) OwnStation.picOf(no) else null; val photo = ownPicture(no, pic)
+            val (look, no) = all[n]; val pic = if (look == PosterLook.PHOTO) OwnStation.picOf(no) else null; val photo = ownPicture(no, pic) ?: mine.takeIf { no == PosterPlan.EVENT }
             val b by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, p, tint, shape, photo) {
                 if (look == PosterLook.PHOTO && photo == null) return@produceState
                 value = withContext(Dispatchers.Default) { runCatching { drawPoster(ctx, p, look, shape, tint, photo?.asAndroidBitmap(), pic, 540).asImageBitmap() }.getOrNull() } ?: value
