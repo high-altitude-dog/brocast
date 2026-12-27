@@ -14,8 +14,13 @@ enum class Waiting(private val passed: Boolean) {
     /** 3, 5, 6 or 7 beats in a bar. With a set that has them. */
     METRE(false),
     /** A station made on this phone. One whole broadcast. */
-    OWN_STATION(false);
+    OWN_STATION(false),
+    /** Brocast in a car's list of players (Android Auto), and in the shade after Stop. It needs [LOCK], whose player it is. A real car, or Google's test screen. */
+    CAR(false);
 
     val on get() = passed || TestFeatures.on
-    companion object { val ownStation get() = OWN_STATION.on && !org.beachsync.proto.ReleaseNews.off(org.beachsync.proto.ReleaseNews.OWN_STATION) }
+    companion object {
+        val car get() = CAR.on && LOCK.on
+        val ownStation get() = OWN_STATION.on && !org.beachsync.proto.ReleaseNews.off(org.beachsync.proto.ReleaseNews.OWN_STATION)
+    }
 }

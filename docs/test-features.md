@@ -32,6 +32,7 @@ update over 0.2.0: the look, the arrangement and the name must stay.
 | New-name notice, "quiet for now" (`NEW_NAME`) | BL-206, BL-190 | A station that changes its name or goes away for a day | The station |
 | Beats per bar 3 to 7, Always count in 4 (`METRE`) | BL-018 | A set in 3 or 6 | A set |
 | Start a station from the phone (`OWN_STATION`) | BL-025 | One whole broadcast | The user, 15 min |
+| The car's screen, and Play in the shade after Stop (`CAR`, after `LOCK`) | BL-260 | A drive, or Google's test screen on the laptop (`docs/car.md`) | The Galaxy, a Go |
 
 Also not tried in full, but in the app because the new look rests on them: a code scanned with any camera (BL-186), I hear an echo with two people (BL-191),
 the 24 words brought back on another phone (BL-031).

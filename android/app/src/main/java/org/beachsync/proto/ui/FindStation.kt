@@ -38,14 +38,18 @@ import androidx.compose.ui.unit.sp
 object TestFeatures {
     var on by mutableStateOf(false)
         private set
-    fun load(ctx: Context) { on = ctx.getSharedPreferences("test_features", 0).getBoolean("on", false); shareTarget(ctx); ScreenPrefs.load(ctx); ScreenPrefs.applyBars() }
-    /** Brocast in other apps' Share list for music files (Start a station, hand-off 72): only while a station can be made here. */
-    private fun shareTarget(ctx: Context) {
-        val name = android.content.ComponentName(ctx, "org.beachsync.proto.ShareToStation")
-        val want = if (Waiting.OWN_STATION.on) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
-        runCatching { if (ctx.packageManager.getComponentEnabledSetting(name) != want) ctx.packageManager.setComponentEnabledSetting(name, want, android.content.pm.PackageManager.DONT_KILL_APP) }
+    fun load(ctx: Context) { on = ctx.getSharedPreferences("test_features", 0).getBoolean("on", false); parts(ctx); ScreenPrefs.load(ctx); ScreenPrefs.applyBars() }
+    /** The parts of Brocast that other apps see, each there only while its piece is: the Share list for music files (hand-off 72), and a car's list of players. */
+    private fun parts(ctx: Context) {
+        part(ctx, "org.beachsync.proto.ShareToStation", Waiting.OWN_STATION.on)
+        part(ctx, "org.beachsync.proto.CarService", Waiting.car)
     }
-    fun set(ctx: Context, v: Boolean) { on = v; shareTarget(ctx); ScreenPrefs.applyBars(); org.beachsync.proto.NtpSettings.verbose = v; ctx.getSharedPreferences("test_features", 0).edit().putBoolean("on", v).apply() }
+    private fun part(ctx: Context, name: String, wanted: Boolean) {
+        val c = android.content.ComponentName(ctx, name)
+        val want = if (wanted) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        runCatching { if (ctx.packageManager.getComponentEnabledSetting(c) != want) ctx.packageManager.setComponentEnabledSetting(c, want, android.content.pm.PackageManager.DONT_KILL_APP) }
+    }
+    fun set(ctx: Context, v: Boolean) { on = v; parts(ctx); ScreenPrefs.applyBars(); org.beachsync.proto.NtpSettings.verbose = v; ctx.getSharedPreferences("test_features", 0).edit().putBoolean("on", v).apply() }
 }
 
 /**

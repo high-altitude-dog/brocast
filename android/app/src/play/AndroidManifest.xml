@@ -13,6 +13,8 @@
         <receiver android:name=".TickWindowReceiver" tools:node="remove" />
         <receiver android:name=".BassTestReceiver" tools:node="remove" />
         <receiver android:name=".OutputLatencyReceiver" tools:node="remove" />
+        <!-- With this line Google also reviews the app for use while driving. It goes in once the player has been tried in a car (Waiting.CAR). -->
+        <meta-data android:name="com.google.android.gms.car.application" tools:node="remove" />
         <!-- Runs only with location "all the time". -->
         <service android:name=".WarmJobService" tools:node="remove" />
     </application>

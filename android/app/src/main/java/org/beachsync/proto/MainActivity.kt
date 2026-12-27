@@ -5,6 +5,20 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.SystemClock
+import org.beachsync.proto.Saved.KEY_CAL
+import org.beachsync.proto.Saved.KEY_CAL_ASIDE
+import org.beachsync.proto.Saved.KEY_COUNTED
+import org.beachsync.proto.Saved.KEY_LAG
+import org.beachsync.proto.Saved.KEY_NUDGE_MANUAL
+import org.beachsync.proto.Saved.KEY_NUDGE_PERIOD
+import org.beachsync.proto.Saved.KEY_PITCH
+import org.beachsync.proto.Saved.KEY_POLICY
+import org.beachsync.proto.Saved.KEY_SATELLITES
+import org.beachsync.proto.Saved.KEY_SHOW_COUNTRY
+import org.beachsync.proto.Saved.KEY_STATION
+import org.beachsync.proto.Saved.KEY_URL
+import org.beachsync.proto.Saved.KEY_WOOFER_EQ
+import org.beachsync.proto.Saved.KEY_WOOFER_FLIP
 import org.beachsync.proto.ui.look.LookAhead
 import org.beachsync.proto.ui.look.LookEverything
 import org.beachsync.proto.ui.look.LookHome
@@ -178,6 +192,22 @@ class MainActivity : ComponentActivity(), BenchActions {
         begin(state.satellites && hasLocation())
     }
 
+    /** Play from a car, a voice or the shade ([Listening]), on screen or not. [key]: another of this phone's stations, with its [relay]; null: the one in use. */
+    fun playFromAway(key: String?, relay: String?): CarPlan.Cant? {
+        if (TestRun.running || state.earcup != null) return CarPlan.Cant.TESTING
+        val here = state.stationKey.trim().lowercase()
+        if (awaitingChoice || (key ?: here).isEmpty()) return CarPlan.Cant.NO_STATION
+        if (key != null && key != here) {
+            val flow = org.beachsync.proto.ui.JoinFlow
+            val joining = flow.before != null
+            joinStation(org.beachsync.proto.ui.StationCode(key, relay))
+            if (!joining) flow.before = null   // chosen from the phone's own list: there's nothing to cancel
+        } else if (session != null) return null
+        listenNow()
+        Listening.away = !onScreen
+        return null
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         takeShared(intent)
@@ -219,6 +249,7 @@ class MainActivity : ComponentActivity(), BenchActions {
         super.onStart(); onScreen = true; TestRun.visible = true; if (!TestRun.clockCleared) HoldStore.restore(this); startIdle()
         noticesNow()
         if (leftPlaying && session != null) org.beachsync.proto.ui.HomeCards.returned = true
+        if (Listening.away) { Listening.away = false; if (session != null) SessionService.run(this, state.satellites && hasLocation()) }
         leftPlaying = false
         if (wantSatellites && hasLocation()) satellitesAllowed()   // allowed in Android's settings
         wantSatellites = false
@@ -576,10 +607,7 @@ class MainActivity : ComponentActivity(), BenchActions {
         SessionService.test = test
         SessionService.run(this, satellitesOn)
         val started = Session(applicationContext, settings, satellitesOn)
-        PearsEngine.flushTo(started.events)   // first listen's lines come before the run's own
-        started.start()
-        session = started
-        eventLog = started.events
+        began(started)
         state.session = started
         state.eventLog = started.events
     }
@@ -685,7 +713,8 @@ class MainActivity : ComponentActivity(), BenchActions {
         listenFromLibrary = fromLibrary
         val out = output()
         val cal = savedCalibration(out) ?: tableCalibration(out)
-        if (cal.source != CalSource.NONE) { listenLag = cal.lagMs; state.lagSource = if (cal.source == CalSource.BY_EAR) "adjusted by ear" else cal.source.name.lowercase() } else state.lagSource = "not measured"
+        if (cal.source != CalSource.NONE) listenLag = cal.lagMs
+        state.lagSource = Saved.lagSource(cal)
     }
 
     override fun output() = currentOutput(this)
@@ -770,23 +799,13 @@ class MainActivity : ComponentActivity(), BenchActions {
         prefs.edit().putBoolean(KEY_BT_NAME_ASKED, true).apply()
     }
 
-    override fun tableCalibration(o: AudioOutput) = LatencyTable.lookup(RouteKey(Build.MODEL, tableRoute(o)))
-
-    private fun tableRoute(o: AudioOutput) = if (o.external) o.key else "speaker"
-
-    override fun savedCalibration(o: AudioOutput): Calibration? = readCalibration(KEY_CAL + o.key)
-    override fun asideCalibration(o: AudioOutput): Calibration? = readCalibration(KEY_CAL_ASIDE + o.key)
+    override fun tableCalibration(o: AudioOutput) = Saved.table(o)
+    override fun savedCalibration(o: AudioOutput): Calibration? = Saved.calibration(prefs, KEY_CAL + o.key)
+    override fun asideCalibration(o: AudioOutput): Calibration? = Saved.calibration(prefs, KEY_CAL_ASIDE + o.key)
 
     override fun useMeasured(o: AudioOutput, measured: Boolean) {
         val (from, to) = if (measured) KEY_CAL_ASIDE + o.key to KEY_CAL + o.key else KEY_CAL + o.key to KEY_CAL_ASIDE + o.key
         prefs.getString(from, null)?.let { prefs.edit().putString(to, it).remove(from).apply() }
-    }
-
-    private fun readCalibration(key: String): Calibration? {
-        val p = prefs.getString(key, null)?.split("|") ?: return null
-        val lag = p.getOrNull(0)?.toDoubleOrNull() ?: return null
-        val source = p.getOrNull(3)?.let { n -> CalSource.entries.firstOrNull { it.name == n } } ?: CalSource.EARCUP
-        return Calibration(lag, p.getOrNull(1)?.toDoubleOrNull() ?: 0.0, source, p.getOrNull(2)?.toLongOrNull() ?: 0L)
     }
 
     override fun saveCalibration(o: AudioOutput, c: Calibration) {
@@ -844,7 +863,7 @@ class MainActivity : ComponentActivity(), BenchActions {
 
     private fun load() {
         takeTestFeatures(intent)
-        resetBenchAfterReboot()
+        Saved.resetBenchAfterReboot(this)
         state.url = prefs.getString(KEY_URL, "http://192.168.1.10:8080") ?: ""
         // A station's key fetches the library over the Pears mesh instead of from the server. adb: am start -n org.beachsync.proto/.AdbStart --es station <64 hex digits>, or "-" for the server.
         state.stationKey = adbExtra(intent, "station")?.let { if (it == "-") "" else it } ?: prefs.getString(KEY_STATION, "") ?: ""
@@ -853,11 +872,10 @@ class MainActivity : ComponentActivity(), BenchActions {
         // Kept out of the source: the key locates the server that runs it.
         adbExtra(intent, "relay")?.let { prefs.edit().putString("relay", if (it == "-") "" else it.lowercase()).apply() }
         state.stream = prefs.getBoolean(KEY_STREAM, false)
-        state.policy = when (prefs.getString(KEY_POLICY, "AUTO")) { "GPS" -> Policy.GPS_ONLY; "NTP" -> Policy.NTP_ONLY; "PEER" -> Policy.PEER_ONLY; else -> Policy.AUTO }
+        state.policy = Saved.policy(prefs)
         state.channel = Renderer.BOTH   // Stereo at every app start (hand-off 18); a change lasts until the app restarts
         // The Woofer's settings persist (hand-off 78), including the bass equaliser (6 Dec 2026), and survive the reboot reset; the channel doesn't.
-        // Before the equaliser only the flip was kept from the old keys: the new default is the small-speaker preset.
-        state.woofer = WooferParams.decode(prefs.getString(KEY_WOOFER_EQ, null)) ?: WooferParams.DEFAULT.copy(flip = prefs.getBoolean(KEY_WOOFER_FLIP, false))
+        state.woofer = Saved.woofer(prefs)
         state.pitch = prefs.getString(KEY_PITCH, "2000") ?: "2000"
         state.lag = prefs.getString(KEY_LAG, "0") ?: "0"
         state.satellites = prefs.getBoolean(KEY_SATELLITES, true)
@@ -866,18 +884,8 @@ class MainActivity : ComponentActivity(), BenchActions {
         state.showCountry = prefs.getBoolean(KEY_SHOW_COUNTRY, false)
         state.countryOffer = !prefs.getBoolean(KEY_COUNTRY_ASKED, false)
         PearsEngine.setShowCountry(state.showCountry)
-        state.nudgeMode = if (prefs.getBoolean(KEY_NUDGE_MANUAL, false)) NudgeMode.MANUAL else NudgeMode.AUTO
-        state.nudgePeriodS = prefs.getFloat(KEY_NUDGE_PERIOD, -1f).let { if (it > 0f) it.toDouble() else null }
-    }
-
-    /** After a device reboot (Settings.Global.BOOT_COUNT changed) the test-bench keys go back to their defaults; nothing else is touched. */
-    private fun resetBenchAfterReboot() {
-        val boot = try { android.provider.Settings.Global.getInt(contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1) } catch (_: Exception) { -1 }
-        if (boot < 0) return
-        val last = prefs.getInt(KEY_BOOT_COUNT, -1)
-        val e = prefs.edit().putInt(KEY_BOOT_COUNT, boot)
-        if (BenchReset.shouldReset(boot, last)) BenchReset.KEYS.forEach { e.remove(it) }
-        e.apply()
+        state.nudgeMode = Saved.nudgeMode(prefs)
+        state.nudgePeriodS = Saved.nudgePeriod(prefs)
     }
 
     /** The library's source: the station's key over the mesh, or the server. Only acts on a change. */
@@ -935,38 +943,31 @@ class MainActivity : ComponentActivity(), BenchActions {
             bassHook?.state?.satellites = on
         }
 
+        /** The run starts, and is the one everything looks at from here on. */
+        internal fun began(run: Session) {
+            PearsEngine.flushTo(run.events)   // first listen's lines come before the run's own
+            run.start()
+            session = run
+            eventLog = run.events
+        }
+
         fun stopRun() {
             session?.stop()
             session = null
             onRunStopped?.invoke()
         }
 
-        private const val KEY_BOOT_COUNT = "bootCountSeen"
         private const val KEY_NO_LOCATION = "refusedLocation"
         private const val KEY_NO_NOTICES = "refusedNotices"
-        private const val KEY_URL = "url"
-        private const val KEY_STATION = "station"
         private const val KEY_STREAM = "stream"
-        private const val KEY_POLICY = "policy"
-        private const val KEY_PITCH = "pitch"
-        private const val KEY_LAG = "lag"
         private const val KEY_CHANNEL = "channel"
         private const val KEY_WOOFER_HZ = "wooferHz"
         private const val KEY_WOOFER_DB = "wooferDb"
-        private const val KEY_WOOFER_FLIP = "wooferFlip"
-        private const val KEY_WOOFER_EQ = "wooferEq"
-        private const val KEY_SATELLITES = "satellites"
         private const val KEY_LOCAL_TIME = "localTime"
-        private const val KEY_COUNTED = "counted"
-        private const val KEY_SHOW_COUNTRY = "showCountry"
         private const val KEY_COUNTRY_ASKED = "countryAsked"
-        private const val KEY_CAL = "cal."
-        private const val KEY_CAL_ASIDE = "calAside."
         private const val KEY_LAUNCHED = "launched"
         private const val KEY_DOCS_NOTICE = "docsNoticeSeen"
         private const val KEY_BT_NAME_ASKED = "btNameAsked"
         private const val KEY_BT_NAME_REFUSED = "btNameRefused"
-        private const val KEY_NUDGE_MANUAL = "nudgeManual"
-        private const val KEY_NUDGE_PERIOD = "nudgePeriod"
     }
 }

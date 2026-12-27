@@ -5,10 +5,10 @@ package org.beachsync.proto
  * Plain Kotlin, tested in simtest; ui/LeavesPhone.kt shows it. Add a row here with every new thing that sends or asks for something.
  */
 
-/** [news]: whose news, null when it's off. [timeEveryMin] 0: only when needed. [ownStation]: this phone's station that others can hear, or null. */
+/** [news]: whose news, null when it's off. [timeEveryMin] 0: only when needed. [ownStation]: this phone's station that others can hear, or null. [car]: this Brocast can show itself in a car. */
 class Leaving(
     val connected: Int, val counted: Boolean, val showCountry: Boolean, val standIns: Boolean, val news: String?, val timeEveryMin: Int, val timeServers: Int,
-    val reactions: Boolean, val ownStation: String?, val party: Boolean, val satellites: Boolean, val name: String?,
+    val reactions: Boolean, val ownStation: String?, val party: Boolean, val satellites: Boolean, val name: String?, val car: Boolean = false,
 )
 
 /** [now]: how it stands at the moment, in a word or two. [on] false: nothing goes there now. */
@@ -38,6 +38,8 @@ object PrivacyPlan {
         LeaveRow("Phones beside you", if (f.party) "In a party" else "Not in a party", if (f.party) "Phones here on the same Wi-Fi see this phone’s model, what it plays through and how exact its clock is." else "In a party or a speaker test, phones on the same Wi-Fi see this phone’s model and how exact its clock is.", f.party),
         LeaveRow("The time", "When asked", "A phone you’re connected to may ask this one for the time. The answer says how exact it is and which time servers it came from."),
         LeaveRow("Beat corrections and reports", "When you send one", "“The beat is wrong here” goes to the station. So does a report that Brocast stopped, once you’ve read it and send it. The station keeps it without your name."),
+    ) + if (!f.car) emptyList() else listOf(
+        LeaveRow("Your car", "When you connect it", "Through Android Auto, the car’s screen shows your stations, what’s playing and its picture. Android Auto is made by Google, so what it does with them is up to Google."),
     )
 
     /** What never goes anywhere. */

@@ -30,6 +30,8 @@
             <category android:name="android.intent.category.BROWSABLE" />
             <data android:scheme="keet" />
         </intent>
+        <!-- Android Auto says here whether the phone is on a car's screen (CarLink.kt). -->
+        <provider android:authorities="androidx.car.app.connection" />
     </queries>
 
     <!-- usesCleartextTraffic: the test server speaks plain http on your own network -->
@@ -120,6 +122,19 @@
             android:name=".SessionService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback|location" />
+        <!-- Brocast in a car's list of players, and in the shade after Stop (docs/car.md). Any app may ask; CarService answers only those it knows. Off until it has
+             been tried in a car (Waiting.CAR). The two lines after it are what Android Auto looks for; there's no Google code behind them. -->
+        <service
+            android:name=".CarService"
+            android:enabled="false"
+            android:exported="true"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
+        <meta-data android:name="androidx.car.app.TintableAttributionIcon" android:resource="@drawable/ic_brocast" />
         <service
             android:name=".WarmJobService"
             android:exported="false"

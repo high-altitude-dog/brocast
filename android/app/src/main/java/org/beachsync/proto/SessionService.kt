@@ -16,7 +16,6 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.session.MediaSession
-import android.media.session.PlaybackState
 import android.view.KeyEvent
 import android.os.IBinder
 import android.os.PowerManager
@@ -58,7 +57,8 @@ class SessionService : Service() {
             .apply { acquire(WAKE_MAX_MS) }
         if (test?.sound == false) return   // a silent test takes nobody's sound away, and unplugged headphones don't end it
         takeAudioFocus()
-        takeMediaButton()
+        media = OnePlayer.take(this, this)
+        OnePlayer.running(buttons)
         registerReceiver(noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), RECEIVER_NOT_EXPORTED)
         noisyOn = true
         guard = SpeakerGuard(this).also { it.start() }
@@ -72,27 +72,15 @@ class SessionService : Service() {
      * Next and previous mean nothing on a live station, and double or triple presses are taken here so Android doesn't
      * turn them into skips. Runs on the main thread.
      */
-    private fun takeMediaButton() {
-        media = MediaSession(this, "brocast").apply {
-            setCallback(object : MediaSession.Callback() {
-                // The player's own buttons. There's no pause on a shared timeline, so its pause is our Stop; the headphones' button comes below, as a key.
-                override fun onPause() { if (player != null) endRun() }
-                override fun onStop() { if (player != null) endRun() }
-                override fun onCustomAction(action: String, extras: android.os.Bundle?) { if (action == LockPlayer.SATELLITES) turnSatellites() }
-                override fun onMediaButtonEvent(intent: Intent): Boolean {
-                    val k = androidx.core.content.IntentCompat.getParcelableExtra(intent, Intent.EXTRA_KEY_EVENT, KeyEvent::class.java) ?: return false
-                    if (k.action != KeyEvent.ACTION_DOWN || k.repeatCount > 0) return true
-                    when (k.keyCode) {
-                        KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP ->
-                            if (k.keyCode == KeyEvent.KEYCODE_MEDIA_STOP || !News.press(this@SessionService)) endRun()
-                    }
-                    return true
-                }
-            })
-            setPlaybackState(PlaybackState.Builder()
-                .setActions(PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_STOP)
-                .setState(PlaybackState.STATE_PLAYING, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f).build())
-            isActive = true
+    private val buttons = object : OnePlayer.Run {
+        // The player's own buttons. There's no pause on a shared timeline, so its pause is our Stop; the headphones' button comes below, as a key.
+        override fun stop() { if (player != null) endRun() }
+        override fun action(name: String) { if (name == LockPlayer.SATELLITES) turnSatellites() else if (name == LockPlayer.LOVE) player?.love() }
+        override fun key(k: KeyEvent) {
+            when (k.keyCode) {
+                KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP ->
+                    if (k.keyCode == KeyEvent.KEYCODE_MEDIA_STOP || !News.press(this@SessionService)) endRun()
+            }
         }
     }
 
@@ -175,8 +163,7 @@ class SessionService : Service() {
         // Gone for good: one last word from the player's thread mustn't leave a notice behind.
         player?.let { it.stop(); getSystemService(NotificationManager::class.java).cancel(ID) }
         player = null
-        media?.release()
-        media = null
+        if (media != null) { OnePlayer.ended(this); media = null }
         focus?.let { getSystemService(AudioManager::class.java).abandonAudioFocusRequest(it) }
         focus = null
         wake?.let { if (it.isHeld) it.release() }

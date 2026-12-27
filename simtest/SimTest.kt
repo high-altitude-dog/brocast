@@ -1,7 +1,7 @@
 // Desktop tests of the app's pure timing code: NTP parsing, the GPS and NTP fits, and the playout loop.
 // Needs the Kotlin compiler (kotlinc) and the Android SDK's android.jar. From the app folder:
 //   P=android/app/src/main/java/org/beachsync/proto; J=$ANDROID_HOME/platforms/android-35/android.jar
-//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/CoHostPlan.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/JumboPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
+//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/CoHostPlan.kt $P/CarPlan.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatDetector.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/JumboPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
 //   java -cp /tmp/simtest:$J:<kotlinc folder>/lib/kotlin-stdlib.jar SimTestKt   (kotlinc 2.4.20 is at ~/kotlinc-2.4.20/kotlinc, 5 Dec 2026)
 import org.beachsync.proto.*
 import kotlin.math.abs
@@ -119,8 +119,10 @@ fun testPrivacy() {
     check(row(off, "The public directory").what.contains("still see it"), "not listed isn't the same as not seen")
     check(!row(f(counted = false), "Stand-in servers").on && row(f(), "Stand-in servers").on, "no stand-in servers for a phone that isn't counted, as in the engine")
     check(all(on).size == 15 && all(off).size == 15, "no row disappears")
+    val car = Leaving(0, true, false, false, null, 0, 44, false, null, false, false, null, car = true)
+    check(all(car).size == 16 && all(car).single { it.who == "Your car" }.what.contains("Google"), "a car's screen is named where Brocast can show itself on one")
     val banned = Regex("\\b(mesh|key|keys|catalog|verified|peer-to-peer|NTP|error|DHT|IP|telemetry)\\b", RegexOption.IGNORE_CASE)
-    check((all(on) + all(off)).flatMap { listOf(it.who, it.now, it.what) }.plus(PrivacyPlan.INTRO).none { banned.containsMatchIn(it) }, "plain words only")
+    check((all(on) + all(off) + all(car)).flatMap { listOf(it.who, it.now, it.what) }.plus(PrivacyPlan.INTRO).none { banned.containsMatchIn(it) }, "plain words only")
 }
 
 fun testStops() {
@@ -2255,6 +2257,30 @@ fun testPlayerFace() {
     at(82, 6.0, "b"); at(83, 6.0, "b"); check("player: another state is drawn at once, and once", n == 3)
 }
 
+/** Brocast on a car's screen (question 44): its list, a spoken request, and who may ask. */
+fun testCar() {
+    println("In the car")
+    fun k(c: Char) = c.toString().repeat(64)
+    val sunrise = CarPlan.Station(k('a'), "Sunrise Radio", "today"); val pier = CarPlan.Station(k('b'), "Pier Nine", "yesterday"); val classical = CarPlan.Station(k('c'), "Classical Pier", "12 Nov"); val the = CarPlan.Station(k('d'), "The Radio", "today")
+    val all = listOf(sunrise, pier, classical, the)
+    val l = CarPlan.lines(k('b'), all, "Pier Nine", "Golden Hour" to "Mara")
+    check(l.map { it.title } == listOf("Pier Nine", "Sunrise Radio", "Classical Pier", "The Radio") && l[0].under == "Golden Hour · Mara" && l[1].under == "Last heard today", "the station in use comes first, with what's on, and only once")
+    check(CarPlan.lines(k('b'), all, "Pier Nine", null)[0].under == "Play" && CarPlan.lines(k('b'), all, "Pier Nine", "" to "")[0].under == "Play" && CarPlan.lines(k('b'), all, "Pier Nine", "Golden Hour" to "")[0].under == "Golden Hour", "and says nothing it doesn't know")
+    check(CarPlan.lines("", all, "", null).isEmpty(), "no station, no list")
+    check(CarPlan.lines(k('e'), (0..40).map { CarPlan.Station("%064x".format(it), "S$it", "today") }, "Here", null).size == CarPlan.MOST, "a short list only")
+    check(l.all { CarPlan.keyOf(it.id) != null } && CarPlan.keyOf(l[0].id) == k('b') && listOf(null, "", "stations", k('b'), "station/", "station/abc", "station/" + "G".repeat(64), "station/station/" + k('b')).all { CarPlan.keyOf(it) == null }, "a line's name gives its station back, and nothing else does")
+    fun asked(q: String?) = CarPlan.asked(q, all)?.name
+    check(listOf(null, "", "Brocast", "some music", "play some music on Brocast", "Radiohead").all { asked(it) == null }, "a request that names no station means the one in use")
+    check(asked("Sunrise Radio") == "Sunrise Radio" && asked("play sunrise") == "Sunrise Radio" && asked("play Pier Nine on Brocast please") == "Pier Nine" && asked("pier") == "Pier Nine" && asked("the classical station") == "Classical Pier", "a station is found by its name, or part of it")
+    val auto = "com.google.android.projection.gearhead"; val good = "fdb00c43dbde8b51cb312aa81d3b5fa17713adb94b28f598d77f8eb89daceedf"
+    check(CarPlan.allowed(auto, false, false, listOf(good)) && !CarPlan.allowed(auto, false, false, emptyList()) && !CarPlan.allowed(auto, false, false, listOf("00" + good.drop(2))) && !CarPlan.allowed("com.example.nosy", false, false, listOf(good)), "Android Auto may read the list, an app with only its name or only its signature may not")
+    check(CarPlan.allowed("x", true, false, emptyList()) && CarPlan.allowed("com.android.systemui", false, true, emptyList()), "Brocast itself and Android may")
+    check(CarPlan.waiting(false, false) == "Getting the music" && CarPlan.waiting(false, true) == "Finding the exact time" && CarPlan.waiting(true, true) == null, "what it waits for, until there's a set to name")
+    check(CarPlan.heart(0, 500) == "Send love" && CarPlan.heart(1000, 1000) == "Sent" && CarPlan.heart(1000, 3999) == "Sent" && CarPlan.heart(1000, 4000) == "Send love", "the heart says Sent for as long as another would be refused")
+    val said = CarPlan.Cant.entries.map { it.say } + CarPlan.DELAY + listOf(CarPlan.waiting(false, false)!!, CarPlan.waiting(false, true)!!)
+    check(said.none { Regex("\\b(mesh|key|error|NTP|sync)\\b", RegexOption.IGNORE_CASE).containsMatchIn(it) } && said.all { it.length <= 90 }, "short, plain words, and no claim to be in step")
+}
+
 /** Run a test (hand-off 79): what each test waits for, its verdict, the checks before it, and what is saved. */
 fun testRunATest() {
     fun check(what: String, ok: Boolean, got: Any? = null) = check(ok, if (ok || got == null) what else "$what (got $got)")
@@ -3215,6 +3241,7 @@ fun main() {
     testMessages()
     testLockFace()
     testPlayerFace()
+    testCar()
     testDock()
     testMeshFace()
     testRunATest()

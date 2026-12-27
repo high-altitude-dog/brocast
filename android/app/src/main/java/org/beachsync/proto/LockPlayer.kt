@@ -49,11 +49,19 @@ internal class LockPlayer(private val ctx: Context, private val media: MediaSess
     @Volatile var locked = false
         private set
     private val keyguard = ctx.getSystemService(android.app.KeyguardManager::class.java)
+    /** On a car's screen the picture is the artist's, the button a heart, and nothing claims to be in sync (docs/car.md). */
+    private val car = CarLink(ctx, handler)
+    private var loveAt = 0L
+    private var buttons: Any? = null
+    private var carPicture: Pair<String, Bitmap?>? = null
 
-    fun start() { handler.post(::look) }
+    fun start() { handler.post { if (org.beachsync.proto.ui.Waiting.car) car.start() }; handler.post(::look) }
 
     /** Before the notice goes, so nothing puts it back. */
-    fun stop() { stopped = true; handler.removeCallbacksAndMessages(null); thread.quitSafely() }
+    fun stop() { stopped = true; car.stop(); handler.removeCallbacksAndMessages(null); thread.quitSafely() }
+
+    /** The heart, from the car: one silent reaction. The button says so at once, and for as long as the engine takes no other. */
+    fun love() { handler.post { if (loveAt == 0L || SystemClock.elapsedRealtime() - loveAt >= CarPlan.SENT_MS) { PearsEngine.react(LOVE_NO); loveAt = SystemClock.elapsedRealtime(); runCatching { update() }; handler.postDelayed({ runCatching { update() } }, CarPlan.SENT_MS + 50) } } }
 
     private fun look() {
         if (stopped) return
@@ -67,10 +75,14 @@ internal class LockPlayer(private val ctx: Context, private val media: MediaSess
         val lib = LibraryStore.existing()
         val item = nowPlayingItem(lib, boot)
         val reg = item?.let { lib?.artistOf(it.id) }
-        val named = playerWords(null, item?.title?.ifEmpty { null } ?: s.stream?.manifest?.source, item?.artist?.ifEmpty { null } ?: reg?.first?.ifBlank { null }).let { if (s.quiet) it.first to "Quiet, still in step" else it }
         val fit = FlowTime.fit()
+        val music = s.stream == null || s.stream.manifest != null
+        val inCar = car.on
+        val waiting = if (inCar) CarPlan.waiting(fit != null, music) else null
+        val named = if (waiting != null) org.beachsync.proto.ui.stationName(ctx, Saved.station(ctx)) to waiting
+            else playerWords(null, item?.title?.ifEmpty { null } ?: s.stream?.manifest?.source, item?.artist?.ifEmpty { null } ?: reg?.first?.ifBlank { null }).let { if (s.quiet) it.first to "Quiet, still in step" else it }
         val errMs = s.syncErrorNs(boot, if (s.s.lagPlusMinusMs.isNaN()) 0.0 else s.s.lagPlusMinusMs * 1e6) / 1e6
-        val state = syncState(fit != null, s.clockCheckFailed, s.stream == null || s.stream.manifest != null, s.gps.active, FlowTime.shown(boot), FlowTime.chosen)
+        val state = syncState(fit != null, s.clockCheckFailed, music, s.gps.active, FlowTime.shown(boot), FlowTime.chosen)
         // The colour once its 2 s fade is over, not every shade on the way.
         val tint = if (lib == null || fit == null) colour else {
             val utc = fit.utcAt(boot)
@@ -79,7 +91,7 @@ internal class LockPlayer(private val ctx: Context, private val media: MediaSess
         }
         val country = reg?.second?.firstOrNull()
         var news = !said
-        if (rule.due(Triple(state, tint, country), errMs, SystemClock.elapsedRealtime())) {
+        if (rule.due(listOf(state, tint, country, inCar), errMs, SystemClock.elapsedRealtime())) {
             val figure = if (errMs.isNaN()) "" else "±" + fmtMillis(errMs)
             colour = tint; flag = country
             album = albumWords(state, figure)
@@ -90,19 +102,39 @@ internal class LockPlayer(private val ctx: Context, private val media: MediaSess
         val lock = keyguard.isKeyguardLocked
         if (lock != locked) { locked = lock; news = true }
         val sats = s.gps.active.takeIf { ctx.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED }
-        if (sats != satellites || !said) { satellites = sats; media.setPlaybackState(playing(sats)); news = true }
+        val love = if (inCar && org.beachsync.proto.ui.ReactPrefs.send && !ReleaseNews.off(ReleaseNews.REACTIONS) && PearsEngine.view != null) CarPlan.heart(loveAt, SystemClock.elapsedRealtime()) else null
+        val now = listOf(sats, inCar, love, waiting != null)
+        if (now != buttons) { buttons = now; satellites = sats; media.setPlaybackState(playing(sats, inCar, love, waiting != null)); news = true }
+        val art = if (inCar) photo(lib, item?.id) else picture
         if (!news) return
         said = true
         // No duration, so no seek bar: it's live.
         media.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, words.first).putString(MediaMetadata.METADATA_KEY_ARTIST, words.second)
-            .putString(MediaMetadata.METADATA_KEY_ALBUM, album).putBitmap(MediaMetadata.METADATA_KEY_ART, picture).build())
+            .putString(MediaMetadata.METADATA_KEY_ALBUM, if (inCar) CarPlan.DELAY else album).putBitmap(MediaMetadata.METADATA_KEY_ART, art).build())
         if (!stopped && MainActivity.session === s) changed()
     }
 
-    /** From Android 13 the player's buttons come from here: its own pause picture for our Stop, and the satellites. Before that they come from [notice]. */
-    private fun playing(sats: Boolean?) = PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_STOP)
-        .setState(PlaybackState.STATE_PLAYING, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f)
-        .apply { if (sats != null) addCustomAction(PlaybackState.CustomAction.Builder(SATELLITES, satelliteWords(sats), satelliteIcon(sats)).build()) }.build()
+    /**
+     * From Android 13 the player's buttons come from here: its own pause picture for our Stop, and the satellites. Before that they come from [notice]. In a car,
+     * the heart takes the satellites' place: a driver has no use for a setting, and there's room for little.
+     */
+    private fun playing(sats: Boolean?, inCar: Boolean, love: String?, waiting: Boolean) = OnePlayer.state(if (waiting) PlaybackState.STATE_BUFFERING else PlaybackState.STATE_PLAYING).apply {
+        if (inCar) { if (love != null) addCustomAction(PlaybackState.CustomAction.Builder(LOVE, love, if (love == "Sent") R.drawable.ic_sent else R.drawable.ic_love).build()) }
+        else if (sats != null) addCustomAction(PlaybackState.CustomAction.Builder(SATELLITES, satelliteWords(sats), satelliteIcon(sats)).build())
+    }.build()
+
+    /** The set's photo for the car's screen, or Brocast's own picture. Kept until the set changes. */
+    private fun photo(lib: LibraryStore?, id: String?): Bitmap? {
+        val f = id?.let { lib?.photo(it) }?.takeIf { it.isFile }
+        val which = f?.path ?: ""
+        carPicture?.let { if (it.first == which) return it.second }
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        fun read(): Bitmap? = if (f != null) BitmapFactory.decodeFile(f.path, o) else BitmapFactory.decodeResource(ctx.resources, R.drawable.ic_launcher_photo, o)
+        read()
+        o.inSampleSize = 1; while (minOf(o.outWidth, o.outHeight) / (o.inSampleSize * 2) >= 512) o.inSampleSize *= 2
+        o.inJustDecodeBounds = false
+        return runCatching { read() }.getOrNull().also { carPicture = which to it }
+    }
     private fun satelliteWords(on: Boolean) = if (on) "Satellites on" else "Satellites off (Privacy mode)"
     private fun satelliteIcon(on: Boolean) = if (on) R.drawable.ic_satellites_on else R.drawable.ic_satellites_off
 
@@ -119,6 +151,8 @@ internal class LockPlayer(private val ctx: Context, private val media: MediaSess
     companion object {
         private const val TAG = "LockPlayer"
         const val SATELLITES = "satellites"
+        const val LOVE = "love"
+        private const val LOVE_NO = 2   // its place among the reactions (ui/Reactions.kt)
 
         /** The state tile (design/screens/notification-art): a still picture, not a clock. All that matters is in the middle 60%, since Android crops it. */
         fun draw(ctx: Context, state: SyncState, look: SyncLook, figure: String, station: Int, country: String?): Bitmap {
