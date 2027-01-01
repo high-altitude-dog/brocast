@@ -27,11 +27,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.SharedLibrary
 
 /** Settings › Music folder (hand-off 69): the path and size, then three radios: a folder you choose (default), All files access, This app only. */
 @Composable
 internal fun MusicChoiceScreen(current: String, error: String, folderText: String, choose: (String) -> Unit, back: () -> Unit) {
+    Named(NameTag.MUSIC_PLACE)
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val group = { c: String -> if (c == SharedLibrary.DOCS || c == SharedLibrary.FOLDER || c.isEmpty()) SharedLibrary.DOCS else c }
     var picked by remember { mutableStateOf(group(current)) }
@@ -48,7 +50,7 @@ internal fun MusicChoiceScreen(current: String, error: String, folderText: Strin
         if (error.isNotEmpty()) NoticeCard(true, "That folder can't be used", error)
         else if (!following && SharedLibrary.chosen(ctx)) NoticeCard(false, "Music folder not found",
             "Documents/Brocast was moved or deleted. Pick it again, or keep going and the app fetches sets as they're needed.")
-        Card {
+        Card(NameTag.IN_MUSIC_FOLDER_CHOOSE) {
             BasicText("Music folder", style = Tokens.Text.screenTitle.style())
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 BasicText(folderText.removePrefix("Music folder: ").substringBefore(" ("), Modifier.weight(1f), Tokens.Text.value.style())
@@ -93,11 +95,12 @@ internal fun ButtonPair(ghost: String, primary: String, onGhost: () -> Unit, onP
 /** A fresh install that finds Documents/Brocast from an earlier one: the library waits for the answer. */
 @Composable
 internal fun FoundMusicScreen(error: String, answer: (Boolean) -> Unit) {
+    Named(NameTag.FOUND_MUSIC)
     val summary by androidx.compose.runtime.produceState<Triple<Int, Long, Long>?>(null) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { SharedLibrary.earlierInstallSummary() }
     }
     Screen {
-        Card {
+        Card(NameTag.IN_MUSIC_FOUND_WHAT_WAS_FOUND) {
             BasicText("Found music from an earlier install", style = Tokens.Text.screenTitle.style())
             // The sets, size and date only show when Android lets this install see the files (it often hides an earlier install's).
             val line = summary?.let { (n, b, t) -> "Documents/Brocast · $n sets · ${fmtBytes(b)} · last used " + java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(java.util.Date(t)) } ?: "Documents/Brocast"
@@ -113,7 +116,7 @@ internal fun FoundMusicScreen(error: String, answer: (Boolean) -> Unit) {
 /** Progress while the earlier install's files are copied back in. Counts are files, the only figures the take-back reports. */
 @Composable
 internal fun TakingBackCard(done: Int, all: Int) {
-    Card {
+    Card(NameTag.IN_MUSIC_FOUND_TAKING_IT_BACK) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             BasicText("Taking back your music", Modifier.weight(1f), Tokens.Text.screenTitle.style())
             BasicText("$done of $all files", style = Tokens.Text.valueSmall.style(Ink.textSecondary))

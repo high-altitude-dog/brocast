@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.AppFile
 import org.beachsync.proto.StationEvent
 import org.beachsync.proto.EventPlan
@@ -143,6 +144,7 @@ internal fun EventPages(station: String, colour: String?, close: () -> Unit) {
     Box(Modifier.fillMaxSize().background(Ink.bg).pointerInput(Unit) { detectTapGestures { } }) {
         if (!ready) return@Box
         val kept = EventStore.all.firstOrNull { it.id == EventDraft.id }
+        if (at == EventAt.DELETE) Named(NameTag.EVENT_DELETE)   // the others name themselves
         when (at) {
             EventAt.LIST -> ListPage(back, ::make) { EventDraft.open(it); at = EventAt.EDIT }
             EventAt.EDIT -> EditPage(kept, busy, back, { at = EventAt.DELETE }) {
@@ -220,6 +222,7 @@ internal fun EventLine(name: String, what: String?, go: (() -> Unit)?) {
 
 @Composable
 private fun ListPage(back: () -> Unit, make: () -> Unit, open: (StationEvent) -> Unit) {
+    Named(NameTag.EVENT_LIST)
     val ctx = LocalContext.current; val (next, past) = EventPlan.sorted(EventStore.all, System.currentTimeMillis())
     EventPage(EventPlan.LIST, back, "Make an event", press = make) {
         @Composable fun line(e: StationEvent) = key(e.id) {
@@ -235,6 +238,7 @@ private fun ListPage(back: () -> Unit, make: () -> Unit, open: (StationEvent) ->
 
 @Composable
 private fun EditPage(kept: StationEvent?, busy: Boolean, back: () -> Unit, delete: () -> Unit, go: () -> Unit) {
+    Named(NameTag.EVENT_EDIT)
     val ctx = LocalContext.current; val d = EventDraft; val same = kept != null && kept == d.event()
     val scope = rememberCoroutineScope(); var reading by remember { mutableStateOf(false) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u: Uri? ->
@@ -291,6 +295,7 @@ internal fun here(ctx: Context): Here {
 
 @Composable
 private fun PostPage(e: StationEvent, p: Poster, photo: Bitmap?, tint: Int, back: () -> Unit, openForm: (PostForm) -> Unit) {
+    Named(NameTag.EVENT_POST_LIST)
     val ctx = LocalContext.current; val scope = rememberCoroutineScope(); val d = EventDraft; val own = isOwn(e.key)
     val all = remember(own, photo, OwnStation.sets.map { it.pic?.rev }, OwnStation.picture?.rev) { pictureLooks(ctx, own, photo != null) }
     val pager = rememberPagerState(d.look.coerceIn(all.indices)) { all.size }
@@ -339,6 +344,7 @@ private fun PostPage(e: StationEvent, p: Poster, photo: Bitmap?, tint: Int, back
 /** A site's own form: each part to copy, and the way there. */
 @Composable
 private fun FormPage(f: PostForm, p: Poster, back: () -> Unit) {
+    Named(NameTag.EVENT_FORM)
     val ctx = LocalContext.current
     EventPage(f.label, back, "Open ${f.site}", press = { if (runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(f.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isFailure) say(ctx, "No browser on this phone can open it.") }) {
         Small(f.how); Small(PostPlan.PRESS)

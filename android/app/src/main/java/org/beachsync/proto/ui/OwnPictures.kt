@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.OwnStation
 import org.beachsync.proto.OwnStation.OwnSet
 import org.beachsync.proto.OwnStation.Step
@@ -146,6 +147,7 @@ private fun Words(value: String, hint: String, label: String, change: (String) -
  */
 @Composable
 internal fun OwnSetPage(s: OwnSet, next: (() -> Unit)?, close: () -> Unit) {
+    Named(NameTag.OWN_SET)
     var title by remember(s.no) { mutableStateOf(s.title) }
     var artist by remember(s.no) { mutableStateOf(s.artist) }
     var placing by remember(s.no) { mutableStateOf(false) }
@@ -181,6 +183,7 @@ internal fun OwnSetPage(s: OwnSet, next: (() -> Unit)?, close: () -> Unit) {
 /** What stays in view: the whole picture with a ring to put on what matters, and the three ways that listeners see it, changing as it moves. */
 @Composable
 internal fun PlacePage(no: Int, another: () -> Unit, done: () -> Unit) {
+    Named(NameTag.OWN_PLACE)
     val pic = OwnStation.picOf(no) ?: return done()
     val b = ownPicture(no, pic)
     var x by remember(pic.rev) { mutableFloatStateOf(pic.x) }; var y by remember(pic.rev) { mutableFloatStateOf(pic.y) }
@@ -256,6 +259,7 @@ internal fun StationPictureRow(open: () -> Unit) {
 /** The station's picture, on a page of its own once there is one: another, what stays in view, or none. */
 @Composable
 internal fun StationPicturePage(close: () -> Unit) {
+    Named(NameTag.OWN_PICTURE)
     val pic = OwnStation.picture; var placing by remember { mutableStateOf(false) }; var unread by remember { mutableStateOf(false) }
     val pick = rememberPhotoPicker(0) { ok -> unread = !ok; if (ok) placing = true }
     BackHandler(onBack = close)
@@ -273,6 +277,7 @@ internal fun StationPicturePage(close: () -> Unit) {
 /** Takes a published station off this phone. The words come first: without them it can't come back. */
 @Composable
 internal fun LeaveStationPage(toWords: () -> Unit, gone: () -> Unit, back: () -> Unit) {
+    Named(NameTag.OWN_LEAVE)
     val name = OwnStation.name.ifBlank { "Your station" }; var going by remember { mutableStateOf(false) }
     if (!OwnStation.backedUp) MessagePage(name, "Write down the 24 words first", "They’re the only way back to this station. Without them nobody can run it again, you included.", back, first = Act("The 24 words", go = toWords), second = Act("Not now", Look.WORD, go = back))
     else if (going) MessagePage(name, "Taking it off this phone", "A few seconds, so that listeners hear it’s off the air.", null)

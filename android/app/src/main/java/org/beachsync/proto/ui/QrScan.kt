@@ -28,6 +28,7 @@ import androidx.core.content.ContextCompat
 import com.google.zxing.*
 import com.google.zxing.common.HybridBinarizer
 import java.util.concurrent.Executors
+import org.beachsync.proto.NameTag
 
 /**
  * The in-app QR scanner (23 Nov rule: no Google Play dependency). CameraX preview + ZXing core (plain Java) on the Y plane, also
@@ -51,6 +52,7 @@ fun QrScanHost() {
 /** The scanner of hand-off 91 §3: the camera edge to edge, a torch, Paste a link instead, and a way on when the camera was refused. */
 @Composable
 private fun ScanScreen(finish: (String?) -> Unit) {
+    Named(NameTag.SCAN)
     val ctx = LocalContext.current
     val has = { ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED }
     var granted by remember { mutableStateOf(has()) }
@@ -75,12 +77,12 @@ private fun ScanScreen(finish: (String?) -> Unit) {
                 if (granted && canLight) RoundButton(if (torch) "Light off" else "Light", if (torch) "Turn the light off" else "Turn the light on", torch) { torch = !torch }
             }
             Spacer(Modifier.weight(1f))
-            if (!granted && denied) Card {
+            if (!granted && denied) Card(NameTag.IN_SCAN_ALLOW_THE_CAMERA) {
                 BasicText("Use your phone's own camera", style = Tokens.Text.bodyStrong.style())
                 BasicText("Open the Camera app, point it at the code and tap the link. Or let Brocast use the camera.", style = Tokens.Text.body.style(Ink.textSecondary))
                 SmallPill("Allow the camera", true) { tapped = true; askedAt = android.os.SystemClock.uptimeMillis(); ask.launch(Manifest.permission.CAMERA) }
             }
-            said?.let { (a, b) -> Card(borderColor = Ink.warn) { BasicText(a, style = Tokens.Text.bodyStrong.style()); BasicText(b, style = Tokens.Text.small.style(Ink.textSecondary)) } }
+            said?.let { (a, b) -> Card(NameTag.IN_SCAN_CAMERA_PICTURE, borderColor = Ink.warn) { BasicText(a, style = Tokens.Text.bodyStrong.style()); BasicText(b, style = Tokens.Text.small.style(Ink.textSecondary)) } }
                 ?: if (granted) BasicText("Point at a Brocast code", Modifier.align(Alignment.CenterHorizontally).background(Ink.bg.copy(alpha = 0.8f), androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 10.dp), Tokens.Text.body.style()) else Unit
             Box(Modifier.background(Ink.bg.copy(alpha = 0.8f), androidx.compose.foundation.shape.RoundedCornerShape(Tokens.Radius.pill.dp))) { PillButton("Paste a link instead", false) { paste() } }
         }

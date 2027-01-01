@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.FlowTime
 import org.beachsync.proto.Session
 import org.beachsync.proto.upNextAt
@@ -65,8 +66,8 @@ import kotlin.math.hypot
 import kotlin.math.sin
 
 @Composable
-private fun StatTile(label: String, value: String, detail: String, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxHeight().background(Ink.surface, RoundedCornerShape(Tokens.Radius.tile.dp)).border(Tokens.Stroke.card.dp, Ink.border, RoundedCornerShape(Tokens.Radius.tile.dp)).padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+private fun StatTile(tag: NameTag, label: String, value: String, detail: String, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxHeight().nameTag(tag).background(Ink.surface, RoundedCornerShape(Tokens.Radius.tile.dp)).border(Tokens.Stroke.card.dp, Ink.border, RoundedCornerShape(Tokens.Radius.tile.dp)).padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         BasicText(label, style = Tokens.Text.cardLabel.style().copy(fontSize = 9.5.sp), maxLines = 1)
         BasicText(value, style = Tokens.Text.value.style(), maxLines = 1)
         BasicText(detail, style = Tokens.Text.small.style(), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -134,6 +135,7 @@ private fun SeenFromHere(v: org.beachsync.proto.MeshView) {
         }
     }
     if (open) Sheet({ open = false }) {
+        Named(NameTag.SHEET_COUNT)
         BasicText("Listening, seen from here", style = Tokens.Text.screenTitle.style())
         val linked = v.listenerPeers.size
         val range = org.beachsync.proto.countRange(n, linked + 1)
@@ -152,10 +154,11 @@ private fun SeenFromHere(v: org.beachsync.proto.MeshView) {
  */
 @Composable
 fun SwarmScreen(back: () -> Unit) {
+    Named(NameTag.SWARM)
     if (org.beachsync.proto.PearsEngine.view != null) { LiveSwarm(back); return }
     Column(Modifier.fillMaxSize().background(Ink.bg).safeDrawingPadding().padding(horizontal = Tokens.Space.screenPaddingSide.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ScreenHeader("Swarm", back)
-        Card {
+        Card(NameTag.IN_SWARM_NOT_CONNECTED) {
             BasicText("Not connected yet", style = Tokens.Text.bodyStrong.style())
             BasicText("The phones your music comes from show here once you're on a station.", style = Tokens.Text.small.style(Ink.textSecondary))
         }
@@ -379,11 +382,11 @@ private fun LiveSwarm(back: () -> Unit) {
                 for (t in listOf("◉ same Wi-Fi", "— direct or hole-punched", "- - relayed")) BasicText(t, style = Tokens.Text.small.style(Ink.textSecondary))
             }
         }
-        if (live?.near == true) Card {
+        if (live?.near == true) Card(NameTag.IN_SWARM_WI_FI_ONLY) {
             BasicText("Sharing on this Wi-Fi only", style = Tokens.Text.bodyStrong.style())
             BasicText("The music comes over mobile data: the next 2 hours now, the rest later. The phones here fetch it once between them. Nothing goes to anybody else.", style = Tokens.Text.small.style(Ink.textSecondary))
         }
-        if (receiveOnly) Card {
+        if (receiveOnly) Card(NameTag.IN_SWARM_RECEIVE_ONLY) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 BasicText("Receive-only on mobile data", style = Tokens.Text.bodyStrong.style())
                 BasicText("The next 2 hours of music come now, the rest on Wi-Fi. Nothing goes out.", style = Tokens.Text.small.style(Ink.textSecondary))
@@ -398,7 +401,7 @@ private fun LiveSwarm(back: () -> Unit) {
                 connected == 0 -> "the station"
                 else -> "station + $connected"
             }
-            StatTile("CONNECTED", "$connectedAll", connectedLine, Modifier.weight(1f))
+            StatTile(NameTag.IN_SWARM_CONNECTED, "CONNECTED", "$connectedAll", connectedLine, Modifier.weight(1f))
             val all = toYou + stationKbps
             val toYouLine = when {
                 all == 0 -> "nothing arriving"
@@ -406,16 +409,16 @@ private fun LiveSwarm(back: () -> Unit) {
                 peers.size == 1 -> "${100 * toYou / all}% from ${peers[0].key.take(4)}"
                 else -> "${100 * toYou / all}% from listeners"
             }
-            StatTile("TO YOU", if (live != null) kBs(all) else "$all kb/s", toYouLine, Modifier.weight(1f))
+            StatTile(NameTag.IN_SWARM_TO_YOU, "TO YOU", if (live != null) kBs(all) else "$all kb/s", toYouLine, Modifier.weight(1f))
             when {
-                receiveOnly -> StatTile("FROM YOU", "—", "receive-only", Modifier.weight(1f))
-                live != null && peers.isEmpty() -> StatTile("FROM YOU", "—", "no one to pass to", Modifier.weight(1f))
-                live != null -> StatTile("FROM YOU", kBs(fromYou), if (peers.size == 1) "to ${peers[0].key.take(4)}" else "to ${peers.count { it.fromYouKbps > 0 }} listeners", Modifier.weight(1f))
-                else -> StatTile("FROM YOU", "$fromYou kb/s", "to ${peers.count { it.fromYouKbps > 0 }} listeners", Modifier.weight(1f))
+                receiveOnly -> StatTile(NameTag.IN_SWARM_FROM_YOU, "FROM YOU", "—", "receive-only", Modifier.weight(1f))
+                live != null && peers.isEmpty() -> StatTile(NameTag.IN_SWARM_FROM_YOU, "FROM YOU", "—", "no one to pass to", Modifier.weight(1f))
+                live != null -> StatTile(NameTag.IN_SWARM_FROM_YOU, "FROM YOU", kBs(fromYou), if (peers.size == 1) "to ${peers[0].key.take(4)}" else "to ${peers.count { it.fromYouKbps > 0 }} listeners", Modifier.weight(1f))
+                else -> StatTile(NameTag.IN_SWARM_FROM_YOU, "FROM YOU", "$fromYou kb/s", "to ${peers.count { it.fromYouKbps > 0 }} listeners", Modifier.weight(1f))
             }
         }
         live?.let { CountriesCard(it.listenerPeers, it.countrySource, it.heardCountries) }
-        Card {
+        Card(NameTag.IN_SWARM_PASSED_ON) {
             // Until the engine keeps a daily ledger, the figure runs from the engine's start, so the label says when that was.
             val since = moments?.let { SINCE_CLOCK.format(Instant.ofEpochMilli(it.startedMs).atZone(java.time.ZoneId.systemDefault())) }
             BasicText(if (since != null) "PASSED ON SINCE $since" else "PASSED ON TODAY", style = Tokens.Text.cardLabel.style())
@@ -427,7 +430,7 @@ private fun LiveSwarm(back: () -> Unit) {
                 else BasicText("About ${musicTimeText(mb.toDouble())} of listening for other people since Brocast started at $since.", style = Tokens.Text.small.style(Ink.textSecondary))
             } else BasicText("$mb MB · about ${"%.1f".format(hours)} h of listening for others", style = Tokens.Text.body.style())
         }
-        if (peers.isNotEmpty()) Card {
+        if (peers.isNotEmpty()) Card(NameTag.IN_SWARM_LISTENERS) {
             BasicText(if (sparse) "LISTENERS" else "BUSIEST LISTENERS", style = Tokens.Text.cardLabel.style())
             for (p in peers.sortedByDescending { it.toYouKbps + it.fromYouKbps }.take(4)) {
                 Row(Modifier.fillMaxWidth().clickable(enabled = p.full != null, role = Role.Button) { openKey = p.full?.key }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -461,7 +464,7 @@ private fun CameFromCard(live: org.beachsync.proto.MeshView) {
     val list = org.beachsync.proto.cameFrom(live.from, org.beachsync.proto.PearsEngine.blossom?.bytes ?: 0L)
     val words = org.beachsync.proto.cameWords(list) ?: return
     val most = list.maxOf { it.second }.coerceAtLeast(1L)
-    Card {
+    Card(NameTag.IN_SWARM_WHERE_THE_MUSIC_CAME_FROM) {
         BasicText(words, style = Tokens.Text.bodyStrong.style())
         for ((c, n) in list) Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             BasicText(c.word, Modifier.width(112.dp), Tokens.Text.small.style(if (n > 0) Ink.text else Ink.muted))
@@ -512,6 +515,7 @@ internal fun NymAvatar(nym: String?, size: androidx.compose.ui.unit.Dp) {
  */
 @Composable
 private fun PeerSheet(p: org.beachsync.proto.MeshPeer, leftAtMs: Long?, receiveOnly: Boolean, close: () -> Unit, block: () -> Unit) {
+    Named(NameTag.SHEET_LISTENER)
     val gone = leftAtMs != null
     val dim = if (gone) Ink.textSecondary else Ink.text
     Sheet(close) {
@@ -535,9 +539,9 @@ private fun PeerSheet(p: org.beachsync.proto.MeshPeer, leftAtMs: Long?, receiveO
         }
         if (gone) BasicText("Left ${(System.currentTimeMillis() - leftAtMs!!) / 1000} s ago", style = Tokens.Text.small.style(Ink.textSecondary))
         Row(Modifier.fillMaxWidth().height(88.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatTile("TO YOU", if (gone) "—" else "${(p.toYouKbps + 4) / 8}", "kB/s now", Modifier.weight(1f))
-            StatTile("FROM YOU", if (gone || receiveOnly || p.station || p.fromYouKbps == 0) "—" else "${(p.fromYouKbps + 4) / 8}", "kB/s now", Modifier.weight(1f))
-            StatTile("ROUND TRIP", if (gone) "—" else p.rttMs?.toString() ?: "—", "ms", Modifier.weight(1f))
+            StatTile(NameTag.IN_ONE_LISTENER_TO_YOU, "TO YOU", if (gone) "—" else "${(p.toYouKbps + 4) / 8}", "kB/s now", Modifier.weight(1f))
+            StatTile(NameTag.IN_ONE_LISTENER_FROM_YOU, "FROM YOU", if (gone || receiveOnly || p.station || p.fromYouKbps == 0) "—" else "${(p.fromYouKbps + 4) / 8}", "kB/s now", Modifier.weight(1f))
+            StatTile(NameTag.IN_ONE_LISTENER_ROUND_TRIP, "ROUND TRIP", if (gone) "—" else p.rttMs?.toString() ?: "—", "ms", Modifier.weight(1f))
         }
         if (!p.station) PeerRow("COUNTRY") {
             when {
@@ -582,6 +586,7 @@ private fun PeerRow(label: String, body: @Composable () -> Unit) {
 /** Buffer (demo data for the download state): the music around the playhead on one time axis, with the frontier and blocks arriving. */
 @Composable
 fun BufferScreen(state: BenchState, back: () -> Unit, openSwarm: () -> Unit) {
+    Named(NameTag.AHEAD_PAGE)
     val phase by rememberInfiniteTransition(label = "buffer").animateFloat(0f, 1f, infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart), label = "t")
     val boot = Session.nowBoot()
     val lib = state.library
@@ -628,7 +633,7 @@ fun BufferScreen(state: BenchState, back: () -> Unit, openSwarm: () -> Unit) {
         ScreenHeader("Buffer", back)
         // First listen's fourth stage carries on here once the music plays (hand-off 36): live, from the engine.
         org.beachsync.proto.PearsEngine.view?.moments?.takeIf { it.firstMusicDone && it.stageS[3] == null }?.let { m ->
-            Card {
+            Card(NameTag.IN_BUFFER_REST_OF_THE_SETS) {
                 BasicText("REST OF THE SETS", style = Tokens.Text.cardLabel.style())
                 BasicText("${m.heldPct}% held · ${m.elapsedS.toInt()} s so far", style = Tokens.Text.value.style())
                 BasicText("Carries on in the background while you listen; usually 30 to 70 s on home Wi-Fi.", style = Tokens.Text.small.style(Ink.textSecondary))
@@ -638,11 +643,11 @@ fun BufferScreen(state: BenchState, back: () -> Unit, openSwarm: () -> Unit) {
         item?.artist?.ifEmpty { null }?.let { BasicText(it, style = Tokens.Text.small.style(Ink.textSecondary)) }
         BasicText(if (allHere) "● All here · nothing left to fetch" else "● Filling · $ahead ahead", style = Tokens.Text.bodyStrong.style(Ink.accent))
         Row(Modifier.fillMaxWidth().height(88.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatTile("AHEAD", ahead, if (allHere) "all downloaded" else "downloaded", Modifier.weight(1f))
-            StatTile("FILLING", filling.first, filling.second, Modifier.weight(1f))
-            StatTile("FROM STATION", fromStation.first, fromStation.second, Modifier.weight(1f).clickable(role = Role.Button, onClick = openSwarm))
+            StatTile(NameTag.IN_BUFFER_AHEAD, "AHEAD", ahead, if (allHere) "all downloaded" else "downloaded", Modifier.weight(1f))
+            StatTile(NameTag.IN_BUFFER_FILLING, "FILLING", filling.first, filling.second, Modifier.weight(1f))
+            StatTile(NameTag.IN_BUFFER_FROM_STATION, "FROM STATION", fromStation.first, fromStation.second, Modifier.weight(1f).clickable(role = Role.Button, onClick = openSwarm))
         }
-        Card {
+        Card(NameTag.IN_BUFFER_UP_NEXT) {
             BasicText("UP NEXT", style = Tokens.Text.cardLabel.style())
             if (upNext.isEmpty()) BasicText("Nothing after this set yet.", style = Tokens.Text.small.style(Ink.textSecondary))
             for (u in upNext) {

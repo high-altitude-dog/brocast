@@ -15,6 +15,19 @@ import kotlin.math.sqrt
  * here is where things stand in those pictures and what they say. Plain Kotlin, tested in simtest; the drawing is ui/JumboTiles.kt.
  */
 object JumboPlan {
+    /** A saved Full screen arrangement gets "Enter the set" straight after the player, by the stored names; one that has it stays as it is. Done once (ui/HomeLayout.kt). */
+    fun withEnter(list: List<String>): List<String> {
+        if ("ENTER" in list) return list
+        val at = list.indexOf("PLAY") + 1
+        return list.take(at) + "ENTER" + list.drop(at)
+    }
+
+    /** The window of "Enter the set", width and height: [share] of the screen's width in the screen's own [shape] (width over height), and smaller where [wide] or [high] has no room for that. */
+    fun window(screenWide: Float, shape: Float, wide: Float, high: Float, share: Float = 0.6f): Pair<Float, Float> {
+        val w = minOf(screenWide * share, wide, high * shape)
+        return w to w / shape
+    }
+
     // -- Time sources: four arms reaching for the exact instant --
 
     /** How far from the middle an error of [errNs] stands, 0 to 1: 10 µs and better at the middle, a second and worse at the edge, every ten times as far again. */

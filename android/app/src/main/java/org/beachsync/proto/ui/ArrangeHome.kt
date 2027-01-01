@@ -65,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import org.beachsync.proto.NameTag
 
 /*
  * Arrange Home (hand-off 87, BL-176): edit mode for the Home tiles. It replaces Home's body only; the session, the audio and everything
@@ -80,6 +81,7 @@ internal fun ArrangeHome(
     preview: @Composable (HomeItem) -> Unit, onDone: (List<HomeItem>, Boolean) -> Unit, onCancel: () -> Unit,
     screens: ((List<HomeItem>) -> Pair<Int, Map<HomeTile, Pair<Int, Boolean>>>)? = null,
 ) {
+    Named(NameTag.ARRANGE)
 
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -233,6 +235,7 @@ internal fun ArrangeHome(
         snack?.let { (_, text, undo) -> Toast(text, if (undo != null) "Undo" else null, { undo?.invoke(); snack = null }, Modifier.align(Alignment.BottomCenter)) }
         ask?.let { a ->
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).pointerInput(Unit) { detectTapGestures { ask = null } }, Alignment.Center) {
+                Named(NameTag.ARRANGE_ASK)
                 Column(Modifier.widthIn(max = 340.dp).padding(24.dp).background(Ink.surface, RoundedCornerShape(16.dp)).border(1.dp, Ink.cardBorder, RoundedCornerShape(16.dp)).pointerInput(Unit) { detectTapGestures { } }.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     BasicText(if (a == Ask.DISCARD) "Discard changes?" else "Put Home back the way it came?", style = Tokens.Text.bodyStrong.style())
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
@@ -326,6 +329,7 @@ private fun EditTile(
 /** The "Add a tile" drawer (h87 §4): four groups; a tile already on Home shows "On Home" at 60 %. */
 @Composable
 private fun AddDrawer(onHome: Set<HomeTile>, close: () -> Unit, add: (HomeTile) -> Unit) {
+    Named(NameTag.ARRANGE_ADD)
     val all = HomeTile.entries.filter { it.removable && it.offered }
     val missing = all.count { it !in onHome }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp)) {

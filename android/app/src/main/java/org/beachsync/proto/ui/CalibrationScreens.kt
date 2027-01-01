@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.said
 import org.beachsync.proto.AudioOutput
 import org.beachsync.proto.CalSource
@@ -83,6 +84,7 @@ internal fun CalPill(label: String, primary: Boolean, enabled: Boolean = true, m
 /** One home for calibration. Typed values come later, so their row shows that. */
 @Composable
 fun CalibrationPage(state: BenchState, actions: BenchActions, back: () -> Unit, openEarcup: () -> Unit, openSpeakers: () -> Unit, openPlacing: () -> Unit = {}) {
+    Named(NameTag.CALIBRATION)
     rememberTick(1000L).value
     val output: AudioOutput = actions.output()
     val saved: Calibration? = actions.savedCalibration(output)
@@ -91,7 +93,7 @@ fun CalibrationPage(state: BenchState, actions: BenchActions, back: () -> Unit, 
     val running = state.session != null
     CalPage {
         ScreenHeader("Calibration", back)
-        Card {
+        Card(NameTag.IN_CALIBRATION_THIS_OUTPUT) {
             BasicText(output.name, style = Tokens.Text.bodyStrong.style(), maxLines = 2, overflow = TextOverflow.Ellipsis)
             BasicText(output.route, style = Tokens.Text.small.style(Ink.textSecondary))
             if (inUse.source == CalSource.NONE) {
@@ -106,7 +108,7 @@ fun CalibrationPage(state: BenchState, actions: BenchActions, back: () -> Unit, 
         if (output.icon.bluetooth && !output.named) HeadphonesNameRow(actions::askHeadphonesName)
         if (output.route.startsWith("Bluetooth")) BasicText("Bluetooth delay can change each time headphones connect, so a saved value may not hold. If the sync sounds off, test again.", style = Tokens.Text.small.style(Ink.textSecondary))
         BasicText("SOURCES · ONE IS IN USE", Modifier.padding(top = 4.dp), Tokens.Text.cardLabel.style())
-        Card {
+        Card(NameTag.IN_CALIBRATION_SHARED_TABLE) {
             SourceRow("Shared table", "This phone with this output", table.takeIf { it.source == CalSource.TABLE }, inUse.source == CalSource.TABLE)
             val bySpeakers = saved?.source == CalSource.HANDSHAKE
             SourceRow(if (saved?.source == CalSource.BY_EAR) "Adjusted by ear" else "Earcup test", "This phone", saved.takeIf { !bySpeakers }, saved != null && !bySpeakers)
@@ -139,6 +141,7 @@ private fun SourceRow(title: String, detail: String, value: Calibration?, used: 
 
 @Composable
 fun EarcupPage(state: BenchState, actions: BenchActions, back: () -> Unit) {
+    Named(NameTag.EARCUP)
     rememberTick(TICK_MS).value
     val run: EarcupRun? = state.earcup
     val output = actions.output()
@@ -146,7 +149,7 @@ fun EarcupPage(state: BenchState, actions: BenchActions, back: () -> Unit) {
         ScreenHeader("Earcup test", { actions.cancelEarcup(); back() })
         val outcome = run?.outcome
         when {
-            run == null -> Card {
+            run == null -> Card(NameTag.IN_EARCUP_TEST_PLACE_IT) {
                 BasicText("1 · PLACE IT", style = Tokens.Text.cardLabel.style())
                 BasicText("Testing ${output.name}", style = Tokens.Text.bodyStrong.style())
                 val best = placingOf(output); var pick by remember(output.key) { mutableStateOf(best) }
@@ -158,7 +161,7 @@ fun EarcupPage(state: BenchState, actions: BenchActions, back: () -> Unit) {
                 CalPill("Start", true, output.external) { actions.startEarcup(output) }
                 if (output.external) BasicText("Quick test: one run (Unsteady at best)", Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button) { actions.startEarcup(output, 1) }.padding(vertical = 8.dp), Tokens.Text.small.style(Ink.accent))
             }
-            outcome == null -> Card {
+            outcome == null -> Card(NameTag.IN_EARCUP_TEST_LISTENING) {
                 BasicText("2 · LISTENING", style = Tokens.Text.cardLabel.style())
                 val phase = run.phase
                 // Three runs (hand-off 51): done ones with their gap, the one going with its stage, the rest waiting.
@@ -202,7 +205,7 @@ private fun clicksOf(o: org.beachsync.proto.AudioOutput) = o.kind.said.removeSuf
 
 @Composable
 private fun Failure(title: String, fix: String, actions: BenchActions, back: () -> Unit, picture: Placing? = null) {
-    Card {
+    Card(NameTag.IN_EARCUP_TEST_NOT_MEASURED) {
         if (picture != null) PlacingPicture(picture)
         BasicText("▲ $title", style = Tokens.Text.bodyStrong.style(Ink.warn))
         BasicText(fix, style = Tokens.Text.body.style())
@@ -291,7 +294,7 @@ private fun EarcupResult(outcome: EarcupOutcome.Pass, output: AudioOutput, actio
     GapTimeline(outcome.laterMs, tint)
     if (unusual) BasicText("Bluetooth headphones are almost always later. Press the cup flat over the mic and try again.", style = Tokens.Text.body.style(Ink.warn))
     BasicText("Each time headphones connect they agree a codec and a buffer with the phone, and each has its own delay; LDAC's adaptive mode and SBC can drift during a session. Test again if sync sounds off, after the codec changes, or with a new phone.", style = Tokens.Text.small.style(Ink.textSecondary))
-    Card {
+    Card(NameTag.IN_EARCUP_TEST_WHAT_SAVING_DOES) {
         BasicText(if (unusual) "WHAT SAVING WOULD DO" else "WHAT GETS SAVED", style = Tokens.Text.cardLabel.style())
         SavedRow("Phone speaker's own delay", if (speakerRow.source == CalSource.TABLE) "from the shared table for ${android.os.Build.MODEL}" else "not in the shared table", msText(speakerLag), false)
         SavedRow("${who.replaceFirstChar { it.uppercase() }} vs speaker", "measured just now by the mic", wholeMs(outcome.laterMs) + " " + dirWord(outcome.laterMs, "later", "earlier"), false)
@@ -303,7 +306,7 @@ private fun EarcupResult(outcome: EarcupOutcome.Pass, output: AudioOutput, actio
         }
         BasicText(sentence, style = Tokens.Text.body.style())
     }
-    Card {
+    Card(NameTag.IN_EARCUP_TEST_MIC_CHECK) {
         val several = severalPeaks(outcome.headphones.profile, outcome.headphones.peakMs)
         Row(verticalAlignment = Alignment.CenterVertically) {
             BasicText("MIC CHECK", Modifier.weight(1f), Tokens.Text.cardLabel.style())

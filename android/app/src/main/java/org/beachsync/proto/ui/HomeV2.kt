@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import org.beachsync.proto.ClockFace
 import org.beachsync.proto.ClockMode
 import org.beachsync.proto.FitPlan
 import org.beachsync.proto.ui.look.ArrivingBlock
@@ -101,6 +102,8 @@ import org.beachsync.proto.GpsTime
 import org.beachsync.proto.LibraryItem
 import org.beachsync.proto.LibraryStore
 import org.beachsync.proto.MeshView
+import org.beachsync.proto.NamePlan
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.Sat
 import org.beachsync.proto.Session
 import org.beachsync.proto.editionAt
@@ -124,6 +127,7 @@ import kotlin.math.sqrt
 
 @Composable
 internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNudge: () -> Unit, openBench: () -> Unit, openSettings: () -> Unit, openSignals: () -> Unit, openCalibration: () -> Unit, openSatellites: () -> Unit, openStereo: () -> Unit, openArtist: () -> Unit, openSwarm: () -> Unit, openBuffer: () -> Unit, openKept: () -> Unit = {}, openWhere: (String) -> Unit = {}, openParty: () -> Unit = {}, openFind: () -> Unit = {}, openVisual: () -> Unit = {}, look: LookNav, openSetList: () -> Unit = {}) {
+    Named(if (AppLook.compact) NameTag.HOME_COMPACT else if (AppLook.jumbo) NameTag.HOME_FULL else NameTag.HOME_V2)
     val boot by rememberSecondTick()
     val s = state.session
     val listen = { if (s == null) { state.stream = true; actions.listen() } else actions.startOrStop() }
@@ -149,7 +153,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
     var soundOpen by remember { mutableStateOf(false) }
     var shareOpen by remember { mutableStateOf(false) }
     var qrLink by remember { mutableStateOf<String?>(null) }
-    val keet = rememberKeetChat()
+    val keet = rememberKeetChat(!state.counted)
     val snapOn = SnapPrefs.on; val snap = rememberSnapState()
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -202,10 +206,14 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
     val renderOne: @Composable (HomeItem, Boolean, Boolean) -> Unit = { item, oneColumn, useSize ->
         if (item.size == TileSize.JUMBO && item.tile != HomeTile.LOCAL && item.tile != HomeTile.SKY) when (item.tile) {
             HomeTile.PLAY -> JumboPlay(l, seam, rememberDock(seam, lib, playing, s, lockedByDownload, dueMissing, hearNs, cal, out.kind.label.lowercase(), mesh), listen, openArtist, openVisual, openCalibration, {
-                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { ChannelChip(chUi, state.channel, out.kind == org.beachsync.proto.OutputKind.HEADPHONES, compact = true); KeptBadge(openKept); SetListChip(lib, openSetList) }
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { KeetBird(32.dp); ChannelChip(chUi, state.channel, out.kind == org.beachsync.proto.OutputKind.HEADPHONES, compact = true); KeptBadge(openKept); SetListChip(lib, openSetList) }
                 ChannelHint(chUi)
             }, LocalJumboTop.current)
             HomeTile.BEAT -> JumboBeat(state, l, seam.nodes, look.beat)
+            HomeTile.CLOCK_DIAL -> ClockTile(l, ClockFace.DIAL, openSignals)
+            HomeTile.CLOCK_SKY -> ClockTile(l, ClockFace.SKY, openSignals)
+            HomeTile.CLOCK_EXACT -> ClockTile(l, ClockFace.EXACT, openSignals)
+            HomeTile.CLOCK_WORLD -> ClockTile(l, ClockFace.WORLD, openSignals)
             HomeTile.SOURCES -> JumboSources(state, boot, openSignals, openSatellites)
             HomeTile.SYNC -> JumboSync(state, l, openSignals, openCalibration)
             HomeTile.REACT -> JumboReact(l, look.react)
@@ -219,6 +227,8 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
             HomeTile.COURT -> JumboCourt(state, openSignals)
             HomeTile.EVENT -> JumboEvents(state, l, openLog)
             HomeTile.SHARE -> ShareTile(state.stationKey, lib?.colour?.hex)
+            HomeTile.HOLD -> JumboHold()
+            HomeTile.TEMP -> JumboTemp()
             HomeTile.SUN -> JumboSun(state)
             HomeTile.MOON -> JumboMoon(state)
             HomeTile.TIDE -> JumboTide(state)
@@ -226,6 +236,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
             HomeTile.WHERE -> JumboWhere(l, look)
             HomeTile.SOUND -> JumboSound(l, openCalibration)
             HomeTile.FIREFLY -> JumboFirefly(state, l)
+            HomeTile.ENTER -> JumboEnter(state, l, openVisual)
             HomeTile.LIVE -> JumboLive(state, l, openVisual)
             else -> {}
         } else when (item.tile) {
@@ -246,17 +257,18 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
                 if (item.size == TileSize.LINE) PlayLine(seam, lib, playing?.first, silentS, s, v, lockedByDownload, listen, openArtist, openVisual, openSetList)
                 else CleanTile { Player(state, l, seam, v, keet, look, listen, s != null && styles.any { it.tile == HomeTile.BEAT }, styles.any { it.tile == HomeTile.REACT && !it.small }) { soundOpen = true } }
             } else Column(verticalArrangement = Arrangement.spacedBy(wc.gap)) {
-                NowPlayingCompact(state, lib, playing?.first, silentS, chUi, out.kind == org.beachsync.proto.OutputKind.HEADPHONES, openArtist, openKept, openSetList, s)
-                EnterTheSet(seam, lib, playing, s, lockedByDownload, dueMissing, hearNs, cal, out.kind.label.lowercase(), mesh, listen, openVisual, openCalibration)
+                Box(Modifier.nameTag(NameTag.NOW_CARD), propagateMinConstraints = true) { NowPlayingCompact(state, lib, playing?.first, silentS, chUi, out.kind == org.beachsync.proto.OutputKind.HEADPHONES, openArtist, openKept, openSetList, s) }
+                Box(Modifier.nameTag(NameTag.ENTER_CARD), propagateMinConstraints = true) { EnterTheSet(seam, lib, playing, s, lockedByDownload, dueMissing, hearNs, cal, out.kind.label.lowercase(), mesh, listen, openVisual, openCalibration) }
             }
             HomeTile.LIVE -> LivePictureTile(square = if (useSize) item.size == TileSize.TALL else wc == WindowClass.MEDIUM, openVisual)
             HomeTile.BEAT -> when (item.size) { TileSize.LINE -> BeatLine(state, look.beat); TileSize.LARGE -> if (s != null) CleanTile { BeatCounter(state, openBuffer, plain = true) }; else -> BeatCounter(state, openBuffer) }
-            HomeTile.LOCAL -> if (item.size == TileSize.LARGE) CleanTile(card = false) { ClockCard(l, openSignals) } else LocalTimeTile(boot, hearNs, line = useSize && item.size == TileSize.LINE, s?.gaps, lib = lib, from = playing?.first?.id?.let { lib?.artistOf(it)?.second?.firstOrNull() }) { openSignals() }
+            HomeTile.CLOCK_DIAL, HomeTile.CLOCK_SKY, HomeTile.CLOCK_EXACT, HomeTile.CLOCK_WORLD -> {}   // only as a screen of its own, above
+            HomeTile.LOCAL -> if (item.size == TileSize.JUMBO) ClockTile(l, ClockFace.DIGITS, openSignals) else if (item.size == TileSize.LARGE) CleanTile(card = false) { ClockCard(l, openSignals) } else LocalTimeTile(boot, hearNs, line = useSize && item.size == TileSize.LINE, s?.gaps, lib = lib, from = playing?.first?.id?.let { lib?.artistOf(it)?.second?.firstOrNull() }) { openSignals() }
             HomeTile.SOURCES -> when (item.size) { TileSize.LINE -> SourcesLine(state, boot, openSignals, openSatellites); TileSize.LARGE -> CleanTile(card = false) { SourcesCard(state, boot, look) }; else -> TimeSourcesTile(state, boot, openSignals, openSatellites) }
             HomeTile.SKY -> SkyTile(state, openSatellites)
             HomeTile.PLACES -> FullPage { InternetTimeTile(state) { NtpServersNav.open = true } }
             HomeTile.COURT -> FullPage { AdjudicationTile(state, "Who sets the time") }
-            HomeTile.SHARE, HomeTile.SUN, HomeTile.MOON, HomeTile.TIDE, HomeTile.HERE, HomeTile.WHERE, HomeTile.SOUND, HomeTile.FIREFLY -> {}   // only as a screen of its own, above
+            HomeTile.SHARE, HomeTile.SUN, HomeTile.MOON, HomeTile.TIDE, HomeTile.HERE, HomeTile.WHERE, HomeTile.SOUND, HomeTile.FIREFLY, HomeTile.ENTER, HomeTile.HOLD, HomeTile.TEMP -> {}   // only as a screen of its own, above
             HomeTile.TIME -> {}   // Local time and Time sources take its place ([HomeArrangement.timeTiles])
             HomeTile.AHEAD -> if (item.size == TileSize.LINE) LineTile("AHEAD", if (everythingHere) "All of it is here" else aheadGlance(lib != null && playing != null, everythingHere, ahead), aheadMore, open = openBuffer)
             else if (item.size == TileSize.LARGE) CleanFigure("Ahead", if (everythingHere) "All here" else l.ahead.joinToString(" "), if (everythingHere) "$aheadMore, it plays with no network" else "of music already on this phone, $aheadMore", openBuffer)
@@ -272,7 +284,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
                     else -> EventRow(state.eventLog, 1000L, true, openLog)
                 }
             }
-            HomeTile.REACT -> if (item.size == TileSize.LINE) mesh?.let { ReactLine(it, lib) } else if (item.size == TileSize.LARGE) mesh?.let { CleanTile { ReactBlock(it, lib, look.react) } } else mesh?.let { Box(Modifier.onGloballyPositioned { c -> reactY = c.positionInParent().y }) { ReactionTray(it, lib, hideZeroCounts = true, hideFace = true, chatInline = { KeetChatSaysChat(keet, privacy = !state.counted) }) } }
+            HomeTile.REACT -> if (mesh == null) KeetLine() else if (item.size == TileSize.LINE) mesh?.let { ReactLine(it, lib) } else if (item.size == TileSize.LARGE) mesh?.let { CleanTile { ReactBlock(it, lib, look.react) } } else mesh?.let { Box(Modifier.onGloballyPositioned { c -> reactY = c.positionInParent().y }) { ReactionTray(it, lib, hideZeroCounts = true, hideFace = true, chatInline = { KeetChatSaysChat(keet, privacy = !state.counted) }) } }
             HomeTile.MESH -> if (item.size == TileSize.LINE) { val m = meshGlance(mesh); LineTile("MESH", m.first + if (mesh == null) "" else if (mesh.stations.isNotEmpty()) ", from the station" else if (mesh.peers.isNotEmpty()) ", from listeners" else "", m.second, Ink.accent, openSwarm) }
             else if (item.size == TileSize.LARGE) CleanTile { SwarmBlock(l, look) }
             else mesh?.let { Box(Modifier.onGloballyPositioned { c -> meshY = c.positionInParent().y }) {
@@ -289,14 +301,16 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
             HomeTile.NEWS -> if (item.size == TileSize.LINE) NewsLine() else if (item.size == TileSize.LARGE) CleanTile { NewsBlock(look.news) } else Column(verticalArrangement = Arrangement.spacedBy(wc.gap)) { NewsCard(); PlayNewsBox() }
         }
     }
+    // The name over its corner (NamePlan.kt). Where the running order's news takes the place of Last event, that card has its own.
+    fun tagOf(i: HomeItem) = if (i.tile == HomeTile.EVENT && i.size != TileSize.JUMBO && !i.small && lib != null && (OrderNews.upcoming != null || OrderNews.calledOff != null)) null else NamePlan.ofTile(i.tile.name, i.size.name)
     // A glance run in a row, or one tile; null content is skipped before the wrapper so it adds no gap.
     val renderGroup: @Composable (List<HomeItem>, Boolean) -> Unit = { g, oneColumn ->
         val first = g.first()
         val empty = (first.tile == HomeTile.ONAIR && first.size == TileSize.FULL && !ScreenPrefs.showOnAirToday) || (!first.small && (first.tile == HomeTile.REACT || (first.tile == HomeTile.MESH && first.size != TileSize.LINE)) && first.size != TileSize.JUMBO && mesh == null)
         if (!empty) {
             val hold = if (first.tile == HomeTile.STATION || first.tile == HomeTile.PLAY) Modifier else Modifier.holdLabelToEdit { haptic.performHapticFeedback(HapticFeedbackType.LongPress); editing = true }
-            Box(hold, propagateMinConstraints = true) {
-                if (first.small) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (i in g) glance(i.tile, Modifier.weight(1f), oneColumn) }
+            Box(hold.nameTag(if (first.small) null else tagOf(first)), propagateMinConstraints = true) {
+                if (first.small) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (i in g) glance(i.tile, Modifier.weight(1f).nameTag(tagOf(i)), oneColumn) }
                 else renderOne(first, oneColumn, edited || first.size == TileSize.LINE)
             }
         }
@@ -326,7 +340,10 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
         out
     }
     val withLiveGrid = hasVisuals
-    Box(Modifier.fillMaxSize().background(Ink.bg)) {
+    val toTile = {
+        snapOn && HomeLayoutPrefs.items().any { it.tile == HomeTile.ENTER && it.size == TileSize.JUMBO } && (snap.goTo(HomeTile.ENTER, scope) || snapRight.goTo(HomeTile.ENTER, scope))
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalEnterTile provides toTile) { Box(Modifier.fillMaxSize().background(Ink.bg)) {
         val ins = rememberSafeInsets()
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // User 11 Dec: in landscape the five buttons (rail / top bar) are hidden to use the whole screen; rotate to portrait to reach them.
@@ -346,9 +363,9 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
                     initial = initial, defaultList = HomeArrangement.editable(withLive), wc = wc, pad = pad,
                     // A small tile at the size it will have: a third of the row.
                     preview = { item -> if (item.small) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                        glance(item.tile, Modifier.weight(1f), false)
+                        glance(item.tile, Modifier.weight(1f).nameTag(tagOf(item)), false)
                         BasicText("Small tiles next to each other share a row, up to three", Modifier.weight(2f).padding(horizontal = 8.dp), Tokens.Text.small.style(Ink.muted).copy(fontSize = 11.5.sp))
-                    } else if (item.size == TileSize.JUMBO) JumboSmall { renderOne(item, false, true) } else renderOne(item, false, true) },
+                    } else Box(Modifier.nameTag(tagOf(item)), propagateMinConstraints = true) { if (item.size == TileSize.JUMBO) JumboSmall { renderOne(item, false, true) } else renderOne(item, false, true) } },
                     onDone = { list, changed ->
                         if (changed && list.any { it.tile == HomeTile.ONAIR }) ScreenPrefs.setShowOnAirToday(ctx, true)   // put on Home by hand: then it shows
                         if (changed) HomeLayoutPrefs.save(ctx, if (list.map { it.tile to it.size } == HomeArrangement.editable(withLive).map { it.tile to it.size }) null else list)
@@ -438,7 +455,9 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
         if (shareOpen) StationShareSheet(state.stationKey, lib, playing?.first, silentS, { shareOpen = false }) { link -> shareOpen = false; qrLink = link }
         qrLink?.let { WebQrSheet(it) { qrLink = null } }
         KeetChatSheets(keet)
-    }
+        if (CityPick.open) CityPickSheet()
+        FireflyColourSheet(lib)
+    } }
 }
 
 /** The station line: nym and listeners left, ellipsised; the source chip right. Tap for the swarm, hold for the test bench (as before). */

@@ -258,7 +258,7 @@ private fun sinceWords(ms: Long): String {
 @Composable
 private fun SlotCard(accent: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(18.dp)
-    Column(Modifier.fillMaxWidth().background(Ink.surface, shape).background(if (accent) Ink.accent.copy(alpha = 0.07f) else Color.Transparent, shape)
+    Column(Modifier.fillMaxWidth().nameTag(NameTag.TIP_CARD).background(Ink.surface, shape).background(if (accent) Ink.accent.copy(alpha = 0.07f) else Color.Transparent, shape)
         .border(if (accent) Tokens.Stroke.emphasis.dp else Tokens.Stroke.card.dp, if (accent) Ink.accent else Ink.border, shape).padding(16.dp), Arrangement.spacedBy(10.dp), content = content)
 }
 
@@ -321,6 +321,7 @@ fun HomeCardSheets(state: BenchState, actions: BenchActions, openCalibration: ()
     }
     if (state.satelliteSheet) LocationSheet(FlowTime.fit()?.errAt(SystemClock.elapsedRealtimeNanos())?.div(1e6), { state.satelliteSheet = false; HomeCards.notNow(ctx, HomeCard.SATELLITES) }) { actions.allowSatellites() }
     if (state.approximateNotice) Sheet({ state.approximateNotice = false }) {
+        Named(NameTag.SHEET_APPROXIMATE)
         BasicText("Approximate isn't enough", Modifier.semantics { heading() }, Tokens.Text.screenTitle.style())
         BasicText("Satellite time needs Precise. Change it in Android settings: Permissions, Location, Use precise location.", style = Tokens.Text.body.style())
         PillButton("Open settings", true) { state.approximateNotice = false; actions.allowSatellites() }
@@ -331,6 +332,7 @@ fun HomeCardSheets(state: BenchState, actions: BenchActions, openCalibration: ()
 /** I hear an echo (BL-191): the two things that can put this phone out, each with this phone's own figure and its fix, the larger first. */
 @Composable
 private fun EchoSheet(state: BenchState, actions: BenchActions, measure: () -> Unit, close: () -> Unit) {
+    Named(NameTag.SHEET_ECHO)
     val ctx = LocalContext.current
     val boot by rememberSecondTick()
     val timeMs = FlowTime.fit()?.errAt(boot)?.div(1e6)
@@ -361,7 +363,7 @@ private fun EchoSheet(state: BenchState, actions: BenchActions, measure: () -> U
 }
 
 @Composable
-private fun Cause(name: String, figure: String, first: Boolean, text: String, fix: Pair<String, () -> Unit>?) = Card(borderColor = if (first) Ink.accent else Ink.border) {
+private fun Cause(name: String, figure: String, first: Boolean, text: String, fix: Pair<String, () -> Unit>?) = Card(NameTag.IN_ECHO_ONE_CAUSE, borderColor = if (first) Ink.accent else Ink.border) {
     Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { }) {
         BasicText(name, Modifier.weight(1f), Tokens.Text.bodyStrong.style())
         BasicText(figure, style = Tokens.Text.valueSmall.style(if (first) Ink.warn else Ink.textSecondary))
@@ -373,6 +375,7 @@ private fun Cause(name: String, figure: String, first: Boolean, text: String, fi
 /** Bring someone in (BL-192): the station's code, a link, or Brocast itself from this phone to theirs, with no internet. */
 @Composable
 private fun BringSheet(e: StationEntry, close: () -> Unit) {
+    Named(NameTag.SHEET_BRING)
     val ctx = LocalContext.current
     Sheet(close) {
         BasicText("Bring someone in", Modifier.fillMaxWidth().semantics { heading() }, Tokens.Text.screenTitle.style().copy(textAlign = TextAlign.Center))
@@ -380,12 +383,12 @@ private fun BringSheet(e: StationEntry, close: () -> Unit) {
         if (qr != null) {
             Box(Modifier.fillMaxWidth(), Alignment.Center) { Image(qr.asImageBitmap(), "This station's code", Modifier.size(232.dp).background(Color.White, RoundedCornerShape(16.dp)).padding(6.dp), filterQuality = FilterQuality.None) }
             BasicText("Their phone's camera can read this once they have Brocast.", Modifier.fillMaxWidth(), Tokens.Text.body.style(Ink.textSecondary).copy(textAlign = TextAlign.Center))
-            Card { NavRow("Send a link", "By message or any other app") {
+            Card(NameTag.IN_BRING_SOMEONE_IN_SEND_A_LINK) { NavRow("Send a link", "By message or any other app") {
                 val text = webPlayerLink(ctx, e.key)?.let { shareText(PearsEngine.STATION_NAME, it) } ?: e.link
                 ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Send a link").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } }
         } else BasicText("Join a station first, and its code shows here.", Modifier.fillMaxWidth(), Tokens.Text.body.style(Ink.textSecondary).copy(textAlign = TextAlign.Center))
-        Card { NavRow("Send the app itself", "Phone to phone, no internet needed") { if (!AppFile.send(ctx)) android.widget.Toast.makeText(ctx, "This install of Brocast can't be sent", android.widget.Toast.LENGTH_SHORT).show() } }
+        Card(NameTag.IN_BRING_SOMEONE_IN_SEND_THE_APP) { NavRow("Send the app itself", "Phone to phone, no internet needed") { if (!AppFile.send(ctx)) android.widget.Toast.makeText(ctx, "This install of Brocast can't be sent", android.widget.Toast.LENGTH_SHORT).show() } }
         PillButton("Close", false, close)
     }
 }
@@ -393,6 +396,7 @@ private fun BringSheet(e: StationEntry, close: () -> Unit) {
 /** An old code (h95 §4): the station it belonged to has another name now. It doesn't say that the new one is safe: after a theft, an old code can lead to the thief. */
 @Composable
 internal fun OldCodeScreen(from: String, to: String, here: Boolean, join: () -> Unit, no: () -> Unit) {
+    Named(NameTag.OLD_CODE)
     val ctx = LocalContext.current
     val (old, new) = remember(from, to) { stationName(ctx, from) to stationName(ctx, to) }
     Column(Modifier.fillMaxSize().background(Ink.bg).safeDrawingPadding().padding(horizontal = Tokens.Space.screenPaddingSide.dp, vertical = 14.dp)) {

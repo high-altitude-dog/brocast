@@ -64,6 +64,7 @@ internal fun Face(nym: String?, country: String? = null, size: Dp = 40.dp) {
 
 @Composable
 internal fun LookParty(state: BenchState, back: () -> Unit, measure: (Int) -> Unit, bring: () -> Unit) {
+    Named(NameTag.PARTY_PAGE_V3)
     val p = rememberParty(); val still = calm(); val v = PearsEngine.view
     val moving = !still && p.joined && p.guests.isNotEmpty()
     val said = partySaid(p.joined, p.mine, p.guests, p.near); val n = p.guests.size + 1
@@ -117,6 +118,7 @@ private fun Odd(o: OddClock, guests: List<PartyGuest>) {
 /** Who you hear it with and who sends it to you. [whereFrom]: where the sets on this phone came from. */
 @Composable
 internal fun LookSwarm(whereFrom: () -> Unit, back: () -> Unit) {
+    Named(NameTag.SWARM_PAGE_V3)
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { PearsEngine.lookNow() }
     rememberTick(1000L).value
@@ -316,6 +318,7 @@ private fun SwarmPicture(v: MeshView, only: Boolean, pick: (String) -> Unit) {
 /** One listener, or the station: how they're connected, what has passed between you, and Block. [leftAt]: they've gone since. */
 @Composable
 private fun OneListener(p: MeshPeer, leftAt: Long?, only: Boolean, back: () -> Unit, block: () -> Unit) {
+    Named(NameTag.ONE_LISTENER_V3)
     val gone = leftAt != null; val now = System.currentTimeMillis()
     LookPage(null, back) {
         if (p.station) Box(Modifier.size(72.dp).background(Ink.text, RoundedCornerShape(16.dp))) else Face(if (gone) null else p.nym, p.countryCode, 84.dp)

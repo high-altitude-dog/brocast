@@ -83,7 +83,7 @@ internal fun AdjudicationTile(state: BenchState, title: String = "Flowtime adjud
     fun ahead(q: Set<Source>, k: Float) { if (q.isEmpty() && aheadAt(k) == 0L) back() else { if (held == null) held = live; quiet = q; knob = k } }
     val b = held ?: live
     val c = court(b, quiet, aheadAt(knob))
-    Card(Modifier.onGloballyPositioned { if (held != null && it.boundsInWindow().isEmpty) back() }) {
+    Card(null, Modifier.onGloballyPositioned { if (held != null && it.boundsInWindow().isEmpty) back() }) {
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             BasicText(if (c.whatIf) "What if" else title, style = Tokens.Text.body.style(if (c.whatIf) Ink.text else Ink.muted).copy(fontSize = 14.5.sp))
             if (c.whatIf) Box(Modifier.heightIn(min = 44.dp).clickable(role = Role.Button) { back() }.padding(start = 16.dp), Alignment.CenterEnd) {

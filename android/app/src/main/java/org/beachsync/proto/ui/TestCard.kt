@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.FlowTime
 import org.beachsync.proto.Renderer
 import org.beachsync.proto.monoToBootNs
@@ -43,6 +44,7 @@ private val CARD_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:s
 
 @Composable
 fun TestCardSetupScreen(state: BenchState, actions: BenchActions, back: () -> Unit, start: (TestCardSetup) -> Unit) {
+    Named(NameTag.CARD_SETUP)
     var label by remember { mutableIntStateOf(0) }
     var channel by remember { mutableIntStateOf(listOf(Renderer.LEFT, Renderer.BOTH, Renderer.RIGHT).indexOf(state.channel).coerceAtLeast(1)) }
     var flashOn by remember { mutableIntStateOf(2) }
@@ -54,7 +56,7 @@ fun TestCardSetupScreen(state: BenchState, actions: BenchActions, back: () -> Un
     Screen {
         ScreenHeader("Camera test card", back)
         BasicText("A full-screen card for a third phone to film, side by side with another phone, to time each phone's screen flash and sound.", style = Tokens.Text.body.style(Ink.textSecondary))
-        Card {
+        Card(NameTag.IN_CAMERA_TEST_CARD_LABEL) {
             BasicText("LABEL ON THE CARD", style = Tokens.Text.cardLabel.style())
             Choice(labels, label, { label = it })
             BasicText("CHANNEL", style = Tokens.Text.cardLabel.style())
@@ -64,12 +66,12 @@ fun TestCardSetupScreen(state: BenchState, actions: BenchActions, back: () -> Un
             SwitchRow("Ticks on", "A 2 kHz tick on each beat 1 of the set on air, through the speaker, with no flash. The web player's Measure listens for it.", ticksOn) { ticksOn = it }
             if (!ticksOn) SwitchRow("Click", if (flashOn == 2) "A 10 ms click at each flash: Left 2 kHz, Right 3 kHz" else "With music, the kick drum is the sound to time; no click", click && flashOn == 2) { click = it }
         }
-        if (!ticksOn) Card {
+        if (!ticksOn) Card(NameTag.IN_CAMERA_TEST_CARD_BRIGHTNESS) {
             BasicText("BRIGHT FLASHES", style = Tokens.Text.cardLabel.style(Ink.warn))
             BasicText("The whole screen flashes white up to 3 times a second. Don't use it if flashing light affects you." +
                 if (ScreenPrefs.noFlashing) " No flashing is on: starting turns it off for the test, and it comes back on when the card closes." else "", style = Tokens.Text.small.style(Ink.textSecondary))
         }
-        Card {
+        Card(NameTag.IN_CAMERA_TEST_CARD_FILMING) {
             BasicText("FILMING", style = Tokens.Text.cardLabel.style())
             BasicText("Both phones side by side, flat, same distance from the camera. Film at the highest frame rate (slow motion if the camera has it) with sound recording on, held still, for 60 s. Wait until both phones show a satellite fix. Music modes need the music playing first; Every second plays clicks, so only when you're ready for sound.", style = Tokens.Text.small.style(Ink.textSecondary))
         }
@@ -82,6 +84,7 @@ fun TestCardSetupScreen(state: BenchState, actions: BenchActions, back: () -> Un
 
 @Composable
 fun TestCardScreen(state: BenchState, actions: BenchActions, setup: TestCardSetup, close: () -> Unit) {
+    Named(NameTag.CARD)
     val ctx = LocalContext.current
     val activity = ctx as? Activity
     val scope = rememberCoroutineScope()

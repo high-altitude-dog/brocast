@@ -45,7 +45,7 @@ object PrivacyPlan {
     /** What never goes anywhere. */
     fun kept(f: Leaving): List<LeaveRow> = listOf(
         LeaveRow("Where you are", if (f.satellites) "Used here" else "Not used",
-            if (f.satellites) "Satellites give the time, and with it a position. It sets the sun, the moon and the order of the time servers on this phone, and is never sent or written down. Android may ask the phone’s maker for satellite data by itself." else "Satellites are off, so Brocast doesn’t ask where you are.", f.satellites),
+            if (f.satellites) "Satellites give the time, and with it a position. It sets the sun, the moon, the city by the clock and the order of the time servers on this phone, and is never sent or written down. Android may ask the phone’s maker for satellite data by itself." else "Satellites are off, so Brocast doesn’t ask where you are.", f.satellites),
         LeaveRow("The microphone", "Only in a test", "It listens for clicks in a calibration test, or for noise while a name is made. The sound is never kept or sent.", false),
         LeaveRow("The camera", "Only when you scan", "It reads a code, or a dark picture’s noise while a name is made. No picture is kept or sent.", false),
         LeaveRow("Your events", "On this phone", "They stay here, with the photo you add to one. The place and the photo go only where you post them yourself.", false),

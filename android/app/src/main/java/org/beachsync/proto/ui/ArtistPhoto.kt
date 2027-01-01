@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.FlowTime
 import org.beachsync.proto.LibraryItem
 import org.beachsync.proto.LibraryStore
@@ -102,6 +103,7 @@ internal fun ArtistThumb(lib: LibraryStore?, item: LibraryItem?, size: androidx.
  */
 @Composable
 fun ArtistPhotoScreen(state: BenchState, itemId: String? = null, back: () -> Unit) {
+    Named(NameTag.ARTIST)
     val boot = org.beachsync.proto.Session.nowBoot()
     val lib = state.library
     val playing = nowPlayingItem(lib, boot)

@@ -1,7 +1,7 @@
 // Desktop tests of the app's pure timing code: NTP parsing, the GPS and NTP fits, and the playout loop.
 // Needs the Kotlin compiler (kotlinc) and the Android SDK's android.jar. From the app folder:
 //   P=android/app/src/main/java/org/beachsync/proto; J=$ANDROID_HOME/platforms/android-35/android.jar
-//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/CoHostPlan.kt $P/FireflyPlan.kt $P/CarPlan.kt $P/HidePlan.kt $P/MovePlan.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/EventPlan.kt $P/PostPlan.kt $P/SharePlan.kt $P/JumboPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt
+//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/CoHostPlan.kt $P/FireflyPlan.kt $P/NamePlan.kt $P/TidePlan.kt $P/CablePlan.kt $P/CarPlan.kt $P/HidePlan.kt $P/MovePlan.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/EventPlan.kt $P/PostPlan.kt $P/SharePlan.kt $P/JumboPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt $P/HoldLearnPlan.kt $P/HoldTilePlan.kt $P/CityPlan.kt
 //   java -cp /tmp/simtest:$J:<kotlinc folder>/lib/kotlin-stdlib.jar SimTestKt   (kotlinc 2.4.20 is at ~/kotlinc-2.4.20/kotlinc, 5 Dec 2026)
 import org.beachsync.proto.*
 import kotlin.math.abs
@@ -177,6 +177,40 @@ fun testSharedStates() {
     }.toSet()
     val listed = Regex("listOf<Any>\\((.*?)\\n    \\)", RegexOption.DOT_MATCHES_ALL).find(java.io.File("android/app/src/main/java/org/beachsync/proto/ui/SharedStates.kt").readText())!!.groupValues[1].split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
     check(found.size > 20 && (found - listed).isEmpty(), "shared states: all ${found.size} are made before the first screen (missing: ${found - listed})")
+}
+
+fun testNames() {
+    println("Names on tiles and screens")
+    val root = java.io.File("android/app/src/main/java/org/beachsync/proto")
+    val all = NameTag.entries
+    check(all.groupBy { it.text to it.looks }.values.all { it.size == 1 }, "no name is there twice with the same looks: ${all.groupBy { it.text to it.looks }.values.filter { it.size > 1 }}")
+    check(all.all { it.looks.isNotEmpty() && Regex("C?(·?V2)?(·?V3)?(·?FS)?").matches(it.code) && !it.code.startsWith("·") }, "every code is made of C, V2, V3 and FS, in that order")
+    check(NameTag.PLAYER_LINE.code == "C·V2·V3·FS" && NameTag.SETTINGS.code == "C·V2·FS" && NameTag.SYNC_CARD.code == "V2", "codes: all four, all but V3.0, one")
+    check(all.all { it.text.length in 3..44 && it.text.first().isUpperCase() && it.text.trim() == it.text }, "names are short enough for a corner: ${all.filter { it.text.length > 44 }}")
+    check(all.none { it.text.contains("full screen", true) || InLook.entries.any { l -> Regex("\\b${Regex.escape(l.code)}\\b").containsMatchIn(it.text) } }, "the code says the look, the words don't say it again")
+    check(NamePlan.WHAT.endsWith(": C Compact, V2, V3, FS Full screen"), "the setting says what each code stands for: ${NamePlan.WHAT}")
+    // Every tile in every style it's offered in. HomeTile is Compose code, so its list is read from the source.
+    val home = java.io.File(root, "ui/HomeLayout.kt").readText()
+    val lists = mapOf("ALL" to Regex("val ALL = listOf\\((.*)\\)").find(home)!!.groupValues[1], "WIDE" to Regex("val WIDE = listOf\\((.*)\\)").find(home)!!.groupValues[1])
+    val tiles = Regex("(?m)^    ([A-Z_]+)\\(.*?(?:, (ALL|WIDE)|, listOf\\(([A-Za-z., ]*)\\))?\\)[,;]").findAll(home.substringAfter("enum class HomeTile(").substringBefore("/** The styles on offer. */"))
+        .associate { m -> m.groupValues[1] to Regex("TileSize\\.([A-Z]+)").findAll(lists[m.groupValues[2]] ?: m.groupValues[3]).map { it.groupValues[1] }.toList() }
+    check(tiles.size > 30 && tiles["BEAT"]!!.size == 5 && tiles["SUN"] == listOf("JUMBO") && tiles["EVENT"]!!.size == 4, "the tiles are read from the source: ${tiles.size}")
+    val unnamed = tiles.flatMap { (t, sizes) -> sizes.filter { NamePlan.ofTile(t, it) == null }.map { "$t $it" } }
+    check(unnamed == listOf("PLAY FULL"), "every tile has a name in every style, but V2.0's Now playing, which is two cards: $unnamed")
+    val made = mapOf("LINE" to listOf(InLook.COMPACT), "SMALL" to listOf(InLook.COMPACT, InLook.V2), "FULL" to listOf(InLook.V2), "LARGE" to listOf(InLook.V3), "JUMBO" to listOf(InLook.FULL))
+    val wrong = tiles.flatMap { (t, sizes) -> sizes.filter { z -> NamePlan.ofTile(t, z)?.let { n -> made[z]?.none { it in n.looks } } == true }.map { "$t $it" } }
+    check(wrong.isEmpty(), "a tile's code has the look its style was made for: $wrong")
+    val pieces = LookPiece.entries.flatMap { p -> p.sizes.map { LookItem(p, it) } }
+    check(pieces.all { i -> val n = NamePlan.of(i); if (i.size == LookSize.JUMBO) InLook.FULL in n.looks else InLook.V3 in n.looks }, "and every piece of V3.0's Home: ${pieces.filter { InLook.V3 !in NamePlan.of(it).looks && it.size != LookSize.JUMBO }}")
+    check(pieces.map { NamePlan.of(it) }.distinct().size == pieces.size - LookPiece.LIVE.sizes.size + 2, "each with one of its own, but Live picture, whose two cards are one drawing")
+    val code = root.walk().filter { it.extension == "kt" && it.name != "NamePlan.kt" }.map { it.readText() }.toList()
+    val gone = all.filter { n -> val f = Regex("fun (?:[A-Za-z]+\\.)?${n.by}\\("); code.none { f.containsMatchIn(it) } }
+    check(gone.isEmpty(), "every name leads to a function that is there: ${gone.map { "$it ${it.by}" }}")
+    val used = tiles.flatMap { (t, sizes) -> sizes.mapNotNull { NamePlan.ofTile(t, it) } } + pieces.map { NamePlan.of(it) }
+    val idle = all.filter { n -> n !in used && code.none { Regex("NameTag\\.${n.name}\\b").containsMatchIn(it) } }
+    check(idle.isEmpty(), "every name is on something: $idle")
+    check(listOf("fun Card(tag: NameTag?, ", "fun StatTile(tag: NameTag, ", "fun InsetTile(tag: NameTag, ").all { f -> code.any { f in it } }, "a card on a page can't be drawn without saying its name")
+    check(NameTag.entries.count { it.name.startsWith("IN_TIME_SIGNALS") } == 6, "Time signals: all six cards have a name")
 }
 
 fun testNym() {
@@ -2095,6 +2129,38 @@ fun testCardPlan() {
     q.tick(1000L + 26 * h, true, true); check(!q.quiet(1000L + 26 * h), "and one word from it ends it")
 }
 
+/** The user's rule, 31 Dec 2026: Keet is in every look of React, always. It got lost several times when a look was made anew. */
+fun testKeet() {
+    println("Keet in every look")
+    val ui = java.io.File("android/app/src/main/java/org/beachsync/proto/ui")
+    fun body(file: String, name: String) = java.io.File(ui, file).readText().substringAfter("fun $name(", "").substringBefore("\n}\n")
+    for ((f, n) in listOf("Reactions.kt" to "ReactionTray", "TileStyles.kt" to "ReactLine", "JumboTiles.kt" to "JumboReact", "look/LookPages.kt" to "Emoji", "look/LookPages.kt" to "LookReact", "look/LookHome.kt" to "Figure"))
+        check(body(f, n).let { "KeetBird(" in it || "KeetLine(" in it }, "$n has Keet")
+    check("Emoji(v)" in body("look/LookBlocks.kt", "ReactBlock") && "Word(\"Chat\")" in body("look/LookHome.kt", "PlayerWords") && "KeetChatSaysChat(" in java.io.File(ui, "HomeV2.kt").readText(), "the React card and the player have Keet")
+    check(java.io.File(ui, "look/LookHome.kt").readLines().any { "REACTIONS -> LookRow(" in it && "KeetBird(" in it }, "the React line has Keet")
+    check(listOf("KeetBird", "KeetLine", "KeetChatSaysChat", "KeetChatChip").none { "chat == null) return" in body("KeetChat.kt", it) }, "it doesn't vanish when the station has no room")
+}
+
+fun testCablePlan() {
+    println("Internet time: the cables")
+    val dir = java.io.File("android/app/src/main/assets/cables"); fun text(n: String) = java.io.File(dir, n).readText()
+    val w = CablePlan.read(text("route-graph.txt"), text("cables-lines.txt"), text("cables-named.tsv")); val facts = CablePlan.facts(text("facts.tsv"))
+    check(w.nodes.size > 1500 && w.edges.size > 2500 && w.cables.size > 500 && w.net.size > 200 && w.cables.count { it.lines.isNotEmpty() } > 560, "the map is whole (${w.nodes.size}, ${w.edges.size}, ${w.cables.size}, ${w.net.size})")
+    check((w.net + w.cables.flatMap { it.lines }).all { v -> v.size % 3 == 0 && (0 until v.size / 3).all { abs(sqrt((v[3 * it] * v[3 * it] + v[3 * it + 1] * v[3 * it + 1] + v[3 * it + 2] * v[3 * it + 2]).toDouble()) - 1) < 1e-3 } }, "every point is on the ball")
+    check(facts.size == 18 && facts.all { it.text.length in 20..220 && it.place.isNotEmpty() && '.' in it.source }, "18 facts, each with a place and a source")
+    val home = 49.28 to -123.12; val at = listOf(51.43 to -0.34, 52.29 to 10.46, 37.87 to -122.27, 49.28 to -123.12, -89.0 to 0.0)
+    val r = CablePlan.routes(w, home, at); val london = r[0]!!
+    check(london.km in 7500.0..16000.0 && r[1]!!.km > 7500 && r[2]!!.km in 1200.0..3500.0 && r[4] == null, "Vancouver to Teddington, Braunschweig and Berkeley by cable, and no route to the South Pole (${r.map { it?.km?.toInt() }})")
+    check(at.indices.all { i -> r[i] == null || r[i]!!.km >= JumboPlan.km(home.first, home.second, at[i].first, at[i].second) * 0.98 - 60 }, "no route is shorter than the straight way")
+    check(r.filterNotNull().all { x -> x.legs.first().d0 == 0.0 && x.legs.last().d1 == x.km && x.legs.zipWithNext().all { (a, b) -> a.d1 == b.d0 && (0..2).all { c -> abs(a.line[a.line.size - 3 + c] - b.line[c]) < 1e-4 } } }, "each stretch begins where the last one ended")
+    val leg = london.legs.maxBy { it.d1 - it.d0 }; val mid = (leg.d0 + leg.d1) / 2
+    check(CablePlan.part(leg, leg.d1, leg.d1 + 10) == null && CablePlan.part(leg, leg.d0 - 5, leg.d1 + 5)!!.size == leg.line.size && CablePlan.part(leg, mid - 1, mid + 1)!!.size >= 6, "the lit part of a stretch")
+    check(CablePlan.thereAndBack(0.5, 50_000_000, 20)!!.let { abs(it - 1) < 1e-9 } && abs(CablePlan.thereAndBack(0.25, 50_000_000, 20)!! - 0.5) < 1e-9 && CablePlan.thereAndBack(1.2, 50_000_000, 20) == null, "out with the question, back with the answer, then a pause")
+    val say = CablePlan.Route(10_200.0, emptyList())
+    check(CablePlan.clock(say, 180_000_000).let { "10,200 km" in it && "at least 100 ms" in it && "took 180 ms: 1.8 times that" in it } && "shorter than our guess" in CablePlan.clock(say, 50_000_000) && "No answer" in CablePlan.clock(say, -1) && "no cable route" in CablePlan.clock(null, 9_000_000), "a clock's card, also where the guess is too long")
+    check(w.cables.all { CablePlan.cable(it).let { s -> s.isNotEmpty() && "  " !in s } }, "every cable has something to say")
+}
+
 fun testPlacePlan() {
     println("Internet time by place")
     val ms = 1_000_000L
@@ -2621,22 +2687,68 @@ fun testNoise() {
 }
 
 fun testFirefly() {
-    println("Firefly: one beat, one colour")
+    println("Firefly: any beats, each its colour")
     val palette = List(21) { it * 1000 + 7 }; val four = listOf(palette[3], palette[3], palette[20], palette[0])
     check(FireflyPlan.colours(four, palette[1], palette) == four, "the station's own four, also two alike")
     val made = FireflyPlan.colours(null, palette[18], palette)
     check(made == listOf(18, 2, 7, 12).map { palette[it] } && made.toSet().size == 4, "none given: four apart from the station's own, the same on every phone")
     check(listOf(four.take(3), four + four, listOf(1, 2, 3, 4), emptyList()).all { FireflyPlan.colours(it, palette[18], palette) == made } && FireflyPlan.colours(null, 5, palette)[0] == palette[0], "not four, or not of the palette: as if none were given")
-    fun l(b: Int, p: Float) = FireflyPlan.light(2, b, p)
-    check(l(2, 0f) == 1f && l(2, 0.29f) == 1f && l(2, 0.65f) in 0.2f..0.3f && l(2, 0.99f) < 0.01f && l(1, 0.99f) == 0f && l(3, 0f) == 0f, "full as the beat falls, gone before the next")
-    // Any tempo and bar: one rise a bar, and never more than three a second.
-    for (bpm in listOf(60.0, 128.0, 174.0, 240.0)) for (beats in 1..7) for (mine in 0..3) {
-        val n = (10 * bpm / 60 / beats).toInt() * beats; var rises = 0; var was = 0f
-        for (k in 0 until n * 50) { val now = if (FireflyPlan.still(mine, bpm, beats, false, true) != null) 0f else FireflyPlan.light(mine, k / 50 % beats, k % 50 / 50f); if (now > 0.5f && was <= 0.5f) rises++; was = now }
-        val want = if (mine >= beats || !FireflyPlan.safe(bpm, beats)) 0 else n / beats
-        check(rises == want && rises <= 30, "$bpm beats a minute, $beats in a bar, on beat ${mine + 1}: $rises in 10 s")
+    val dark = FireflyPlan.DARK; val own = FireflyPlan.STATION
+    check(FireflyPlan.read(null, 2) == listOf(dark, dark, own, dark) && FireflyPlan.read(null, 9) == listOf(dark, dark, dark, own), "before anything is picked: the one beat it had, in the station's colour")
+    val kept = listOf(own, dark, 20, 0)
+    check(FireflyPlan.read(FireflyPlan.store(kept), 1) == kept && listOf("", "1,2,3", "21,0,0,0", "-3,0,0,0").all { FireflyPlan.read(it, 0) == listOf(own, dark, dark, dark) }, "kept and read back; nonsense counts as nothing kept")
+    check(FireflyPlan.numbers(kept, listOf(5, 6, 7, 8)) == listOf(5, dark, 20, 0), "the station's colour as a number")
+    fun of(vararg on: Int) = List(4) { if (it + 1 in on) 3 else dark }
+    check(listOf(of(), of(2), of(1, 3), of(1, 2, 4), of(1, 2, 3, 4)).map { FireflyPlan.headline(it) } == listOf("Pick a beat", "Beat 2", "Beats 1 and 3", "Beats 1, 2 and 4", "Beats 1, 2, 3 and 4"), "the headline")
+    fun l(p: Float) = FireflyPlan.light(p)
+    check(l(0f) == 1f && l(0.29f) == 1f && l(0.65f) in 0.2f..0.3f && l(0.99f) < 0.01f && l(1f) == 0f, "full as the beat falls, gone before the next, so two in a row are both seen")
+    // Every pattern, tempo and bar, drawn 60 times a second for 6 s behind the guard: the flashes counted, and the most in any second.
+    var most = 0; var lost = 0; var runs = 0; var fewer = 0; var wrong = 0
+    for (bits in 0..15) for (bpm in 40..400) for (beats in 1..8) {
+        val pattern = List(4) { if (bits shr it and 1 == 1) it else dark }; val on = FireflyPlan.flashing(pattern, bpm.toDouble(), beats); val wanted = (0..3).filter { pattern[it] != dark && it < beats }
+        runs++; if (on.size < wanted.size) fewer++
+        if (!wanted.containsAll(on) || (0 in wanted && on.isNotEmpty() && 0 !in on) || (on.isEmpty() && wanted.isNotEmpty() && 3 * beats * 60_000.0 / bpm >= FireflyPlan.FOURTH_MS)) wrong++
+        val g = FlashGuard(); val rises = ArrayList<Long>(); var asked = 0; var was = 0f; var last = -1
+        for (f in 0 until 360) {
+            val ns = f * 16_666_667L; val at = ns / 60e9 * bpm; val b = (at.toLong() % beats).toInt(); val w = if (b in on) l((at % 1).toFloat()) else 0f
+            val got = g.give(w, if (b in on) pattern[b] else 0, ns); val beat = at.toInt()
+            if (w > 0f && beat != last) { last = beat; asked++; if (got > 0f) rises.add(ns) }; was = got
+        }
+        lost += asked - rises.size
+        for (i in rises.indices) most = maxOf(most, rises.count { it >= rises[i] && it - rises[i] < 1_000_000_000L })
     }
-    check(FireflyPlan.still(0, null, 4, false, false) == "It comes with the music" && FireflyPlan.still(0, 128.0, 4, true, true)!!.startsWith("No flashing") && FireflyPlan.still(3, 128.0, 3, false, true) == "This music has 3 beats in a bar" && FireflyPlan.still(0, 200.0, 1, false, true) != null && FireflyPlan.still(1, 128.0, 4, false, true) == null, "why it's still")
+    check(most == 3 && wrong == 0 && fewer > 0, "$runs patterns, tempos and bars: never more than $most flashes in any second, beat one kept first; $fewer had to leave some out")
+    check(lost == 0, "and the guard never has to take one of those away ($lost)")
+    // Everything changes while it plays: the pattern, the tempo, the bar and the time itself.
+    val r = Random(7); val g = FlashGuard(); val rises = ArrayList<Long>(); var ns = 0L; var before = 0f; var tint = -1; var shut = 0
+    repeat(4000) {
+        val pattern = List(4) { if (r.nextBoolean()) r.nextInt(21) else dark }; val bpm = 40 + r.nextDouble() * 360; val beats = 1 + r.nextInt(8); val from = r.nextDouble() * 8; val on = FireflyPlan.flashing(pattern, bpm, beats)
+        repeat(1 + r.nextInt(40)) { f ->
+            ns += 16_666_667L; val at = from + f / 3600.0 * bpm; val b = (at.toLong() % beats).toInt(); val lit = b in on; val c = if (lit) pattern[b] else 0; val w = if (lit) l((at % 1).toFloat()) else 0f
+            val got = g.give(w, c, ns); if (w > 0f && got == 0f) shut++
+            if (got > 0f && (got > before + 0.06f || c != tint)) rises.add(ns)
+            before = got; if (got > 0f) tint = c
+        }
+    }
+    check(rises.size > 500 && shut > 0 && (0 until rises.size - 3).all { rises[it + 3] - rises[it] >= 1_000_000_000L }, "with everything changing under it, still never a fourth within a second (${rises.size} flashes)")
+    fun w(p: List<Int>, bpm: Double?, beats: Int = 4, calm: Boolean = false, playing: Boolean = true) = FireflyPlan.word(p, bpm, beats, calm, playing)
+    val all = of(1, 2, 3, 4)
+    check(FireflyPlan.flashing(all, 174.0, 4) == listOf(0, 1, 2, 3) && FireflyPlan.flashing(all, 200.0, 4) == listOf(0, 1, 2) && FireflyPlan.flashing(all, 300.0, 4) == listOf(0, 2) && FireflyPlan.flashing(all, 400.0, 4) == listOf(0) && FireflyPlan.flashing(all, 400.0, 1).isEmpty(), "fast music: all four up to 176, then fewer")
+    check(w(all, 300.0) == "This music is fast, so only beats 1 and 3 flash" && w(all, 400.0) == "This music is fast, so only beat 1 flashes" && w(of(1), 400.0, 1) == "This music is too fast to flash to", "and it says so")
+    check(w(of(), 128.0) == null && w(all, null, playing = false) == "It comes with the music" && w(all, 128.0, calm = true)!!.startsWith("No flashing") && w(all, 128.0) == null, "why it's still")
+    check(w(of(1, 4), 128.0, 3) == "This music has 3 beats in a bar" && w(of(3, 4), 128.0, 2) == "This music has 2 beats in a bar" && w(all, 128.0, 7) == null, "bars of other lengths")
+    // Several beats, each with its colour: a tap turns one on or off and its colour is still there.
+    val two = listOf(5, dark, own, dark); val colours = FireflyPlan.coloursKept(null, two)
+    check(colours == listOf(5, own, own, own) && FireflyPlan.tap(two, colours, 0) == listOf(dark, dark, own, dark) && FireflyPlan.tap(FireflyPlan.tap(two, colours, 0), colours, 0) == two && FireflyPlan.tap(two, colours, 1) == listOf(5, own, own, dark), "several beats with their colours, tapped off and on")
+    check(FireflyPlan.tap(FireflyPlan.tap(two, colours, 0), colours, 2) == List(4) { dark } && FireflyPlan.numbers(two, listOf(1, 2, 3, 4)) == listOf(5, dark, 3, dark), "none at all can be on")
+    check(FireflyPlan.coloursKept("7,8,9,10", List(4) { dark }) == listOf(7, 8, 9, 10) && FireflyPlan.coloursKept("7,8,9,10", two) == listOf(5, 8, own, 10), "colours of beats that are off are kept")
+    // Settings carried over: 0.2.1 kept one beat; the build of 31 Dec kept the pattern alone.
+    val old = FireflyPlan.read(null, 1); check(old == listOf(dark, own, dark, dark) && FireflyPlan.coloursKept(null, old) == List(4) { own }, "from 0.2.1: the one beat, in the station's colour")
+    val today = FireflyPlan.read("3,-1,-2,20", 0); check(today == listOf(3, dark, own, 20) && FireflyPlan.coloursKept(null, today) == listOf(3, own, own, 20), "from the build of 31 December: the beats and their colours")
+    // The ring runs from the last picked beat to the next one.
+    check(FireflyPlan.toNext(listOf(0, 2), 0, 0.0, 4) == (2 to 0f) && FireflyPlan.toNext(listOf(0, 2), 1, 0.0, 4) == (2 to 0.5f) && FireflyPlan.toNext(listOf(0, 2), 3, 0.5, 4) == (0 to 0.75f) && FireflyPlan.toNext(listOf(1), 3, 0.0, 4) == (1 to 0.5f) && FireflyPlan.toNext(emptyList(), 0, 0.0, 4) == null, "the next picked beat")
+    check(FireflyPlan.round(0, 0.0, 4) == 0f && FireflyPlan.round(1, 0.0, 4) == 0.25f && FireflyPlan.round(3, 0.5, 4) == 0.875f && FireflyPlan.round(1, 0.5, 3) == 0.5f && FireflyPlan.round(0, 0.0, 0) == 0f, "the hand goes round once for one bar")
+    check(FireflyPlan.nextMs(listOf(0, 2), 2, 0.5, 4, 120.0) == 750.0 && FireflyPlan.nextMs(listOf(1), 1, 0.25, 4, 60.0) == 3750.0 && FireflyPlan.nextMs(emptyList(), 0, 0.0, 4, 60.0) == null, "how long until the next one")
     check(LookPiece.FIREFLY.sizes == listOf(LookSize.JUMBO) && LookPlan.HOME.none { it.piece == LookPiece.FIREFLY } && LookPlan.read(LookPlan.store(listOf(LookItem(LookPiece.FIREFLY))))!!.first().piece == LookPiece.FIREFLY, "a whole screen, there when it's chosen")
 }
 
@@ -2662,6 +2774,16 @@ fun testJumboMore() {
     check((w.at(now + 600_000) > w.at(now)) == h.day.tide!!.rising && h.day.tide!!.turns.filter { it.ms < now + 19 * 3_600_000L }.all { abs(w.at(it.ms) - it.metres) < 0.05 } && w.at(0) == w.metres[0] && w.at(Long.MAX_VALUE / 2) == w.metres.last(), "the curve goes the same way, and through every turn")
     fun none(spot: Spot?, on: Boolean) = SkyHere.at(now, van, spot, data).let { SkyNow.at(now, it, spot) }.let { it.here.water == null && it.here.day.tide == null } to SkyPlan.tide(SkyHere.at(now, van, spot, data).let { SkyNow.at(now, it, spot) }, on, c).first
     check(none(null, false) == (true to "Satellites are off") && none(null, true) == (true to "No position yet") && none(Spot(51.05, -114.07, 5f, null, now), true) == (true to "No tide here"), "no position or inland: no tide, no water, and why")
+    val city = "America/Vancouver"; val by = SkyHere.at(now, van, null, data, city, true); val far = SkyHere.at(now, van, null, data, "America/Edmonton", true); fun saidBy(h: SkyHere, on: Boolean) = SkyPlan.tide(SkyNow.at(now, h, null), on, c)
+    check(!by.exact && by.picked && by.water != null && listOf(true, false).all { saidBy(by, it).first.contains(" tide ") }, "a picked city gives a tide with no position, satellites on or off (${saidBy(by, true)})")
+    check(saidBy(far, true) == ("No tide there" to "none known within 25 km of Edmonton") && SkyHere.at(now, van, kits, data, city, true).let { it.exact && !it.picked }, "a picked city inland has none, and a position beats the pick")
+    val spot = by.day.tide!!.place; val week = TidePlan.week(spot, now)
+    check(abs(week.water.at(now) - by.water!!.at(now)) < 0.03 && week.turns.size in 40..90 && week.water.at(now + 13 * 24 * TidePlan.HOUR) in week.lo..week.hi, "the week ahead begins with the tide of today")
+    check(TidePlan.off(-9e9) == -TidePlan.BACK.toDouble() && TidePlan.off(9e9) == TidePlan.AHEAD.toDouble() && TidePlan.span(1.0) == TidePlan.LEAST.toDouble() && TidePlan.span(9e12) == TidePlan.MOST.toDouble(), "a finger can't leave the week")
+    val turn = week.turns.first { it.ms > now }
+    check(TidePlan.tapped(turn.ms + 60_000, week.turns, 600_000) == turn.ms && TidePlan.tapped(turn.ms + 3_600_000, week.turns, 600_000) == turn.ms + 3_600_000 && TidePlan.beside(now, week.turns, true) == turn.ms && TidePlan.beside(turn.ms, week.turns, false)!! < now, "a tap near a high or low is that one, and the way to the next")
+    check(TidePlan.says(turn.ms, now, week, java.time.ZoneId.of(city), c).let { (it.first.startsWith("High tide, ") || it.first.startsWith("Low tide, ")) && ", in " in it.second } && TidePlan.says(now - 7_200_000, now, week, java.time.ZoneId.of(city), c).let { (" and rising" in it.first || " and falling" in it.first) && it.second.endsWith(" ago") }, "what it says there")
+    check(CityPlan.tide(city, true).first.startsWith("For Vancouver, the city you picked") && CityPlan.tide(city, false).second == "Pick your city", "the tide says whose it is")
     check(SkyPlan.credit("x TICON-4: y").let { "CC BY 4.0" in it && "TICON-4" in it } && "Kartverket" in SkyPlan.credit("Source: Kartverket / N") && "Neaps" in SkyPlan.credit("Neaps tide database (…)"), "each tide has its credit in a line")
     // The moon.
     check(SkyPlan.moon(n, c).let { (a, b) -> a == h.day.moon.words && b.startsWith("${Math.round(n.lit * 100)} % lit, ") }, "the moon by name, and how much is lit (${SkyPlan.moon(n, c)})")
@@ -3154,6 +3276,40 @@ fun testPlacing() {
     check(Placing.PHONES.howFor(2) != Placing.PHONES.howFor(3) && Placing.entries.all { it.how.length < 150 && it.tips.size == 3 }, "words stay short")
 }
 
+fun testClockTiles() {
+    println("A clock face a screen")
+    val round = generateSequence(FloodLook.LIQUID) { ClockSwipe.turned(it, 1) }.take(11).toList()
+    check(round.take(10) == FloodLook.entries - FloodLook.OFF && round[10] == FloodLook.LIQUID && ClockSwipe.turned(FloodLook.LIQUID, -1) == FloodLook.STRANDS, "ten looks, round and round, Off not among them")
+    check(ClockFace.entries.filter(ClockSwipe::fills) == listOf(ClockFace.DIGITS), "only Local time fills with colour; the other four whole-screen clocks don't")
+    check(ClockSwipe.turned(FloodLook.OFF, 1) == FloodLook.LIQUID && ClockSwipe.turned(FloodLook.OFF, -1) == FloodLook.STRANDS, "from Off a swipe turns it on, at the first or the last")
+    fun go(dx: Float, v: Float = 0f) = ClockSwipe.go(dx, 400f, v, 1000f)
+    check(go(-99f, -200f) == 0 && go(99f, 200f) == 0 && go(-100f) == 1 && go(390f) == -1 && ClockSwipe.go(50f, 0f, 2000f, 1000f) == 0, "a slow short drag springs back; a quarter of the way goes, one look a swipe")
+    check(go(-30f, -1200f) == 1 && go(30f, 1200f) == -1 && go(-30f, 1200f) == 0 && go(-300f, 1200f) == 0 && go(0f, 1200f) == 0, "a short flick goes; a flick back against the drag springs back")
+    check(ClockSwipe.why(true, false, false, false, noTime = true, gap = true) == "The colour comes with the first time check" && ClockSwipe.why(true, false, false, false, gap = true) == "Still for a minute, because the sound had a gap" && ClockSwipe.why(true, false, false, true, true, true)!!.contains("Battery Saver"), "one reason at a time, the longest-lasting first")
+    val one = OneHint(); val a = Any(); val b = Any()
+    check(one.claim(a) && !one.claim(b) && one.run { free(b); !claim(b) } && one.run { free(a); claim(b) }, "among cards the name shows on one, once a visit")
+    check(ClockSwipe.faded(0f, 400f) == 0f && ClockSwipe.faded(-200f, 400f) == 0.85f && ClockSwipe.faded(400f, 400f) == 0.85f && ClockSwipe.faded(100f, 400f) in 0.4f..0.45f, "the old colour fades with the drag")
+    check(ClockSwipe.back(null) == FloodLook.LIQUID && ClockSwipe.back(FloodLook.OFF) == FloodLook.LIQUID && ClockSwipe.back(FloodLook.FROST) == FloodLook.FROST, "On brings back the look there was")
+    check(ClockSwipe.stripMs(false) == 6000L && ClockSwipe.stripMs(true) == null, "the strip goes after 6 s, never for a screen reader")
+    check((0..2).all { ClockSwipe.hints(it) } && !ClockSwipe.hints(3), "the look's name shows by itself three times")
+    check(ClockSwipe.why(true, false, false, false) == null && ClockSwipe.why(false, true, true, true)!!.contains("Android 13") && listOf(ClockSwipe.why(true, true, false, false), ClockSwipe.why(true, false, true, false), ClockSwipe.why(true, false, false, true)).map { it!!.substringAfter(": ") } == listOf("No flashing is on.", "reduced motion is on.", "Battery Saver is on."), "the strip says why nothing moves")
+    check(ClockFace.entries.drop(1) == ClockTiles.OTHERS && ClockTiles.OTHERS.map { LookPiece.valueOf(ClockTiles.name(it)) }.all { it.sizes == listOf(LookSize.JUMBO) && it.label == ClockFace.valueOf(it.name.removePrefix("CLOCK_")).label && it !in LookPlan.HOME.map { i -> i.piece } }, "four tiles, whole screens only, named after their faces")
+    // Names stand in for the stored tiles of a Home.
+    fun own(f: ClockFace) = ClockTiles.name(f)
+    fun four(l: List<String>) = ClockTiles.withOthers(l, { it == "LOCAL" }, { i, f -> i == own(f) }, ::own)
+    check(four(listOf("PLAY", "LOCAL", "BEAT")) == listOf("PLAY", "LOCAL", "CLOCK_DIAL", "CLOCK_SKY", "CLOCK_EXACT", "CLOCK_WORLD", "BEAT"), "a saved Full screen Home gets the four after Local time, in order")
+    check(four(listOf("PLAY", "BEAT")) == listOf("PLAY", "BEAT") && four(listOf("CLOCK_SKY", "LOCAL")) == listOf("CLOCK_SKY", "LOCAL", "CLOCK_DIAL", "CLOCK_EXACT", "CLOCK_WORLD"), "none without Local time, and none twice")
+    fun kept(l: List<String>, f: ClockFace) = ClockTiles.asFace(l, f, { it == "LOCAL" }, { i, x -> i == own(x) }, ::own)
+    check(kept(listOf("PLAY", "LOCAL", "BEAT"), ClockFace.SKY) == listOf("PLAY", "CLOCK_SKY", "BEAT") && kept(listOf("LOCAL"), ClockFace.DIGITS) == listOf("LOCAL") && kept(listOf("LOCAL", "CLOCK_DIAL"), ClockFace.DIAL) == listOf("LOCAL", "CLOCK_DIAL"), "a whole-screen Local time that showed another face becomes its tile")
+    val home = listOf(LookItem(LookPiece.CLOCK, LookSize.JUMBO), LookItem(LookPiece.SOURCES))
+    check(LookPlan.asFace(home, ClockFace.EXACT) == listOf(LookItem(LookPiece.CLOCK_EXACT, LookSize.JUMBO), LookItem(LookPiece.SOURCES)) && LookPlan.asFace(LookPlan.HOME, ClockFace.DIAL) == LookPlan.HOME && LookPlan.read(LookPlan.store(LookPlan.asFace(home, ClockFace.WORLD)))!!.first().piece == LookPiece.CLOCK_WORLD, "the same in V3.0; a smaller Local time keeps its sideways faces")
+    // Full screen with four more screens: long swipes alone still show every tile, round and back.
+    val tiles = List(24) { FitTile(listOf(700), full = it > 0) } + FitTile(listOf(48), top = false)
+    val w = FitPlan.windows(tiles, 860, 780, 0, 8); val on = FitPlan.screens(w)
+    val back = arrayListOf(w.lastIndex); while (back.last() > 0) back.add(FitPlan.back(w, back.last()))
+    check(tiles.indices.all { i -> on.any { i in w[it].from until w[it].to } && back.any { i in w[it].from until w[it].to } } && FitPlan.rings(w), "long swipes show every tile of a Home with 23 screens, both ways")
+}
+
 fun testFlood() {
     println("Time floods in")
     check(abs(Flood.level(26.1e6) - 0.396f) < 0.01f && Flood.level(0.2e6) == 0.92f && Flood.level(5e9) == 0.03f && Flood.level(Double.NaN) == 0.03f, "a more exact clock keeps a higher level")
@@ -3342,7 +3498,9 @@ fun testSoundPlan() {
     fun check(what: String, ok: Boolean) = check(ok, what)
     val assets = java.io.File("android/app/src/main/assets")
     val art = PencilPlan.read(java.io.File(assets, "pencils.bin").readBytes())
-    check("pencil: all 17 drawings are there, and only the three for holding have two views", art.size == 17 && art.all { (n, v) -> v.size == if (n.startsWith("hold-")) 2 else 1 })
+    check("pencil: all 17 drawings are there, all the way round or half, and the three for holding have two views", art.size == 17 && art.all { (n, v) -> if (n.startsWith("hold-")) v.size == 2 else v.size in listOf(48, 96) })
+    val phone = (0 until 96).map { PencilPlan.phone(it) }; fun wide(v: List<PencilStroke>) = v.filter { it.kind == 0 }.flatMap { k -> k.xy.filterIndexed { i, _ -> i % 2 == 0 } }.let { it.max() - it.min() }
+    check("pencil: the phone is drawn from every side, inside the picture, and is thin from the edge", phone.all { v -> v.size > 6 && v.all { k -> k.xy.size >= 4 && k.xy.all { it in 0f..1f } } } && wide(phone[0]) > 0.4f && wide(phone[24]) < 0.08f && wide(phone[48]) > 0.4f)
     check("pencil: every stroke is inside the picture", art.values.all { v -> v.all { s -> s.isNotEmpty() && s.all { k -> k.kind in 0..3 && k.press in 0f..1f && k.xy.all { it in -0.02f..1.02f } } } })
     val line = PencilPlan.along(floatArrayOf(0f, 0f, 1f, 0f), 300f)
     check("pencil: a straight line stays straight, in steps of a sixtieth", line.size == 2 * 61 && line[120] == 300f && (0..60).all { line[2 * it + 1] == 0f })
@@ -3400,11 +3558,355 @@ fun testPeoplePlan() {
     check("per cent: not all, not none", percent(999, 1000) == 99 && percent(1, 1000) == 1 && percent(5, 5) == 100 && percent(0, 5) == 0 && percent(0, 0) == 0)
 }
 
+/** What this phone learns about its own boot clock (HoldLearnPlan.kt): the maths, the rules, and the Moto's real hold of 27 to 31 Dec 2026. */
+fun testHoldLearn() {
+    println("Hold time, learnt on this phone")
+    fun check(what: String, ok: Boolean) = check(ok, what)
+    fun s(x: Double) = (x * 1e9).toLong()
+    fun raw(at: Double, off: Long) = ClockFit(s(at), off, 0.0, 23e6, NtpFitter.UNKNOWN_DRIFT)
+    fun ntp(at: Double, off: Double, slept: Double = 0.0) = HoldTimeFix(HoldSource.NTP, s(at), off.toLong(), 24e6, s(slept))
+    // A phone with a known a and b: battery 20 to 32 C over six hours, a round every half hour with 2 ms of scatter.
+    val a = -3.0; val b = 0.2
+    fun warm(t: Double) = 26 + 6 * sin(t / 21600 * 2 * Math.PI)
+    class Phone(val l: HoldLearner = HoldLearner().also { it.startBoot(1) }, seed: Int = 5) {
+        val rnd = java.util.Random(seed.toLong()); var t = 1000.0; var off = 0.0
+        fun drift(to: Double) { while (t < to - 1e-6) { val d = minOf(300.0, to - t); l.temp(s(t), warm(t)); off += (a + b * (warm(t + d / 2) - 25)) * d * 1e3; t += d } ; l.temp(s(t), warm(t), true) }
+        fun day(hours: Double) { val end = t + hours * 3600; while (t < end) { l.fix(ntp(t, off + rnd.nextGaussian() * 2e6)); drift(t + 1800) } }
+    }
+    val fresh = Phone(); fresh.l.fix(ntp(fresh.t, 0.0)); fresh.drift(fresh.t + 40000)
+    check("hold learn: before anything is learnt nothing is changed", fresh.l.correct(raw(1000.0, 0), s(fresh.t), 0L) == null && fresh.l.facts().stage == HoldStage.NOTHING_YET && fresh.l.model.ppm(5.0) == 0.0)
+    val ph = Phone(); ph.day(30.0); val m = ph.l.model
+    check("hold learn: finds a = %.2f and b = %.3f of -3 and 0.2 (+/- %.2f, %.3f)".format(m.a, m.b, m.seA, m.seB), abs(m.a - a) < 3 * m.seA && abs(m.b - b) < 3 * m.seB && m.seA < 0.3 && m.seB < 0.05)
+    check("hold learn: 30 h, ${ph.l.pairs} pairs, is learnt", ph.l.facts().let { it.stage == HoldStage.LEARNT && it.need == HoldNeed.NOTHING && it.points.size in 10..60 && abs(it.hoursLearnt - 29.5) < 0.1 })
+
+    // Rules for a pair.
+    fun pairs(slept: Double = 0.0, dt: Double = 3600.0, move: Double = 0.0, temps: List<Double> = listOf(0.0, 1800.0, 3600.0)): Int {
+        val l = HoldLearner(); l.startBoot(1); for (x in temps) l.temp(s(1000 + x), 25.0, true)
+        l.fix(ntp(1000.0, 0.0)); l.fix(ntp(1000 + dt, move, slept)); return l.pairs
+    }
+    check("hold learn: an hour awake counts, 20 minutes is the least", pairs() == 1 && pairs(dt = 1200.0) == 1 && pairs(dt = 1190.0) == 0)
+    check("hold learn: a pair counts awake or asleep", pairs(slept = 350.0) == 1 && pairs(slept = 3600.0) == 1)
+    fun fiveHours(temps: List<Double>): HoldLearner { val l = HoldLearner(); l.startBoot(1); for (x in temps) l.temp(s(1000 + x), 25.0, true); l.fix(ntp(1000.0, 0.0)); l.fix(ntp(19000.0, 18000 * 1e3)); return l }
+    val blind = fiveHours(listOf(0.0, 18000.0)); val seen = fiveHours(List(6) { it * 3600.0 })
+    check("hold learn: a pair with 5 hours of no temperature counts for less", blind.pairs == 1 && seen.pairs == 1 && seen.model.seA < 0.3 && blind.model.seA > 3 && blind.model.a < seen.model.a)
+    check("hold learn: more than 20 ppm is skipped", pairs(move = 3600 * 21e3) == 0 && pairs(move = 3600 * 19e3) == 1)
+    val mixed = HoldLearner().also { it.startBoot(1); it.temp(s(1000.0), 25.0); it.fix(ntp(1000.0, 0.0)); it.fix(HoldTimeFix(HoldSource.GPS, s(3000.0), 0, 1e5, 0)) }
+    check("hold learn: two sources never make a pair", mixed.pairs == 0)
+
+    // Sleep: a phone at 25 C for five days, asleep for half of every second stretch of 6 hours, whose clock runs 1.5 ppm slower while it sleeps.
+    val dozy = HoldLearner(); dozy.startBoot(1); val rnd = java.util.Random(8); var dozed = 0.0; var dozyOff = 0.0
+    for (i in 0..120) { val at = 1000 + i * 3600.0; dozy.temp(s(at), 25.0, true); dozy.fix(ntp(at, dozyOff + rnd.nextGaussian() * 2e6, dozed)); val z = if (i / 6 % 2 == 1) 1800.0 else 0.0; dozed += z; dozyOff += 1.0 * 3600e3 - 1.5 * z * 1e3 }
+    check("hold learn: finds c = %.2f of -1.5 (+/- %.2f), %.1f h of %.1f asleep".format(dozy.model.c, dozy.model.seC, dozy.hoursAsleep, dozy.hours), abs(dozy.model.c + 1.5) < 3 * dozy.model.seC && dozy.model.seC < 0.5 && abs(dozy.hoursAsleep - 30) < 0.01 && dozy.facts().seC == dozy.model.seC)
+    check("hold learn: never seen asleep, sleep stays unknown", ph.l.model.c == 0.0 && abs(ph.l.model.seC - 15) < 1e-9 && ph.l.facts().hoursAsleep == 0.0)
+
+    // Another boot: the model stays, its fixes and temperatures don't.
+    val again = HoldLearner.decode(ph.l.encode())
+    check("hold learn: the file gives back the same", again.encode() == ph.l.encode() && again.model.a == m.a && HoldLearner.decode("v 2\nz nonsense").pairs == 0 && HoldLearner.decode(ph.l.encode().replace("v 2", "v 1")).pairs == 0)
+    val n0 = again.pairs; again.startBoot(2); again.temp(s(200000.0), 25.0); again.fix(ntp(200000.0, 9e9))
+    check("hold learn: a restart of the phone keeps the model and forgets the fixes", again.pairs == n0 && again.model.a == m.a && again.model.b == m.b)
+
+    // A hold of 10 h, with a restore half way.
+    val t0 = ph.t; val off0 = ph.off; val held = raw(t0, off0.toLong())
+    ph.drift(t0 + 18000); val one = ph.l.correct(held, s(ph.t), 0L)!!
+    val swaps = HoldSwaps(); swaps.put(held, one)
+    ph.drift(t0 + 36000); val two = ph.l.correct(swaps.rawOf(one.fit), s(ph.t), 0L)!!
+    val truth = s(ph.t) + ph.off.toLong()
+    check("hold learn: the corrected fit is saved as it was measured", swaps.rawOf(one.fit) === held && swaps.rawOf(held) === held && swaps.movedMs(one.fit) == one.movedMs && swaps.movedMs(held) == null)
+    check("hold learn: two restores correct once: %.1f ms out after 10 h, %.1f without".format((two.fit.utcAt(s(ph.t)) - truth) / 1e6, (held.utcAt(s(ph.t)) - truth) / 1e6),
+        abs(two.fit.utcAt(s(ph.t)) - truth) < 8e6 && abs(held.utcAt(s(ph.t)) - truth) > 60e6 && abs(two.movedMs - (two.fit.utcAt(s(ph.t)) - held.utcAt(s(ph.t))) / 1e6) < 1e-3)
+    check("hold learn: the bound never grows by less than 5 ppm, from the measured fit on", two.fit.growth >= 5e-6 && two.growthPpm >= 5.0 && two.fit.err0 >= held.err0 + 36000 * 5e3 && two.fit.err0 < held.errAt(s(ph.t)))
+    check("hold learn: a fit whose own bound grows by less is left alone", ph.l.correct(ClockFit(held.boot0, held.off0, 0.0, held.err0, 5e-6), s(ph.t), 0L) == null)
+    val cold = HoldLearner.decode(ph.l.encode()); cold.temp(s(ph.t + 3000), -30.0, true)
+    val even = HoldLearner().also { l -> l.startBoot(1); for (i in 0..20) { l.temp(s(1000 + i * 3600.0), 25.0, true); l.fix(ntp(1000 + i * 3600.0, i * 3600 * 1e3)) }; l.temp(s(80000.0), 2.0, true) }
+    check("hold learn: a cold it knows nothing of is left alone", even.learnt && even.correct(raw(73000.0, 0), s(80000.0), 0L) == null)
+    val gap = HoldLearner.decode(ph.l.encode()); gap.temp(s(ph.t + 18000), warm(ph.t), true)
+    val wide = gap.correct(raw(ph.t - 90000, 0), s(ph.t + 18000), 0L)!!
+    check("hold learn: five hours of thirty with no temperature widen the bound", wide.span.gapNs == s(18000.0) && wide.fit.err0 > 23e6 + 108000 * wide.growthPpm * 1e3 + 18000 * 25 * abs(m.b) * 1e3)
+    val blindEnd = gap.fix(ntp(ph.t + 18000, 5e6), raw(ph.t - 3600, 0))!!
+    check("hold learn: five hours of six with none: left alone, and scored as not corrected", gap.correct(raw(ph.t - 3600, 0), s(ph.t + 18000), 0L) == null && !blindEnd.applied && blindEnd.missLearntMs == blindEnd.missPlainMs)
+
+    val awake = ph.l.correct(held, s(ph.t), 0L)!!; val slept = ph.l.correct(held, s(ph.t), s(36000.0))
+    check("hold learn: a long sleep it never learnt from is left alone, and says so", awake.growthPpm < 6.5 && slept == null && ph.l.left == HoldLeft.NOT_LEARNT_ASLEEP)
+    check("hold learn: a nap of a thirtieth of the hold is not", ph.l.correct(held, s(ph.t), s(1080.0)) != null && ph.l.left == null)
+    swaps.leave(held, HoldLeft.NOT_LEARNT_ASLEEP)
+    check("hold learn: the reason belongs to that held time only", swaps.whyLeft(held) == HoldLeft.NOT_LEARNT_ASLEEP && swaps.whyLeft(two.fit) == null && ph.l.facts(null, swaps.whyLeft(held)).heldLeft == HoldLeft.NOT_LEARNT_ASLEEP)
+    val dozyRaw = raw(1000 + 100 * 3600.0, 0); val dozyFix = dozy.correct(dozyRaw, s(1000 + 120 * 3600.0), s(10 * 3600.0))
+    check("hold learn: once learnt asleep, a hold slept through half is corrected", dozyFix != null && abs(dozyFix.movedMs - 72 * (1.0 + 0.5 * -1.5)) < 12)
+
+    // Android's own time: a change is one fix, and it only teaches.
+    val os = HoldLearner.decode(ph.l.encode()); val osAt = s(ph.t + 60)
+    val none1 = os.osTime(5000, 5000, osAt, 0L); val none2 = os.osTime(4999, 5001, osAt + s(60.0), 0L); val none3 = os.osTime(5002, 5002, osAt + s(120.0), 0L)
+    val back = HoldLearner.decode(os.encode()); val step = back.osTime(5040, 5040, osAt + s(3720.0), s(1000.0))!!
+    check("hold learn: Android's time: the first reading and a standing one give no fix, a change gives one, also after the app restarted", none1 == null && none2 == null && none3 == null && step.src == HoldSource.ANDROID && step.off == 5_040_000_000L && step.boot == osAt + s(1920.0) && abs(step.boundNs - 38e6) < 1)
+    val scoresWas = back.facts().scores.size; val pairsWas = back.pairs
+    check("hold learn: Android's time never ends a hold", back.fix(step, held, two.fit, 1L) == null && back.facts().scores.size == scoresWas && back.pairs == pairsWas && HoldSource.ANDROID.clock == null)
+    val still = back.fix(ntp(ph.t + 4000, ph.off), held, two.fit, 2L)
+    check("hold learn: the hold it came in is still scored at the next real fix", still != null && still.src == Source.NTP && still.applied && abs(still.holdHours - 40000 / 3600.0) < 0.01)
+    val osBoot = HoldLearner.decode(back.encode()); osBoot.startBoot(77)
+    check("hold learn: Android's last time is forgotten with the boot", osBoot.osTime(9000, 9000, s(500.0), 0L) == null)
+    val code = java.io.File("android/app/src/main/java").walk().filter { it.extension == "kt" }.associate { f -> f.name to f.readLines().filter { l -> l.trimStart().let { !it.startsWith("*") && !it.startsWith("/") } }.joinToString("\n") }
+    val reads = code.filterValues { "currentNetworkTimeClock" in it }.keys; val names = code.filterValues { "HoldSource.ANDROID" in it }.keys
+    val sets = Regex("FlowTime\\.[A-Za-z]+ = |reselect\\(|HoldStore\\.")
+    check("hold learn: only HoldLearn reads Android's time ($reads, $names), and it sets no clock", reads == setOf("HoldLearn.kt") && names == setOf("HoldLearnPlan.kt") && listOf("HoldLearn.kt", "HoldLearnPlan.kt").none { sets.containsMatchIn(code[it]!!) })
+
+    // The temperature chart: 60 h of a reading every 3 minutes with 5 h missing and a spike, and a restart of the phone on the way.
+    val ch = HoldLearner(); ch.startBoot(1); val w0 = 1_798_000_000_000L; var up = 1000.0
+    for (i in 0..1200) {
+        if (i == 900) { ch.startBoot(2); up = 10.0 }
+        up += 180; if (i in 700 until 800) continue
+        ch.temp(s(up), if (i == 1000) 40.0 else 20 + 5 * sin(i / 60.0), true, w0 + i * 180_000L)
+    }
+    val tc = ch.facts().temps; val chAgain = HoldLearner.decode(ch.encode()).facts().temps
+    check("hold learn: the temperature chart: 48 h thinned to ${tc.size}, the newest, the spike and the one gap kept, over a restart", tc.size == HoldLearner.MAX_CHART && tc.last().wallMs == w0 + 1200 * 180_000L &&
+        tc.first().wallMs in w0 + 240 * 180_000L..w0 + 260 * 180_000L && tc.zipWithNext().all { (p, q) -> q.wallMs > p.wallMs } && tc.any { it.c == 40.0 } &&
+        tc.filter { it.gapBefore }.map { it.wallMs } == listOf(w0 + 800 * 180_000L) && chAgain == tc)
+
+    // Scores: before learning, and a worse result is written down as worse.
+    val sc = HoldLearner.decode(ph.l.encode()); val was = sc.model.a
+    val good = sc.fix(ntp(ph.t, ph.off, 0.0), held, two.fit, 7L)!!
+    check("hold learn: the hold is scored: %.0f ms without, %.1f with".format(good.missPlainMs, good.missLearntMs), good.better && good.applied && abs(good.holdHours - 10) < 0.01 && good.missPlainMs > 60 && good.wallMs == 7L && sc.facts().scores.single() == good)
+    val bad = HoldLearner.decode(ph.l.encode()); val worse = bad.fix(ntp(ph.t, off0), held)!!
+    check("hold learn: a hold that didn't drift is scored as worse with learning", !worse.better && !worse.applied && abs(worse.missPlainMs) < 0.01 && worse.missLearntMs < -60)
+    check("hold learn: scored with what was known before the fix", abs(worse.missLearntMs - two.movedMs) < 0.01 && bad.model.a != was)
+    val short = HoldLearner.decode(ph.l.encode())
+    check("hold learn: under half an hour is no hold", short.fix(ntp(t0 + 1500, off0), held) == null)
+
+    // The Moto's hold: fixes (s of boot, us of UTC minus boot) and the battery's mean of every hour (single readings
+    // miss the fast swings: the reference maths itself then goes from 59 to 171 ms out). In the hold: Android's own checks (+/- 12 to 18 ms), then the round that ended it.
+    val fixes = listOf(1829 to 314817, 3539 to 318452, 5412 to 319700, 6646 to 320780, 7900 to 320969, 9151 to 320807, 10363 to 321377, 11579 to 321902, 12837 to 322289, 14037 to 322666, 15253 to 323352, 16531 to 324109, 18155 to 327381, 20874 to 331568, 22144 to 333703, 24154 to 335786, 27202 to 337511, 29184 to 340362, 31334 to 342588, 34650 to 347354, 36300 to 348616, 45147 to 357299, 50100 to 358878, 52214 to 360940, 56703 to 365050, 60686 to 366906, 103122 to 375243)
+    val hourly = doubleArrayOf(26.3, 26.8, 23.6, 23.3, 24.4, 27.1, 27.5, 24.5, 25.7, 25.6, 25.1, 24.6, 24.6, 24.4, 24.6, 26.0, 26.0, 26.6, 25.9, 25.1, 23.3, 22.2, 21.5, 21.3, 21.2, 21.5, 21.8, 23.3, 24.9, 25.4, 19.7, 25.3, 24.1, 24.5, 23.3, 22.4, 21.5, 20.5, 19.6, 20.1, 22.0, 20.1, 16.8, 14.0, 11.3, 8.6, 7.5, 6.5, 7.9, 7.1, 5.3, 3.8, 3.1, 3.0, 3.0, 2.6, 2.2, 2.0, 2.2, 6.7, 13.1, 15.4, 14.3, 17.3, 23.3, 25.1, 26.0, 26.0, 25.9, 25.6, 25.4, 25.2, 24.8, 22.0, 17.6, 14.4, 12.3, 11.1, 10.2, 9.4, 8.7, 8.2, 9.0, 11.7, 15.4, 24.1, 20.5, 20.9, 21.3, 21.6, 21.8, 21.5, 21.7, 21.3, 27.5, 25.7, 19.9, 20.0, 24.1, 24.4, 20.5, 16.9, 15.7, 21.1, 26.4, 26.6, 23.6, 23.9, 26.0, 30.7, 30.1, 25.1, 25.2, 30.9, 33.2, 30.9, 23.7, 20.9, 20.3, 19.8, 19.4, 19.3, 27.6, 30.3, 29.6, 30.2, 28.7)
+    val hourlySlept = intArrayOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 359, 2177, 5394, 7410, 8467, 9744, 10975, 12206, 13437, 14669, 15859, 17065, 18296, 19507, 20738, 21969, 23180, 24411, 25642, 26729, 27961, 29192, 30852, 32669, 35713, 38037, 41135, 44114, 47337, 50579, 53698, 57224, 60770, 64341, 67896, 70269, 72838, 75417, 78164, 80649, 83341, 86060, 88710, 91042, 94077, 97621, 101175, 104730, 108293, 111870, 115451, 119006, 122581, 126159, 129340, 132880, 134078, 136291, 138952, 141657, 144173, 146960, 149541, 152138, 154498, 156733, 157593, 160622, 164174, 166875, 168965, 172463, 175923, 179196, 180900, 181493, 183567, 185493, 187716, 189924, 190011, 190011, 192120, 194564, 197291, 199970, 202395, 205104, 207713, 210329, 212788, 215277, 217751, 219104, 219293, 219293, 219473, 219473)    // s asleep since the boot, at every hour
+    fun sleptAt(t: Double): Double { val k = (t / 3600).toInt().coerceAtMost(hourlySlept.size - 2); return hourlySlept[k] + (hourlySlept[k + 1] - hourlySlept[k]) * (t / 3600 - k) }
+    val checks = listOf(129645 to 369000, 227652 to 48000, 303208 to -109000, 368024 to -189000, 433408 to -201000, 453173 to -190380)
+    val moto = HoldLearner(); moto.startBoot(981)
+    var h = 0
+    fun warmTo(t: Double) { while (h < hourly.size && h * 3600.0 <= t) { moto.temp(s(h * 3600.0 + 1), hourly[h], true); h++ } }
+    for ((t, o) in fixes) { warmTo(t.toDouble()); moto.fix(ntp(t.toDouble(), o * 1e3, sleptAt(t.toDouble()))) }
+    val mm = moto.model
+    val lastFix = fixes.last(); val kept = raw(lastFix.first.toDouble(), lastFix.second * 1000L)
+    println("  moto: a %.2f b %.3f se %.2f %.3f, best se %.2f, %d pairs, learnt %s".format(mm.a, mm.b, mm.seA, mm.seB, mm.bestSe, moto.pairs, moto.learnt))
+    var end = Double.NaN; var none = Double.NaN
+    for ((t, o) in checks) {
+        warmTo(t.toDouble()); val now = s(t.toDouble()); val sl = sleptAt(t.toDouble()) - sleptAt(lastFix.first.toDouble()); val c = moto.correct(kept, now, s(sl)); val sp = moto.span(kept.boot0, now)!!
+        none = (kept.utcAt(now) - now - o * 1000L) / 1e6
+        end = if (c == null) none else (c.fit.utcAt(now) - now - o * 1000L) / 1e6
+        println("  moto %5.1f h: %6.0f ms without, %6.0f with (%s, %.0f to %.0f C, 2 se %.2f ppm, model alone %.0f)".format((t - lastFix.first) / 3600.0, none, end, if (c == null) "NOT corrected" else "+/- %.0f ms".format(c.fit.err0 / 1e6), sp.low, sp.high,
+            2 * maxOf(mm.se(sp.low, sl / (t - lastFix.first)), mm.se(sp.high, sl / (t - lastFix.first))), none + mm.ppm(sp.mean, sl / (t - lastFix.first)) * 1e-3 * (t - lastFix.first)))
+    }
+    // Before the hold the phone had hardly slept, so its clock asleep wasn't learnt, and the hold (slept through for half) is left alone. The 154 and then 147 ms this
+    // came to before were with the narrow prior for sleep (+/- 2 ppm); with +/- 15 it would now be left alone. One hold of one phone: it proves nothing about others.
+    check("hold learn: the Moto's 97 h, learnt from before it only, is left alone: %.0f ms out, as without learning".format(end), moto.left == HoldLeft.NOT_LEARNT_ASLEEP && end == none && abs(none - 566) < 2)
+
+    // The whole log as the phone would live it: rounds until the hold, then Android's five checks as they came (and the one of 26 Dec before them, where the
+    // first interval starts). Each is predicted from the check before it, and only then learnt from. The last row ends at the round of 31 Dec.
+    fun live(l: HoldLearner) { l.startBoot(981) }
+    val new = HoldLearner(); val old = HoldLearner(0.0); val fixed = HoldLearner()       // with sleep; without; and with sleep but learning only until the hold
+    val all = listOf(new, old, fixed); all.forEach(::live)
+    val osChecks = listOf(64837 to 371000) + checks.dropLast(1)
+    val events = (fixes.map { Triple(it.first, it.second, false) } + osChecks.map { Triple(it.first, it.second, true) }).sortedBy { it.first }
+    var hh = 0; var before: Triple<Int, Int, Boolean>? = null; var sane = true; val helped = ArrayList<Boolean>()    // corrected, and nearer than uncorrected
+    fun row(t: Int, o: Int, b: Triple<Int, Int, Boolean>) {
+        val dt = (t - b.first).toDouble(); val share = (sleptAt(t.toDouble()) - sleptAt(b.first.toDouble())) / dt; val sp = new.span(s(b.first.toDouble()), s(t.toDouble()))!!
+        val really = (o - b.second) / 1e3; val say = all.map { it.model.ppm(sp.mean, share) * dt * 1e-3 }
+        println("  moto %5.1f to %5.1f h, %4.1f C, %3.0f%% asleep: moved %+5.0f ms; with sleep %+5.0f (miss %+4.0f); without %+5.0f (miss %+4.0f); taught only before the hold %+5.0f (miss %+4.0f)"
+            .format(b.first / 3600.0, t / 3600.0, sp.mean, share * 100, really, say[0], really - say[0], say[1], really - say[1], say[2], really - say[2]))
+        val got = new.correct(raw(b.first.toDouble(), b.second * 1000L), s(t.toDouble()), s(share * dt)); println("    " + (if (got == null) "left alone: ${new.left}" else "corrected") + ", c %+.2f +/- %.2f".format(new.model.c, new.model.seC))
+        helped += got != null && abs(got.movedMs - really) < abs(really)
+        got?.let { if (!(it.fit.growth >= 5e-6 && it.fit.err0 > 23e6 && it.movedMs.isFinite())) sane = false }
+    }
+    fun warm2(t: Int) { while (hh < hourly.size && hh * 3600.0 <= t) { all.forEach { it.temp(s(hh * 3600.0 + 1), hourly[hh], true) }; hh++ } }
+    for (e in events) {
+        warm2(e.first); val (t, o, android) = e
+        if (android) { before?.let { row(t, o, it) }; before = e }
+        val f = HoldTimeFix(if (android) HoldSource.ANDROID else HoldSource.NTP, s(t.toDouble()), o * 1000L, if (android) 20e6 else 24e6, s(sleptAt(t.toDouble())))
+        new.fix(f); old.fix(f); if (t <= lastFix.first) fixed.fix(f)
+        val m1 = new.model; if (!listOf(m1.a, m1.b, m1.c, m1.seA, m1.seB, m1.seC, m1.bestSe).all { it.isFinite() } || m1.seA <= 0) sane = false
+    }
+    warm2(checks.last().first); row(checks.last().first, checks.last().second, before!!)
+    for ((l, n) in listOf(new to "with sleep", old to "without", moto to "at the hold")) l.model.let { println("  moto, %s: a %+.2f +/- %.2f, b %+.3f +/- %.3f, c %+.2f +/- %.2f; %d pairs, %.0f h, %.0f asleep".format(n, it.a, it.seA, it.b, it.seB, it.c, it.seC, l.pairs, l.hours, l.hoursAsleep)) }
+    check("hold learn: the Moto's whole log, Android's checks learnt from: goes on without breaking", sane && new.learnt && new.hoursAsleep > 40)
+    check("hold learn: once it had learnt asleep, the last three stretches are corrected, and nearer than without", helped == listOf(false, false, false, true, true, true))
+    // The Galaxy's hold of 33.4 h with the app closed (30 Dec 2026): satellite checks (s of boot, us of UTC minus boot, good to 1 ms), and the battery as the app
+    // read it, 29.5 h of the hold unread. Then Android's own record of the hold, the mean of every hour (its battery "temp"
+    // only; a first version read "ap_temp" and the like as tenths of a degree and had 4 C where it was 25). Suspended for 36% of the hold
+    // (Android's battery history); before it the time asleep is taken as none.
+    val sat = listOf(1044 to 988271, 2291 to 992870, 3784 to 998390, 5035 to 1003289, 6496 to 1008920, 7886 to 1014468, 15188 to 1043126, 19293 to 1057468, 22717 to 1068745, 24185 to 1073985, 25763 to 1078882, 26965 to 1082433, 33137 to 1101797,
+        34913 to 1108121, 44044 to 1137222, 101012 to 1273554, 102234 to 1278629, 163453 to 1190919, 164655 to 1194394, 165857 to 1197623, 167059 to 1199733, 168261 to 1201382, 170874 to 1187294, 172220 to 1182950, 183460 to 1176862,
+        193281 to 1188577, 204997 to 1196080, 241919 to 1242112)
+    val satEnd = 362007 to 981478
+    val appC = listOf(231 to 25.8, 354 to 26.9, 415 to 28.1, 595 to 29.3, 785 to 30.5, 1086 to 29.2, 1147 to 27.3, 1448 to 28.6, 2050 to 29.1, 2187 to 29.1, 2668 to 29.8, 2970 to 29.7, 3271 to 29.6, 3442 to 29.5, 3743 to 29.5, 3815 to 29.5, 4297 to 29.7,
+        4538 to 30.5, 4658 to 30.5, 5080 to 31.3, 5381 to 30.7, 5682 to 30.2, 5788 to 30.0, 6390 to 29.6, 6692 to 29.5, 7053 to 29.3, 7239 to 29.1, 7748 to 29.5, 8321 to 29.8, 8818 to 29.8, 9467 to 30.0, 9846 to 29.8, 10056 to 29.7, 10222 to 29.7,
+        10491 to 29.8, 11200 to 29.8, 11372 to 30.0, 11532 to 30.1, 11992 to 29.8, 12126 to 29.5, 12417 to 29.5, 12740 to 29.5, 13139 to 29.5, 13199 to 28.2, 13301 to 28.2, 13459 to 28.2, 13706 to 28.2, 13835 to 28.2, 14120 to 28.2, 14872 to 28.2,
+        15581 to 28.2, 16363 to 28.2, 16514 to 28.2, 16689 to 28.2, 16899 to 28.2, 17688 to 28.2, 18031 to 28.2, 18754 to 27.0, 18893 to 27.0, 19144 to 27.0, 20766 to 27.0, 21189 to 27.0, 22617 to 27.0, 23098 to 28.2, 23400 to 29.4, 23520 to 29.4,
+        24002 to 28.2, 24243 to 28.2, 24604 to 27.0, 24604 to 27.0, 24966 to 27.0, 25267 to 27.0, 25568 to 27.0, 25869 to 27.0, 26170 to 27.0, 26472 to 27.0, 26773 to 27.0, 27074 to 27.0, 27375 to 27.0, 31833 to 28.3, 33416 to 28.3, 35187 to 28.3,
+        41443 to 28.3, 41564 to 28.3, 44334 to 28.3, 47899 to 27.5, 48204 to 27.5, 49830 to 26.3, 56394 to 25.1, 73164 to 25.1, 74007 to 25.1, 74390 to 25.1, 74691 to 26.3, 75038 to 26.3, 75219 to 27.6, 75340 to 28.9, 75641 to 30.4, 76243 to 31.9,
+        77515 to 31.9, 80487 to 31.2, 82535 to 30.0, 82628 to 30.0, 94768 to 24.8, 101049 to 28.5, 101290 to 29.8, 101350 to 29.8, 101531 to 31.0, 101651 to 31.2, 101952 to 31.8, 102073 to 32.7, 102254 to 32.7, 102555 to 33.4, 102856 to 33.0,
+        102917 to 33.9, 105544 to 25.2, 163477 to 23.4, 163778 to 23.9, 163959 to 24.4, 164080 to 25.6, 164080 to 25.6, 164260 to 27.1, 164381 to 27.1, 164682 to 27.1, 164984 to 27.1, 165044 to 26.1, 165104 to 24.9, 165285 to 24.9, 165586 to 24.9,
+        165827 to 23.9, 165888 to 23.9, 165948 to 22.7, 166189 to 21.3, 166189 to 21.3, 166490 to 20.6, 166671 to 19.3, 166792 to 19.3, 167093 to 18.5, 167395 to 18.5, 167636 to 17.3, 167696 to 17.2, 167997 to 18.5, 167997 to 18.5, 168238 to 19.7,
+        168298 to 20.2, 168359 to 20.9, 168440 to 22.0, 170867 to 19.1, 170987 to 20.6, 171048 to 22.2, 171168 to 24.1, 171168 to 24.1, 171289 to 25.3, 171349 to 26.5, 172249 to 31.4, 172369 to 32.6, 183485 to 19.6, 183545 to 18.5, 183786 to 17.6,
+        183907 to 17.1, 187317 to 18.2, 193302 to 28.7, 193603 to 29.6, 193904 to 31.0, 193904 to 31.0, 194206 to 31.4, 205034 to 26.1, 205155 to 27.4, 205275 to 28.9, 205335 to 29.6, 205456 to 31.0, 205637 to 31.9, 205697 to 32.8, 205757 to 33.8,
+        242042 to 25.4, 348081 to 25.3, 354067 to 34.1, 362018 to 28.7)
+    val androidC = listOf(243719 to 22.9, 247319 to 21.2, 250919 to 20.6, 254519 to 20.9, 258119 to 21.1, 261719 to 21.3, 265319 to 18.2, 268919 to 18.0, 272519 to 19.7, 276119 to 17.2, 279719 to 18.4, 283319 to 31.3, 286919 to 30.5, 290519 to 28.1, 294119 to 28.0, 297719 to 27.9, 301319 to 27.8, 304919 to 27.7, 308519 to 27.6, 312119 to 27.5, 315719 to 27.4, 319319 to 27.3, 322919 to 27.5, 326519 to 28.0, 330119 to 30.3, 333719 to 26.0, 337319 to 24.4, 340919 to 22.9, 344519 to 26.8, 348119 to 26.6, 351719 to 31.7, 355319 to 33.9, 358919 to 31.2, 362006 to 26.2)
+    val gal = HoldLearner(); gal.startBoot(1); var ai = 0
+    fun appTo(t: Int) { while (ai < appC.size && appC[ai].first <= t) { gal.temp(s(appC[ai].first.toDouble()), appC[ai].second, true); ai++ } }
+    for ((t, o) in sat) { appTo(t); gal.fix(HoldTimeFix(HoldSource.GPS, s(t.toDouble()), o * 1000L, 1e6, 0L)) }
+    val galRaw = raw(sat.last().first.toDouble(), sat.last().second * 1000L); val galEnd = s(satEnd.first.toDouble())
+    val logged = HoldLearner.decode(gal.encode())
+    appTo(satEnd.first + 60); for ((t, c) in androidC) logged.temp(s(t.toDouble()), c, true)
+    fun galMiss(f: ClockFit) = (f.utcAt(galEnd) - galEnd - satEnd.second * 1000L) / 1e6
+    val gm = gal.model; val gs = gal.span(galRaw.boot0, galEnd)!!; val ls = logged.span(galRaw.boot0, galEnd)!!
+    val galSlept = (0.36 * (galEnd - galRaw.boot0)).toLong(); val refused = gal.correct(galRaw, galEnd, galSlept); val fixedGal = logged.correct(galRaw, galEnd, galSlept)
+    println("  galaxy: a %+.2f +/- %.2f, b %+.3f +/- %.3f, %d pairs, learnt %s; the app's own readings: %.0f C, %.0f%% unlogged; Android's: %.1f C, %.1f to %.1f, 2 se %.2f ppm; %.0f ms without, %.0f with (model alone %.0f)".format(gm.a, gm.seA, gm.b, gm.seB, gal.pairs, gal.learnt,
+        gs.mean, gs.gapNs * 100.0 / (galEnd - galRaw.boot0), ls.mean, ls.low, ls.high, 2 * maxOf(gm.se(ls.low), gm.se(ls.high)), galMiss(galRaw), fixedGal?.let { galMiss(it.fit) } ?: Double.NaN, galMiss(galRaw) + gm.ppm(ls.mean) * 1e-3 * (satEnd.first - sat.last().first)))
+    check("hold learn: the Galaxy's 33 h with 29.5 of them unread is left alone", gal.learnt && refused == null && gal.left == HoldLeft.NO_TEMPERATURE && gs.gapNs > HoldLearner.MAX_UNLOGGED * (galEnd - galRaw.boot0))
+    // Without the rule for sleep this hold would have come out 496 ms wrong instead of 261. Nothing here shows that a correction helps the Galaxy.
+    check("hold learn: with every hour read it is still left alone: the Galaxy never learnt asleep", fixedGal == null && logged.left == HoldLeft.NOT_LEARNT_ASLEEP)
+}
+
+/** The "Hold time" and "Temperature" tiles (HoldTilePlan.kt): every state, every reason, and both charts. */
+fun testHoldTiles() {
+    println("Hold time and Temperature tiles")
+    fun check(what: String, ok: Boolean) = check(ok, what)
+    val utc = java.time.ZoneId.of("UTC"); val hour = 3_600_000L
+    fun ms(s: String, z: java.time.ZoneId = utc) = java.time.LocalDateTime.parse(s).atZone(z).toInstant().toEpochMilli()
+    fun score(day: Int, plain: Double, learnt: Double, applied: Boolean, left: HoldLeft? = null, hours: Double = 18.0) =
+        HoldScore(ms("2026-12-${day}T12:00"), Source.NTP, hours, plain, learnt, 10.0, 2.0, 30.0, 0.0, applied, left)
+    val learnt = HoldLearnFacts(stage = HoldStage.LEARNT, need = HoldNeed.NOTHING, pairsNeeded = 0, pairs = 9, ratePlusMinusPpm = 0.2, a = -0.35, b = 0.2, points = listOf(HoldPoint(6.0, -4.0, 2.0), HoldPoint(29.0, 0.5, 2.0)))
+    fun tile(f: HoldLearnFacts, held: Long? = null) = HoldTilePlan.hold(f, held, utc)
+
+    val first = tile(HoldLearnFacts())
+    check("hold tile: nothing learnt yet", first.kind == HoldScreen.Kind.LEARNING && first.headline == "Still learning" && first.progress[0].label == "Times it could compare: 0 of 3 needed" && first.progress[0].done == 0f && first.progress[1].note == "Not known yet.\nNeeds 1.8 ms an hour, or closer." && "half an hour" in first.advice)
+    val some = tile(HoldLearnFacts(stage = HoldStage.LEARNING, need = HoldNeed.MORE_PAIRS, pairsNeeded = 1, pairs = 2, ratePlusMinusPpm = 0.89, scores = listOf(score(28, 321.0, 321.0, false))))
+    check("hold tile: still learning, with its two bars, also when there are holds", some.kind == HoldScreen.Kind.LEARNING && some.progress[0].label == "Times it could compare: 2 of 3 needed" && some.progress[0].note == "One more, at least." && some.progress[1].note.startsWith("Now to within 3.3 ms an hour") && abs(some.progress[1].done - 0.5f / 0.89f) < 0.01f && some.chart == null)
+    check("hold tile: compared often enough, the speed not yet close enough", tile(HoldLearnFacts(stage = HoldStage.LEARNING, need = HoldNeed.CLOSER_RATE, pairsNeeded = 0, pairs = 5, ratePlusMinusPpm = 0.501)).let { it.progress[0].label == "Times it could compare: 5" && "1.9" in it.progress[1].note && "often enough" in it.advice })
+    val wait = tile(learnt)
+    check("hold tile: learnt, no hold yet", wait.kind == HoldScreen.Kind.WAITING && wait.sentence == "The first result comes after the next time Brocast keeps time by itself." && wait.chart == null && wait.rates.isNotEmpty())
+    val good = tile(learnt.copy(scores = listOf(score(30, 11.0, -8.0, true))))
+    check("hold tile: learning helped", good.headline == "8 ms out, not 11 ms" && good.sentence == "On 30 Dec, after 18 hours without a time check" && good.chart!!.bars.size == 1 && good.chart!!.lit == 0 && good.chart!!.named == 0)
+    check("hold tile: learning made it worse, said as plainly", tile(learnt.copy(scores = listOf(score(30, 9.0, 14.0, true)))).headline == "14 ms out. Without learning: 9 ms")
+    check("hold tile: no difference", tile(learnt.copy(scores = listOf(score(30, 9.2, -8.8, true)))).headline == "9 ms out, with or without learning")
+    check("hold tile: 1,000 ms and more in seconds", tile(learnt.copy(scores = listOf(score(30, 2345.0, 999.6, true)))).headline == "1.0 s out, not 2.3 s" && HoldTilePlan.far(999.4) == "999 ms")
+    val alone = tile(learnt.copy(scores = listOf(score(30, 321.0, 40.0, false, HoldLeft.UNKNOWN_TEMPERATURE))))
+    check("hold tile: left alone, and why", alone.headline == "321 ms out" && alone.sentence.endsWith("Left as it was: the phone was warmer or colder than Brocast had learnt from.") && alone.chart!!.bars[0].learnt == null)
+    for (w in HoldLeft.entries) {
+        val on = tile(HoldLearnFacts(heldLeft = w), 18 * hour); val after = tile(learnt.copy(scores = listOf(score(30, 5.0, 5.0, false, w))))
+        check("hold tile: a sentence for $w, going on and after", on.sentence == "18 hours since the last time check. Nothing corrected: ${HoldTilePlan.why(w)}" && after.sentence.contains("Left as it was: ") && HoldTilePlan.why(w).endsWith("."))
+    }
+    check("hold tile: five different reasons", HoldLeft.entries.map(HoldTilePlan::why).distinct().size == 5)
+    val on = tile(learnt.copy(heldCorrected = true, heldCorrectedMs = -64.2, scores = listOf(score(29, 157.0, 157.0, false), score(28, 321.0, 321.0, false))), 18 * hour + 20 * 60_000)
+    check("hold tile: keeping time now comes first", on.kind == HoldScreen.Kind.HOLDING && on.sentence == "18 hours since the last time check. 64 ms corrected for warm and cold." && on.chart!!.nowHours == "18 h" && on.chart!!.lit == null && on.rates == "")
+    check("hold tile: a hold from this run says when times are corrected", tile(HoldLearnFacts(), 5 * 60_000L).sentence == "5 minutes since the last time check. Nothing corrected: Brocast only corrects the time as it starts.")
+    check("hold tile: the first hold ever has a chart with just now", tile(HoldLearnFacts(), hour).chart!!.let { it.bars.isEmpty() && it.nowHours == "1 h" && it.brackets.isEmpty() })
+    val six = HoldTilePlan.chart((30 downTo 22).map { score(it, it.toDouble(), 1.0, it >= 29, if (it >= 29) null else HoldLeft.NOT_LEARNT) }, null, utc)!!
+    check("hold chart: the last six, oldest first", six.bars.map { it.date } == (25..30).map { "$it Dec" } && six.lit == 5 && six.named == 5 && six.brackets == listOf(HoldBracket(0, 3, "Still learning: left as it was")))
+    val two = HoldTilePlan.chart(listOf(score(30, 5.0, 5.0, false, HoldLeft.NO_GAIN), score(29, 7.0, 3.0, true), score(28, 6.0, 6.0, false, HoldLeft.NOT_LEARNT_ASLEEP)), null, utc)!!
+    check("hold chart: separate lines, and only learning is called learning", two.brackets == listOf(HoldBracket(0, 0, "Still learning: left as it was"), HoldBracket(2, 2, "Left as it was")) && two.named == 1)
+    val big = HoldTilePlan.chart(listOf(score(30, -2400.0, 12.0, true)), null, utc)!!
+    check("hold chart: round scales, in seconds when long", HoldTilePlan.scale(321.0) == 100 to 400 && HoldTilePlan.scale(2.0) == 5 to 20 && big.seconds && big.top >= 2880 && big.bars[0].plainText == "2.4 s" && big.bars[0].learntText == "12 ms" && big.title.endsWith("(s)") && six.title == "How far out the time was (ms)")
+    check("hold rates: rushing in the cold, dragging in the warm", HoldTilePlan.rates(learnt) == "This phone’s clock: at 5 °C it rushes about 16 ms an hour, at 30 °C it drags about 2 ms an hour.")
+    check("hold rates: only where it has learnt, else the nearest", HoldTilePlan.rates(learnt.copy(points = listOf(HoldPoint(22.0, 0.0, 2.0)))) == "This phone’s clock: at 22 °C it rushes about 3 ms an hour." && HoldTilePlan.rates(learnt.copy(points = emptyList())) == "")
+    val every = listOf(first, some, wait, good, alone, on, tile(learnt.copy(scores = listOf(score(30, 9.0, 14.0, true)))))
+    val said = every.flatMap { listOf(it.headline, it.sentence, it.advice, it.paragraph, it.rates, it.talk, it.chart?.title ?: "") + it.progress.flatMap { p -> listOf(p.label, p.note) } } + HoldLeft.entries.map(HoldTilePlan::why) + listOf(HoldTilePlan.OPENING, HoldTilePlan.TEMP_OPENING)
+    check("hold tiles: never ppm, model or error", said.none { Regex("(?i)ppm|\\bmodel\\b|error").containsMatchIn(it) })
+    check("hold tile: TalkBack has the headline, the sentence and the newest figures", good.talk.startsWith("Hold time. 8 milliseconds out, not 11 milliseconds. On 30 Dec") && "without learning 11 out" in good.talk)
+
+    // The temperature.
+    val now = ms("2026-12-31T14:00")
+    fun at(before: Double, c: Double, gap: Boolean = false) = HoldTemp(now - (before * hour).toLong(), c, gap)
+    fun temp(l: List<HoldTemp>, c: Double = l.lastOrNull()?.c ?: Double.NaN) = HoldTilePlan.temp(l, c, now, utc)
+    val none = temp(emptyList())
+    check("temperature: no readings", none.headline == "No reading yet" && none.sentence == HoldTilePlan.FILLS && none.chart == null)
+    val young = temp(listOf(at(0.5, 20.0), at(0.1, 21.0)))
+    check("temperature: under an hour, the number and no chart", young.headline == "21 °C" && young.sentence == "The chart fills as Brocast stays open." && young.chart == null)
+    val day = temp(listOf(at(26.0, 10.0), at(23.0, 16.0), at(20.0, 33.0), at(18.0, 25.0), at(16.0, 24.0), at(1.1, 32.0), at(0.2, 28.0)))
+    val dc = day.chart!!
+    check("temperature: against an hour ago", day.headline == "28 °C" && day.sentence == "4 °C cooler than an hour ago")
+    check("temperature: highest and lowest with their times, scale out to 5 °C", dc.highestText == "highest 33 °C, 18:00" && dc.lowestText.startsWith("lowest 14 °C") && dc.low == 10 && dc.high == 35 && dc.now!!.at == 1f && dc.runs.size == 1 && dc.empty.isEmpty())
+    check("temperature: cut at 24 hours ago, on the line", dc.runs[0].first().at == 0f && abs(dc.runs[0].first().c - 14.0) < 0.01)
+    val gap = temp(listOf(at(17.0, 20.0, true), at(16.0, 23.0), at(9.0, 9.0, true), at(8.0, 6.0), at(2.0, 2.0, false), at(0.1, 4.0)))
+    check("temperature: no line across a gap, and the empty stretch is known", gap.chart!!.runs.size == 2 && gap.chart!!.empty.size == 2 && gap.chart!!.empty[0].first == 0f && gap.sentence == "2 °C warmer than at 12:00" && gap.chart!!.low == 0)
+    check("temperature: steady", temp(listOf(at(5.0, 20.0), at(3.1, 25.0), at(2.0, 25.0), at(1.0, 25.4), at(0.1, 25.0))).sentence == "Steady for 3 hours")
+    check("temperature: at least 10 °C high", temp(listOf(at(3.0, 21.0), at(0.1, 22.0))).chart!!.let { it.high - it.low == 10 && it.low <= 21 && it.high >= 22 })
+    check("temperature: flat", temp(listOf(at(3.0, 21.0), at(0.1, 21.0))).chart!!.let { it.highestText == "21 °C throughout" && it.lowest == null })
+    check("temperature: an old reading is not now", temp(listOf(at(9.0, 21.0), at(5.0, 23.0))).let { it.headline == "No reading yet" && it.chart!!.now == null && it.chart!!.empty.last().second == 1f })
+    val cross = HoldTilePlan.ticks(ms("2026-12-30T14:00"), now, utc)
+    check("temperature: hours and midnight", cross.map { it.label } == listOf("18:00", "00:00", "06:00", "12:00") && cross.single { it.midnight }.label == "00:00")
+    val uk = java.time.ZoneId.of("Europe/London")
+    for ((a, hours) in listOf("2027-03-27T12:00" to 23L, "2026-10-24T12:00" to 25L)) {
+        val from = ms(a, uk); val to = ms(java.time.LocalDateTime.parse(a).plusDays(1).toString(), uk)
+        val t = HoldTilePlan.ticks(from, to, uk)
+        check("temperature: the clocks change ($hours h day), hours stay the zone's", to - from == hours * hour && t.map { it.label } == listOf("12:00", "18:00", "00:00", "06:00", "12:00") && abs((t[3].at - t[2].at) * (to - from) - (6 + (hours - 24)) * hour) < 60_000)
+    }
+    check("temperature: cold blue to warm amber", HoldTilePlan.tint(-5.0) == 0x5CE1FF && HoldTilePlan.tint(40.0) == 0xFF9A45 && HoldTilePlan.tint(23.0) == 0xFFD9A0)
+    check("temperature: TalkBack", day.talk.startsWith("Temperature, the battery’s. 28 degrees. ") && "cooler than an hour ago" in day.talk && "highest 33" in day.talk)
+
+    check("hold tiles: fitting drops the extra lines first, then shortens the opening", HoldTilePlan.level(listOf(500, 420, 380), 500) == 0 && HoldTilePlan.level(listOf(500, 420, 380), 450) == 1 && HoldTilePlan.level(listOf(500, 420, 380), 400) == 2 && HoldTilePlan.level(listOf(500, 420, 380), 100) == 2)
+    check("hold tiles: added once after the internet and satellite time tiles", HoldTilePlan.withTiles(listOf("PLAY", "SKY", "PLACES", "SUN")) == listOf("PLAY", "SKY", "PLACES", "HOLD", "TEMP", "SUN") && HoldTilePlan.withTiles(listOf("PLAY", "PLACES", "SKY")) == listOf("PLAY", "PLACES", "SKY", "HOLD", "TEMP") && HoldTilePlan.withTiles(listOf("PLAY", "SUN")) == listOf("PLAY", "SUN", "HOLD", "TEMP") && HoldTilePlan.withTiles(listOf("TEMP", "PLACES")) == listOf("TEMP", "PLACES", "HOLD"))
+    check("hold tiles: whole screens only", listOf(LookPiece.HOLD, LookPiece.TEMP).all { it.sizes == listOf(LookSize.JUMBO) && it !in LookPlan.HOME.map { i -> i.piece } })
+    // What the learner keeps about why a hold was left alone survives its file.
+    val l = HoldLearner().also { it.startBoot(1); it.temp(1_000_000_000_000L, 20.0, true); it.temp(8_000_000_000_000L, 20.0, true) }
+    fun fix(boot: Long) = HoldTimeFix(HoldSource.NTP, boot, 0L, 24e6, 0L)
+    val s = l.fix(fix(8_000_000_000_000L), ClockFit(1_000_000_000_000L, 0L, 0.0, 1e6, 5e-5), why = HoldLeft.NO_TEMPERATURE)
+    check("hold tiles: why it was left alone is kept with the score", s?.left == HoldLeft.NO_TEMPERATURE && HoldLearner.decode(l.encode()).facts().scores.firstOrNull()?.left == HoldLeft.NO_TEMPERATURE)
+}
+
+fun testCityPlan() {
+    println("The city by the clock")
+    // Offsets are given here, so that this computer's zone data doesn't decide.
+    fun off(vancouver: Int) = { id: String -> when (id) {
+        "America/Vancouver", "America/Dawson_Creek" -> vancouver
+        "America/Los_Angeles" -> -8; "America/Edmonton", "America/Denver", "America/Phoenix" -> -7; "America/Winnipeg", "America/Chicago" -> -6
+        "America/New_York", "America/Toronto", "America/Montreal", "America/Detroit" -> -5; "America/Halifax" -> -4; "Etc/UTC" -> 0; else -> 9
+    } * 3_600_000 }
+    val region = { id: String -> when (id) {
+        "America/Vancouver", "America/Edmonton", "America/Winnipeg", "America/Toronto", "America/Montreal", "America/Halifax", "America/St_Johns", "America/Dawson_Creek" -> "CA"
+        "America/Los_Angeles", "America/Denver", "America/Phoenix", "America/Chicago", "America/New_York", "America/Detroit", "America/Anchorage" -> "US"
+        "Etc/UTC" -> "001"; else -> "ZZZ"
+    } }
+    val van = 49.27 to -123.15; val edm = 53.54 to -113.49; val edmonton = "America/Edmonton"
+    fun city(phone: String, at: Pair<Double, Double>?, pick: CityPlan.Pick? = null, vancouver: Int = -8) = CityPlan.city(phone, at, pick, off(vancouver), region)
+    check(city(edmonton, van) == "America/Vancouver" && city(edmonton, van, vancouver = -7) == "America/Vancouver", "a phone in Vancouver on Edmonton time is near Vancouver, whichever the zone data says")
+    check(city(edmonton, edm) == edmonton && city(edmonton, 51.05 to -114.07) == edmonton, "Edmonton and Calgary stay Edmonton")
+    check(city("America/Los_Angeles", 47.61 to -122.33) == "America/Los_Angeles", "Seattle is not named Vancouver")
+    check(city("America/New_York", 42.89 to -78.88) == "America/New_York", "Buffalo is not named Toronto")
+    check(city("America/Detroit", 42.33 to -83.05) == "America/Detroit", "a zone without a city of its own here keeps its name")
+    check(city("America/Dawson_Creek", van) == "America/Vancouver", "and gives way to a city close by")
+    check(city(edmonton, 48.86 to 2.35) == edmonton && city("America/New_York", 35.68 to 139.69) == "America/New_York", "a position on another continent is left alone")
+    val pick = CityPlan.Pick("America/Vancouver", edmonton)
+    check(city(edmonton, null, pick) == "America/Vancouver" && city(edmonton, null) == edmonton, "without a position: the pick, else the zone's city")
+    check(city("America/Toronto", null, pick) == "America/Toronto" && CityPlan.held("America/Toronto", pick) == null, "a pick ends with the zone it was made under")
+    check(city(edmonton, edm, pick) == edmonton, "a position beats a pick")
+    check(CityPlan.name(city("Etc/UTC", van)) == null && CityPlan.name("America/Argentina/Buenos_Aires") == "Buenos Aires", "a zone without a city has no name")
+    val list = CityPlan.list(edmonton, off(-8), region)
+    check(list.take(2) == listOf("America/Vancouver", "America/Winnipeg") || list.take(2) == listOf("America/Winnipeg", "America/Vancouver"), "the picker: Canada first")
+    check(list == listOf("America/Vancouver", "America/Winnipeg", "America/Denver", "America/Los_Angeles", "America/Phoenix", "America/Chicago"), "then the rest, each by distance, within an hour: $list")
+    check(CityPlan.whose(edmonton, false) == ("For Edmonton, your time zone’s city." to "Not in Edmonton? Pick your city") && CityPlan.whose("America/Vancouver", true) == ("For Vancouver, the city you picked." to "Change") && CityPlan.whose("America/Detroit", false).second == "Pick your city", "and says whose sky it is")
+}
+
+/** "Enter the set": the window's size, and the tile added once to an arrangement saved before. */
+fun testEnter() {
+    println("Enter the set")
+    val up = JumboPlan.window(400f, 0.45f, 364f, 600f); val low = JumboPlan.window(400f, 0.45f, 364f, 300f); val side = JumboPlan.window(900f, 2.2f, 450f, 300f)
+    check(abs(up.first - 240f) < 0.01f && abs(up.second - 240f / 0.45f) < 0.01f && low.second == 300f && abs(low.first - 135f) < 0.01f && side.first == 450f && abs(side.second - 450f / 2.2f) < 0.01f, "enter: 60 % of the width in the screen's shape, smaller where there is no room ($up, $low, $side)")
+    val saved = listOf("PLAY", "LOCAL", "BEAT")
+    check(JumboPlan.withEnter(saved) == listOf("PLAY", "ENTER", "LOCAL", "BEAT") && JumboPlan.withEnter(JumboPlan.withEnter(saved)) == JumboPlan.withEnter(saved), "enter: added once, straight after the player")
+    val moved = listOf("PLAY", "LOCAL", "ENTER", "BEAT")
+    check(JumboPlan.withEnter(moved) == moved && LookPlan.read("CLOCK:FULL,ENTER:JUMBO,SOURCES:FULL")!!.map { it.piece } == listOf(LookPiece.CLOCK, LookPiece.ENTER, LookPiece.SOURCES), "enter: an arrangement that holds it keeps it where it is")
+    val layout = java.io.File("android/app/src/main/java/org/beachsync/proto/ui/HomeLayout.kt").readText()
+    check("if (!p.getBoolean(\"enterTile\", false)) toEnterTile(p)" in layout && "putBoolean(\"enterTile\", true)" in layout, "enter: not again after it has been taken off")
+    check(LookPiece.ENTER.sizes == listOf(LookSize.JUMBO) && LookPiece.ENTER !in LookPlan.HOME.map { it.piece }, "enter: a whole screen only")
+}
+
 fun main() {
+    testCityPlan()
     testLookPlan(); testFitPlan(); testPeoplePlan(); testSoundPlan()
     testPatterns()
     testSharedStates()
+    testNames()
     testStops()
+    testHoldLearn()
+    testHoldTiles()
+    testEnter()
     testPrivacy()
     testLogs()
     testPeerVote()
@@ -3413,6 +3915,8 @@ fun main() {
     testJoinPlan()
     testCardPlan()
     testPlacePlan()
+    testCablePlan()
+    testKeet()
     testSourcePlan()
     testAdjudication()
     testMessages()
@@ -3432,7 +3936,7 @@ fun main() {
     testNtpSites()
     testLibrary()
     testOpusBlock()
-    testEarcupAnalysis(); testOutputKinds(); testSpeakers(); testParty(); testFlood(); testPlacing()
+    testEarcupAnalysis(); testOutputKinds(); testSpeakers(); testParty(); testFlood(); testClockTiles(); testPlacing()
     testCalibration()
     testFetchPlan()
     testTickPattern()

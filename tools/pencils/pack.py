@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Packs the pencil drawings of hand-off 98 for the app: one still view of each thing, not all 96, so 40 KB instead of 1.6 MB.
+"""Packs the pencil drawings of hand-off 98 for the app: every view of each thing, since they turn in the app (user, 31 Dec 2026): 1.6 MB.
 
     python3 tools/pencils/pack.py          (after design/assets/bluetooth changes)
 
@@ -9,12 +9,11 @@ Writes android/app/src/main/assets/pencil-rules.txt: which drawing a Bluetooth n
 import json, pathlib, struct
 root = pathlib.Path(__file__).resolve().parents[2]
 src = root / "design/assets/bluetooth"; out = root / "android/app/src/main/assets"
-REST = 8   # the view it rests at (hand-off 98 section 2): 30 degrees round
 
 def views(path):
     b = path.read_bytes(); assert b[:4] == b"BPD1", path
     n = struct.unpack_from("<H", b, 4)[0]; at = struct.unpack_from("<%dI" % (n + 1), b, 8)
-    return [b[at[i]:at[i + 1]] for i in ([0, 1] if path.name.startswith("hold-") else [REST])]
+    return [b[at[i]:at[i + 1]] for i in range(n)]
 
 files = sorted(src.glob("*.bpd")); body = b"BPK1" + bytes([len(files)])
 for f in files:

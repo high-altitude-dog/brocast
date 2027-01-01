@@ -174,6 +174,7 @@ class NtpClient(private val log: CsvLog?, private val keepFit: () -> Unit = {}) 
         val use = if (prev === mine) fitted else heldOrFresh(prev, fitted, mid)
         if (use === fitted) mine = fitted
         FlowTime.ntp = use
+        HoldLearn.fix(HoldSource.NTP, mid, off, bound)   // the round as measured, not the fit; learnt from on another thread, changes no clock here
         TelTrack.sample("NTP", mid, mid + off)   // logging only (7 Dec): TEL minus NTP
         // 7 Dec: NTP's long-run rate, for GPS holdover (GpsFitter): only from a line over 10+ minutes.
         FlowTime.ntpRate = fitter.lastLine?.takeIf { it.span >= 600.0 }?.let { Rate(it.slope, it.slopeSe(), it.span) }

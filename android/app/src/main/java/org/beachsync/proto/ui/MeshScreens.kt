@@ -56,6 +56,7 @@ import kotlin.math.abs
 import kotlin.math.log2
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import org.beachsync.proto.NameTag
 
 /*
  * The shared pieces of the tuned look's sheets and settings (hand-offs 21 to 23), and Data and sharing. The made-up profiles, tuner and ledger that were here went on 27 Dec 2026
@@ -156,7 +157,7 @@ internal fun BlossomCard() {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var on by remember { mutableStateOf(org.beachsync.proto.BlossomHttp.useServers(ctx)) }
     val privacy = org.beachsync.proto.PearsEngine.privacy
-    Card {
+    Card(NameTag.IN_BLOSSOM_SERVERS) {
         Column(Modifier.alpha(if (privacy) 0.4f else 1f)) {
             SwitchRow(
                 "Use Blossom servers",
@@ -259,6 +260,7 @@ internal fun musicTimeText(mb: Double): String {
 /** What the station's own servers and its chat do. The rest is on What leaves this phone. */
 @Composable
 fun DataSharingScreen(back: () -> Unit) {
+    Named(NameTag.DATA)
     var chatSheet by remember { mutableStateOf(false) }   // Chat: the Keet explanation again (handoff-75 §2)
     Box(Modifier.fillMaxSize()) {
         Screen {

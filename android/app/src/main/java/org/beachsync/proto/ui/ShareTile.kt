@@ -112,6 +112,7 @@ internal fun ShareTile(station: String, colour: String?, one: StationEvent? = nu
 /** "Post it" for one event: the tile with a way back, and the list there was before it. */
 @Composable
 internal fun SharePage(e: StationEvent, station: String, colour: String?, back: () -> Unit, asList: () -> Unit) {
+    Named(NameTag.EVENT_POST)
     val i = WindowInsets.safeDrawing.asPaddingValues(); val left = i.calculateLeftPadding(LayoutDirection.Ltr); val right = i.calculateRightPadding(LayoutDirection.Ltr); val top = i.calculateTopPadding()
     Box(Modifier.fillMaxSize().background(GROUND_OF)) {
         CompositionLocalProvider(LocalRoom provides PaddingValues(start = maxOf(20.dp, left), end = maxOf(20.dp, right), top = top + 48.dp, bottom = i.calculateBottomPadding())) { ShareTile(station, colour, e) }

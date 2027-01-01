@@ -64,7 +64,7 @@ internal fun MessageCard(about: String, happened: String, means: String, tone: T
     val shape = RoundedCornerShape(18.dp)
     val c = when (tone) { Tone.QUIET -> null; Tone.GOOD -> Ink.accent; Tone.FIX -> Ink.warn }
     Column(
-        Modifier.fillMaxWidth().background(Ink.surface, shape).background(c?.copy(alpha = 0.07f) ?: Color.Transparent, shape)
+        Modifier.fillMaxWidth().nameTag(NameTag.MESSAGE_CARD).background(Ink.surface, shape).background(c?.copy(alpha = 0.07f) ?: Color.Transparent, shape)
             .border(if (c != null) Tokens.Stroke.emphasis.dp else Tokens.Stroke.card.dp, c ?: Ink.border, shape).padding(16.dp),
         Arrangement.spacedBy(8.dp),
     ) {

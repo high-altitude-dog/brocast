@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.FlowTime
 import org.beachsync.proto.LibraryStore
 import org.beachsync.proto.STREAM_EPOCH_NS
@@ -148,6 +149,7 @@ internal fun earAt(lib: LibraryStore, boot: Long): Pair<org.beachsync.proto.Libr
 
 @Composable
 fun VisualiserScreen(state: BenchState, query: String, fromSeam: Boolean = false, openMoments: () -> Unit = {}, back: () -> Unit) {
+    Named(NameTag.VISUALS)
     val lib = state.library
     // Entered from the Live Seam: black until the page draws, a handle to pull it back down, and home again when the music has no visual.
     var pageReady by remember { mutableStateOf(false) }

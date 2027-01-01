@@ -1,0 +1,10 @@
+Sea cables in Brocast (assets/cables/)
+
+route-graph.txt, cables-lines.txt and cables-named.tsv are adapted from TeleGeography's submarine cables and landing points, as published by the Food and Agriculture Organization of the United Nations (FAO), and are available under the Creative Commons Attribution-ShareAlike 4.0 International licence, not under Brocast's own MIT licence:
+https://creativecommons.org/licenses/by-sa/4.0/
+(c) TeleGeography, https://www.submarinecablemap.com
+https://data.apps.fao.org/catalog/dataset/3905afa0-dc1a-4e36-9a65-e3ac50f503e5
+https://data.apps.fao.org/catalog/dataset/805dfe40-4088-4cc4-8333-790505d46105
+
+Changed by Brocast: points thinned to a tenth of a degree, cables joined into a graph, cables that are only planned left out, and ways over land guessed. TeleGeography and FAO have not endorsed this.
+Years, owners and published lengths: Wikidata (CC0). Cities: Natural Earth (public domain).

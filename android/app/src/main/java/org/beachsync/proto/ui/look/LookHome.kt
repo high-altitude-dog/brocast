@@ -11,7 +11,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -90,7 +89,16 @@ object LookLayout {
     val items: List<LookItem> get() = stored ?: HomeLayoutPrefs.stored?.let { old -> LookPlan.fromOld(old.map { it.tile.name to it.size.name }) } ?: LookPlan.HOME
     /** The style of the player: as it always was, or a screen of its own. */
     var player by mutableStateOf(LookSize.FULL); private set
-    fun load(ctx: Context) { HomeLayoutPrefs.load(ctx); val s = NewLook.prefs(ctx).getString("lookLayout", null); stored = LookPlan.read(s); player = LookPlan.player(s) }
+    fun load(ctx: Context) {
+        HomeLayoutPrefs.load(ctx); val p = NewLook.prefs(ctx); val s = p.getString("lookLayout", null); stored = LookPlan.read(s); player = LookPlan.player(s)
+        // Once, when the clock's faces became tiles (31 Dec 2026): a whole-screen Local time keeps the face it showed.
+        if (p.getBoolean("lookClockTiles", false)) return
+        ClockFaces.load(ctx)
+        val was = stored; val now = was?.let { LookPlan.asFace(it, ClockFaces.chosen) }
+        val e = p.edit().putBoolean("lookClockTiles", true)
+        if (now != null && now != was) { stored = now; e.putString("lookLayout", LookPlan.store(now, player)) }
+        e.apply()
+    }
     fun save(ctx: Context, list: List<LookItem>, play: LookSize) {
         stored = LookPlan.tidy(list); player = play
         NewLook.prefs(ctx).edit().putString("lookLayout", LookPlan.store(stored!!, play)).apply()
@@ -127,11 +135,12 @@ internal fun rememberListening(state: BenchState, actions: BenchActions): Listen
 
 @Composable
 internal fun LookHome(state: BenchState, actions: BenchActions, nav: LookNav) {
+    Named(NameTag.HOME_V3)
     val ctx = LocalContext.current
     val l = rememberListening(state, actions)
     // The lanes run for everyone, also while this phone is silent (h100 §1.4).
     val seam = rememberSeam(l.lib, true, plain = true)
-    val keet = rememberKeetChat()
+    val keet = rememberKeetChat(!state.counted)
     var arranging by remember { mutableStateOf(false) }
     val snap = rememberSnapState(); val snapRight = rememberSnapState(); remember { SnapPrefs.load(ctx) }
     var sound by remember { mutableStateOf(false) }; val chUi = rememberChannelUi(); val haptic = LocalHapticFeedback.current
@@ -143,9 +152,9 @@ internal fun LookHome(state: BenchState, actions: BenchActions, nav: LookNav) {
 
     @Composable fun station(buttons: Boolean) = StationLine(state.stationKey.trim().lowercase(), l.mesh, nav, buttons) { HomeCards.sheet = HomeSheet.BRING }
     val live = !LookLayout.arranged && l.playing != null && l.lib?.visFile(l.playing.first.id, "nodes")?.exists() == true
-    @Composable fun player() = Player(state, l, seam, dock, keet, nav, listen, l.s != null && LookItem(LookPiece.BEAT) in LookLayout.items, l.mesh != null && LookItem(LookPiece.REACTIONS) in LookLayout.items) { sound = true }
+    @Composable fun player() = Box(Modifier.nameTag(NameTag.PLAYER_V3), propagateMinConstraints = true) { Player(state, l, seam, dock, keet, nav, listen, l.s != null && LookItem(LookPiece.BEAT) in LookLayout.items, l.mesh != null && LookItem(LookPiece.REACTIONS) in LookLayout.items) { sound = true } }
     // The same player from edge to edge, with the station's line on the photo where nothing else has it.
-    @Composable fun wide(top: @Composable () -> Unit) = JumboPlayer(state, l, seam, dock, keet, nav, listen, l.s != null && LookItem(LookPiece.BEAT) in LookLayout.items, l.mesh != null && LookItem(LookPiece.REACTIONS) in LookLayout.items, { sound = true }, top)
+    @Composable fun wide(top: @Composable () -> Unit) = Box(Modifier.nameTag(NameTag.PLAYER_FULL_V3), propagateMinConstraints = true) { JumboPlayer(state, l, seam, dock, keet, nav, listen, l.s != null && LookItem(LookPiece.BEAT) in LookLayout.items, l.mesh != null && LookItem(LookPiece.REACTIONS) in LookLayout.items, { sound = true }, top) }
     @Composable fun slot() = MessageSlot(state, actions, l, nav)
     // A screen of its own has no room below it: a message then stands on the photo, under the station's line. Play stays where it is.
     fun playUnit(style: LookSize, buttons: Boolean, usual: @Composable () -> Unit) =
@@ -153,14 +162,19 @@ internal fun LookHome(state: BenchState, actions: BenchActions, nav: LookNav) {
         else HomeUnit("CLEAN-PLAY", listOf(""), listOf(0f), listOf(300), main = true) { usual() }
     @Composable fun below(groups: List<List<LookItem>>) { for (g in groups) key(g.first().piece, g.first().small) {
         // Holding a piece by its name opens Arrange Home, as before; the beat's own hold marks bar 1.
-        Box(if (g.first().piece == LookPiece.BEAT) Modifier else Modifier.holdLabelToEdit { haptic.performHapticFeedback(HapticFeedbackType.LongPress); arranging = true }, propagateMinConstraints = true) { Pieces(g, state, l, dock, nav, seam.nodes) }
+        Box((if (g.first().piece == LookPiece.BEAT) Modifier else Modifier.holdLabelToEdit { haptic.performHapticFeedback(HapticFeedbackType.LongPress); arranging = true }).nameTag(blockTag(g.first())), propagateMinConstraints = true) { Pieces(g, state, l, dock, nav, seam.nodes) }
     } }
-    if (arranging) { LookArrange({ if (it == LookSize.JUMBO) JumboSmall { wide { station(true) } } else player() }, { if (it.size == LookSize.JUMBO) JumboSmall { Pieces(listOf(it), state, l, dock, nav, seam.nodes) } else Pieces(listOf(it), state, l, dock, nav, seam.nodes) }) { arranging = false }; return }
+    if (arranging) { LookArrange({ if (it == LookSize.JUMBO) Box(Modifier.nameTag(NameTag.PLAYER_FULL_V3)) { JumboSmall { wide { station(true) } } } else player() },
+        { Box(Modifier.nameTag(blockTag(it)), propagateMinConstraints = true) { if (it.size == LookSize.JUMBO) JumboSmall { Pieces(listOf(it), state, l, dock, nav, seam.nodes) } else Pieces(listOf(it), state, l, dock, nav, seam.nodes) } }) { arranging = false }; return }
     // Where Home isn't cut into screens it is a high card, like any other tile made for one.
     @Composable fun usual() = if (LookLayout.player == LookSize.JUMBO) wide {} else player()
     @Composable fun arrange() = Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Word("Arrange this screen", Ink.muted) { arranging = true }; Word("Settings", Ink.muted, nav.settings) }
 
-    Box(Modifier.fillMaxSize().background(Ink.bg)) {
+    val scope = rememberCoroutineScope()
+    val toTile = {
+        SnapPrefs.on && LookLayout.items.any { it.piece == LookPiece.ENTER } && (snap.goTo(LookPiece.ENTER, scope) || snapRight.goTo(LookPiece.ENTER, scope))
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalEnterTile provides toTile) { Box(Modifier.fillMaxSize().background(Ink.bg)) {
         BoxWithConstraints(Modifier.fillMaxSize().pageFade()) {
             // On its side the three buttons go, to use the whole screen (user, 11 Dec): upright brings them back.
             val side = maxWidth > maxHeight
@@ -173,7 +187,7 @@ internal fun LookHome(state: BenchState, actions: BenchActions, nav: LookNav) {
             if (side && (big || SnapPrefs.on && LookLayout.items.any { it.size == LookSize.JUMBO })) {
                 val style = LookPlan.playerAt(LookLayout.player, true, LocalDensity.current.fontScale)
                 val (on, off) = org.beachsync.proto.JumboPlan.halves(rest); val from = pad.calculateLeftPadding(LayoutDirection.Ltr); val to = pad.calculateRightPadding(LayoutDirection.Ltr); val down = 14.dp + i.calculateBottomPadding()
-                fun stack(gs: List<List<LookItem>>, out: ArrayList<HomeUnit>) { for (g in gs) { val f = g.first(); out.add(if (f.size == LookSize.JUMBO) HomeUnit("CLEAN-${f.piece.name}", listOf("JUMBO"), listOf(0f), listOf(360), full = true) { below(listOf(g)) } else HomeUnit("CLEAN-" + g.joinToString("+") { it.piece.name }, listOf(f.size.name), listOf(0f), listOf(200)) { below(listOf(g)) }) } }
+                fun stack(gs: List<List<LookItem>>, out: ArrayList<HomeUnit>) { for (g in gs) { val f = g.first(); out.add(if (f.size == LookSize.JUMBO) HomeUnit("CLEAN-${f.piece.name}", listOf("JUMBO"), listOf(0f), listOf(360), holds = { it == f.piece }, full = true) { below(listOf(g)) } else HomeUnit("CLEAN-" + g.joinToString("+") { it.piece.name }, listOf(f.size.name), listOf(0f), listOf(200)) { below(listOf(g)) }) } }
                 Row(Modifier.fillMaxSize()) {
                     // The player and its line stand with the first of the two; the right half begins with the first piece.
                     val left = ArrayList<HomeUnit>(); left.add(playUnit(style, false) { Column { station(false); player() } }); if (style != LookSize.JUMBO) left.add(HomeUnit("CLEAN-SLOT", listOf(""), listOf(0f), listOf(0), top = false) { Column { slot() } }); stack(off, left)
@@ -187,7 +201,7 @@ internal fun LookHome(state: BenchState, actions: BenchActions, nav: LookNav) {
                 if (SnapPrefs.on) {
                     val units = ArrayList<HomeUnit>()
                     units.add(playUnit(LookLayout.player, !side) { player() }); if (!big) units.add(HomeUnit("CLEAN-SLOT", listOf(""), listOf(0f), listOf(0), top = false) { Column { slot() } })
-                    for (g in rest) { val first = g.first(); if (first.size == LookSize.JUMBO) { units.add(HomeUnit("CLEAN-${first.piece.name}", listOf("JUMBO"), listOf(0f), listOf(700), full = true) { below(listOf(g)) }); continue }; val line = first.size == LookSize.FULL && LookSize.LINE in first.piece.sizes; val high = when (first.size) { LookSize.SMALL -> 90; LookSize.LINE -> 12 + 56 * g.size; else -> 200 }
+                    for (g in rest) { val first = g.first(); if (first.size == LookSize.JUMBO) { units.add(HomeUnit("CLEAN-${first.piece.name}", listOf("JUMBO"), listOf(0f), listOf(700), holds = { it == first.piece }, full = true) { below(listOf(g)) }); continue }; val line = first.size == LookSize.FULL && LookSize.LINE in first.piece.sizes; val high = when (first.size) { LookSize.SMALL -> 90; LookSize.LINE -> 12 + 56 * g.size; else -> 200 }
                         units.add(HomeUnit("CLEAN-" + g.joinToString("+") { it.piece.name }, listOfNotNull(first.size.name, if (line) "LINE" else null), listOfNotNull(0f, if (line) 3f else null), listOfNotNull(high, if (line) 62 else null), grows = if (first.piece == LookPiece.CLOCK && line) 120 else 0) { z -> below(listOf(if (z == 0) g else listOf(first.copy(size = LookSize.LINE)))) }) }
                     units.add(HomeUnit("CLEAN-FOOT", listOf(""), listOf(0f), listOf(44), top = false) { arrange() })
                     SnapHome(snap, units, PaddingValues(start = pad.calculateLeftPadding(LayoutDirection.Ltr), end = pad.calculateRightPadding(LayoutDirection.Ltr), top = if (big) top + 10.dp else 10.dp, bottom = 14.dp + i.calculateBottomPadding()), 20.dp, { PlayLine(seam, l.lib, l.playing?.first, l.silentS, l.s, dock, l.locked, listen, { l.playing?.first?.let { nav.aSet(it.id) } }, nav.visualsFromHome, nav.setList) }, Modifier.weight(1f))
@@ -212,7 +226,9 @@ internal fun LookHome(state: BenchState, actions: BenchActions, nav: LookNav) {
         if (sound) SoundSheet(state, actions, l, chUi, nav) { sound = false }
         SeamPortalLayer(seam)
         KeetChatSheets(keet)
-    }
+        if (org.beachsync.proto.ui.CityPick.open) org.beachsync.proto.ui.CityPickSheet()
+        org.beachsync.proto.ui.FireflyColourSheet(l.lib)
+    } }
 }
 
 /** A word from the station over the top of the page, for a moment. */
@@ -328,7 +344,7 @@ internal fun PlayerWords(state: BenchState, l: Listening, keet: KeetChat, nav: L
             val total = lib?.totalSets ?: 0; val here = lib?.haveSets ?: 0
             Word(if (total == 0) "Set list" else if (here < total) "Set list, $here of $total here" else "Set list, $total ${if (total == 1) "set" else "sets"}", go = nav.setList)
             if (!emoji && (ReactPrefs.send || ReactPrefs.show)) Word("React", go = nav.react)
-            if (PearsEngine.chat != null) Word("Chat") { openChat(ctx, keet, !state.counted) }
+            Word("Chat") { openChat(ctx, keet, !state.counted) }
             // Which part this phone plays, when it isn't both.
             val part = when { l.out.kind == OutputKind.HEADPHONES && state.channel != Renderer.WOOFER -> null; state.channel == Renderer.LEFT -> "left"; state.channel == Renderer.RIGHT -> "right"; state.channel == Renderer.WOOFER -> "bass"; else -> null }
             Word(if (part != null) "Sound, $part" else "Sound", go = sound)
@@ -389,7 +405,7 @@ internal fun Lanes(seam: SeamState, lib: LibraryStore?, item: LibraryItem?, ente
     val n = seam.nodes
     Row(
         Modifier.fillMaxWidth().height(if (n == null) 24.dp else LS.strip.dp).then(if (n == null || n.plain) Modifier else Modifier.onGloballyPositioned { seam.bounds = it.boundsInRoot() }
-            .pointerInput(Unit) { var pulled = 0f; detectVerticalDragGestures(onDragStart = { pulled = 0f }) { change, dy -> pulled += dy; if (pulled < -24.dp.toPx()) { change.consume(); enter() } } }
+            // A tap only, as LiveSeam: a swipe that starts here is Home's.
             .clickable(role = Role.Button, onClickLabel = "open Visuals", onClick = enter)).semantics(mergeDescendants = true) { contentDescription = if (n != null) "The music as it plays: ${n.names.joinToString(", ")}" + (if (n.plain) ". No picture of this set yet" else "") else "No picture of this set yet" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -417,22 +433,31 @@ private fun MessageSlot(state: BenchState, actions: BenchActions, l: Listening, 
     }
 }
 
+/** The name over a block's corner; a figure and a line have one each ([Pieces]). */
+private fun blockTag(i: LookItem) = if (i.size == LookSize.SMALL || i.size == LookSize.LINE) null else NamePlan.of(i)
+
 /** A run of figures, a run of lines, or one card or block. */
 @Composable
 private fun Pieces(g: List<LookItem>, state: BenchState, l: Listening, v: DockView, nav: LookNav, sounds: SeamNodes?) {
     val first = g.first()
     when (first.size) {
-        LookSize.SMALL -> Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.spacedBy(8.dp)) { for (i in g) Figure(i.piece, l, nav, Modifier.weight(1f)) }
+        LookSize.SMALL -> Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.spacedBy(8.dp)) { for (i in g) Figure(i.piece, l, nav, Modifier.weight(1f).nameTag(NamePlan.of(i))) }
         LookSize.LINE -> {
             val lines = g.filter { shows(it.piece, l) }
-            if (lines.isNotEmpty()) Column(Modifier.fillMaxWidth().drawBehind { drawLine(Ink.track, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }.padding(top = 6.dp)) { for (i in lines) Line(i.piece, state, l, v, nav) }
+            if (lines.isNotEmpty()) Column(Modifier.fillMaxWidth().drawBehind { drawLine(Ink.track, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }.padding(top = 6.dp)) { for (i in lines) Box(Modifier.fillMaxWidth().nameTag(NamePlan.of(i))) { Line(i.piece, state, l, v, nav) } }
         }
         LookSize.TALL -> LivePictureTile(square = true, nav.visualsFromHome)
         LookSize.JUMBO -> if (first.piece != LookPiece.CLOCK) when (first.piece) {
+            LookPiece.CLOCK_DIAL -> ClockTile(l, ClockFace.DIAL, nav.signals)
+            LookPiece.CLOCK_SKY -> ClockTile(l, ClockFace.SKY, nav.signals)
+            LookPiece.CLOCK_EXACT -> ClockTile(l, ClockFace.EXACT, nav.signals)
+            LookPiece.CLOCK_WORLD -> ClockTile(l, ClockFace.WORLD, nav.signals)
             LookPiece.SKY -> SkyTile(state, nav.satellites)
             LookPiece.PLACES -> JumboPlaces(state) { NtpServersNav.open = true }
             LookPiece.COURT -> JumboCourt(state, nav.signals)
             LookPiece.SHARE -> ShareTile(state.stationKey, l.lib?.colour?.hex)
+            LookPiece.HOLD -> JumboHold()
+            LookPiece.TEMP -> JumboTemp()
             LookPiece.SUN -> JumboSun(state)
             LookPiece.MOON -> JumboMoon(state)
             LookPiece.TIDE -> JumboTide(state)
@@ -450,16 +475,16 @@ private fun Pieces(g: List<LookItem>, state: BenchState, l: Listening, v: DockVi
             LookPiece.NEWS -> JumboNews(nav.news)
             LookPiece.EVENT -> JumboEvents(state, l, nav.log)
             LookPiece.BEAT -> JumboBeat(state, l, sounds, nav.beat)
+            LookPiece.ENTER -> JumboEnter(state, l, nav.visualsFromHome)
             LookPiece.LIVE -> JumboLive(state, l, nav.visualsFromHome)
             LookPiece.SYNC -> JumboSync(state, l, nav.signals, nav.calibration)
             else -> {}
-        } else if (LocalRoom.current == null) ClockCard(l, nav.signals)
-            else LocalTimeTile(l.boot, l.hearNs, line = false, l.s?.gaps, lib = l.lib, from = l.playing?.first?.id?.let { l.lib?.artistOf(it)?.second?.firstOrNull() }, open = nav.signals)
+        } else ClockTile(l, ClockFace.DIGITS, nav.signals)
         LookSize.FULL -> when (first.piece) {
             LookPiece.CLOCK -> ClockCard(l, nav.signals)
             LookPiece.SOURCES -> SourcesCard(state, l.boot, nav)
             LookPiece.CONNECTED -> SwarmBlock(l, nav)
-            LookPiece.REACTIONS -> l.mesh?.let { ReactBlock(it, l.lib, nav.react) }
+            LookPiece.REACTIONS -> l.mesh.let { m -> if (m == null) org.beachsync.proto.ui.KeetLine() else ReactBlock(m, l.lib, nav.react) }
             LookPiece.PARTY -> PartyBlock(nav.party)
             LookPiece.ARRIVING -> ArrivingBlock(l.lib, nav)
             LookPiece.ONAIR -> if (shows(LookPiece.ONAIR, l)) OnAirBlock(l, nav.setList)
@@ -496,6 +521,7 @@ private fun Figure(p: LookPiece, l: Listening, nav: LookNav, modifier: Modifier)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             BasicText(buildAnnotatedString { parts.forEachIndexed { n, t -> if (n == 1) withStyle(SpanStyle(fontSize = 0.55.em, letterSpacing = 0.em)) { append(" $t ") } else append(t) } }, style = large(L.count, 36f), maxLines = 1)
             sign?.let { ReactGlyph(it, 22.dp) }
+            if (p == LookPiece.REACTIONS) org.beachsync.proto.ui.KeetBird(28.dp)
         }
         Column { BasicText(words, style = whatStyle.copy(color = Ink.textSecondary)); BasicText(more, style = whatStyle, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
@@ -511,7 +537,7 @@ private fun Line(p: LookPiece, state: BenchState, l: Listening, v: DockView, nav
         LookPiece.CLOCK -> { val t = clockNow(l.boot); LookRow("Local time", t.fed, figure = CLOCK.withZone(t.zone).format(t.now), onClick = nav.signals) }
         LookPiece.CONNECTED -> LookRow("Swarm", "Who you get the music from", word = l.mesh?.let { "${it.peers.size} connected" } ?: "not connected yet", onClick = nav.swarm)
         LookPiece.AHEAD -> LookRow("Ahead", "Music already on this phone", figure = l.ahead.joinToString(" "), onClick = nav.ahead)
-        LookPiece.REACTIONS -> LookRow("React", "In the last minute", figure = l.mesh?.let { "${reacts(it)}" } ?: "none", onClick = nav.react)
+        LookPiece.REACTIONS -> LookRow("React", "In the last minute", figure = l.mesh?.let { "${reacts(it)}" } ?: "none", lead = { org.beachsync.proto.ui.KeetBird(34.dp) }, onClick = nav.react)
         LookPiece.PARTY -> { val party = rememberParty(); val n = party.guests.size + if (party.joined) 1 else 0; LookRow("Party here", LookPlan.plain(if (party.joined && party.guests.isNotEmpty()) "${party.face.headline}, ${party.face.detail.replaceFirstChar { it.lowercase() }}" else party.face.headline), word = if (n > 0) "$n here" else if (party.near > 0) "${party.near} nearby" else null, onClick = nav.party) }
         LookPiece.ONAIR -> {
             val from = remember(lib?.editions, l.playing?.first?.id) { editionAt(lib!!.editions, l.utc - lib.dMs * 1_000_000L)?.items?.mapNotNull { lib.artistOf(it.id)?.second?.firstOrNull() }?.distinct().orEmpty().map { Locale("", it).getDisplayCountry(Locale.UK) } }
@@ -562,7 +588,7 @@ internal fun clockNow(boot: Long): ClockNow {
 @Composable
 internal fun ClockCard(l: Listening, open: () -> Unit) {
     val t = clockNow(l.boot); val ctx = LocalContext.current
-    val where = zoneCity(t.zone)
+    val where = org.beachsync.proto.ui.cityByClock(t.zone)
     val flood = rememberClockFlood(FloodMap.home, false, 60, 200L, Flood.GAP_NS, l.s?.gaps).takeIf { t.synced }
     SideEffect { HomeFlood.run = flood }
     DisposableEffect(Unit) { onDispose { HomeFlood.run = null; FloodMap.home.clock = null } }
@@ -573,7 +599,7 @@ internal fun ClockCard(l: Listening, open: () -> Unit) {
         .clickable(role = Role.Button, onClick = open).clearAndSetSemantics { contentDescription = say; role = Role.Button; customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction("Next clock face") { ClockFaces.next(ctx, 1); true }) }, propagateMinConstraints = true) {
         val from = l.playing?.first?.id?.let { l.lib?.artistOf(it)?.second?.firstOrNull() }
         val hears = if (!t.synced) "the music waits for a time source" else if (l.hearNs.isNaN()) "getting the time" else (if (l.s != null) "you hear the music within ±" else "you’d hear the music within ±") + fmtDuration(l.hearNs)
-        ClockPager(ClockFacts(t.synced, t.zone, t.errNs, t.fed, hears, tint ?: Ink.accent, l.lib, from), 26.dp, if (flood != null) Modifier.flood(flood, LS.cardRadius, Ink.surface, Ink.surface) else Modifier) { Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 20.dp), Arrangement.spacedBy(6.dp)) {
+        ClockPager(ClockFacts(t.synced, t.zone, t.errNs, t.fed, hears, tint ?: Ink.accent, l.lib, from), 26.dp, if (flood != null) Modifier.flood(flood, LS.cardRadius, Ink.surface, Ink.surface) else Modifier, flood?.let { { org.beachsync.proto.ui.WideFlood(it, Ink.surface, LS.cardRadius) } }) { Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 20.dp), Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth().padding(end = 50.dp), Arrangement.spacedBy(10.dp)) {
                 BasicText(day, Modifier.weight(1f), L.text.style(Ink.textSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 BasicText(if (t.zone.rules.getOffset(t.now).totalSeconds == 0) "GMT" else "${GMT_HM.format(t.now)} GMT", style = L.text.style(Ink.textSecondary).copy(fontFeatureSettings = "tnum"), maxLines = 1)
@@ -646,6 +672,7 @@ internal fun SourcesCard(state: BenchState, boot: Long, nav: LookNav) {
 /** What this phone plays, and how late: the choice the chip beside the title had, one tap away, with the calibration beside it. */
 @Composable
 internal fun BoxScope.SoundSheet(state: BenchState, actions: BenchActions, l: Listening, ui: ChannelUi, nav: LookNav, close: () -> Unit) {
+    Named(NameTag.SHEET_SOUND)
     val was = remember { ui.toastKey }
     LaunchedEffect(ui.toastKey, ui.bass) { if (ui.toastKey != was || ui.bass) close() }
     Sheet(close) {

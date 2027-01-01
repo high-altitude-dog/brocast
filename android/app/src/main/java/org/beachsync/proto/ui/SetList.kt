@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.Edition
 import org.beachsync.proto.FlowTime
 import org.beachsync.proto.LibraryItem
@@ -205,6 +206,7 @@ internal fun SetListButton(lib: LibraryStore?, open: () -> Unit) {
 
 @Composable
 fun SetListScreen(state: BenchState, back: () -> Unit, openKept: () -> Unit, whereFrom: (String) -> Unit, passOn: (String) -> Unit, openVisual: () -> Unit = {}) {
+    Named(NameTag.SET_LIST)
     rememberTick(1000L).value
     val lib = state.library
     val utcNow = FlowTime.fit()?.utcAt(Session.nowBoot()) ?: (System.currentTimeMillis() * 1_000_000L)
@@ -287,7 +289,7 @@ fun SetListScreen(state: BenchState, back: () -> Unit, openKept: () -> Unit, whe
                 val notYet = all.size - here.size
                 Choice(listOf("All", "On this phone · ${here.size}", "Not yet · $notYet"), filter, { filter = it })
                 val shown = all.filter { when (filter) { 1 -> lib.file(it.id).exists(); 2 -> !lib.file(it.id).exists(); else -> true } }.sortedBy { it.title.lowercase() }
-                Card {
+                Card(NameTag.IN_SET_LIST_EMPTY) {
                     for (item in shown) SetRow(lib, item, null, null, null, null, compact = true, outOfOrder = item.id !in today) { sheet = item.id }
                     if (shown.isEmpty()) BasicText("Nothing here.", style = Tokens.Text.body.style(Ink.textSecondary))
                 }
@@ -319,7 +321,7 @@ private fun SetRow(lib: LibraryStore, item: LibraryItem, time: String?, bpm: Int
     val box = when {
         compact -> Modifier
         now -> Modifier.background(Ink.accent.copy(alpha = 0.07f), shape).border(1.5.dp, Ink.accent, shape)
-        else -> Modifier.background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.border, shape)
+        else -> Modifier.nameTag(NameTag.IN_SET_LIST_ONE_SET).background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.border, shape)
     }
     val status = have(lib, item)
     val visual = rememberHasVisual(lib, item.id)
@@ -395,6 +397,7 @@ private fun StatusMark(status: Have, pct: Int, byTime: String?) {
 /** Tap a set: what it is, when it plays and whether it's here. Nothing in it jumps the radio ahead. */
 @Composable
 private fun SetSheet(lib: LibraryStore, item: LibraryItem, playsAt: String?, bpm: Int?, close: () -> Unit, openKept: () -> Unit, whereFrom: () -> Unit, openVisual: () -> Unit, passOn: () -> Unit) {
+    Named(NameTag.SHEET_SET)
     Sheet(close) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -435,7 +438,7 @@ private fun SetSheet(lib: LibraryStore, item: LibraryItem, playsAt: String?, bpm
  * Shown when three or more different countries are set. Tap opens the Set list. Reads the library and the playing set only.
  */
 @Composable
-internal fun OnAirToday(lib: LibraryStore?, playing: LibraryItem?, open: () -> Unit) {
+internal fun OnAirToday(lib: LibraryStore?, playing: LibraryItem?, open: () -> Unit, tag: NameTag? = null) {
     lib ?: return
     val ed = editionAt(lib.editions, org.beachsync.proto.FlowTime.fit()?.utcAt(org.beachsync.proto.Session.nowBoot()) ?: (System.currentTimeMillis() * 1_000_000L)) ?: return
     val order = ed.items.mapNotNull { it to (lib.artistOf(it.id)?.second?.firstOrNull() ?: return@mapNotNull null) }
@@ -445,7 +448,7 @@ internal fun OnAirToday(lib: LibraryStore?, playing: LibraryItem?, open: () -> U
     if (n < 3) return
     val shape = RoundedCornerShape(14.dp)
     Column(
-        Modifier.fillMaxWidth().background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.border, shape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = open).padding(12.dp)
+        Modifier.fillMaxWidth().nameTag(tag).background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.border, shape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = open).padding(12.dp)
             .semantics(mergeDescendants = true) { contentDescription = "On air today: artists from $n countries. Open the set list" },
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {

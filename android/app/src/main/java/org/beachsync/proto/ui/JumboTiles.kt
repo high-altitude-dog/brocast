@@ -395,13 +395,12 @@ internal fun JumboSync(state: BenchState, l: Listening, open: () -> Unit, measur
 private const val SLOWER = 20
 private const val NEAR = 0.66
 
-/**
- * The world with this phone in the middle: every city that was asked in its true direction, what's near with more room than what's far, and each answer as a light that runs there and back in the time it really took, [SLOWER] times
- * slower. The map is on this phone; where it is comes from its last satellite fix or from the quickest answers, and goes nowhere.
- */
+/** The last round of questions, for both pictures of it. [here]: where the phone is, as well as it's known. [landed]: the servers that have answered the round now running. [can]: it may be asked again now. */
+internal class PlacesNow(val title: String, val line: String, val rows: List<PlaceRow>, val here: Pair<Double, Double>?, val landed: Set<String>?, val waiting: Boolean, val can: Boolean, val ask: () -> Unit)
+
 @Composable
-internal fun JumboPlaces(state: BenchState, all: () -> Unit) {
-    val ctx = LocalContext.current; val client by rememberUpdatedState(state.session?.ntp ?: ClockRounds.idleNtp); val calm = calm(); val t = frames(state, calm)
+internal fun rememberPlaces(state: BenchState): PlacesNow {
+    val ctx = LocalContext.current; val client by rememberUpdatedState(state.session?.ntp ?: ClockRounds.idleNtp)
     var board by remember { mutableStateOf(NtpClient.board) }; var now by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }; var asked by remember { mutableLongStateOf(0L) }
     val places = remember(NtpServers.added, NtpServers.hosts) { allPlaces() }; var landed by remember { mutableStateOf<Set<String>?>(null) }; var count by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     LaunchedEffect(Unit) {
@@ -419,6 +418,24 @@ internal fun JumboPlaces(state: BenchState, all: () -> Unit) {
     val (title, line) = boardWords(board, if (waiting) count ?: (0 to pool) else null, pool, FlowTime.netUp, FlowTime.ntp?.errAt(boot)?.div(1e6), FlowTime.fit()?.errAt(boot)?.div(1e6), now - (board?.bootMs ?: now), next)
     val rows = remember(board) { rowsOf(board).filter { !it.place.lat.isNaN() }.sortedWith(byAnswer) }
     val here = remember(rows) { (if (state.satellitesOn(ctx)) lastPosition(ctx) else null) ?: roughlyHere(rows) }
+    val can = !waiting && now - (board?.bootMs ?: 0L) > 10_000 && client != null && client?.live == null
+    return PlacesNow(title, line, rows, here, landed, waiting, can) { asked = android.os.SystemClock.elapsedRealtime(); client?.roundNow() }
+}
+
+/** Internet time: the globe with its cables (CableGlobe.kt), or the map it had before. A word at the foot of each leads to the other. */
+@Composable
+internal fun JumboPlaces(state: BenchState, all: () -> Unit) {
+    val ctx = LocalContext.current; remember { GlobePrefs.load(ctx) }; val p = rememberPlaces(state)
+    if (GlobePrefs.map) PlacesMap(state, p, all) else CableGlobe(state, p, all)
+}
+
+/**
+ * The world with this phone in the middle: every city that was asked in its true direction, what's near with more room than what's far, and each answer as a light that runs there and back in the time it really took, [SLOWER] times
+ * slower. The map is on this phone; where it is comes from its last satellite fix or from the quickest answers, and goes nowhere.
+ */
+@Composable
+private fun PlacesMap(state: BenchState, p: PlacesNow, all: () -> Unit) {
+    val ctx = LocalContext.current; val calm = calm(); val t = frames(state, calm); val title = p.title; val line = p.line; val rows = p.rows; val here = p.here; val landed = p.landed; val waiting = p.waiting; val can = p.can
     var picked by remember { mutableStateOf<String?>(null) }; val row = rows.firstOrNull { it.place.key == picked } ?: rows.firstOrNull()
     val spots = remember(rows, here) { if (here == null) emptyList() else rows.map { JumboPlan.world(here.first, here.second, it.place.lat, it.place.lon, NEAR) } }
     var land by remember { mutableStateOf(emptyList<Offset>()) }
@@ -431,12 +448,12 @@ internal fun JumboPlaces(state: BenchState, all: () -> Unit) {
             Column(Modifier.weight(1f)) { BasicText(row.place.city, style = Tokens.Text.bodyStrong.style().copy(fontSize = 20.sp, shadow = LIFT), maxLines = 1, overflow = TextOverflow.Ellipsis); FootText("${row.place.operator}, ${row.fate.words}", lines = 2) }
             BasicText(msWords(row.rttNs), style = figure(20f), maxLines = 1)
         }
-        val rested = now - (board?.bootMs ?: 0L) > 10_000; val can = !waiting && rested && client != null && client?.live == null
-        if (LocalBeside.current) WordButton(if (waiting) "Asking" else "Ask again", if (can) accent else Ink.muted, can) { asked = android.os.SystemClock.elapsedRealtime(); client?.roundNow() }
+        if (LocalBeside.current) WordButton(if (waiting) "Asking" else "Ask again", if (can) accent else Ink.muted, can) { p.ask() }
         else Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            BasicText(if (calm || rows.isEmpty()) "Touch a city to see its answer." else "Each light is an answer, $SLOWER times slower.", Modifier.weight(1f), Tokens.Text.small.style(Ink.muted).copy(fontSize = 13.sp, shadow = LIFT), maxLines = 2)
-            WordButton(if (waiting) "Asking" else "Ask again", if (can) accent else Ink.muted, can) { asked = android.os.SystemClock.elapsedRealtime(); client?.roundNow() }
+            BasicText(if (calm || rows.isEmpty()) "Touch a city to see its answer." else "Each white light is a question going out and its answer coming back, $SLOWER times slower than real.", Modifier.weight(1f), Tokens.Text.small.style(Ink.muted).copy(fontSize = 13.sp, shadow = LIFT), maxLines = 2)
+            WordButton(if (waiting) "Asking" else "Ask again", if (can) accent else Ink.muted, can) { p.ask() }
         }
+        if (!LocalBeside.current) WordButton("Show the cables", Ink.text, true) { GlobePrefs.show(ctx, false) }
     }) { c ->
         if (here == null) { JumboNobody(c); return@Jumbo }
         val far = remember(spots) { spots.maxOfOrNull { (x, y) -> sqrt(x * x + y * y) }?.coerceIn(0.2f, 1f) ?: 1f }
@@ -494,8 +511,8 @@ internal fun JumboReact(l: Listening, open: () -> Unit) {
     val v = l.mesh; val signs = EMOJI.indices.filter { it != FACE }; val counts = signs.map { v?.reactCounts?.getOrNull(it) ?: 0 }; val n = if (ReactPrefs.show) counts.sum() else 0
     var sent by remember { mutableIntStateOf(-1) }; LaunchedEffect(sent) { if (sent >= 0) { delay(3000); sent = -1 } }
     val send = v != null && ReactPrefs.send
-    Jumbo("React", if (v == null) "Not connected" else if (sent >= 0) "Sent" else if (!ReactPrefs.show) "Send one" else if (n == 0) "Quiet" else reactCount(n), when { v == null -> "reactions work as soon as you are"; sent >= 0 -> "it lands on the next bar, for everyone at once"; !ReactPrefs.send -> "sending is off in Settings"; !ReactPrefs.show -> "touch a lane, what others send is off in Settings"; n == 0 -> "touch a lane, and it lands on the next bar for everyone"; else -> "in the last minute, touch a lane to add yours" }, open, "open React") { c ->
-        val room = LocalRoom.current ?: PaddingValues(0.dp); val foot = room.calculateBottomPadding(); val most = counts.max().coerceAtLeast(1)
+    Jumbo("React", if (v == null) "Not connected" else if (sent >= 0) "Sent" else if (!ReactPrefs.show) "Send one" else if (n == 0) "Quiet" else reactCount(n), when { v == null -> "reactions work as soon as you are"; sent >= 0 -> "it lands on the next bar, for everyone at once"; !ReactPrefs.send -> "sending is off in Settings"; !ReactPrefs.show -> "touch a lane, what others send is off in Settings"; n == 0 -> "touch a lane, and it lands on the next bar for everyone"; else -> "in the last minute, touch a lane to add yours" }, open, "open React", foot = { if (!LocalSmall.current) KeetLine() }) { c ->
+        val foot = c.bottom; val most = counts.max().coerceAtLeast(1)
         val sign = ((c.roomWide + 12.dp) / signs.size * 0.62f).coerceIn(22.dp, 44.dp)
         Row(Modifier.fillMaxSize().padding(start = c.start - 6.dp, end = c.end - 6.dp)) {
             signs.forEachIndexed { k, i ->

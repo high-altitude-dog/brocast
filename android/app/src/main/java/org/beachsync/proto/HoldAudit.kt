@@ -103,6 +103,12 @@ object HoldAudit {
         handler.post { write(wall, boot, type, fields(*kv)) }
     }
 
+    /** Runs [work] on the audit thread ([HoldLearn] shares it). Any thread but the audio thread. */
+    internal fun post(work: (Context) -> Unit) {
+        if (!started) return
+        handler.post { try { work(app) } catch (_: Exception) { } }
+    }
+
     private fun fields(vararg kv: Pair<String, Any?>) = kv.joinToString(";") { (k, v) -> k + "=" + clean(v) }
 
     private fun clean(v: Any?): String = when (v) {
@@ -234,6 +240,8 @@ object HoldAudit {
         if (sus != lastSuspect) { write(wall, boot, "SUSPECT", fields("on" to sus)); lastSuspect = sus }
         if ((g != null) != lastHasGps) { write(wall, boot, if (g != null) "GPS_FIT" else "GPS_FIT_GONE", ""); lastHasGps = g != null }
 
+        HoldLearn.poll(app, boot)
+
         if (++polls % SLOW_EVERY == 0) {
             val b = app.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED), Context.RECEIVER_NOT_EXPORTED)
             val t = b?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE) ?: Int.MIN_VALUE
@@ -242,6 +250,8 @@ object HoldAudit {
                     "plugged" to (b?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1) ?: -1)))
                 lastTemp = t
             }
+            HoldLearn.temp(app, boot, t)
+            HoldLearn.osTime(app)
             rate(wall, boot, if (few || sus || veto) null else g, t, b?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1) ?: -1)
             saveAlive(wall, delta)
         }
@@ -371,6 +381,7 @@ object HoldAudit {
         if (!started) return
         val wall = System.currentTimeMillis(); val boot = Session.nowBoot()
         lastCheckBoot = boot
+        HoldLearn.fix(HoldSource.GPS, boot, ref.utcAt(boot) - boot, ref.errAt(boot))   // only a fit that passed the reference rule gets here
         handler.post {
             try { doCheck(wall, boot, ref, inUse, inUseKind, saved, ntp, flow, chosen, samples) } catch (_: Exception) { }
         }

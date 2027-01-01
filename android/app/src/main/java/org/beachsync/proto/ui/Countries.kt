@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.MeshPeer
 import java.util.Locale
 
@@ -71,7 +72,7 @@ internal fun CountriesCard(listeners: List<MeshPeer>, source: String?, heard: Li
     val most = rows.maxOfOrNull { it.second.size + (far[it.first] ?: 0) }?.coerceAtLeast(1) ?: 1
     val hidden = listeners.count { it.country == "hidden" }
     val unknown = listeners.filter { it.country == "unknown" }
-    Card {
+    Card(NameTag.IN_SWARM_WHERE_LISTENERS_ARE) {
         Row(Modifier.fillMaxWidth()) {
             BasicText("WHERE YOUR CO-LISTENERS ARE", Modifier.weight(1f), Tokens.Text.cardLabel.style())
             BasicText(if (rows.size == 1) "1 country" else "${rows.size} countries", style = Tokens.Text.small.style(Ink.textSecondary))
@@ -137,6 +138,7 @@ internal fun CountriesLine(listeners: List<MeshPeer>) {
 /** Asked once, at the end of first listen: Show my country or Not now. Either answer stays; Settings can change it. */
 @Composable
 internal fun CountryAskSheet(answer: (Boolean) -> Unit) {
+    Named(NameTag.SHEET_COUNTRY)
     Sheet({ answer(false) }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Canvas(Modifier.size(30.dp)) {

@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.asImageBitmap
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.Handover
 import org.beachsync.proto.HiddenStations
 import org.beachsync.proto.HidePlan
@@ -130,6 +131,7 @@ private fun RadarIcon(color: androidx.compose.ui.graphics.Color, sweep: Boolean)
  */
 @Composable
 fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> Unit, openPass: (PassLink) -> Unit, ownStation: () -> Unit, incoming: StationCode? = null, scanned: ((StationCode) -> Unit)? = null, back: () -> Unit) {
+    Named(NameTag.FIND)
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { markFindSeen(ctx) }
     var tab by remember { mutableIntStateOf(0) }
@@ -151,7 +153,7 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
     // Stations listened to before (stations.txt in the music folder). Read in the background; read again once a switch has been written.
     var history by remember { mutableStateOf<List<StationEntry>>(emptyList()) }
     var sharing by remember { mutableStateOf<StationEntry?>(null) }
-    val keet = rememberKeetChat()   // the station's Keet room (handoff-75 §2)
+    val keet = rememberKeetChat(!state.counted)   // the station's Keet room (handoff-75 §2)
     LaunchedEffect(currentKey) {
         delay(400)
         history = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { StationHistory.load(ctx) }
@@ -179,7 +181,7 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
             BasicText("‹ Find a station", Modifier.heightIn(min = 44.dp).clickable(role = Role.Button, onClick = back).padding(vertical = 10.dp), Tokens.Text.screenTitle.style())
             Choice(listOf("On the mesh", "Scan a code"), tab, { tab = it; if (it == 1) scan() })
             if (tab == 0) {
-                Card {
+                Card(NameTag.IN_FIND_A_STATION_ON_THE_MESH) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Radar(Modifier.size(84.dp))
                         Spacer(Modifier.width(14.dp))
@@ -251,7 +253,7 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
                 HiddenRows()
                 BasicText("Hold a station to hide it. Every listing is signed by its station's key. Anyone can list a station; stations with the same name show different key words.", style = Tokens.Text.small.style(Ink.muted))
             } else {
-                Card {
+                Card(NameTag.IN_FIND_A_STATION_SCAN_A_CODE) {
                     BasicText("Point the camera at a station code on a friend's phone.", style = Tokens.Text.body.style())
                     IconPillButton("Scan a code", true, { ScanIcon(Ink.onAccent, Modifier.size(20.dp)) }) { scan() }
                     if (bad) BasicText("That isn't a Brocast code", style = Tokens.Text.small.style(Ink.warn))
@@ -261,6 +263,7 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
         found?.let { code ->
             val key = code.key
             Sheet({ found = null }) {
+                Named(NameTag.SHEET_FOUND)
                 BasicText(if (key == currentKey) "You're on this station" else "A station", style = Tokens.Text.screenTitle.style())
                 val known = listed.firstOrNull { it.key == key }
                 if (known != null) {
@@ -281,6 +284,7 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
         sharing?.let { e -> ShareQrSheet(e) { sharing = null } }
         held?.let { h ->
             Sheet({ held = null }) {
+                Named(NameTag.SHEET_HIDE)
                 BasicText(h.name, style = Tokens.Text.screenTitle.style())
                 h.nym?.let { BasicText(nymCase(it), style = Tokens.Text.valueSmall.style(Ink.accent)) }
                 if (h.line != null) BasicText(h.line, style = Tokens.Text.body.style())
@@ -292,6 +296,7 @@ fun FindStationScreen(state: BenchState, currentKey: String, join: (String) -> U
         gone?.let { g -> Box(Modifier.align(Alignment.BottomCenter)) { Toast("${g.name} is hidden", "Undo", { HiddenStations.show(ctx, g.key); gone = null }) } }
         setCode?.let { link ->
             Sheet({ setCode = null }) {
+                Named(NameTag.SHEET_SET_CODE)
                 BasicText("That's a code for one set, not a station.", style = Tokens.Text.bodyStrong.style())
                 PillButton("Open it in Pass it on", true) { setCode = null; openPass(link) }
             }
@@ -310,7 +315,7 @@ private fun HiddenRows() {
     val ctx = LocalContext.current; val all = HiddenStations.all
     var open by remember { mutableStateOf(false) }
     if (all.isEmpty()) return
-    Card {
+    Card(NameTag.IN_FIND_A_STATION_HIDDEN_STATIONS) {
         NavRow(HidePlan.count(all.size), if (open) "Tap to close" else "Tap to see them, or bring one back") { open = !open }
         if (open) for (h in all) key(h.key) {
             Row(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -330,7 +335,7 @@ private fun ListedRow(s: org.beachsync.proto.ListedStation, more: () -> Unit, li
     val words = s.nym.lowercase().split(' ').filter { it.isNotEmpty() }
     val cut = androidx.compose.ui.text.style.TextOverflow.Ellipsis
     Row(
-        Modifier.fillMaxWidth().background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.border, shape).combinedClickable(onClickLabel = "More about it", onLongClickLabel = "Hide this station", onLongClick = more, onClick = more).padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().nameTag(NameTag.IN_FIND_A_STATION_ONE_LISTED).background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.border, shape).combinedClickable(onClickLabel = "More about it", onLongClickLabel = "Hide this station", onLongClick = more, onClick = more).padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(48.dp).background(tint.copy(alpha = 0.3f), RoundedCornerShape(Tokens.Radius.tile.dp)).border(Tokens.Stroke.card.dp, tint.copy(alpha = 0.7f), RoundedCornerShape(Tokens.Radius.tile.dp)), Alignment.Center) {
@@ -362,7 +367,7 @@ private fun HistoryRow(e: StationEntry, here: Boolean, openStation: () -> Unit, 
     Row(
         Modifier.fillMaxWidth().offset { androidx.compose.ui.unit.IntOffset(dx.toInt(), 0) }
             .pointerInput(Unit) { detectHorizontalDragGestures(onDragEnd = { if (dx < -limit) remove() else dx = 0f }, onDragCancel = { dx = 0f }) { _, d -> dx = (dx + d).coerceAtMost(0f) } }
-            .background(Ink.surface, shape).border(if (here) Tokens.Stroke.emphasis.dp else Tokens.Stroke.card.dp, if (here) Ink.accent else Ink.border, shape)
+            .nameTag(NameTag.IN_FIND_A_STATION_ONE_BEFORE).background(Ink.surface, shape).border(if (here) Tokens.Stroke.emphasis.dp else Tokens.Stroke.card.dp, if (here) Ink.accent else Ink.border, shape)
             .combinedClickable(role = Role.Button, onLongClickLabel = "Hide this station", onLongClick = hold, onClick = openStation).padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -398,6 +403,7 @@ private fun QrGlyph(color: androidx.compose.ui.graphics.Color) {
 /** The share sheet (hand-off 69): a white sheet with a black code, 250 dp, 4-module quiet zone, error correction Q. Screen brightness goes to full while it is open. */
 @Composable
 internal fun ShareQrSheet(e: StationEntry, close: () -> Unit) {
+    Named(NameTag.SHEET_STATION_CODE)
     val ctx = LocalContext.current
     val ink = androidx.compose.ui.graphics.Color.Black
     val dim = ink.copy(alpha = 0.6f)

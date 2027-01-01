@@ -50,6 +50,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.Gatherer
 import org.beachsync.proto.Gatherer.Group
 import org.beachsync.proto.Gatherer.Is
@@ -211,6 +212,7 @@ private fun Tick(text: String) = Row {
 
 @Composable
 private fun Welcome(rows: List<Gatherer.Row>, next: () -> Unit) {
+    Named(NameTag.NAME_WELCOME)
     val sources = rows.count { it.state == Is.USED || (it.state == Is.GATHERING && it.bytes > 0) }
     WizardPage(0, { Primary("Start", onClick = next) }) {
         Canvas(Modifier.padding(vertical = 8.dp).size(56.dp)) {
@@ -233,6 +235,7 @@ private fun Welcome(rows: List<Gatherer.Row>, next: () -> Unit) {
 
 @Composable
 private fun Gather(rows: List<Gatherer.Row>, playing: Boolean, gatherer: Gatherer, next: () -> Unit, mix: () -> Unit = next, back: () -> Unit = {}) {
+    Named(if (NewLook.on) NameTag.NAME_GATHER_V3 else NameTag.NAME_GATHER)
     val ctx = LocalContext.current
     var ask by remember { mutableStateOf(false) }
     var looking by remember { mutableStateOf(false) }
@@ -267,7 +270,7 @@ private fun Gather(rows: List<Gatherer.Row>, playing: Boolean, gatherer: Gathere
                 for (row in list) SourceRow(row)
             }
             BasicText("Dropped means no noise: a sensor that reads the same every time adds nothing, so it's left out and listed here.", style = Tokens.Text.small.style(Ink.textSecondary))
-            if (rows.none { it.id == "camera-dark" }) Card {
+            if (rows.none { it.id == "camera-dark" }) Card(NameTag.IN_NEW_NAME_CAMERA_AND_MICROPHONE) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         BasicText("Also use the camera and microphone?", style = Tokens.Text.bodyStrong.style())
@@ -279,6 +282,7 @@ private fun Gather(rows: List<Gatherer.Row>, playing: Boolean, gatherer: Gathere
             }
         }
         if (ask) Sheet({ ask = false }) {
+            Named(NameTag.SHEET_NOISE)
             BasicText("Camera and microphone", style = Tokens.Text.screenTitle.style().copy(fontSize = 20.sp))
             BasicText("Cover the lens on the back with a finger: the noise in one dark photo is used. " + (if (playing) "The microphone is left out while music plays." else "Then 1 s of room noise from the microphone.") +
                 " Only the lowest bits of each are taken, too few to see or hear anything in, and nothing is kept.", style = Tokens.Text.body.style(Ink.textSecondary))
@@ -297,6 +301,7 @@ private const val SEEN = 72          // points across the small picture in the r
  */
 @Composable
 private fun DarkPage(done: (ByteArray?) -> Unit) {
+    Named(NameTag.NAME_DARK)
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val latest by rememberUpdatedState(done)
@@ -380,6 +385,7 @@ private fun SourceRow(row: Gatherer.Row) {
 
 @Composable
 private fun AddYours(gatherer: Gatherer, next: () -> Unit) {
+    Named(NameTag.NAME_SCRIBBLE)
     var mode by remember { mutableIntStateOf(0) }
     val trail = remember { mutableStateListOf<Offset>() }
     var count by remember { mutableIntStateOf(0) }
@@ -432,6 +438,7 @@ private fun Modifier.pad(shape: RoundedCornerShape): Modifier = this.then(Modifi
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Mix(made: Identity.Made?, fault: String?, again: () -> Unit, next: () -> Unit) {
+    Named(NameTag.NAME_MIX)
     var how by remember { mutableStateOf(false) }
     if (fault != null) { WizardPage(3, { Primary("Try again", onClick = again) }) {
         BasicText("STOPPED", style = Tokens.Text.cardLabel.style(Ink.danger))
@@ -442,7 +449,7 @@ private fun Mix(made: Identity.Made?, fault: String?, again: () -> Unit, next: (
     WizardPage(3, { Primary(if (made == null) "Mixing…" else "Meet your name", made != null, next) }) {
         Title("Mixing")
         Lead(if (made == null) "All sources go through one hash into a 32-byte seed." else "All ${made.used.size} sources went through one hash into a 32-byte seed. Everything this phone is on the mesh comes from that seed.")
-        Card {
+        Card(NameTag.IN_NEW_NAME_WHAT_WENT_IN) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for ((id, on) in made?.used.orEmpty().map { it.first to true } + made?.dropped.orEmpty().map { it to false }) {
                     val chip = id.removePrefix("sensor-")
@@ -477,7 +484,7 @@ private fun Mix(made: Identity.Made?, fault: String?, again: () -> Unit, next: (
                 }
             }
         }
-        Card {
+        Card(NameTag.IN_NEW_NAME_HOW_THIS_WORKS) {
             Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Button) { how = !how }, verticalAlignment = Alignment.CenterVertically) {
                 BasicText("How this works", Modifier.weight(1f), Tokens.Text.bodyStrong.style())
                 BasicText(if (how) "︿" else "﹀", style = Tokens.Text.body.style(Ink.textSecondary))
@@ -510,6 +517,7 @@ private fun NameCard(nym: String, key: String?) = Column(
 
 @Composable
 private fun MeetName(m: Identity.Made, busy: Boolean, fault: String?, another: () -> Unit, keep: () -> Unit) {
+    Named(NameTag.NAME_MEET)
     val now = Identity.nym
     WizardPage(4, { Primary(if (busy) "One moment…" else "Keep this name", !busy, keep) }) {
         Title("Meet your name")
@@ -517,7 +525,7 @@ private fun MeetName(m: Identity.Made, busy: Boolean, fault: String?, another: (
         Lead("Other listeners see this name. Every phone works it out from your key in the same way, so it stays yours for as long as you keep the key.")
         if (now != null) BasicText("Until you keep it, you are still ${shownNym(now)}.", style = Tokens.Text.body.style(Ink.warn))
         if (fault != null) BasicText(if (fault.startsWith("It ")) fault else "No other name could be made. Try again.", style = Tokens.Text.body.style(Ink.danger))
-        Card {
+        Card(NameTag.IN_NEW_NAME_NOT_KEEN_ON_IT) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     BasicText("Not keen on it?", style = Tokens.Text.bodyStrong.style())
@@ -534,6 +542,7 @@ private fun MeetName(m: Identity.Made, busy: Boolean, fault: String?, another: (
 /** Settings › Your name (hand-off 97): the name, and three things to do with it. */
 @Composable
 private fun NamePage(state: BenchState?, actions: BenchActions?, make: () -> Unit, write: () -> Unit, restore: () -> Unit, close: () -> Unit) {
+    Named(if (NewLook.on) NameTag.NAME_V3 else NameTag.NAME)
     var warn by remember { mutableStateOf(false) }
     val nym = PearsEngine.view?.nym?.ifEmpty { null } ?: Identity.nym
     Box(Modifier.fillMaxSize()) {
@@ -547,6 +556,7 @@ private fun NamePage(state: BenchState?, actions: BenchActions?, make: () -> Uni
         })
         // Hand-off 35, mesh-moments: a new identity.
         if (warn) Sheet({ warn = false }) {
+            Named(NameTag.SHEET_NEW_NAME)
             BasicText("Make a new name?", style = Tokens.Text.screenTitle.style().copy(fontSize = 20.sp))
             BasicText("You get a new name and a new key. Other phones treat this one as a stranger for a while. Your music, settings and calibration stay.", style = Tokens.Text.body.style(Ink.textSecondary))
             BasicText(if (Identity.backedUp) "${shownNym(nym.orEmpty())} comes back only with the 24 words you wrote down." else "You haven't written down the 24 words of ${shownNym(nym.orEmpty())}. Without them that name is gone for good.", style = Tokens.Text.body.style(Ink.warn))
@@ -563,6 +573,7 @@ private fun NamePage(state: BenchState?, actions: BenchActions?, make: () -> Uni
 private fun BackupPages(step: Int?, back: () -> Unit, done: () -> Unit) {
     val ctx = LocalContext.current
     var show by remember { mutableStateOf(false) }
+    Named(if (show) { if (NewLook.on) NameTag.NAME_WORDS_V3 else NameTag.NAME_WORDS } else if (NewLook.on) NameTag.NAME_BACKUP_V3 else NameTag.NAME_BACKUP)
     if (!show && NewLook.on) { LookBeforeWords(Identity.nym, if (step != null) "Later" else "Not now", { show = true }, back); return }
     if (!show) { WizardPage(step, { Outline(if (step != null) "Skip for now" else "Back", back); Primary("Show my words") { show = true } }) {
         Tag("OPTIONAL", Ink.textSecondary)
@@ -612,6 +623,7 @@ private fun nameLines(nym: String) = shownNym(nym).replace(' ', '\n')
 
 @Composable
 private fun RestoreName(back: () -> Unit) {
+    Named(NameTag.NAME_RESTORE)
     val ctx = LocalContext.current
     var name by remember { mutableStateOf<String?>(null) }
     var station by remember { mutableStateOf(false) }

@@ -1,5 +1,11 @@
 package org.beachsync.proto.ui
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.launch
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -50,8 +56,9 @@ import kotlinx.coroutines.withContext
 import org.beachsync.proto.*
 import org.beachsync.proto.ui.look.Listening
 import org.beachsync.proto.ui.look.LookNav
-import org.beachsync.proto.ui.look.Pencil
+import org.beachsync.proto.ui.look.PencilFace
 import org.beachsync.proto.ui.look.Pencils
+import org.beachsync.proto.ui.look.rememberTurning
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -75,13 +82,14 @@ internal object DayHere {
     /** Works it out again when it's a minute old, or 10 s while a position is awaited. [satellites] false: as if there were no position. */
     suspend fun look(ctx: Context, satellites: Boolean) = one.withLock {
         val ms = FlowTime.fit()?.utcAt(Session.nowBoot())?.div(1_000_000L) ?: System.currentTimeMillis(); val was = now
-        if (was != null && on == satellites && ms / 60_000 == was.ms / 60_000 && (!satellites || was.spot != null || ms - was.ms in 0 until 10_000)) return@withLock
+        CityPick.look(ctx); val city = CityPick.id ?: ZoneId.systemDefault().id
+        if (was != null && was.here.city == city && (was.here.exact || was.here.picked == CityPick.picked) && on == satellites && ms / 60_000 == was.ms / 60_000 && (!satellites || was.spot != null || ms - was.ms in 0 until 10_000)) return@withLock
         val made = withContext(Dispatchers.Default) {
             val zone = ZoneId.systemDefault(); val spot = if (satellites) lastSpot(ctx, ms) else null; val h = was?.here
             // An old position from another continent would give another day than the one outside.
             val use = spot?.takeIf { ms - it.atMs < 6 * 3_600_000L || SkyPlan.fits(java.util.TimeZone.getTimeZone(zone).getOffset(ms), it.lon) }
-            val same = h != null && ms in h.madeMs until h.until && h.zone == zone && h.exact == (use != null) && (use == null || JumboPlan.km(h.lat, h.lon, use.lat, use.lon) < 1.0)
-            SkyNow.at(ms, if (same) h!! else SkyHere.at(ms, zone, use, if (use == null) null else runCatching { ctx.assets.open("tides.bin").use { it.readBytes() } }.getOrNull()), spot)
+            val same = h != null && ms in h.madeMs until h.until && h.zone == zone && h.city == city && h.exact == (use != null) && h.picked == (use == null && CityPick.picked) && (use == null || JumboPlan.km(h.lat, h.lon, use.lat, use.lon) < 1.0)
+            SkyNow.at(ms, if (same) h!! else SkyHere.at(ms, zone, use, if (use == null && !CityPick.picked) null else runCatching { ctx.assets.open("tides.bin").use { it.readBytes() } }.getOrNull(), city, use == null && CityPick.picked), spot)
         }
         now = made; on = satellites
     }
@@ -103,7 +111,7 @@ private fun lastSpot(ctx: Context, nowMs: Long): Spot? {
 @Composable
 private fun rememberDay(state: BenchState): Pair<SkyNow?, Boolean> {
     val ctx = LocalContext.current.applicationContext; val on = state.satellitesOn(ctx); val seen by rememberUpdatedState(inView.current); val flight by rememberUpdatedState(inFlight.current)
-    LaunchedEffect(on) { DayHere.look(ctx, on); while (true) { delay(1000); if (seen() && !flight()) DayHere.look(ctx, on) } }
+    LaunchedEffect(on, CityPick.id) { DayHere.look(ctx, on); while (true) { delay(1000); if (seen() && !flight()) DayHere.look(ctx, on) } }
     return DayHere.now to on
 }
 
@@ -113,8 +121,12 @@ private fun dateOf(z: ZoneId): (Long) -> String = { DATE.format(Instant.ofEpochM
 private fun rgb(c: Int) = Color(0xFF000000L or c.toLong())
 private fun talk(name: String, a: Pair<String, String>, vararg more: String) = JumboPlan.aloud("${a.first}, ${a.second}. $name. ${more.filter { it.isNotEmpty() }.joinToString(". ")}")
 
-/** Where the phone's own place isn't known: whose sky this is. */
-private fun whose(n: SkyNow): String = if (n.here.exact) "" else zoneCity(n.here.zone)?.takeIf { Sun.knows(n.here.zone.id) }?.let { "For $it, your time zone’s city." } ?: "Roughly, for your time zone."
+/** Where the phone's own place isn't known: whose sky this is, and the way to say otherwise. */
+private fun whose(n: SkyNow): Pair<String, String>? = if (n.here.exact) null else CityPlan.whose(n.here.city, CityPick.picked && n.here.city != n.here.zone.id)
+
+/** The line that opens the city picker ([CityPickSheet]). */
+@Composable
+private fun PickCity(words: String) = Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "choose the city for the sun and moon") { CityPick.open = true }, Alignment.CenterStart) { FootText("$words ›", Ink.text, 2) }
 
 /** Words beside the picture at a large text size: there's room for one or two lines. */
 @Composable
@@ -154,11 +166,11 @@ private val DISC = Color(0xFFFFE9B0); private val LOW_DISC = Color(0xFFFFA64D)
 @Composable
 internal fun JumboSun(state: BenchState) {
     val (n, _) = rememberDay(state); if (n == null) { Jumbo("Sun", "One moment", "", null, "") { }; return }
-    val h = n.here; val clock = clockOf(h.zone); val says = SkyPlan.sun(n, clock, dateOf(h.zone)); val long = SkyPlan.daylight(h.day.sun); val top = "${Math.round(h.highest)}°"; val small = LocalSmall.current; val city = if (small) "" else whose(n)
+    val h = n.here; val clock = clockOf(h.zone); val says = SkyPlan.sun(n, clock, dateOf(h.zone)); val long = SkyPlan.daylight(h.day.sun); val top = "${Math.round(h.highest)}°"; val small = LocalSmall.current; val sky = if (small) null else whose(n); val city = sky?.first.orEmpty()
     val highest = if (h.highest > 0) "highest, at ${clock(h.highestMs)}" else "at best, at ${clock(h.highestMs)}"
     Jumbo("Sun", says.first, says.second, null, "", talk = talk("Sun", says, "Daylight today: $long", "$top $highest", city), foot = {
         Figures("Daylight $long, $top $highest", "Daylight $long", long to "daylight today", top to highest)
-        if (city.isNotEmpty() && !tight()) FootText(city, lines = 2)
+        if (sky != null && !tight()) { FootText(city, lines = 2); PickCity(sky.second) }
     }) { c ->
         val text = rememberTextMeasurer(); val note = figure(12.5f, Color.White.copy(alpha = 0.9f))
         Canvas(Modifier.fillMaxSize()) {
@@ -193,10 +205,10 @@ internal fun JumboMoon(state: BenchState) {
     val (n, _) = rememberDay(state); if (n == null) { Jumbo("Moon", "One moment", "", null, "") { }; return }
     val h = n.here; val clock = clockOf(h.zone); val d = h.day; val says = SkyPlan.moon(n, clock); val rise = d.moonRiseMs?.let(clock) ?: "not today"; val set = d.moonSetMs?.let(clock) ?: "not today"; val next = dateOf(h.zone)(d.nextPhaseMs)
     val step = (n.lit * 400).toInt(); val face by produceState<ImageBitmap?>(null, step) { value = withContext(Dispatchers.Default) { Bitmap.createBitmap(JumboPlan.moon(MOON_PX, step / 400.0), MOON_PX, MOON_PX, Bitmap.Config.ARGB_8888).asImageBitmap() } }
-    val after = "${d.nextPhase.words.lowercase()}, $next"; val city = if (LocalSmall.current) "" else whose(n)
+    val after = "${d.nextPhase.words.lowercase()}, $next"; val sky = if (LocalSmall.current) null else whose(n); val city = sky?.first.orEmpty()
     Jumbo("Moon", says.first, says.second, null, "", talk = talk("Moon", says, "Rises $rise", "Sets $set", "Next: $after", city), foot = {
         Figures("Rises $rise, sets $set. Next: $after", "Next: $after", rise to "rises", set to "sets", next to d.nextPhase.words.lowercase())
-        if (city.isNotEmpty() && !tight()) FootText(city, lines = 2)
+        if (sky != null && !tight()) { FootText(city, lines = 2); PickCity(sky.second) }
     }) { c ->
         Canvas(Modifier.fillMaxSize()) {
             val mid = with(c) { middle() }; val r = with(c) { round(8.dp) }; val glow = r * 2.1f
@@ -214,40 +226,89 @@ private const val MOON_PX = 720
 @Composable
 internal fun JumboTide(state: BenchState) {
     val (n, on) = rememberDay(state); if (n == null) { Jumbo("Tide", "One moment", "", null, "") { }; return }
-    val small = LocalSmall.current; val h = n.here; val clock = clockOf(h.zone); val says = SkyPlan.tide(n, on, clock); val water = h.water; val t = h.day.tide; val turns = t?.turns.orEmpty().filter { it.ms > n.ms }; val shown = water != null && turns.isNotEmpty()
-    fun metres(m: Double) = "%.1f m".format(Locale.ROOT, m).replace("-0.0", "0.0")
+    val small = LocalSmall.current; val h = n.here; val clock = clockOf(h.zone); val usual = SkyPlan.tide(n, on, clock); val water = h.water; val t = h.day.tide; val turns = t?.turns.orEmpty().filter { it.ms > n.ms }; val shown = water != null && turns.isNotEmpty()
+    fun metres(m: Double) = TidePlan.metres(m)
+    // A finger goes through the week: [off] ms from now is marked, [span] ms fit from side to side. TidePlan.kt is the rules.
+    val calm = calm(); val scope = rememberCoroutineScope(); val off = remember { androidx.compose.animation.core.Animatable(0f) }; val span = remember { androidx.compose.animation.core.Animatable(TidePlan.SPAN.toFloat()) }; var touched by remember { mutableLongStateOf(0L) }
+    val spot = t?.place; val week by produceState<TidePlan.Week?>(null, spot?.name, h.fromMs) { value = if (spot == null || small) null else withContext(Dispatchers.Default) { TidePlan.week(spot, n.ms) } }
+    val nowMs by rememberUpdatedState(n.ms); val all by rememberUpdatedState(week)
+    fun go(ms: Float) { touched = System.nanoTime(); scope.launch { val to = TidePlan.off(ms.toDouble()).toFloat(); if (calm) off.snapTo(to) else off.animateTo(to, androidx.compose.animation.core.tween(450)) } }
+    fun home() { go(0f); scope.launch { if (calm) span.snapTo(TidePlan.SPAN.toFloat()) else span.animateTo(TidePlan.SPAN.toFloat(), androidx.compose.animation.core.tween(450)) } }
+    // Left alone for a minute and a half, it's now again.
+    LaunchedEffect(touched) { if (touched != 0L) { kotlinx.coroutines.delay(90_000); home(); touched = 0L } }
+    // To the nearest 5 minutes, so that the words aren't made anew for every step of a finger.
+    val step by remember { derivedStateOf { Math.round(off.value / 300_000f) } }; val away = week?.takeIf { shown && step != 0 }
+    val says = away?.let { TidePlan.says(if (off.isRunning) n.ms + step * 300_000L else n.ms + off.targetValue.toLong(), n.ms, it, h.zone, clock) } ?: usual
     val then = turns.drop(1).take(2).joinToString(", then ") { "${if (it.high) "high" else "low"} ${tideTime(it, clock)}" }; val place = if (small || t == null) "" else t.place.name
     var whole by remember { mutableStateOf(false) }
     Jumbo("Tide", says.first, says.second, null, "", talk = if (shown) talk("Tide", says, if (place.isEmpty()) "" else "At $place", if (then.isEmpty()) "" else "After that $then", SkyPlan.TIDE_LIMITS) else talk("Tide", says), foot = {
         val fs = LocalDensity.current.fontScale; val fine = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = (if (tight()) 11f * 1.3f / fs else 11f).sp, lineHeight = (if (tight()) 14f * 1.3f / fs else 14f).sp, shadow = LIFT)
-        if (!shown) { if (!h.exact && !tight()) FootText(if (on) "Satellites give the position, best near a window or outside. It stays on this phone." else "With satellites on, this phone knows where it is. That stays on this phone.", lines = 5) }
+        val whose = if (h.exact || small) null else CityPlan.tide(h.city, h.picked)
+        if (whose != null && !whole && !tight()) { FootText(whose.first, lines = 4); PickCity(whose.second) }
+        if (!shown) Unit
         else if (whole) BasicText(t!!.place.credit, Modifier.clickable(role = Role.Button, onClickLabel = "show the tide again") { whole = false }, fine)
         else {
+            if (week != null && !tight()) {
+                if (away == null) { if (!LocalBeside.current) FootText(TidePlan.HINT, lines = 2) }
+                else Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    fun hop(later: Boolean) { val w = week ?: return; TidePlan.beside(n.ms + off.targetValue.toLong(), w.turns, later)?.let { go((it - n.ms).toFloat()) } }
+                    WordButton("Before", Ink.text, true) { hop(false) }; WordButton("Now", Ink.accent, true) { home() }; WordButton("After", Ink.text, true) { hop(true) }
+                }
+            }
             if (!LocalBeside.current) FootText(listOf(place, then).filter { it.isNotEmpty() }.joinToString(": "), Ink.text, 2)
             if (!tight()) FootText(if (LocalBeside.current) "$place. Wind can move it too. Not for boats." else SkyPlan.TIDE_LIMITS, lines = 4)
             Box(Modifier.heightIn(min = if (LocalBeside.current) 24.dp else 40.dp).clickable(role = Role.Button, onClickLabel = "show the whole credit") { whole = true }, Alignment.CenterStart) { BasicText((if (tight()) "Not for boats. " else "") + SkyPlan.credit(t!!.place.credit) + " ›", style = fine) }
         }
     }) { c ->
         val text = rememberTextMeasurer(); val note = figure(12.5f); val bold = figure(15f)
-        Canvas(Modifier.fillMaxSize()) {
+        val slop = androidx.compose.ui.platform.LocalViewConfiguration.current.touchSlop
+        Canvas(Modifier.fillMaxSize().then(if (week == null || !shown) Modifier else Modifier.pointerInput(c.top, c.bottom) {
+            var tapAt = 0L; var tapX = 0f
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false); if (down.position.y < c.top.toPx() || down.position.y > size.height - c.bottom.toPx()) return@awaitEachGesture
+                var far = Offset.Zero; var turns = false; var two = false; var lost = false; val speed = androidx.compose.ui.input.pointer.util.VelocityTracker(); scope.launch { off.stop() }
+                do {
+                    val ev = awaitPointerEvent(); val many = ev.changes.count { it.pressed }; val pan = ev.calculatePan(); val per = span.value / size.width
+                    if (many >= 2) {
+                        two = true; touched = System.nanoTime(); val wide = TidePlan.span((span.value / ev.calculateZoom()).toDouble()).toFloat(); val to = TidePlan.off((off.value - pan.x * per).toDouble()).toFloat()
+                        scope.launch { span.snapTo(wide); off.snapTo(to) }; ev.changes.forEach { it.consume() }
+                    } else if (many == 1 && !two) {
+                        if (ev.changes.any { it.isConsumed }) lost = true
+                        far += pan; if (!turns && !lost && far.getDistance() > slop) { if (kotlin.math.abs(far.x) > kotlin.math.abs(far.y)) turns = true else lost = true }   // up and down is Home's
+                        if (turns) { touched = System.nanoTime(); ev.changes.forEach { speed.addPosition(it.uptimeMillis, it.position); it.consume() }; val to = TidePlan.off((off.value - pan.x * per).toDouble()).toFloat(); scope.launch { off.snapTo(to) } }
+                    }
+                } while (ev.changes.any { it.pressed })
+                val per = span.value / size.width
+                if (turns && !two && !calm) { val v = speed.calculateVelocity().x; if (kotlin.math.abs(v) > 300) go(off.value - v * per * 0.22f) }
+                else if (!turns && !two && !lost && far.getDistance() <= slop) {
+                    val at = System.nanoTime(); val twice = at - tapAt < 300_000_000L && kotlin.math.abs(down.position.x - tapX) < 40.dp.toPx(); tapAt = at; tapX = down.position.x
+                    if (twice) home() else all?.let { w -> val ms = nowMs + (off.value + (down.position.x / size.width - TidePlan.MARK) * span.value).toLong(); go((TidePlan.tapped(ms, w.turns, (28.dp.toPx() * per).toLong()) - nowMs).toFloat()) }
+                }
+            }
+        })) {
             val top = c.top.toPx(); val floor = size.height - c.bottom.toPx(); val room = floor - top; val day = ((n.sun + 8) / 16f).coerceIn(0f, 1f)
             if (!shown) {
                 val y0 = top + room * 0.55f; sky(n.sun, top, y0); drawRect(Brush.verticalGradient(listOf(lerp(Color(0xFF10171E), Color(0xFF26323B), day), GROUND), y0, floor.coerceAtLeast(y0 + 1)), Offset(0f, y0), Size(size.width, size.height - y0))
                 drawLine(Color.White.copy(alpha = 0.3f), Offset(0f, y0), Offset(size.width, y0), 1.dp.toPx()); return@Canvas
             }
-            val from = n.ms - 6 * 3_600_000L; fun x(ms: Long) = size.width * ((ms - from) / 86_400_000.0).toFloat()
-            val hours = (0..96).map { from + it * 900_000L }; val high = hours.map { water!!.at(it) }; val lo = high.min(); val hi = high.max()
+            val w = week; val wide = if (w == null) TidePlan.SPAN.toDouble() else span.value.toDouble(); val at = n.ms + (if (w == null) 0L else off.value.toLong()); val from = at - (TidePlan.MARK * wide).toLong(); fun x(ms: Long) = (size.width * ((ms - from) / wide)).toFloat()
+            fun level(ms: Long) = w?.water?.at(ms) ?: water!!.at(ms)
+            val many = if (wide > 2.5 * TidePlan.SPAN) 260 else 96
+            val hours = (0..many).map { from + (it * wide / many).toLong() }; val high = hours.map { level(it) }; val lo = w?.lo ?: high.min(); val hi = w?.hi ?: high.max()
             val a = text.measure("0", note).size.height * 2 + 14.dp.toPx(); val band = (room - 2 * a).coerceAtLeast(room * 0.2f) * ((hi - lo) / 2.5).coerceIn(0.3, 1.0).toFloat(); val foot = top + (room + band) / 2; fun y(m: Double) = foot - band * ((m - lo) / (hi - lo).coerceAtLeast(0.01)).toFloat()
-            sky(n.sun, top, foot)
+            val up = if (at == n.ms) n.sun else Sun.above(at, h.lat, h.lon).toFloat(); val light = ((up + 8) / 16f).coerceIn(0f, 1f); sky(up, top, foot)
             val line = Path(); hours.forEachIndexed { i, ms -> if (i == 0) line.moveTo(x(ms), y(high[i])) else line.lineTo(x(ms), y(high[i])) }
             val sea = Path().apply { addPath(line); lineTo(size.width, size.height); lineTo(0f, size.height); close() }
-            drawPath(sea, Brush.verticalGradient(0f to lerp(Color(0xFF17495F), Color(0xFF2C86A3), day), 0.55f to lerp(Color(0xFF0B2A3A), Color(0xFF14506A), day), 1f to Color(0xFF06141D), startY = foot - band, endY = floor))
+            drawPath(sea, Brush.verticalGradient(0f to lerp(Color(0xFF17495F), Color(0xFF2C86A3), light), 0.55f to lerp(Color(0xFF0B2A3A), Color(0xFF14506A), light), 1f to Color(0xFF06141D), startY = foot - band, endY = floor))
             drawPath(line, Color.White.copy(alpha = 0.75f), style = Stroke(2.dp.toPx()))
-            val now = Offset(x(n.ms), y(water!!.at(n.ms))); drawLine(Color.White.copy(alpha = 0.5f), now, Offset(now.x, floor), 1.2.dp.toPx())
+            val now = Offset(x(at), y(level(at))); drawLine(Color.White.copy(alpha = 0.5f), now, Offset(now.x, floor), 1.2.dp.toPx())
             val notes = Notes(this, c.start.toPx(), size.width - c.end.toPx()); notes.keep(Rect(now, 8.dp.toPx()))
-            text.measure("now ${metres(water.at(n.ms))}", bold).let { m -> notes.put(m, now.x, now.y - m.size.height - 12.dp.toPx(), now.y + 14.dp.toPx()) }
-            for (q in turns) if (x(q.ms) < size.width - 8.dp.toPx()) {
-                val o = Offset(x(q.ms), y(q.metres)); drawCircle(Color.White, 3.5.dp.toPx(), o); val m = text.measure("${tideTime(q, clock)}\n${metres(q.metres)}", note.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center)); val over = o.y - m.size.height - 7.dp.toPx(); val below = o.y + 7.dp.toPx()
+            text.measure("${if (kotlin.math.abs(at - n.ms) < 60_000) "now" else clock(at)} ${metres(level(at))}", bold).let { m -> notes.put(m, now.x, now.y - m.size.height - 12.dp.toPx(), now.y + 14.dp.toPx()) }
+            // Where each day begins, by name, so that it's clear which day is which.
+            for (d in TidePlan.midnights(from, from + wide.toLong(), h.zone)) { val o = x(d); drawLine(Color.White.copy(alpha = 0.16f), Offset(o, top), Offset(o, floor), 1.dp.toPx()); val m = text.measure(TidePlan.day(d, h.zone), note); if (o + m.size.width + 6.dp.toPx() < size.width && size.width * TidePlan.SPAN / wide > m.size.width + 10.dp.toPx()) { val p = Offset(o + 5.dp.toPx(), floor - m.size.height - 4.dp.toPx()); drawText(m, topLeft = p); notes.keep(Rect(p, Size(m.size.width.toFloat(), m.size.height.toFloat()))) } }
+            if (at != n.ms && x(n.ms) in 0f..size.width) { val o = Offset(x(n.ms), y(level(n.ms))); drawCircle(Color.White, 5.dp.toPx(), o, style = Stroke(1.6.dp.toPx())); val m = text.measure("now", note); notes.put(m, o.x, o.y - m.size.height - 9.dp.toPx(), o.y + 9.dp.toPx()) }
+            for (q in w?.turns ?: turns) if (q.ms != at && x(q.ms) in 8.dp.toPx()..size.width - 8.dp.toPx()) {
+                val o = Offset(x(q.ms), y(q.metres)); drawCircle(Color.White, 3.5.dp.toPx(), o); if (wide > 2.6 * TidePlan.SPAN) continue; val m = text.measure("${tideTime(q, clock)}\n${metres(q.metres)}", note.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center)); val over = o.y - m.size.height - 7.dp.toPx(); val below = o.y + 7.dp.toPx()
                 if (q.high) notes.put(m, o.x, over, below) else notes.put(m, o.x, below, over)
             }
             drawCircle(GROUND, 7.dp.toPx(), now); drawCircle(Color.White, 5.dp.toPx(), now)
@@ -264,10 +325,10 @@ internal fun JumboHere(state: BenchState, open: () -> Unit) {
     val gps = (state.session?.gps ?: state.idleGps)?.takeIf { it.active }; val zone = n?.here?.zone ?: ZoneId.systemDefault()
     val says = when {
         small -> "Where you are" to "on the Earth, in two lines"
-        s != null -> remember(s, zone) {
-            val city = zoneCity(zone); val z = java.util.TimeZone.getTimeZone(zone); val (a, b) = Sun.zonePlace(z)
+        s != null -> remember(s, zone, CityPick.id) {
+            val id = CityPick.id ?: zone.id; val city = CityPlan.name(id); val z = java.util.TimeZone.getTimeZone(zone); val (a, b) = Sun.place(id)
             val country = runCatching { android.icu.util.TimeZone.getRegion(zone.id) }.getOrNull()?.takeIf { r -> r.length == 2 && r.all { it.isLetter() } }?.let(::countryName)
-            SkyPlan.place(city, if (Sun.knows(zone.id)) JumboPlan.km(s.lat, s.lon, a, b) else null, country, SkyPlan.fits(z.getOffset(n!!.ms), s.lon))
+            SkyPlan.place(city, if (Sun.knows(id)) JumboPlan.km(s.lat, s.lon, a, b) else null, country, SkyPlan.fits(z.getOffset(n!!.ms), s.lon))
         }
         !on -> "Satellites are off" to "they are what says where you are"
         else -> "No position yet" to "satellites give it, best outside"
@@ -406,7 +467,8 @@ private fun SoundGap(name: String, art: String, cal: Calibration, measure: () ->
             if (abs(x1 - x0) > (a.size.width + b.size.width) / 2 + 8.dp.toPx()) { drawText(a, topLeft = Offset(x0 - a.size.width / 2, yy)); drawText(b, topLeft = Offset(x1 - b.size.width / 2, yy)) }
             else text.measure("sent, and heard", note).let { m -> drawText(m, topLeft = Offset(((x0 + x1 - m.size.width) / 2).coerceIn(0f, (size.width - m.size.width).coerceAtLeast(0f)), yy)) }
         }
-        if (known && gap > 1.dp) Pencil(art, side, Ink.text.copy(alpha = 0.36f), Modifier.offset(x = sent, y = top))
-        Pencil(art, side, if (known) accent else Ink.muted, Modifier.offset(x = heard, y = top))
+        val turning = rememberTurning(art, side)   // one drawing for both, so they turn together
+        if (known && gap > 1.dp) PencilFace(turning, side, Ink.text.copy(alpha = 0.36f), Modifier.offset(x = sent, y = top))
+        PencilFace(turning, side, if (known) accent else Ink.muted, Modifier.offset(x = heard, y = top))
     }
 }

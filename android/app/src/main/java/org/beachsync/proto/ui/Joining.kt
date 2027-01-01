@@ -162,6 +162,7 @@ internal fun BenchState.locationAllowed(ctx: Context) =
 
 @Composable
 fun JoiningScreen(state: BenchState, actions: BenchActions, openFind: () -> Unit, leave: () -> Unit) {
+    Named(NameTag.JOINING)
     val code = JoinFlow.code ?: return
     val ctx = LocalContext.current
     val shownAt = remember(code) { SystemClock.elapsedRealtime() }
@@ -221,7 +222,7 @@ fun JoiningScreen(state: BenchState, actions: BenchActions, openFind: () -> Unit
                         Modifier.semantics { heading() }, Tokens.Text.screenTitle.style().copy(fontSize = 26.sp, textAlign = TextAlign.Center))
                     if (plan.ready && nym != null) BasicText(nym, style = Tokens.Text.small.style(Ink.accent))
                     if (f.setList || (onIt && f.music)) OnNow(state)
-                    Card {
+                    Card(NameTag.IN_JOINING_STEPS) {
                         JoinRowView("Music", plan.music) { fix(it, ctx, openFind, close) { actions.setSatellites(true) } }
                         JoinRowView("Time", plan.time) { fix(it, ctx, openFind, close) { actions.setSatellites(true) } }
                         JoinRowView("Sound", plan.sound) { fix(it, ctx, openFind, close) { actions.setSatellites(true) } }
@@ -327,6 +328,7 @@ private fun OnNow(state: BenchState) {
 /** Always before Android's own question about Location: what it's for, and which answers work (§5). [ms]: how loose the time is now, or null without any. */
 @Composable
 internal fun LocationSheet(ms: Double?, close: () -> Unit, use: () -> Unit) = Sheet(close) {
+    Named(NameTag.SHEET_LOCATION)
     BasicText("Tighter time, from satellites", Modifier.semantics { heading() }, Tokens.Text.screenTitle.style())
     BasicText("Satellites carry very exact time, and they work with no internet at all.", style = Tokens.Text.body.style())
     BasicText(if (ms != null && ms > 2) "From ±${kotlin.math.ceil(ms).toLong()} ms to about ±1 ms with a clear view of the sky." else "Within about ±1 ms with a clear view of the sky.", style = Tokens.Text.body.style())
@@ -339,6 +341,7 @@ internal fun LocationSheet(ms: Double?, close: () -> Unit, use: () -> Unit) = Sh
 /** The first sound, once per phone: the empty place in the ring fills (§4). Both figures are this phone's own. */
 @Composable
 private fun InStep(state: BenchState, actions: BenchActions, boot: Long, carryOn: () -> Unit) {
+    Named(NameTag.JOINED)
     val out = actions.output()
     val lag = (actions.savedCalibration(out) ?: actions.tableCalibration(out)).plusMinusMs * 1e6
     val (line, far) = inStepWords(PearsEngine.view?.others, (state.session?.syncErrorNs(boot, lag) ?: Double.NaN) / 1e6) { n -> if (n < 1000) "$n" else approxCount(n).removePrefix("≈ ") }
@@ -409,6 +412,7 @@ internal fun pasted(ctx: Context): String? = runCatching {
 /** The app opened with no station and no music on the phone (hand-off 91 §3, BL-188): one thing to do, and nothing made up. */
 @Composable
 fun WelcomeScreen(station: (StationCode) -> Unit, set: (PassLink) -> Unit, openSettings: () -> Unit) {
+    Named(NameTag.WELCOME)
     val ctx = LocalContext.current
     var bad by remember { mutableStateOf(false) }
     val scan = { bad = false; QrScan.start(::ours) { raw -> takeCode(ctx, raw, station, set) } }
@@ -425,7 +429,7 @@ fun WelcomeScreen(station: (StationCode) -> Unit, set: (PassLink) -> Unit, openS
                 if (ring >= 120.dp) PhoneRing(ring, filled = false)
                 BasicText("Same beat, same second, on every phone", Modifier.fillMaxWidth().semantics { heading() }, Tokens.Text.screenTitle.style().copy(fontSize = 26.sp))
                 BasicText("Scan a station's code and yours falls in step.", Modifier.fillMaxWidth(), Tokens.Text.body.style(Ink.textSecondary))
-                if (bad) Card(borderColor = Ink.warn) {
+                if (bad) Card(NameTag.IN_WELCOME_WAYS_IN, borderColor = Ink.warn) {
                     BasicText("No Brocast link in what you copied", Modifier.semantics { liveRegion = LiveRegionMode.Polite }, Tokens.Text.bodyStrong.style())
                     BasicText("A station's link starts with brocast://station", style = Tokens.Text.small.style(Ink.textSecondary))
                 }

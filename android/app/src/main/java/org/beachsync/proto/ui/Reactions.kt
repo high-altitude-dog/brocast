@@ -6,6 +6,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -87,11 +88,9 @@ fun msToNextBar(lib: LibraryStore, utc: Long): Long? {
 /** The tray under the mesh card on Now playing; the Chat chip sits in its header (hand-off 77). [chat] draws it, and is null-safe when the station has no Keet room. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ReactionTray(v: MeshView, lib: LibraryStore?, chat: @Composable () -> Unit = {}, hideZeroCounts: Boolean = false, hideFace: Boolean = false, chatInline: (@Composable () -> Unit)? = null) {
+fun ReactionTray(v: MeshView, lib: LibraryStore?, chat: @Composable () -> Unit = {}, hideZeroCounts: Boolean = false, hideFace: Boolean = false, chatInline: (@Composable () -> Unit)? = null, name: NameTag? = null) {
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { ReactPrefs.load(ctx) }
-    val hasChat = PearsEngine.chat != null
-    if (!ReactPrefs.send && !ReactPrefs.show && !hasChat) return
     val tick = rememberTick(100).value
     var sent by remember { mutableStateOf<Pair<Int, Long>?>(null) }   // which, and when (uptime ms)
     val now = android.os.SystemClock.uptimeMillis()
@@ -108,7 +107,7 @@ fun ReactionTray(v: MeshView, lib: LibraryStore?, chat: @Composable () -> Unit =
     }
     floats.removeAll { now - it.second > 1200 }
     val shape = RoundedCornerShape(Tokens.Radius.card.dp)
-    Column(Modifier.fillMaxWidth().background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.border, shape).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth().nameTag(name).background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.border, shape).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.Center) {
                 BasicText("REACT", Modifier.align(Alignment.CenterVertically), Tokens.Text.cardLabel.style())
@@ -127,7 +126,8 @@ fun ReactionTray(v: MeshView, lib: LibraryStore?, chat: @Composable () -> Unit =
             chat()
         }
         Box {
-            if (ReactPrefs.send) Row(Modifier.fillMaxWidth().padding(top = if (chatInline != null && hasChat) 6.dp else 0.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            if (!ReactPrefs.send && chatInline != null) KeetLine()
+            if (ReactPrefs.send) Row(Modifier.fillMaxWidth().padding(top = if (chatInline != null) 6.dp else 0.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 for (i in EMOJI.indices) {
                     if (hideFace && i == FACE) continue
                     val mine = sent?.first == i && cooling
@@ -143,7 +143,7 @@ fun ReactionTray(v: MeshView, lib: LibraryStore?, chat: @Composable () -> Unit =
                         if (ReactPrefs.show && !(hideZeroCounts && v.reactCounts.all { it == 0 })) BasicText(if (v.reactCounts[i] > 0) reactCount(v.reactCounts[i]) else " ", style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 10.sp))
                     }
                 }
-                if (chatInline != null && hasChat) {
+                if (chatInline != null) {
                     Box(Modifier.width(1.dp).height(48.dp).background(Ink.border))
                     Box(Modifier.height(48.dp), Alignment.Center) { chatInline() }
                 }

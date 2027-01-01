@@ -59,6 +59,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.CoHostPlan
 import org.beachsync.proto.EventPlan
 import org.beachsync.proto.EventStore
@@ -138,6 +139,7 @@ fun OwnStationScreen(tuned: Boolean, tune: (String) -> Unit, openSettings: () ->
     Handover.take?.let { t -> TakePage(t, tuned, tune, { at = OwnAt.HOME }, back); return }
     val said = remember { ctx.getSharedPreferences("proto", android.content.Context.MODE_PRIVATE) }
     fun publish() { if (said.getInt("stationTerms", 0) < OwnStationPlan.TERMS) at = OwnAt.TERMS else { OwnStation.publish(startMs, tune); at = OwnAt.AIR } }
+    if (at == OwnAt.TERMS) Named(NameTag.OWN_TERMS)   // the others name themselves
     if (NewLook.on && LookStation(at, { at = it }, goBack, choose, startMs, { startMs = it }, ::publish)) return
     when (at) {
         OwnAt.PICK -> PickPage(goBack, choose) { at = OwnAt.RESTORE }
@@ -207,7 +209,7 @@ private fun Tile(name: String, colour: String?, size: Int = 48) {
 }
 
 @Composable
-private fun StationCard(under: String) = Card {
+private fun StationCard(under: String) = Card(NameTag.IN_YOUR_STATION_CARD) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Tile(OwnStation.name, OwnStation.colour, 56)
         Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -257,6 +259,7 @@ internal fun setTrouble(s: OwnSet): String = when (s.why) {
 private fun PickPage(back: () -> Unit, choose: () -> Unit, restore: () -> Unit) = Page("Find a station", 1, back, {
     BasicText("I already run a station: restore it from its words", Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Button, onClick = restore).wrapContentSize(), Tokens.Text.body.style(Ink.textSecondary))
 }) {
+    Named(NameTag.OWN_START)
     Heading("Start with your music", "Pick your music files. Each one becomes a set, and Brocast does the rest.")
     if (OwnStation.lost) Hint("This phone can't open your station's key any more", "Restore the station from its 24 words, below.", Ink.warn)
     Column(
@@ -267,8 +270,8 @@ private fun PickPage(back: () -> Unit, choose: () -> Unit, restore: () -> Unit) 
         BasicText("Choose files", style = Tokens.Text.screenTitle.style())
         BasicText("MP3, M4A, FLAC, WAV or Opus · as many as you like", style = Tokens.Text.body.style(Ink.textSecondary))
     }
-    Card { BasicText("Or from another app: Share › Brocast", style = Tokens.Text.body.style()) }
-    Card {
+    Card(NameTag.IN_MAKE_A_STATION_PICK_SETS) { BasicText("Or from another app: Share › Brocast", style = Tokens.Text.body.style()) }
+    Card(NameTag.IN_MAKE_A_STATION_WHAT_HAPPENS_NEXT) {
         BasicText("WHAT HAPPENS NEXT", style = Tokens.Text.cardLabel.style())
         listOf("We read titles, artists and artwork, and get each file ready to share.", "You add photos, and name your station. We suggest a name and a colour.", "Publish. You're on air about 10 minutes later, in sync for everyone.").forEachIndexed { i, t ->
             Row { BasicText("${i + 1}", Modifier.width(24.dp), Tokens.Text.valueSmall.style(Ink.accent)); BasicText(t, style = Tokens.Text.body.style(Ink.textSecondary)) }
@@ -295,6 +298,7 @@ private fun Note(c: Color, dp: Int) = Canvas(Modifier.size(dp.dp)) {
 
 @Composable
 private fun SetsPage(back: () -> Unit, choose: () -> Unit, next: () -> Unit) {
+    Named(NameTag.OWN_SETS)
     val sets = OwnStation.sets
     val good = sets.filter { it.step != Step.FAILED }
     val ready = sets.count { it.step == Step.READY }
@@ -431,6 +435,7 @@ private fun Line(f: Float) = Box(Modifier.fillMaxWidth().height(4.dp).background
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun NamePage(back: () -> Unit, startMs: Long?, setStart: (Long?) -> Unit, next: () -> Unit) {
+    Named(NameTag.OWN_NAME)
     val ctx = LocalContext.current
     val sets = OwnStation.sets.filter { it.step != Step.FAILED }
     val total = sets.sumOf { it.seconds }
@@ -464,7 +469,7 @@ private fun NamePage(back: () -> Unit, startMs: Long?, setStart: (Long?) -> Unit
         if (!all && art.isNotEmpty()) BasicText("More colours", Modifier.heightIn(min = 44.dp).clickable(role = Role.Button) { all = true }.wrapContentHeight(), Tokens.Text.body.style(Ink.accent))
         BasicText("FIREFLY COLOURS · ONE FOR EACH BEAT", style = Tokens.Text.cardLabel.style())
         FireflyColours(Tokens.Text.body.style(Ink.accent), tick = true)
-        Card {
+        Card(NameTag.IN_NAME_YOUR_STATION_PREVIEW) {
             BasicText("Plays all day", style = Tokens.Text.bodyStrong.style())
             if (total > 0) BasicText(if (total < 86400) "${setLasts(total)} comes round ${OwnStationPlan.timesADay(total.toLong())}" else "${setLasts(total)}, then from the start again", style = Tokens.Text.small.style(Ink.textSecondary))
             Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Button) {
@@ -482,7 +487,7 @@ private fun NamePage(back: () -> Unit, startMs: Long?, setStart: (Long?) -> Unit
 
 /** A colour to tap, 48 dp across, with a ring when it's the one. */
 @Composable
-private fun Swatch(hex: String, ring: Boolean, mark: String?, said: String, tap: Modifier) =
+internal fun Swatch(hex: String, ring: Boolean, mark: String?, said: String, tap: Modifier) =
     Box(Modifier.size(48.dp).then(tap).semantics { contentDescription = said }.border(2.dp, if (ring) Ink.text else Color.Transparent, CircleShape).padding(5.dp).background(stationTint(hex), CircleShape), Alignment.Center) {
         if (mark != null) BasicText(mark, Modifier.clearAndSetSemantics {}, Tokens.Text.bodyStrong.style(Ink.onAccent))
     }
@@ -522,6 +527,7 @@ internal const val SOONEST_MS = 12 * 60_000L   // the engine needs 10 minutes' n
 
 @Composable
 private fun ReviewPage(back: () -> Unit, startMs: Long?, publish: () -> Unit) {
+    Named(NameTag.OWN_REVIEW)
     val sets = OwnStation.sets.filter { it.step != Step.FAILED }
     val waiting = sets.count { it.pending && !(it.made && !PearsEngine.running) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -533,7 +539,7 @@ private fun ReviewPage(back: () -> Unit, startMs: Long?, publish: () -> Unit) {
         Heading("Ready to go on air")
         StationCard("on air ${hourOf(start)} · repeats all day")
         DayStrip(sets, start)
-        Card {
+        Card(NameTag.IN_LOOK_OVER_YOUR_STATION_SUMMARY) {
             val kept = sets.count { it.kept }
             Fact("Sets", "${sets.size} · ${setLasts(sets.sumOf { it.seconds })}", listOfNotNull(if (kept > 0) "$kept kept as Opus" else null, if (sets.size > kept) "${sets.size - kept} converted on this phone" else null).joinToString(", "))
             val bare = sets.count { it.pic == null }
@@ -583,6 +589,7 @@ private fun DayStrip(sets: List<OwnSet>, start: Long) {
 
 @Composable
 internal fun WordsPages(back: () -> Unit, checking: Boolean, check: () -> Unit, done: () -> Unit) {
+    Named(NameTag.OWN_WORDS)
     val activity = LocalContext.current as? Activity
     // Not in a screenshot, a recording or the list of recent apps.
     DisposableEffect(Unit) {
@@ -645,6 +652,7 @@ private fun CheckPage(back: () -> Unit, words: List<String>, done: () -> Unit) {
 
 @Composable
 internal fun RestorePage(back: () -> Unit, done: () -> Unit) {
+    Named(NameTag.OWN_RESTORE)
     val ctx = LocalContext.current
     TypeWordsPage("Type its 24 words", null, "Your sets aren’t in the words. What’s on air now comes from your listeners.", "Restore the station", back) { text ->
         tryWords({ OwnStation.restore(ctx, text); done() }) { WordsNo("These are the words of a listener’s name. Use them in Settings, Your name.") }
@@ -693,6 +701,7 @@ internal fun airTrouble(code: String?): String = when (code) {
 
 @Composable
 private fun AirPage(back: () -> Unit, retry: () -> Unit, toSets: () -> Unit, giveUp: () -> Unit, openSettings: () -> Unit, events: () -> Unit, home: () -> Unit) {
+    Named(NameTag.OWN_AIR)
     val going = OwnStation.going
     val e = OwnStation.engine
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -745,7 +754,7 @@ private fun AirPage(back: () -> Unit, retry: () -> Unit, toSets: () -> Unit, giv
                     if (done) BasicText(if (left > 0 && again) "Listeners hear them from ${hourOf(OwnStation.onAirMs)}. Until then your station plays on as it was." else if (left > 0) "Starts at ${hourOf(OwnStation.onAirMs)}. Share it now so people are listening when it starts." else "Your station is on air.", style = Tokens.Text.body.style(Ink.textSecondary))
                 }
             }
-            Card {
+            Card(NameTag.IN_GOING_ON_AIR_STEPS) {
                 val signed = done
                 Mark(OwnStation.backedUp, false, "Backed up the 24 words", "")
                 Mark(going > Going.TUNING, going == Going.TUNING, "Tuned in to your station", "")
@@ -800,6 +809,7 @@ internal fun NotOutYet(look: () -> Unit) { if (OwnStation.changed && (OwnStation
 
 @Composable
 private fun HomePage(back: () -> Unit, tune: (String) -> Unit, toSets: () -> Unit, toName: () -> Unit, toWords: () -> Unit, toRestore: () -> Unit, startOver: () -> Unit, openSettings: () -> Unit, toReview: () -> Unit, startOverAfter: () -> Unit, toEvents: () -> Unit, toGive: () -> Unit, toAir: () -> Unit) {
+    Named(NameTag.OWN_HOME)
     if (OwnStation.lost) { KeyGone(back, toRestore, startOver); return }
     val e = OwnStation.engine
     val sets = OwnStation.sets
@@ -829,7 +839,7 @@ private fun HomePage(back: () -> Unit, tune: (String) -> Unit, toSets: () -> Uni
             }
             StationNews(e, tune, toSets, openSettings)
             NotOutYet(toReview)
-            if (sets.any { it.out }) Card {
+            if (sets.any { it.out }) Card(NameTag.IN_YOUR_STATION_WHO_HOLDS_YOUR_SETS) {
                 BasicText("WHO HOLDS YOUR SETS", style = Tokens.Text.cardLabel.style())
                 for (s in sets.filter { it.out }) Column(Modifier.padding(vertical = 3.dp)) {
                     BasicText(s.title, style = Tokens.Text.bodyStrong.style(), maxLines = 1, overflow = CUT)
@@ -853,6 +863,7 @@ private fun HomePage(back: () -> Unit, tune: (String) -> Unit, toSets: () -> Uni
         }
         if (share) ShareOwn { share = false }
         if (stopping) Sheet({ stopping = false }) {
+            Named(NameTag.SHEET_OFF_AIR)
             BasicText("Take your station off the air?", style = Tokens.Text.screenTitle.style())
             BasicText("Listeners see that it's off and when it's back. Phones that already have the music play on.", style = Tokens.Text.body.style(Ink.textSecondary))
             for ((label, m) in listOf("For an hour" to 60, "Until tomorrow, same time" to 1440, "I don't know for how long" to null)) PillButton(label, false) { OwnStation.stop(m); stopping = false }
@@ -868,7 +879,7 @@ internal fun OwnStationRow(open: () -> Unit) {
     val sets = OwnStation.sets
     if (OwnStation.published || sets.isEmpty()) { LinkRow(if (OwnStation.published) "Your station · ${OwnStation.name.ifBlank { "restored" }}" else "Start a station", open); return }
     var sure by remember { mutableStateOf(false) }
-    Card {
+    Card(NameTag.IN_SETTINGS_YOUR_STATION) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Tile(OwnStation.name, OwnStation.colour)
             Column(Modifier.padding(start = 12.dp)) {

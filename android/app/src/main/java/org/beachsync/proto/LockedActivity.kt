@@ -74,7 +74,7 @@ class LockedActivity : ComponentActivity() {
         registerReceiver(unlocked, IntentFilter(Intent.ACTION_USER_PRESENT), RECEIVER_NOT_EXPORTED)
         // Empty while the screen is off: the picture is made when somebody looks.
         org.beachsync.proto.ui.SharedStates.ready()
-        setContent { if (awake) look?.let { LockedPage(it, set?.takeIf { s -> s.id == playing }, ::quiet, ::stop, { SessionService.satellites(this) }, ::openBrocast) } }
+        setContent { org.beachsync.proto.ui.NameTagHost { if (awake) look?.let { LockedPage(it, set?.takeIf { s -> s.id == playing }, ::quiet, ::stop, { SessionService.satellites(this) }, ::openBrocast) } } }
     }
 
     /** Unlocked while the page is up: whatever was on screen before is under it. */

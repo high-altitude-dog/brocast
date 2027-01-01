@@ -66,6 +66,7 @@ private fun Door(name: String, what: String?, now: String? = null, tint: android
 
 @Composable
 private fun All(state: BenchState, nav: LookNav, doors: SettingsDoors, boot: Long, back: () -> Unit) {
+    Named(NameTag.SETTINGS_V3)
     val ctx = LocalContext.current; val lib = state.library; val mesh = PearsEngine.view
     LookPage("Settings", back) {
         Door("Listening", "Lock screen, reactions, news") { LookSettingsAt.go(SettingsPart.LISTENING) }
@@ -98,6 +99,7 @@ internal fun rememberTaps(): Int? { val ctx = LocalContext.current; return produ
 
 @Composable
 private fun Listen(state: BenchState, actions: BenchActions, nav: LookNav, back: () -> Unit) {
+    Named(NameTag.SETTINGS_LISTENING_V3)
     val ctx = LocalContext.current; val taps = rememberTaps()
     LookPage("Listening", back) {
         if (Waiting.LOCK.on) LookSwitch("Brocast on the lock screen", "There when you wake the phone, or tap the player", ScreenPrefs.lockPage) { ScreenPrefs.setLockPage(ctx, it) }
@@ -112,6 +114,7 @@ private fun Listen(state: BenchState, actions: BenchActions, nav: LookNav, back:
 
 @Composable
 private fun You(state: BenchState, actions: BenchActions, nav: LookNav, doors: SettingsDoors, back: () -> Unit) {
+    Named(NameTag.SETTINGS_YOU_V3)
     val ctx = LocalContext.current
     val made = PearsEngine.view?.nym?.ifEmpty { null } ?: Identity.nym
     LookPage("You", back) {
@@ -142,9 +145,11 @@ private fun Blocked() {
 
 @Composable
 private fun OnScreen(doors: SettingsDoors, back: () -> Unit) {
+    Named(NameTag.SETTINGS_SCREEN_V3)
     val ctx = LocalContext.current; val calm = ScreenPrefs.noFlashing
     remember { FloodPrefs.load(ctx); SnapPrefs.load(ctx) }
     LookPage("Screen", back) {
+        LookSwitch(NamePlan.SETTING, NamePlan.WHAT, ScreenPrefs.nameTags) { ScreenPrefs.setNameTags(ctx, it) }
         LookSwitch("No flashing", "Nothing on screen ever flashes, whatever else is set", calm) { ScreenPrefs.set(ctx, noFlashing = it) }
         LookRow("Clock colours", "The clock fills with its source's colour", word = if (FloodPrefs.look == FloodLook.OFF) "off" else FloodPrefs.look.label, wordTint = if (FloodPrefs.look == FloodLook.OFF) Ink.muted else null, onClick = doors.colours)
         LookRow("Arrange Home", "Move, add and take off tiles, and pick a style for each", onClick = { HomeEditRequest.pending = true; LookSettingsAt.close(); doors.home() })
@@ -163,6 +168,7 @@ private val ASK = listOf("1", "5", "10", "30 min", "When needed")
 
 @Composable
 private fun Clock(state: BenchState, actions: BenchActions, nav: LookNav, boot: Long, back: () -> Unit) {
+    Named(NameTag.SETTINGS_TIME_V3)
     val ctx = LocalContext.current; val ntp = state.session?.ntp ?: ClockRounds.idleNtp
     var every by remember { mutableIntStateOf(NtpSettings.intervalMin) }
     var warm by remember { mutableIntStateOf(NtpSettings.warmMin) }
@@ -207,6 +213,7 @@ private fun Clock(state: BenchState, actions: BenchActions, nav: LookNav, boot: 
 
 @Composable
 private fun Help(nav: LookNav, back: () -> Unit) {
+    Named(NameTag.SETTINGS_HELP_V3)
     val ctx = LocalContext.current; var again by remember { mutableStateOf(false) }
     val stops = StopNews.all.orEmpty()
     LookPage("Help", back) {
@@ -222,6 +229,7 @@ private fun Help(nav: LookNav, back: () -> Unit) {
 
 @Composable
 private fun Tools(state: BenchState, nav: LookNav, doors: SettingsDoors, back: () -> Unit) {
+    Named(NameTag.SETTINGS_TOOLS_V3)
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { SavedTests.refresh(ctx.applicationContext) }
     LookPage("Tests\nand tools", back) {

@@ -5,11 +5,50 @@ import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.semantics
 import android.content.Context
+import android.os.SystemClock
+import androidx.compose.runtime.DisposableEffect
+import org.beachsync.proto.OneHint
+import org.beachsync.proto.SoundGaps
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.stateDescription
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import org.beachsync.proto.ClockFace
+import org.beachsync.proto.ClockSwipe
+import org.beachsync.proto.FloodLook
+import org.beachsync.proto.FloodSpeed
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
@@ -18,6 +57,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -68,8 +108,6 @@ import kotlin.math.sin
  * (SnapHome.kt). A face draws every frame only while it's the one in view, and once a second where nothing may move.
  */
 
-enum class ClockFace(val label: String) { DIGITS("Digits"), DIAL("Dial"), SKY("Sun and moon"), EXACT("To the hundredth"), WORLD("Where the artists are") }
-
 object ClockFaces {
     var chosen by mutableStateOf(ClockFace.DIGITS); private set
     private var loaded = false
@@ -97,11 +135,10 @@ internal val inFlight = staticCompositionLocalOf<() -> Boolean> { { false } }
 /**
  * The pager inside the tile. [digits]: the clock as it always was. The tile's own height, or more where Home gives it more. [under]: the flood; it holds the digits, whose letters it
  * colours as it passes, and the other faces glide above it, so a moving hand doesn't have it drawn again.
- * [room]: over the whole screen, what to keep clear of; every face is then drawn large, and the flood lies under all of them.
+ * As a whole screen there's no pager: each face is a tile of its own ([ClockScreen]).
  */
 @Composable
-internal fun ClockPager(f: ClockFacts, dots: Dp = 18.dp, under: Modifier = Modifier, room: PaddingValues? = null, digits: @Composable () -> Unit) {
-    val big = room != null
+internal fun ClockPager(f: ClockFacts, dots: Dp = 18.dp, under: Modifier = Modifier, away: (@Composable () -> Unit)? = null, digits: @Composable () -> Unit) {
     val ctx = LocalContext.current; val calm = calm(); val haptic = LocalHapticFeedback.current
     remember { ClockFaces.load(ctx) }
     // The faces go round: after the last comes the first, either way.
@@ -112,15 +149,19 @@ internal fun ClockPager(f: ClockFacts, dots: Dp = 18.dp, under: Modifier = Modif
         val by = face(ClockFaces.chosen.ordinal - face(pager.settledPage)).let { if (it > count / 2) it - count else it }
         if (by != 0 && !pager.isScrollInProgress) pager.animateScrollToPage(pager.settledPage + by)
     }
-    BoxWithConstraints(if (big) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
         // As high as the digits need at this text size, so the tile stays the same whichever face is on.
         val d = LocalDensity.current; var needs by remember(d.fontScale) { mutableStateOf(164.dp * d.fontScale.coerceIn(1f, 1.5f)) }
-        val high = if (big) maxHeight else maxOf(minHeight, needs)
+        val high = maxOf(minHeight, needs)
         fun turned(n: Int, scope: GraphicsLayerScope) = with(scope) {
             // Each face turns away like the side of a drum.
             val o = pager.currentPage - n + pager.currentPageOffsetFraction; rotationY = (o * 38f).coerceIn(-60f, 60f); cameraDistance = 14f * density; alpha = (1f - abs(o)).coerceIn(0f, 1f); translationX = o * size.width * 0.28f
         }
-        if (!big) Box(Modifier.fillMaxWidth().height(high).then(under)) {
+        // [under] colours the digits as it goes, so it's worked out for every pixel: 80 ms a picture on a Moto g32, which held up the player's lanes (31 Dec 2026). With the digits out of sight, [away] does for a sixth of that.
+        val gone by remember(pager) { derivedStateOf { val at = pager.currentPage + pager.currentPageOffsetFraction; abs(at - (at / count).roundToInt() * count) >= 0.99f } }
+        val light = away != null && gone
+        Box(Modifier.fillMaxWidth().height(high).then(if (light) Modifier.clipToBounds() else under)) {
+            if (light) away?.invoke()
             // Beside the pager, so it has to go the pager's way by itself.
             fun home() = ((pager.currentPage + pager.currentPageOffsetFraction) / count).roundToInt() * count   // the nearest page that is the digits
             Box(Modifier.fillMaxWidth().graphicsLayer { val n = home(); if (!calm) turned(n, this); translationX -= (pager.currentPage - n + pager.currentPageOffsetFraction) * size.width }
@@ -131,21 +172,149 @@ internal fun ClockPager(f: ClockFacts, dots: Dp = 18.dp, under: Modifier = Modif
             flingBehavior = PagerDefaults.flingBehavior(pager, PagerSnapDistance.atMost(1), snapAnimationSpec = if (calm) tween(160) else spring(0.72f, 300f), snapPositionalThreshold = 0.25f),
         ) { n ->
             val live = { pager.currentPage == n }
-            Box(Modifier.fillMaxSize().then(if (calm) Modifier else Modifier.graphicsLayer { turned(n, this) }).then(if (room != null) Modifier.padding(room).padding(horizontal = 6.dp, vertical = 12.dp) else Modifier), Alignment.CenterStart) {
-                when (ClockFace.entries[face(n)]) {
-                    ClockFace.DIGITS -> if (big) digits()   // else in the flood, below
-                    ClockFace.DIAL -> DialFace(f, live, big)
-                    ClockFace.SKY -> SkyFace(f, big)
-                    ClockFace.EXACT -> ExactFace(f, live, big)
-                    ClockFace.WORLD -> WorldFace(f, big)
-                }
-            }
+            Box(Modifier.fillMaxSize().then(if (calm) Modifier else Modifier.graphicsLayer { turned(n, this) }), Alignment.CenterStart) { Face(ClockFace.entries[face(n)], f, live, false) }   // the digits are in the flood, below
         }
-        Row(Modifier.align(Alignment.TopEnd).padding(top = dots + (room?.calculateTopPadding() ?: 0.dp), end = 16.dp + if (big) 6.dp else 0.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+        Row(Modifier.align(Alignment.TopEnd).padding(top = dots, end = 16.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
             for (i in ClockFace.entries.indices) { val on = face(pager.currentPage) == i; val w by animateDpAsState(if (on) 14.dp else 4.dp, if (calm) tween(0) else spring(0.6f, 500f), label = "face"); Box(Modifier.size(w, 4.dp).background(if (on) Ink.text else Ink.text.copy(alpha = 0.3f), RoundedCornerShape(2.dp))) }
         }
     }
 }
+
+/** Any face but the digits. */
+@Composable
+private fun Face(face: ClockFace, f: ClockFacts, live: () -> Boolean, big: Boolean) = when (face) {
+    ClockFace.DIGITS -> Unit
+    ClockFace.DIAL -> DialFace(f, live, big)
+    ClockFace.SKY -> SkyFace(f, big)
+    ClockFace.EXACT -> ExactFace(f, live, big)
+    ClockFace.WORLD -> WorldFace(f, big)
+}
+
+/**
+ * One face over the whole screen, as a tile of its own (user, 31 Dec 2026). Only Local time has colour behind it ([ClockSwipe.fills]), and only there do a swipe sideways and a tap do anything. Sideways is the next colour look or the one before, and the clock stays still while the look's name goes with the finger.
+ * A tap brings the other Clock colours settings up at the foot; the clock draws itself smaller to stand clear of them. Up and down stays Home's. [ClockSwipe] in FloodPlan.kt decides.
+ * [flood]: what fills the screen, under everything. [digits] is given what a screen reader needs, to put on the one node it reads.
+ */
+@Composable
+internal fun ClockScreen(face: ClockFace, f: ClockFacts, room: PaddingValues, flood: FloodRun?, gaps: SoundGaps?, digits: @Composable (SemanticsPropertyReceiver.() -> Unit) -> Unit) {
+    val ctx = LocalContext.current; val calm = calm(); val haptic = LocalHapticFeedback.current; val scope = rememberCoroutineScope()
+    remember { FloodPrefs.load(ctx) }
+    if (!ClockSwipe.fills(face)) {
+        Box(Modifier.fillMaxSize().background(Ink.bg).padding(room).padding(horizontal = 6.dp, vertical = 12.dp).semantics(mergeDescendants = true) {}, Alignment.CenterStart) { Face(face, f, { true }, true) }
+        return
+    }
+    val small = LocalSmall.current   // Arrange's small picture: still, and nothing to touch
+    val power = remember { ctx.getSystemService(android.os.PowerManager::class.java) }
+    val reader = remember { ctx.getSystemService(android.view.accessibility.AccessibilityManager::class.java) }
+    val possible = FloodPrefs.possible
+    // The same test as the flood's own wait after a gap in the sound.
+    val gap = gaps != null && (gaps.still || (gaps.count > 0 && SystemClock.elapsedRealtime() - gaps.sinceMs < 60_000))
+    val why = ClockSwipe.why(possible, ScreenPrefs.noFlashing, remember { reducedMotion(ctx) }, power.isPowerSaveMode, !f.synced, gap)
+    val still by rememberUpdatedState(calm || power.isPowerSaveMode)
+    val seen by rememberUpdatedState(inView.current); val flight by rememberUpdatedState(inFlight.current); val under by rememberUpdatedState(flood)
+    var wide by remember { mutableIntStateOf(0) }
+    var dx by remember { mutableFloatStateOf(0f) }; var gone by remember { mutableFloatStateOf(0f) }; var held by remember { mutableStateOf(false) }
+    var said by remember { mutableIntStateOf(0) }; var naming by remember { mutableStateOf(false) }; var hint by remember { mutableStateOf(false) }
+    var strip by remember { mutableStateOf(false) }; var touched by remember { mutableIntStateOf(0) }; var stripHigh by remember { mutableIntStateOf(0) }
+    var settling by remember { mutableStateOf<Job?>(null) }
+    fun turn(by: Int) {
+        FloodPrefs.set(ctx, look = ClockSwipe.turned(FloodPrefs.look, by)); FloodPrefs.show(); said++
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+    LaunchedEffect(said) { if (said > 0) { naming = true; delay(1_200); naming = false } }
+    LaunchedEffect(strip, touched) { if (strip) ClockSwipe.stripMs(reader?.isTouchExplorationEnabled == true)?.let { delay(it); strip = false } }
+    // Moving Home takes the strip with it; coming to rest shows the look's name, the first few times.
+    val card = LocalClockCard.current; val me = remember { Any() }
+    DisposableEffect(Unit) { onDispose { cardHint.free(me) } }
+    if (!small) LaunchedEffect(Unit) {
+        if (card && !cardHint.claim(me)) return@LaunchedEffect
+        snapshotFlow { seen() && !flight() }.collectLatest { rest ->
+            hint = false
+            if (!rest) { strip = false; naming = false; return@collectLatest }
+            delay(300)
+            if (FloodPrefs.possible && ClockSwipe.hints(FloodPrefs.hinted)) { FloodPrefs.hint(ctx); hint = true; delay(ClockSwipe.HINT_MS); hint = false }
+        }
+    }
+    val fling = with(LocalDensity.current) { ClockSwipe.FLING_DP_S.dp.toPx() }
+    val drag = rememberDraggableState { if (FloodPrefs.possible) { dx += it; gone = if (still) 0f else ClockSwipe.faded(dx, wide.toFloat()) } }
+    val touch = if (small) Modifier else Modifier
+        .pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(PointerEventPass.Initial); if (e.changes.any { it.pressed != it.previousPressed }) touched++ } } }
+        .pointerInput(Unit) { detectTapGestures(onLongPress = {}, onTap = { if (!flight()) strip = !strip }) }   // a hold is not a tap: holding the top still arranges Home
+        .draggable(drag, Orientation.Horizontal, onDragStarted = { settling?.cancel(); held = true; dx = 0f }, onDragStopped = { v ->
+            val by = if (FloodPrefs.possible) ClockSwipe.go(dx, wide.toFloat(), v, fling) else 0
+            if (by != 0) turn(by)
+            held = false
+            settling = scope.launch {
+                if (still) { dx = 0f; gone = 0f; return@launch }
+                launch { animate(dx, 0f, animationSpec = spring(0.8f, 300f)) { x, _ -> dx = x } }
+                // The new colour comes in once it is made.
+                if (by != 0) withTimeoutOrNull(600) { snapshotFlow { under?.shaderLook == FloodPrefs.look }.first { it } }
+                animate(gone, 0f, animationSpec = tween(260)) { x, _ -> gone = x }
+            }
+        })
+    // Read here, so that a change makes a new block and a screen reader hears of it.
+    val now = FloodPrefs.look; val open = strip
+    val state: SemanticsPropertyReceiver.() -> Unit = {
+        if (!small) {
+            stateDescription = "Colour look: ${now.label}"
+            customActions = listOfNotNull(
+                if (possible) CustomAccessibilityAction("Next look") { turn(1); true } else null, if (possible) CustomAccessibilityAction("Previous look") { turn(-1); true } else null,
+                CustomAccessibilityAction(if (open) "Close clock colours" else "Clock colours") { strip = !open; true },
+            )
+        }
+    }
+    val up by animateFloatAsState(if (strip) 1f else 0f, if (calm) snap() else tween(200), label = "strip")
+    Box(Modifier.fillMaxSize().background(Ink.bg).onSizeChanged { wide = it.width }.then(touch)) {
+        if (flood != null) Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - gone }) { WideFlood(flood, Ink.bg) }
+        // Smaller while the strip is up, so that it never lies over the figures.
+        Box(Modifier.fillMaxSize().padding(room).graphicsLayer { val s = (1f - up * stripHigh / size.height.coerceAtLeast(1f)).coerceIn(0.3f, 1f); scaleX = s; scaleY = s; transformOrigin = TransformOrigin(0.5f, 0f) }
+            .padding(horizontal = 6.dp, vertical = 12.dp), Alignment.CenterStart) {
+            digits(state)
+        }
+        val dragged = held && dx != 0f && possible
+        if (!strip && !small && (dragged || naming || hint)) {
+            val look = if (dragged) ClockSwipe.turned(FloodPrefs.look, if (dx < 0) 1 else -1) else FloodPrefs.look
+            val large = Tokens.Text.screenTitle.style(Ink.text).copy(shadow = SHADE)
+            Row(Modifier.align(Alignment.BottomCenter).padding(room).padding(bottom = 16.dp).graphicsLayer { translationX = if (still) 0f else dx }, Arrangement.spacedBy(18.dp), Alignment.CenterVertically) {
+                if (hint && !dragged && !naming) BasicText("‹", Modifier.clearAndSetSemantics {}, large.copy(color = Ink.textSecondary))
+                BasicText(look.label, style = large, maxLines = 1)
+                if (hint && !dragged && !naming) BasicText("›", Modifier.clearAndSetSemantics {}, large.copy(color = Ink.textSecondary))
+            }
+        }
+        if (strip && !small) ClockStrip(why, Modifier.align(Alignment.BottomCenter).padding(room).padding(horizontal = 6.dp).onSizeChanged { stripHigh = it.height })
+    }
+}
+
+/** The other Clock colours settings, on the tile: the same choices as Settings, Screen, Clock colours. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ClockStrip(why: String?, modifier: Modifier) {
+    val ctx = LocalContext.current; val shape = RoundedCornerShape(Tokens.Radius.card.dp)
+    Column(modifier.widthIn(max = 480.dp).fillMaxWidth().background(Ink.surface, shape).border(Tokens.Stroke.card.dp, Ink.border, shape).pointerInput(Unit) { detectTapGestures { } }.padding(12.dp), Arrangement.spacedBy(8.dp)) {
+        if (!FloodPrefs.possible) { BasicText(why.orEmpty(), style = Tokens.Text.body.style(Ink.textSecondary)); return@Column }
+        val look = FloodPrefs.look
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(6.dp)) {
+                BasicText(look.label, style = Tokens.Text.bodyStrong.style(), maxLines = 1)
+                Row(Modifier.clearAndSetSemantics {}, Arrangement.spacedBy(5.dp)) { for (l in ClockSwipe.ROUND) Box(Modifier.size(6.dp).background(if (l == look) Ink.accent else Ink.grid, CircleShape)) }
+            }
+            Pick("Off", look == FloodLook.OFF) { FloodPrefs.set(ctx, look = FloodLook.OFF) }
+            Pick("On", look != FloodLook.OFF) { if (look == FloodLook.OFF) { FloodPrefs.turnOn(ctx); FloodPrefs.show() } }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (v in FloodSpeed.entries) Pick(v.label, v == FloodPrefs.speed) { if (v != FloodPrefs.speed) { FloodPrefs.set(ctx, speed = v); FloodPrefs.show() } }
+        }
+        Row(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).toggleable(FloodPrefs.onLock, role = androidx.compose.ui.semantics.Role.Switch) { FloodPrefs.set(ctx, onLock = it) }, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            BasicText("On the lock screen too", Modifier.weight(1f), Tokens.Text.bodyStrong.style())
+            SatellitesSwitch(FloodPrefs.onLock)
+        }
+        if (why != null) BasicText(why, style = Tokens.Text.small.style(Ink.textSecondary))
+    }
+}
+
+/** Whether a clock tile is a card among others, where Home gives no whole screens. */
+internal val LocalClockCard = staticCompositionLocalOf { false }
+private val cardHint = OneHint()
 
 /** Enough that nobody swipes to an end. */
 private const val ROUNDS = 1000
@@ -200,9 +369,10 @@ private fun SkyFace(f: ClockFacts, big: Boolean) {
     val k = if (big) 1.7f else 1f; fun note(tint: Color = Ink.textSecondary) = small(tint).let { if (big) it.copy(fontSize = 15.sp) else it }
     val ctx = LocalContext.current; val minute = rememberTick(1000L).value / 60_000_000_000L
     class Sky(val rise: Double, val set: Double, val up: Boolean?, val riseText: String, val setText: String, val lit: Double, val waxing: Boolean, val moon: String)
-    val sky = remember(minute, f.zone) {
+    val city = rememberCity()
+    val sky = remember(minute, f.zone, city) {
         val now = f.now(); val day = now.atZone(f.zone).toLocalDate(); val start = day.atStartOfDay(f.zone).toInstant().toEpochMilli()
-        val (lat, lon) = lastPosition(ctx) ?: Sun.zonePlace(java.util.TimeZone.getDefault()); val m = Moon.at(now.toEpochMilli()); val e = ((m.elongation % 360) + 360) % 360
+        val (lat, lon) = lastPosition(ctx) ?: cityPlace(city); val m = Moon.at(now.toEpochMilli()); val e = ((m.elongation % 360) + 360) % 360
         val name = Moon.phase(start, start + 86_400_000L).words
         fun t(ms: Long) = HMIN.withZone(f.zone).format(Instant.ofEpochMilli(ms))
         when (val d = Sun.day(day.toEpochDay() * 86_400_000L, lat, lon)) {   // counts from UTC midnight of this date, not from ours

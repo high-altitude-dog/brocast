@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.LibraryItem
 import org.beachsync.proto.LibraryStore
 import org.beachsync.proto.PearsEngine
@@ -77,6 +78,7 @@ private fun PassPage(title: String, back: () -> Unit, content: @Composable Colum
 /** The giver: the set, its code, and who it's going to once they connect. */
 @Composable
 fun PassGiveScreen(lib: LibraryStore?, setId: String, stationKey: String, back: () -> Unit) {
+    Named(NameTag.PASS_GIVE)
     rememberTick(1000).value
     val item = lib?.editions?.flatMap { it.items }?.firstOrNull { it.id == setId }
     val me = PearsEngine.myKey
@@ -86,7 +88,7 @@ fun PassGiveScreen(lib: LibraryStore?, setId: String, stationKey: String, back: 
     PearsEngine.view?.listenerPeers?.forEach { start.putIfAbsent(it.key, it.txBytes) }
     val taker = PearsEngine.view?.listenerPeers?.filter { it.fromYouKbps > 0 }?.maxByOrNull { it.txBytes - (start[it.key] ?: it.txBytes) }
     PassPage("Pass it on", back) {
-        Card {
+        Card(NameTag.IN_PASS_IT_ON_CODE) {
             SetHeader(item, setId)
             if (stationKey.isEmpty() || me == null) BasicText("Pass it on works once Brocast is on the station's mesh. Open Now playing and wait for the mesh card to say SHARING.", style = Tokens.Text.body.style(Ink.warn))
             else {
@@ -96,7 +98,7 @@ fun PassGiveScreen(lib: LibraryStore?, setId: String, stationKey: String, back: 
                 BasicText("SIGNED BY BROCAST RADIO", Modifier.align(Alignment.CenterHorizontally).border(1.dp, Ink.accent, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp), Tokens.Text.cardLabel.style(Ink.accent))
             }
         }
-        if (taker != null && item != null) Card {
+        if (taker != null && item != null) Card(NameTag.IN_PASS_IT_ON_SENDING) {
             val sent = taker.txBytes - (start[taker.key] ?: taker.txBytes)
             val pct = (100 * sent / item.bytes.coerceAtLeast(1)).coerceIn(0, 100)
             Row { BasicText("Sending to ${peerName(taker.key)}", Modifier.weight(1f), Tokens.Text.bodyStrong.style()); BasicText("$pct%", style = Tokens.Text.valueSmall.style()) }
@@ -110,6 +112,7 @@ fun PassGiveScreen(lib: LibraryStore?, setId: String, stationKey: String, back: 
 /** The receiver: what it is and who it's from before anything downloads, then the progress, done, or can't connect. */
 @Composable
 fun PassReceiveScreen(lib: LibraryStore?, link: PassLink, currentStation: String, join: (String) -> Unit, back: () -> Unit) {
+    Named(NameTag.PASS_TAKE)
     rememberTick(1000).value
     var accepted by remember(link) { mutableStateOf(false) }
     var since by remember(link) { mutableLongStateOf(0L) }
@@ -127,7 +130,7 @@ fun PassReceiveScreen(lib: LibraryStore?, link: PassLink, currentStation: String
     }
     val stuck = accepted && !built && now - maxOf(lastMove, since) > 45_000
     PassPage("Pass it on", back) {
-        Card {
+        Card(NameTag.IN_RECEIVE_A_SET_KEPT) {
             SetHeader(item, item?.title ?: "A set from ${org.beachsync.proto.PearsEngine.STATION_NAME}")
             when {
                 built -> {

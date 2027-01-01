@@ -1,5 +1,6 @@
 package org.beachsync.proto.ui
 
+import org.beachsync.proto.NameTag
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -62,7 +63,7 @@ fun FirstListenCard(m: MeshMoments, openSwarm: () -> Unit) {
     val t = m.elapsedS
     val current = m.stageS.indexOfFirst { it == null }
     val lost = m.stageS[0] == null && t >= 60
-    Card(Modifier.semantics { contentDescription = "Starting ${PearsEngine.STATION_NAME}: ${STAGES.getOrNull(current)?.first ?: "done"}, ${"%.1f".format(t)} s." }) {
+    Card(NameTag.IN_FIRST_MUSIC_PREVIOUS_HOME, Modifier.semantics { contentDescription = "Starting ${PearsEngine.STATION_NAME}: ${STAGES.getOrNull(current)?.first ?: "done"}, ${"%.1f".format(t)} s." }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).background(Ink.accent.copy(alpha = 0.18f), RoundedCornerShape(8.dp)), Alignment.Center) { BasicText("BR", style = Tokens.Text.bodyStrong.style(Ink.accent)) }
             Spacer(Modifier.width(10.dp))

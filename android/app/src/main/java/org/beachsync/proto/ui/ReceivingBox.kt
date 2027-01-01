@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.LibraryStore
 import java.util.Locale
 
@@ -60,14 +61,14 @@ internal class Receiving(val title: String, val frac: Float, val recent: Float, 
 }
 
 @Composable
-internal fun ReceivingBox(lib: LibraryStore?, openSwarm: () -> Unit, openWhere: (String) -> Unit = {}) {
+internal fun ReceivingBox(lib: LibraryStore?, openSwarm: () -> Unit, openWhere: (String) -> Unit = {}, tag: NameTag? = null) {
     lib ?: return
     val r = rememberReceiving(lib) ?: return
     val lastTitle = r.title; val frac = r.frac; val rates = r.rates; val rate = r.rate; val eta = r.eta; val metered = r.metered; val ready = r.ready
     val from = if (lib.partMesh) "listeners, peer-to-peer" else "the station"
     val shape = RoundedCornerShape(14.dp)
     Column(
-        Modifier.fillMaxWidth().background(Ink.surface, shape).border(1.dp, Ink.accent.copy(alpha = 0.5f), shape).clickable(role = Role.Button, onClick = openSwarm)
+        Modifier.fillMaxWidth().nameTag(tag).background(Ink.surface, shape).border(1.dp, Ink.accent.copy(alpha = 0.5f), shape).clickable(role = Role.Button, onClick = openSwarm)
             .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp)
             .semantics { contentDescription = if (ready) "${lastTitle} is ready." else "Receiving ${lastTitle} from $from, ${(frac * 100).toInt()} percent. Opens Swarm." },
         verticalArrangement = Arrangement.spacedBy(8.dp),

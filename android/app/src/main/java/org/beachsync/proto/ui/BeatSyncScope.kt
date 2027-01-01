@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.BeatGrid
 import org.beachsync.proto.BeatTrack
 import org.beachsync.proto.FlowTime
@@ -38,6 +39,7 @@ import java.util.Locale
  */
 @Composable
 fun BeatSyncScope(state: BenchState, back: () -> Unit) {
+    Named(NameTag.BEAT_SYNC)
     val view = LocalView.current
     DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
     var frame by remember { mutableLongStateOf(Session.nowBoot()) }
@@ -79,7 +81,7 @@ fun BeatSyncScope(state: BenchState, back: () -> Unit) {
         Screen {
             ScreenHeader("Beat sync view", back)
             if (utc == null || stream == null || m == null || track == null) {
-                Card {
+                Card(NameTag.IN_BEAT_SYNC_NEEDS_MUSIC) {
                     BasicText("Needs music.", style = Tokens.Text.bodyStrong.style())
                     BasicText("Press Play on Now playing so the stream is running (the phone can be muted), then open this view.", style = Tokens.Text.body.style())
                 }
@@ -100,7 +102,7 @@ fun BeatSyncScope(state: BenchState, back: () -> Unit) {
                     style = Tokens.Text.small.style(Ink.textSecondary),
                 )
                 ClockLine(s, frame)
-                Card {
+                Card(NameTag.IN_BEAT_SYNC_FLASH_ON_THE_BEAT) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         BasicText(if (ScreenPrefs.noFlashing) "Flash on the beat: not while No flashing is on" else "Flash on the beat", Modifier.weight(1f), Tokens.Text.body.style())
                         Pill2(if (flashOn) "ON" else "OFF", flashOn) { flashOn = !flashOn }

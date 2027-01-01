@@ -1,0 +1,590 @@
+# Sea cables (c) TeleGeography, published by FAO, CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/ . Changed: thinned, joined up, planned ones left out. Made by tools/cables.py
+# Year, owner and published length: Wikidata (CC0). index name published_km mapped_km year owner landings
+0	2Africa	45000	19317			Duynefontein, South Africa;Zafarana, Egypt;Port Said, Egypt;Amanzimtoti, South Africa;Maputo, Mozambique;Nacala, Mozambique;Mahajanga, Madagascar;Dar Es Salaam, Tanzania;Mombasa, Kenya;Mtwapa, Kenya;Mogadishu, Somalia;Djibouti City, Djibouti;Ras Ghareb, Egypt;Genoa, Italy;Marseille, France;Barcelona, Spain;Gqeberha, South Africa;Carana, Seychelles;Moroni, Comoros;Tympaki, Greece
+1	5 Villages 6 Islands		279			Aogashima, Japan;Hachijo, Japan;Miyake, Japan;Mikurashima, Japan;Kozushima, Japan;Niijima, Japan;Toshima, Japan;Oshima, Japan
+2	ACS Alaska-Oregon Network (AKORN)		2961			Nikiski, AK, United States;Anchorage, AK, United States;Florence, OR, United States
+3	Aden-Djibouti		245			Djibouti City, Djibouti;Aden, Yemen
+4	Adria-1		441			Corfu, Greece;Dubrovnik, Croatia
+5	AEC-1		5138			Killala, Ireland;Shirley, NY, United States
+6	Africa Coast to Europe (ACE)	17000	15983	2012	Ghana, Benin, Equatorial Guinea and others	Granadilla de Abona, Spain;Dakar, Senegal;Sao Tome, Sao Tome and Principe;Carcavelos, Portugal;Penmarch, France;Nouakchott, Mauritania;Banjul, Gambia;Conakry, Guinea;Freetown, Sierra Leone;Monrovia, Liberia;Accra, Ghana;Cotonou, Benin;Lagos, Nigeria;Bata, Equatorial Guinea;Libreville, Gabon;Duynefontein, South Africa;Suro, Guinea-Bissau
+7	Airraq		668			Eek, AK, United States;Dillingham, AK, United States;Platinum, AK, United States;Togiak, AK, United States;Quinhagak, AK, United States
+8	Alaska United East (AU-East)		2970			Lynnwood, WA, United States;Whittier, AK, United States;Juneau, AK, United States;Valdez, AK, United States
+9	Alaska United Southeast (AU-SE)		687			Sitka, AK, United States;Ketchikan, AK, United States
+10	Alaska United Turnagain Arm (AUTA)		48			McHugh Point, AK, United States;Portage, AK, United States
+11	Alaska United West (AU-West)		2752			Seward, AK, United States;Warrenton, OR, United States;Ketchikan, AK, United States
+12	ALBA-1	1860	1685	2012		Siboney, Cuba;La Guaira, Venezuela;Santiago de Cuba, Cuba;Ocho Rios, Jamaica
+13	Aletar	787	702	1997	Telecom Egypt, Syrian Telecom, Ministry of Telecommunications (Lebanon)	Alexandria, Egypt;Tartous, Syria
+14	AlmerÃ­a-Melilla (ALME)		182			Almería, Spain;Melilla, Spain
+15	Alonso de Ojeda		121			Baby Beach, Aruba;Willemstad, Curaçao
+16	Alpal-2	312	291	2002	Orange	El Djamila, Algeria;Ses Covetes, Spain
+17	America Movil Submarine Cable System-1 (AMX-1)		16336			San Juan, PR, United States;Rio de Janeiro, Brazil;Jacksonville, FL, United States;Salvador, Brazil;Puerto Barrios, Guatemala;Cartagena, Colombia;Hollywood, FL, United States;Cancún, Mexico;Barranquilla, Colombia;Puerto Plata, Dominican Republic;Schooner Bight, Colombia;Puerto Limon, Costa Rica
+18	AmeriCan-1		227			Point Roberts, WA, United States;Cordova Bay, BC, Canada;Esquimalt, BC, Canada;Oak Harbor, WA, United States;Seattle, WA, United States
+19	Americas-I North		2226			Magen’s Bay, VI, United States;Vero Beach, FL, United States
+20	Americas-II West		185			Miramar, PR, United States;St. Croix, Virgin Islands, Virgin Islands (U.S.)
+21	Amerigo Vespucci		69			Kralendijk, Bonaire, Netherlands;Willemstad, Curaçao
+22	Amitie		6194			Lynn, MA, United States;Le Porge, France;Bude, United Kingdom
+23	Antillas 1		585			Cacique, Dominican Republic;Isla Verde, PR, United States
+24	APCN-2		17008			Katong, Singapore;Kitaibaraki, Japan
+25	APOCS 1		175			Sydney Mines, NS, Canada;Cape Ray, NL, Canada
+26	APOCS 2		200			St. Martins, NB, Canada;Aylesford, NS, Canada;Dingwall, NS, Canada;Codroy, NL, Canada
+27	Apollo	13000	11538	2003	Vodafone	Manasquan, NJ, United States;Lannion, France;Shirley, NY, United States;Bude, United Kingdom
+28	Apollo East and West		649			Pachi, Greece
+29	Apricot		5646			Agat, Guam;Minamiboso, Japan;Toucheng, Taiwan
+30	Aqualink		769			New Plymouth, New Zealand;Auckland, New Zealand;Whanganui, New Zealand;Waikanae, New Zealand;Paraparaumu, New Zealand;Titahi Bay, New Zealand;Oara, New Zealand;Christchurch, New Zealand;Kaikoura, New Zealand;Wellington, New Zealand
+31	ARCOS		7861			Puerto Lempira, Honduras;North Miami Beach, FL, United States;Providenciales, Turks and Caicos Islands;Isla Verde, PR, United States;Crooked Island, Bahamas
+32	ARIMAO		2308			Cienfuegos, Cuba;Schoelcher, Martinique
+33	ARSAT Submarine Fiber Optic Cable		34			Punta Dungeness, Argentina;Cabo Espiritu Santo, Argentina
+34	Asia Africa Europe-1 (AAE-1)		23137			Karachi, Pakistan;Jeddah, Saudi Arabia;Djibouti City, Djibouti;Marseille, France;Abu Talat, Egypt;Zafarana, Egypt;Penang, Malaysia;Mumbai, India;Al-Kheesa, Qatar;Al Bustan, Oman;Satun, Thailand;Songkhla, Thailand;Cape D’Aguilar, China;Sihanoukville, Cambodia;Chania, Greece;Aden, Yemen;Bari, Italy;Ngwe Saung, Myanmar;Vung Tau, Vietnam
+35	Asia Direct Cable (ADC)		9471			Maruyama, Japan;Tuas, Singapore;Sriracha, Thailand;Quy Nhon, Vietnam;Chung Hom Kok, China;Shantou, China;Batangas, Philippines
+36	Asia Pacific Gateway (APG)	10400	10645		Meta Platforms	Changi South, Singapore;Cherating, Malaysia;Maruyama, Japan;Busan, South Korea;Tseung Kwan O, China;Songkhla, Thailand;Danang, Vietnam;Shima, Japan;Chongming, China;Nanhui, China;Toucheng, Taiwan
+37	Asia Submarine-cable Express (ASE)/Cahaya Malaysia		7820			Tseung Kwan O, China;Maruyama, Japan;Daet, Philippines;Changi South, Singapore;Mersing, Malaysia;Komesu, Japan
+38	Asia-America Gateway (AAG) Cable System	20000	19358	2009		Vung Tau, Vietnam;Tungku, Brunei;Changi South, Singapore;Sriracha, Thailand;Morro Bay, CA, United States
+39	Atisa		351			Piti, Guam;Sugar Dock, Saipan, Northern Mariana Islands;Sasanlagu, Northern Mariana Islands;San Jose, Northern Mariana Islands
+40	Atlantic Crossing-1 (AC-1)	14000	13197	1999		Sylt, Germany;Whitesands Bay, United Kingdom;Brookhaven, NY, United States
+41	Atlas Offshore		1511			Asilah, Morocco;Marseille, France
+42	AU-Aleutian		1263			Kodiak, AK, United States;Ouzinkie, AK, United States;Larsen Bay, AK, United States;Chignik Bay, AK, United States;King Cove, AK, United States;Unalaska, AK, United States;Akutan, AK, United States
+43	Aurora		547			Rønne, Denmark;Sassnitz, Germany;Borbby Strandbad, Sweden;Hasle, Denmark;Näsby, Sweden;Tejn, Denmark;Visby, Sweden;Byxelkrok, Sweden;Uto, Sweden;Farosund, Sweden;Brondby, Denmark;Klagshamn, Sweden
+44	Australia-Japan Cable (AJC)		11191			Maruyama, Japan;Paddington, NSW, Australia;Shima, Japan
+45	Australia-Singapore Cable (ASC)		4283			Tanah Merah, Singapore;Perth, WA, Australia;Anyer, Indonesia;Flying Fish Cove, Christmas Island
+46	Avassa		253			Chindini, Comoros;Moroni, Comoros;Mutsamudu, Comoros;Mamoudzou, Mayotte
+47	Awashima-Murakami		70			Awashimaura, Japan;Murakami, Japan
+48	Azores Fiber Optic System (AFOS)		890			Graciosa, Portugal
+49	Bahamas 2		425			Vero Beach, FL, United States;Nassau, Bahamas
+50	Bahamas Domestic Submarine Network (BDSNi)	2817	2832	2006		Matthew Town, Bahamas;Port-au-Prince, Haiti;Mayaguana, Bahamas;Cockburn Town, Bahamas;Cat Island, Bahamas;Clarence Town, Bahamas;Port Nelson, Bahamas;Duncan Town, Bahamas;Governors Harbor, Bahamas;George Town, Bahamas;Nassau, Bahamas;Sandy Point, Bahamas;Fresh Creek, Bahamas;Hawksbill, Bahamas
+51	Bahamas Internet Cable System (BICS)		807			Hawksbill, Bahamas;Current, Bahamas;Boca Raton, FL, United States
+52	Balalink	274	265	2001		Valencia, Spain;Palma, Spain
+53	BALOK		36			Seraya, Indonesia;Senggigi, Indonesia
+54	Baltic Sea Submarine Cable		881			
+55	Baltica		407			Ystad, Sweden;Pedersker, Denmark;Kołobrzeg, Poland;Gedser, Denmark
+56	Bass Strait-1		241			Sandy Point, VIC, Australia;Boat Harbour, TAS, Australia
+57	Bass Strait-2		240			Inverloch, VIC, Australia;Stanley, TAS, Australia
+58	Basslink	375	289	2005		McGaurans Beach, VIC, Australia;Four Mile Bluff, TAS, Australia
+59	Batam Dumai Melaka (BDM)		411			Tanjung Pinggir, Indonesia;Dumai, Indonesia;Melaka, Malaysia
+60	Batam Sarawak Internet Cable System (BaSICS)		743			Tanjung Bemban, Indonesia
+61	Batam Singapore Cable System (BSCS)		38			Changi South, Singapore;Tanjung Pinggir, Indonesia
+62	Batam-Rengit Cable System (BRCS)		130			Rengit, Malaysia;Tanjung Pinggir, Indonesia
+63	Bay of Bengal Gateway (BBG)		8804			Barka, Oman;Fujairah, United Arab Emirates;Mumbai, India;Chennai, India;Penang, Malaysia;Ratmalana, Sri Lanka
+64	BCS East		66			Liepaja, Latvia;Sventoji, Lithuania
+65	BCS East-West Interlink	218	211	1997	Arelion	Sventoji, Lithuania;Katthammarsvik, Sweden
+66	BCS North - Phase 1		503			Helsinki, Finland;Stavsnas, Sweden
+67	BCS North - Phase 2		257			Kotka, Finland;Helsinki, Finland;Logi, Russia
+68	BERYTAR	134	186	1997		Tartous, Syria;Saida, Lebanon
+69	Besut-Perhentian Islands		25			Kampung Raja, Malaysia;Pulau Perhentian Besar, Malaysia
+70	Bharat Lanka Cable System		323			Tuticorine, India;Mt. Lavinia, Sri Lanka
+71	Bicentenario		236			Maldonado, Uruguay;Las Toninas, Argentina
+72	Bifrost		16506			Tuas, Singapore;Alupang, Guam;Manado, Indonesia;Davao, Philippines;Jakarta, Indonesia;Rosarito, Mexico;Winema, OR, United States
+73	Biznet Nusantara Cable System-1 (BNCS-1)		90			Muntok, Indonesia;Sungsang, Indonesia;Anyer, Indonesia;Kalianda, Indonesia
+74	Blue	7376	4118	2025		Marseille, France;Malfa, Italy;Aqaba, Jordan;Tel Aviv, Israel;Bastia, France;Rome, Italy;Golfo Aranci, Italy;Chania, Greece;Yeroskipos, Cyprus;Genoa, Italy;Palermo, Italy
+75	Bodo-Rost Cable		107			Røst, Norway;Bodø, Norway
+76	Boracay-Palawan Submarine Cable System (BPSCS)		314			Taytay, Philippines;San Jose, Philippines;Coron, Philippines;Boracay, Philippines;Caticlan, Philippines
+77	Botnia		119			Vaasa, Finland;Umeå, Sweden
+78	Brazilian Festoon		2488			Natal, Brazil;Rio de Janeiro, Brazil
+79	BRUSA		10947			Rio de Janeiro, Brazil;Virginia Beach, VA, United States;Fortaleza, Brazil;San Juan, PR, United States
+80	BT Highlands and Islands Submarine Cable System		367			Branahuie Bay, United Kingdom;Ardmair, United Kingdom;Leverburgh, United Kingdom;Lochmaddy, United Kingdom;Holmar, United Kingdom;Dunvegan, United Kingdom;Ludag, United Kingdom;North Bay, United Kingdom;Ardvasar, United Kingdom;Mallaig, United Kingdom;Corran, United Kingdom;Ardgour, United Kingdom;Scarinish, United Kingdom;Calgary, United Kingdom;Kilchoan Ferry, United Kingdom;Tobermory, United Kingdom;Duart Bay, United Kingdom;Ganavan Bay, United Kingdom;Achnaba, United Kingdom;Otter Ferry, United Kingdom;Ormsary, United Kingdom;Craighouse, United Kingdom;Feolin Ferry, United Kingdom;Port Askaig, United Kingdom;Lagavulin, United Kingdom;Glenbarr, United Kingdom;Ardnacross, United Kingdom;Blackwaterfoot, United Kingdom;Ardyne Point, United Kingdom;Ardbeg Point, United Kingdom;Corrie, United Kingdom;Ardneil Bay, United Kingdom;Largs, United Kingdom;Down Craig, United Kingdom;Kilchatten Bay, United Kingdom;Portachur Point, United Kingdom;Bay of Tuquoy, United Kingdom;Aikerness Bay, United Kingdom
+81	BT-MT-1		70			Silecroft Beach, United Kingdom;Groudle Bay, Isle of Man
+82	BUGIO		60			Carcavelos, Portugal;Sesimbra, Portugal
+83	C-Lion1	1173	1136	2016	Cinia	Hanko, Finland;Helsinki, Finland;Rostock, Germany
+84	Cabo Verde Telecom Domestic Submarine Cable Phase 1		471			Sao Pedro, Cape Verde;Praia, Cape Verde
+85	Cabo Verde Telecom Domestic Submarine Cable Phase 2		252			Porto Novo, Cape Verde;Tarrafal de Santiago, Cape Verde
+86	Cabo Verde Telecom Domestic Submarine Cable Phase 3		725			Sal Rei, Cape Verde;Porto Novo, Cape Verde
+87	CADMOS	230	209	1995		Pentaskhinos, Cyprus;Beirut, Lebanon;Jdaide, Lebanon
+88	Calvi-St. Florent		61			Calvi, France;St. Florent, France
+89	CAM Ring		1120			Porto Santo, Portugal;Ponta Delgada, Portugal
+90	Canalink		3292			Rota, Spain;Granadilla de Abona, Spain;El Goro, Canary Islands, Spain;Santa Cruz de La Palma, Canary Islands, Spain;Güimar, Canary Islands, Spain;Tinocas, Canary Islands, Spain;Asilah, Morocco;Conil de la Frontera, Spain
+91	CANDALTA		155			Candelaria, Canary Islands, Spain;Alta Vista, Canary Islands, Spain
+92	CANTAT-3	270	313	1994		South Arne, Denmark;Tyra, Denmark;Blaabjerg, Denmark
+93	Caribbean Regional Communications Infrastructure Program (CARCIP)		249			Owia, Saint Vincent and the Grenadines;Chateaubelair, Saint Vincent and the Grenadines;Conference, Grenada;Bequia, Saint Vincent and the Grenadines;Kingstown, Saint Vincent and the Grenadines;Carriacou, Grenada;Union Island, Saint Vincent and the Grenadines;Canouan, Saint Vincent and the Grenadines;Mustique, Saint Vincent and the Grenadines
+94	Caribbean-Bermuda U.S. (CBUS)		1554			St. David’s, Bermuda;Tortola, Virgin Islands (U.K.)
+95	CAT Submarine Network (CSN)		746			Sriracha, Thailand;Songkhla, Thailand
+96	Caucasus Cable System		1121			Poti, Georgia;Balchik, Bulgaria
+97	Cayman-Jamaica Fiber System (CJFS)		747			Half Moon Bay, Cayman Islands;Ocho Rios, Jamaica;Port Antonio, Jamaica;Bull Bay, Jamaica
+98	Ceiba-1		278			Bata, Equatorial Guinea;Malabo, Equatorial Guinea
+99	Ceiba-2		338			Bata, Equatorial Guinea;Malabo, Equatorial Guinea;Kribi, Cameroon
+100	CeltixConnect-1 (CC-1)		108			Dublin, Ireland;Holyhead, United Kingdom
+101	Challenger One Bermuda		24			Paget, Bermuda
+102	Channel Islands-9 Liberty Submarine Cable		134			Stoke Fleming, United Kingdom;L'Ancresse Bay, Guernsey
+103	Chennai-Andaman & Nicobar Islands Cable (CANI)		2128			Rangat, India;Port Blair, India;Great Nicobar, India;Chennai, India
+104	CHI		4033			Makaha, HI, United States;Morro Bay, CA, United States
+105	Chuuk-Pohnpei Cable		799			Weno, Chuuk, Micronesia;Pohnpei, Micronesia
+106	Circe North		190			Lowestoft, United Kingdom;Zandvoort, Netherlands
+107	Circe South		107			Pevensey Bay, United Kingdom;Cayeux-sur-Mer, France
+108	COBRAcable		290			Endrup, Denmark;Eemshaven, Netherlands
+109	COGIM		428			L'Anse-à-Beaufils, QC, Canada;Les Îles-de-la-Madeleine, QC, Canada
+110	Colombia-Florida Subsea Fiber (CFX-1)		2292			Copa Club, Jamaica;Boca Raton, FL, United States;Cartagena, Colombia
+111	Colombian Festoon		301			Puerto Colombia, Colombia;Tolu, Colombia;Santa Marta, Colombia;Parque Isla de Salamanca, Colombia
+112	Columbus-II b		2137			Magen’s Bay, VI, United States;West Palm Beach, FL, United States
+113	Columbus-III Azores-Portugal		1509			Carcavelos, Portugal;Ponta Delgada, Portugal
+114	Comoros Domestic Cable System		253			Chindini, Comoros
+115	Concerto		199			Zandvoort, Netherlands;Sizewell, United Kingdom
+116	Connected Coast		1296			Vancouver, BC, Canada;Gabriola, BC, Canada;Stories Beach, BC, Canada;Mansons Landing, BC, Canada;Surge Narrows, BC, Canada;Bliss Landing, BC, Canada;Seaford, BC, Canada;Squirrel Cove, BC, Canada;Refuge Cove, BC, Canada;Bella Coola, BC, Canada;Cousins Inlet, BC, Canada;Ocean Falls, BC, Canada;Kaiete Point, BC, Canada;Hartley Bay, BC, Canada;Oona River, BC, Canada;Ridley Island, BC, Canada;Lax Kw'alaams, BC, Canada;Tlell, BC, Canada;Lund, BC, Canada;Duncanby, BC, Canada;Port Hardy, BC, Canada;Eastbourne, BC, Canada;Gibsons, BC, Canada;Kitimat, BC, Canada;Powell River, BC, Canada
+117	Continente-Madeira		983			Carcavelos, Portugal;Funchal, Portugal
+118	Converge Domestic Submarine Cable Network (CDSCN)		1725			San Juan, Philippines;Roxas, Philippines;Taytay, Philippines;San Remigio, Philippines;Masbate City, Philippines;Pasacao, Philippines;Bogo, Philippines;Ormoc, Philippines;Leganes, Philippines;Talisay City, Philippines;San Carlos, Philippines;Toledo, Philippines;Naga, Philippines;Tagbilaran, Philippines;Baclayon, Philippines;Buenavista, Philippines;Bacong, Philippines;Cagayan de Oro, Philippines
+119	Cook Strait		34			Fighting Bay, New Zealand;Oteranga Bay, New Zealand
+120	Coral Bridge		14			Taba, Egypt;Aqaba, Jordan
+121	Coral Sea Cable System (CSÂ²)	4700	5009	2020		Sydney, NSW, Australia;Honiara, Solomon Islands;Port Moresby, Papua New Guinea;Auki, Solomon Islands;Taro, Solomon Islands;Noro, Solomon Islands
+122	Corse-Continent 4 (CC4)		188			Cannes, France;L’Île-Rousse, France
+123	Corse-Continent 5 (CC5)		290			La Seyne, France;Ajaccio, France
+124	Cowes-Fawley 2		4			Lepe, United Kingdom;Gurnard, United Kingdom
+125	Cross Sound Cable		39			New Haven, CT, United States;Shoreham, NY, United States
+126	Cross-Straits Cable Network (CSCN)		20			Guanyin Mountain, China;Lake Ci, Taiwan;Guningtou, Taiwan;Dadeng Island, China
+127	CrossChannel Fibre		128	2021		Brighton, United Kingdom;Veules-les-Roses, France
+128	Crosslake Fibre		100			Toronto, ON, Canada;Buffalo, NY, United States
+129	Curie	10476	10892	2020	Alphabet Inc.	Valparaíso, Chile;El Segundo, CA, United States;Balboa, Panama
+130	Cyclades A		204			Ermoupoli, Greece;Mykonos, Greece;Naousa, Greece;Lavrio, Greece;Marlas, Greece
+131	Cyclades B		58			Mykonos, Greece;Naxos, Greece;Naousa, Greece
+132	Daito Loop		13			Minamidaito, Japan;Kitadaito, Japan
+133	Dalian-Yantai Cable		159			Dalian, China;Yantai, China
+134	DAMAI Cable System		540			Medan, Indonesia;Dumai, Indonesia
+135	Danica North		28			Barsebäck, Sweden;Tuborg, Denmark
+136	DANICE	2250	2135	2009		Landeyjar, Iceland;Blaabjerg, Denmark
+137	Darwin-Jakarta-Singapore Cable (DJSC)		938			Port Hedland, WA, Australia
+138	Deep Blue One		1799			Cayenne, French Guiana;Rockly Bay, Trinidad and Tobago;Chaguaramas, Trinidad and Tobago;Paramaribo, Suriname;Georgetown, Guyana
+139	Denmark-Sweden 17		7			Alsgarde, Denmark;Kristinelund, Sweden
+140	Denmark-Sweden 18		7			Helsingør, Denmark;Helsingborg, Sweden
+141	Denpasar-Waingapu Cable Systems		759			Sumbawa Besar, Indonesia;Waingapu, Indonesia;Lombok, Indonesia;Padang Galak, Indonesia
+142	Dhiraagu Cable Network		883			Kulhudhufushi, Maldives;Hithadhoo, Maldives
+143	Dhiraagu-SLT Submarine Cable Network		787			Colombo, Sri Lanka;Male, Maldives
+144	Didon		162			Kelibia, Tunisia;Mazara del Vallo, Italy
+145	Djibouti Africa Regional Express 1 (DARE 1)		4626			Djibouti City, Djibouti;Mombasa, Kenya;Bosaso, Somalia;Mogadishu, Somalia
+146	Domestic Submarine Cable of Maldives (DSCoM)		247			Velidhoo, Maldives;Eydhafushi, Maldives;Hulhumale, Maldives;Maafushi, Maldives;Dhangethi, Maldives;Kudahuvadhoo, Maldives
+147	DOS CONTINENTES l & ll		67			Tarifa, Spain;La Línea, Spain
+148	Dumai-Melaka Cable System (DMCS)		144			Dumai, Indonesia;Melaka, Malaysia
+149	Dunant	6400	6366	2021	Google	Saint-Hilaire-de-Riez, France;Virginia Beach, VA, United States
+150	E-FINEST		86			Espoo, Finland;Tallinn, Estonia
+151	E-LLAN		101			Douglas, Isle of Man;Blackpool, United Kingdom
+152	EAC-C2C	36500	32826	2002		Fangshan, Taiwan;Pa Li, Taiwan;Tanshui, Taiwan;Changi South, Singapore;Tseung Kwan O, China;Chung Hom Kok, China;Qingdao, China;Batangas, Philippines
+153	East-West		1476			Cacique, Dominican Republic;Harbour View, Jamaica;Tortola, Virgin Islands (U.K.)
+154	East-West Submarine Cable System		885			Mersing, Malaysia;Kuching, Malaysia
+155	Eastern Africa Submarine System (EASSy)	10000	10415	2010	etisalat, BT Group, France Télécom and others	Haramous, Djibouti;Port Sudan, Sudan;Dar Es Salaam, Tanzania;Mtunzini, South Africa;Mombasa, Kenya;Maputo, Mozambique;Toliara, Madagascar;Moroni, Comoros;Mogadishu, Somalia
+156	Eastern Caribbean Fiber System (ECFS)	1730	1520	1995		Roseau, Dominica;Chaguaramas, Trinidad and Tobago;Tortola, Virgin Islands (U.K.)
+157	Eastern Light Sweden-Finland I		553			Stockholm, Sweden;Kotka, Finland
+158	EAUFON 1		1071			Puvirnituq, QC, Canada;Chisasibi, QC, Canada;Umiujaq, QC, Canada;Inukjuak, QC, Canada;Kuujjuarapik, QC, Canada
+159	EAUFON 2		727			Salluit, QC, Canada;Deception, QC, Canada;Akulivik, QC, Canada;Ivujivik, QC, Canada
+160	Echo		9451			Piti, Guam;Eureka, CA, United States
+161	ECLink		848			Chaguaramas, Trinidad and Tobago;Willemstad, Curaçao
+162	Elektra-GlobalConnect 1 (GC1)		59			Gedser, Denmark;Rostock, Germany
+163	EllaLink	5900	6410	2020		Funchal, Portugal;Praia, Cape Verde;Fortaleza, Brazil;Sines, Portugal;Casablanca, Morocco
+164	Emerald Bridge Fibres		116			Clonshaugh, Ireland;Holyhead, United Kingdom
+165	Energinet Laeso-Varberg		87			Laeso, Denmark;Varberg, Sweden
+166	Energinet Lyngsa-Laeso		23			Lyngsa, Denmark;Laeso, Denmark
+167	Energy Bridge Cable		14			Osoviny, Ukraine;Ilyich, Russia
+168	Epic Malta-Sicily Cable System (EMSCS)	260	279	2004	Epic Malta	Catania, Italy;Balluta Bay, Malta
+169	Equiano		14505			Sesimbra, Portugal;Melkbosstrand, South Africa;Swakopmund, Namibia;Lagos, Nigeria;Rupert's Bay, Saint Helena, Ascension and Tristan da Cunha;Lome, Togo
+170	ESAT-2	237	216	1999	BT Ireland	Sandymount, Ireland;Southport, United Kingdom
+171	Est-Tet		103			Tétouan, Morocco;Estepona, Spain
+172	Europe India Gateway (EIG)	15000	14679	2011		Fujairah, United Arab Emirates;Jeddah, Saudi Arabia;Haramous, Djibouti;Monte Carlo, Monaco;Tripoli, Libya;Sesimbra, Portugal;Zafarana, Egypt;Abu Talat, Egypt;Tarifa, Spain;Bude, United Kingdom;Mumbai, India;Gibraltar, Gibraltar
+173	Eviny Digital		179			Bergen, Norway;Stavanger, Norway
+174	EXA Express		4683			Cork, Ireland;Brean, United Kingdom;Halifax, NS, Canada
+175	EXA North and South		10076			Coleraine, United Kingdom;Lynn, MA, United States;Halifax, NS, Canada
+176	Exelera North		332			Yeroskipos, Cyprus;Tirat Carmel, Israel
+177	FALCON		11654			Jeddah, Saudi Arabia;Port Sudan, Sudan;Mumbai, India;Suez, Egypt;Trivandrum, India;Male, Maldives;Colombo, Sri Lanka;Al Ghaydah, Yemen;Chabahar, Iran;Al Faw, Iraq;Al Hudaydah, Yemen
+178	Far East Submarine Cable System		1750			Ola, Russia;Ust-Bolsheretsk, Russia
+179	Farewell-Change-Fogo		15			Farewell, NL, Canada;Stag Harbour, NL, Canada
+180	FARICE-1	1205	1231	2004		Dunnet Bay, United Kingdom;Seydisfjordur, Iceland;Funningsfjordur, Faroe Islands
+181	Farland North		151			Aldeburgh, United Kingdom;Domburg, Netherlands
+182	FASTER	11629	10610	2016	China Mobile, KDDI, China Telecommunications Corporation, Singtel, Alphabet Inc.	Shima, Japan;Chikura, Japan;Bandon, OR, United States;Tanshui, Taiwan
+183	Fehmarn BÃ¤lt		21			Puttgarden, Germany;Rodbyhavn, Denmark
+184	Fiber Optic Gulf (FOG)		1201			Kuwait City, Kuwait;Dubai, United Arab Emirates;Al-Kheesa, Qatar;Amwaj Island, Bahrain
+185	Fibra Optica al PacÃ­fico		1001			Lurin, Peru;Ilo, Peru
+186	Fibra Optica Austral	2800	2148	2020		Puerto Montt, Chile;Puerto Williams, Chile;Tortel, Chile;Punta Arenas, Chile
+187	Fibralink		1125			Puerto Plata, Dominican Republic;Bull Bay, Jamaica;Kaliko, Haiti;Montego Bay, Jamaica;Ocho Rios, Jamaica
+188	Finland Estonia Connection 1 (FEC-1)		87			Tallinn, Estonia;Helsinki, Finland
+189	Finland Estonia Connection 2 (FEC-2)		83			Tallinn, Estonia;Helsinki, Finland
+190	Finland-Estonia 2 (EESF-2)		93			Tallinn, Estonia;Helsinki, Finland
+191	Finland-Estonia 3 (EESF-3)		94			Meremöisa, Estonia;Helsinki, Finland
+192	FISH North		127			Valdez, AK, United States;Cordova, AK, United States
+193	FLAG Atlantic-1 (FA-1)		11638			Island Park, NY, United States;Plerin, France;Skewjack, United Kingdom;Northport, NY, United States
+194	FLAG Europe-Asia (FEA)		26611			Jeddah, Saudi Arabia;Aqaba, Jordan;Miura, Japan;Geoje, South Korea;Nanhui, China;Mumbai, India;Satun, Thailand;Penang, Malaysia;Fujairah, United Arab Emirates;Estepona, Spain;Porthcurno, United Kingdom;Alexandria, Egypt;Suez, Egypt;Port Said, Egypt
+195	FLAG North Asia Loop/REACH North Asia Loop		8436			
+196	Flores-Corvo Cable System	634	573	2013	Fibroglobal Comunicações Electrónicas, S.A.	Faial, Portugal;Graciosa, Portugal
+197	FLY-LION3		282			Moroni, Comoros;Kaweni, Mayotte
+198	FOS Quellon-Chacabuco		318			Quellon, Chile;Puerto Chacabuco, Chile
+199	Gemini Bermuda		1375			Manasquan, NJ, United States;St. David’s, Bermuda
+200	Geo-Eirgrid		229			Lusk, Ireland;Deeside Clwyd, United Kingdom
+201	Georgia-Russia		378			Dzhubga, Russia;Poti, Georgia
+202	Germany-Denmark 3		47			Gedser, Denmark;Markgrafenheide, Germany
+203	Glo-1	9800	8524	2011		Bude, United Kingdom;Lagos, Nigeria;Accra, Ghana
+204	Global Caribbean Network (GCN)		831			San Juan, PR, United States;Marigot, Saint Martin;Baie-Mahault, Guadeloupe;St. Croix, Virgin Islands, Virgin Islands (U.S.);Gustavia, Saint Barthélemy
+205	GlobalConnect 2 (GC2)		98			Saeby, Denmark;Kungsbacka, Sweden
+206	GlobalConnect 3 (GC3)		22			Korsor, Denmark;Nybor, Denmark
+207	GlobalConnect 6 (GC6)		17			Juelsminde, Denmark;Bogense, Denmark
+208	GlobalConnect Denmark-Sweden		39			Brondby, Denmark;Klagshamn, Sweden
+209	GlobalConnect-KPN		66			Gedser, Denmark;Rostock, Germany
+210	GlobeNet		22160			Barranquilla, Colombia;Boca Raton, FL, United States;Fortaleza, Brazil
+211	GO-1 Mediterranean Cable System		259			Mazara del Vallo, Italy;St. Paul's Bay, Malta
+212	Gondwana-1	2151	2003	2008	Office des postes et télécommunications de Nouvelle-Calédonie	Sydney, NSW, Australia;Noumea, New Caledonia
+213	Gondwana-2/Picot-2		1671			Suva, Fiji;Noumea, New Caledonia;Mont-Dore, New Caledonia;Vao, New Caledonia;We, New Caledonia;Tadine, New Caledonia;Yate, New Caledonia
+214	Grace Hopper	7191	7081			Bellport, NY, United States;Bude, United Kingdom;Bilbao, Spain
+215	Greenland Connect	4580	4344	2009		Qaqortoq, Greenland;Milton, NL, Canada;Landeyjar, Iceland
+216	Greenland Connect North		630			Nuuk, Greenland;Aasiaat, Greenland
+217	Groix 4		7			Petit Perello, France;Port Nâl, France
+218	Groote Eylandt		87			Numbulwar, NT, Australia;Alyangula, NT, Australia
+219	GTMO-1		1237			Dania Beach, FL, United States;Guantanamo Bay, Cuba
+220	GTMO-PR		1263			Punta Salinas, PR, United States;Guantanamo Bay, Cuba
+221	Guadeloupe Cable des Iles du Sud (GCIS)		109			Terre-de-Haut, Guadeloupe;Capesterre-Belle-Eau, Guadeloupe;Saint-François, Guadeloupe;Beausejour, Guadeloupe;Saint-Louis, Guadeloupe
+222	Guam Okinawa Kyushu Incheon (GOKI)		3450			Naha, Japan;Tumon Bay, Guam;Kitakyushu, Japan
+223	Guernsey-Jersey-4		33			Greve de Lecq, Jersey;Saints Bay, Guernsey
+224	Gulf Bridge International Cable System/Middle East North Africa Cable System (GBICS/MENA)		4870			Fujairah, United Arab Emirates;Mumbai, India;Bushehr, Iran;Al Khobar, Saudi Arabia;Al Hidd, Bahrain;Al Seeb, Oman;Al Faw, Iraq;Kuwait City, Kuwait
+225	Gulf of California Cable		217			La Paz, Mexico;Topolobampo, Mexico
+226	Gulf of Mexico Fiber Optic Network		904			Freeport, TX, United States;Pascagoula, MS, United States
+227	Gulf2Africa (G2A)		1621			Salalah, Oman;Berbera, Somalia;Bosaso, Somalia
+228	Hachijojima-Mainland		230			Miura, Japan;Hachijo, Japan
+229	Haikou-Beihai Cable		189			Beihai, China;Lingao, China
+230	Hainan to Hong Kong Express (H2HE)		488			Zhuhai, China;Chung Hom Kok, China;Wenchang, China
+231	HANNIBAL System		166			Kelibia, Tunisia;Mazara del Vallo, Italy
+232	HANTRU1 Cable System		3291			Piti, Guam;Kwajalein, Marshall Islands;Majuro, Marshall Islands;Pohnpei, Micronesia
+233	Havfrue/AEC-2		7206			Lecanvey, Ireland;Wall Township, NJ, United States;Blaabjerg, Denmark;Kristiansand, Norway
+234	Havhingsten/CeltixConnect-2 (CC-2)		272			LoughShinny, Ireland;Blackpool, United Kingdom;Port Erin, Isle of Man;Port Grenaugh, Isle of Man
+235	Havhingsten/North Sea Connect (NSC)		634			Houstrup, Denmark;Newcastle, United Kingdom
+236	Havsil		124			Hanstholm, Denmark;Kristiansand, Norway
+237	Hawaii Inter-Island Cable System (HICS)		422			Lihue, HI, United States;Ko Olina, HI, United States;Koko Head, HI, United States;Kawaihae, HI, United States
+238	Hawaii Island Fibre Network (HIFN)		537			Lihue, HI, United States;Makaha, HI, United States;Koko Head, HI, United States;Kawaihae, HI, United States;Manele Bay, HI, United States;Kaunakakai, HI, United States
+239	Hawaiki		14436			Mangawhai, New Zealand;Sydney, NSW, Australia;Kapolei, HI, United States;Hillsboro, OR, United States;Pago Pago, American Samoa
+240	Hawk		3360			Marseille, France;Alexandria, Egypt;Yeroskipos, Cyprus
+241	High-capacity Undersea Guernsey Optical-fibre (HUGO)		348			Saints Bay, Guernsey;Lannion, France;Pembroke, Guernsey;Porthcurno, United Kingdom
+242	Hokkaido-Akita Cable		653			Akita, Japan;Sapporo, Japan
+243	Hokkaido-Rebun-Rishiri		56			Rebun, Japan;Wakkanai, Japan
+244	Hokkaido-Sakhalin Cable System (HSCS)		402			Ishikari, Japan;Nevelsk, Russia
+245	Honotua		4605			Uturoa, French Polynesia;Vaitape, French Polynesia;Huahine, French Polynesia;Spencer Beach, HI, United States;Moorea, French Polynesia
+246	Hronn		261			Fano, Denmark;TotalEnergies Tyra, Denmark;TotalEnergies Halfdan, Denmark
+247	i2i Cable Network (i2icn)		2972			Chennai, India;Tuas, Singapore
+248	Iceni		206			Winterton-on-Sea, United Kingdom;Callantsoog, Netherlands
+249	IMEWE	13000	11974		etisalat, France Télécom, Bharti Airtel and others	Jeddah, Saudi Arabia;Karachi, Pakistan;Suez, Egypt;Mumbai, India;Marseille, France;Alexandria, Egypt;Catania, Italy;Tripoli, Lebanon;Fujairah, United Arab Emirates
+250	India Asia Xpress (IAX)		7496			Mumbai, India;Tuas, Singapore;Matara, Sri Lanka;Satun, Thailand;Morib, Malaysia;Hulhumale, Maldives;Chennai, India
+251	INDIGO-Central		4237			Alexandria, NSW, Australia;Perth, WA, Australia
+252	INDIGO-West		4430			Perth, WA, Australia;Tuas, Singapore;Jakarta, Indonesia
+253	Indonesia Global Gateway (IGG) System		5172			Dumai, Indonesia;Manado, Indonesia;Ancol, Indonesia;Tuas, Singapore;Tanjung Pinggir, Indonesia;Madura, Indonesia;Bali, Indonesia;Makassar, Indonesia;Tarakan, Indonesia;Balikpapan, Indonesia
+254	INGRID		61			Havelet Bay, Guernsey;Greve de Lecq, Jersey;Archirondel, Jersey;Surville, France
+255	Interchange Cable Network 1 (ICN1)		1104			Port Vila, Vanuatu;Suva, Fiji
+256	Ionian		314			Crotone, Italy;Preveza, Greece
+257	IRIS	1700	1688	2023	Farice	Galway, Ireland;Thorlakshofn, Iceland
+258	Isle Au Haut Cable		12			Stonington, ME, United States;Isle au Haut, ME, United States
+259	Isles of Scilly Cable		50			Porthcressa Beach, United Kingdom;Porthcurno, United Kingdom
+260	Israel Coasting 1 (IC-1)		347			Nahariyya, Israel;Haifa, Israel;Ashkelon, Israel
+261	Italy-Albania		218			Bari, Italy;Durres, Albania
+262	Italy-Croatia		114			Mestre, Italy;Umag, Croatia
+263	Italy-Greece 1 (IG-1)		147			Otranto, Italy;Aethos, Greece
+264	Italy-Libya		534			Mazara del Vallo, Italy;Tripoli, Libya
+265	Italy-Malta		299			Catania, Italy;St. George's Bay, Malta
+266	Italy-Monaco		124			Monte Carlo, Monaco;Savona, Italy
+267	Ithaafushi-Maafushi-Hulhumale		46			Ithaafushi, Maldives;Hulhumale, Maldives
+268	Ixchel		31			Playa del Carmen, Mexico;Isla de Cozumel, Mexico
+269	Izu Islands Cable System		230			Itō, Japan;Hachijo, Japan
+270	JaKa2LaDeMa		1626			Mataram, Indonesia;Gianyar, Indonesia;Beculuk, Indonesia;Denpasar, Indonesia;Pontianak, Indonesia;Pankalan, Indonesia;Ketapang, Indonesia;Banjarmasin, Indonesia;Sangata, Indonesia;Toweli, Indonesia
+271	JAKABARE		1388			Sungai Kakap, Indonesia;Tanjung Bemban, Indonesia;Tanjung Pakis, Indonesia;Changi South, Singapore
+272	Jakarta Surabaya Cable System (JAYABAYA)		839			Tanjung Pakis, Indonesia;Banyu Urip, Indonesia
+273	Jakarta-Bangka-Batam-Singapore (B2JS)		1037			Jakarta, Indonesia;Tanah Merah, Singapore
+274	Jakarta-Bangka-Bintan-Batam-Singapore (B3JS)		1106			Jakarta, Indonesia;Bintan, Indonesia
+275	Jalapati		30			Muncar, Indonesia;Candikusuma, Indonesia
+276	Jambi-Batam Cable System (JIBA)		237			Tanjung Pinggir, Indonesia;Kuala Tungkal, Indonesia
+277	Janna		603			Olbia, Italy;Civitavecchia, Italy;Cagliari, Italy;Mazara del Vallo, Italy
+278	Japan Information Highway (JIH)		4264			Ishikari, Japan;Naha, Japan;Akita, Japan;Miyazaki, Japan;Ninomiya, Japan
+279	Japan-Guam-Australia North (JGA-N)		2523			Piti, Guam;Minamiboso, Japan
+280	Japan-Guam-Australia South (JGA-S)		6915			Piti, Guam;Brookvale, NSW, Australia;Maroochydore, QLD, Australia
+281	JaSuKa		1938			Bandar Lampung, Indonesia;Jakarta, Indonesia;Tanjung Pakis, Indonesia;Dumai, Indonesia
+282	Java Bali Cable System (JBCS)		29			Muncar, Indonesia;Candikusuma, Indonesia
+283	Java-Kalimantan-Sulawesi (JAKASUSI)		1049			Banyu Urip, Indonesia;Aeng Batu Batu, Indonesia
+284	JAVALI		125			Beculuk, Indonesia;Jimbaran, Indonesia
+285	Jeju-Mainland 2		136			Goheung, South Korea;Goseong-ri, South Korea
+286	Jeju-Mainland 3		181			Mijo-myeon, South Korea;Goseong-ri, South Korea
+287	Jeju-Udo		8			Udo, South Korea;Goseong-ri, South Korea
+288	Jerry Newton		67			North Salina, Bonaire, Sint Eustatius and Saba;Willemstad, Curaçao
+289	Jonah	2300	2041	2012	Bezeq	Tel Aviv, Israel;Bari, Italy
+290	Junior		369			Santos, Brazil;Rio de Janeiro, Brazil
+291	JUNO		9556			Shima, Japan;Minamiboso, Japan;Grover Beach, CA, United States
+292	JUPITER		13751			Hermosa Beach, CA, United States;Maruyama, Japan;Shima, Japan;Daet, Philippines;Cloverdale, OR, United States
+293	KAFOS		431			Varna, Bulgaria;Mangalia, Romania;Istanbul, Turkey
+294	Kanawa		1455			Schoelcher, Martinique;Kourou, French Guiana
+295	Kangaroo Island 2		43			Kingscote, SA, Australia;Cape Jervis, SA, Australia
+296	Kattegat 2		143			Osterby, Denmark;Skalvik, Sweden;Lyngsa, Denmark;Vestero, Denmark
+297	Kerch Strait Cable		25			Kerch, Ukraine;Ilyich, Russia
+298	KetchCan1 Submarine Fiber Cable System		156			Prince Rupert, BC, Canada;Ketchikan, AK, United States
+299	Kingisepp-Kaliningrad System (Baltika)		156	2021	Rostelecom	Kingisepp, Russia;Zelenogorsk, Russia
+300	Kitadaito Island		360			Yaese, Japan;Kitadaito, Japan
+301	Kochi-Lakshadweep Islands (KLI-SOFC)		1663			Kochi, India;Amini, India;Chetlat, India;Agatti, India;Kalpeni, India;Minicoy, India
+302	Kodiak Kenai Fiber Link (KKFL)		992			Seward, AK, United States;Anchorage, AK, United States
+303	Konstanz-Friedrichshafen		23			Konstanz, Germany;Friedrichshafen, Germany
+304	Konstanz-Meersburg		8			Konstanz, Germany;Meersburg, Germany
+305	Korea-Japan Cable Network (KJCN)		461			Kitakyushu, Japan;Fukuoka, Japan
+306	Kumul Domestic Submarine Cable System		5606			Port Moresby, Papua New Guinea;Daru, Papua New Guinea;Kerema, Papua New Guinea;Madang, Papua New Guinea;Alotau, Papua New Guinea;Popondetta, Papua New Guinea;Lae, Papua New Guinea;Jayapura, Indonesia;Vanimo, Papua New Guinea;Wewak, Papua New Guinea;Kavieng, Papua New Guinea;Kimbe, Papua New Guinea;Arawa, Papua New Guinea;Kokopo, Papua New Guinea;Lorengau, Papua New Guinea
+307	Kupang-Alor Cable Systems		259			Kupang, Indonesia;Alor, Indonesia
+308	Kuwait-Iran		322			Kuwait City, Kuwait;Ganaveh, Iran;Soroosh Platform, Iran;Khark Island, Iran
+309	La Gomera-El Hierro		102			San Sebastian de la Gomera, Canary Islands, Spain;Valverde, Canary Islands, Spain
+310	Labuan-Brunei Submarine Cable		50			Tungku, Brunei;Kiamsam, Malaysia
+311	Lake Albert 1		41			Tchoima, Congo, Dem. Rep.;Nkusi, Uganda
+312	Lake Albert 2		40			Kasenyi, Congo, Dem. Rep.;Mpeefu, Uganda
+313	Lake Tanganyika		299			Uvira, Congo, Dem. Rep.;Kalemie, Congo, Dem. Rep.
+314	Lanis-1		108			Blackpool, United Kingdom;Port Grenaugh, Isle of Man
+315	Lanis-2		64			Peel, Isle of Man;Ballywater, United Kingdom
+316	Lanis-3		113			Troon, United Kingdom;Whitehead, United Kingdom
+317	Latvia-Sweden 1 (LV-SE 1)		284			Ventspils, Latvia;Nynashamn, Sweden
+318	Lazaro Cardenas-Manzanillo Santiago Submarine Cable System (LCMSSCS)		391			Manzanillo, Mexico;Ciudad Lázaro Cárdenas, Mexico;Ixtapa-Zihuatanejo, Mexico
+319	LFON (Libyan Fiber Optic Network)		1632			Zuwara, Libya;Tobruk, Libya
+320	Libreville-Port Gentil Cable		165			Port Gentil, Gabon;Libreville, Gabon
+321	Lic-Lin-Lamp		217			Lampedusa, Italy;Licata, Italy
+322	Link 1 Phase-1		356			Kawinda Nae, Indonesia;Bulobulo, Indonesia
+323	Link 1 Phase-2		93			Sanur, Indonesia;Senggigi, Indonesia
+324	Link 2 Phase-1		265			Sangatta, Indonesia;Towale, Indonesia
+325	Link 2 Phase-2		218			Puger, Indonesia;Jimbaran, Indonesia
+326	Link 3 Phase-1		238			Senggigi, Indonesia;Kawinda Nae, Indonesia
+327	Link 3 Phase-2		425			Mentigi, Indonesia;Ancol, Indonesia;Tanjung Pakis, Indonesia
+328	Link 4 Phase-2		266			Sungailiat, Indonesia;Mentigi, Indonesia
+329	Link 5 Phase-2		361			Kuala Tungkal, Indonesia;Sungailiat, Indonesia
+330	Longyearbyen-Ny-Ã lesund		467			Longyearbyen, Svalbard, Norway;Ny-Ålesund, Norway
+331	Lower Indian Ocean Network (LION)	1000	975	2009	Orange, Mauritius Telecom	Terre Rouge, Mauritius;Toamasina, Madagascar
+332	Lower Indian Ocean Network 2 (LION2)		2605			Nyali, Kenya;Kaweni, Mayotte
+333	Lumut-Pangkor Island		7			Pantai Teluk Baharu, Malaysia;Lumut, Malaysia
+334	Luwuk Tutuyan Cable System (LTCS)		344			Tutuyan, Indonesia;Luwuk, Indonesia
+335	Lynn Canal Fiber	138	119	2016	Alaska Power & Telephone Company	Skagway, AK, United States;Lena Point, AK, United States
+336	MainOne	14000	8289	2010		Seixal, Portugal;Lagos, Nigeria;Accra, Ghana;Dakar, Senegal;Abidjan, Côte d'Ivoire
+337	Malaysia-Cambodia-Thailand (MCT) Cable		1338			Sihanoukville, Cambodia;Cherating, Malaysia;Rayong, Thailand
+338	Malbec		2272			Las Toninas, Argentina;Praia Grande, Brazil;Rio de Janeiro, Brazil
+339	Maldives Sri Lanka Cable (MSC)		761			Hulhumale, Maldives;Mt. Lavinia, Sri Lanka
+340	Malta-Gozo Cable		11			Mgarr ix-Xini, Malta;Golden Bay, Malta
+341	Malta-Italy Interconnector		97			Marina di Ragusa, Italy;Bahar ic-Caghaq, Malta
+342	Manatua		3506			Apia, Samoa;To'ahotu, French Polynesia;Alofi, Niue;Rarotonga, Cook Islands;Aitutaki, Cook Islands;Vaitape, French Polynesia
+343	Manx-Northern Ireland		57			Ballyhornan, United Kingdom;Peel, Isle of Man
+344	MAREA	6605	6397	2018	Microsoft, Meta Platforms, Telxius	Virginia Beach, VA, United States;Bilbao, Spain
+345	Mariana-Guam Cable		226			Saipan, Northern Mariana Islands;Tanguisson Point, Guam
+346	Maroc Telecom West Africa		7144			Casablanca, Morocco;Libreville, Gabon;Cotonou, Benin;Lome, Togo;Abidjan, Côte d'Ivoire;Dakhla, Western Sahara
+347	Mataram Kupang Cable System (MKCS)		1220			Kupang, Indonesia;Saraemee, Indonesia;Waingapu, Indonesia;Pringgabaya, Indonesia;Bima, Indonesia;Sumbawa Besar, Indonesia
+348	Matrix Cable System	1055	1210	2008		Jakarta, Indonesia;Changi South, Singapore;Tanjung Pinggir, Indonesia
+349	Mauritius and Rodrigues Submarine Cable System (MARS)		653			Baie Jacotet, Mauritius;Grand Baie (Rodrigues), Mauritius
+350	Maya-1	4323	4312	2000	AT&T, Telmex, Hondutel	Maria Chiquita, Panama;Half Moon Bay, Cayman Islands;Puerto Cortes, Honduras;Puerto Limon, Costa Rica;Cancún, Mexico;Hollywood, FL, United States;Tolu, Colombia
+351	Med Cable Network		1519			Oran, Algeria;Annaba, Algeria;Marseille, France
+352	Medloop		778			Genoa, Italy;Marseille, France;Barcelona, Spain
+353	MedNautilus Submarine System		6420			Tirat Carmel, Israel;Chania, Greece;Catania, Italy;Athens, Greece;Pentaskhinos, Cyprus;Istanbul, Turkey
+354	Melita 1		97			Bahar ic-Caghaq, Malta;Pozzallo, Italy
+355	Meltingpot Indianoceanic Submarine System (METISS)		3207	2017		Umbogintwini, South Africa;Baie du Tombeau, Mauritius;Fort Dauphin, Madagascar;Le Port, Réunion
+356	Mercator		106			Broadstairs, United Kingdom;Ostend, Belgium
+357	Mid-Atlantic Crossing (MAC)		6730			
+358	Middle East North Africa (MENA) Cable System/Gulf Bridge International		7749			Jeddah, Saudi Arabia;Mazara del Vallo, Italy;Abu Talat, Egypt;Zafarana, Egypt;Al Seeb, Oman
+359	Minamidaito Island		362			Itoman, Japan;Minamidaito, Japan
+360	Minoas East and West		261			Neapoli, Greece
+361	Mishima Village		166			Kuroshima, Japan;Takeshima, Japan
+362	MIST		6681			Chennai, India;Mumbai, India;Tuas, Singapore;Satun, Thailand;Morib, Malaysia
+363	Miyazaki-Okinawa Cable (MOC)		846			Miyazaki, Japan;Naha, Japan
+364	Monet	10556	10643	2017	Google, ANTEL, Angola Cables, Algar Telecom	Santos, Brazil;Boca Raton, FL, United States;Fortaleza, Brazil
+365	Moratelindo International Cable System-1 (MIC-1)		37			Changi South, Singapore;Tanjung Pinggir, Indonesia
+366	Muroran-Hachinohe		231			Muroran, Japan;Hachinohe, Japan
+367	N0r5ke Viking		697			Brekstad, Norway;Molde, Norway;Bergen, Norway;Andalsnes, Norway;Trondheim, Norway
+368	National Digital Transmission Network (NDTN)		920			Lucena, Philippines;San Jose, Philippines;Dumaguete, Philippines;Iloilo City, Philippines
+369	Nationwide Submarine Cable Ooredoo Maldives (NaSCOM)		832			Hithadhoo, Maldives;Kulhudhufushi, Maldives
+370	Natitua	2680	2749	2018	OPT	Nuku Hiva, French Polynesia;Hitia'a, French Polynesia;Manihi, French Polynesia;Takaroa, French Polynesia;Hiva Oa, French Polynesia;Rangiroa, French Polynesia;Makemo, French Polynesia;Arutua, French Polynesia;Kaukura, French Polynesia;Fakarava, French Polynesia;Hao, French Polynesia
+371	Natitua Sud		877			Tubuai, French Polynesia;Hitia'a, French Polynesia;Rurutu, French Polynesia
+372	Nelson-Levin		215			Nelson, New Zealand;Levin, New Zealand
+373	New Cross Pacific (NCP) Cable System		12325			Pacific City, OR, United States;Lingang, China;Chongming, China;Busan, South Korea;Maruyama, Japan;Toucheng, Taiwan
+374	Nigeria Cameroon Submarine Cable System (NCSCS)		963			Lagos, Nigeria;Kribi, Cameroon
+375	Ningbo-Zhoushan Cable		36			Xiepu, China;Mamu, China
+376	NO-UK		674			Newcastle, United Kingdom;Stavanger, Norway
+377	NordBalt		396			Nybro, Sweden;Klaipeda, Lithuania
+378	Norfest		699			Oslo, Norway;Moss, Norway;Stavanger, Norway;Lista, Norway;Kristiansand, Norway;Arendal, Norway;Larvik, Norway;Capri Strand, Sweden
+379	Norte Conectado (Infovia 00)		615			Alenquer, Brazil;Macapá, Brazil
+380	Norte Conectado (Infovia 01)		793			Manaus, Brazil;Santarém, Brazil
+381	Norte Conectado (Infovia 03)		571			Macapá, Brazil;Belém, Brazil
+382	North-West Cable System		2582			Port Hedland, WA, Australia;Darwin, NT, Australia;Wurrumiyanga, NT, Australia
+383	Northern Lights		58			Skaill, United Kingdom;Dunnet Head, United Kingdom
+384	NorthStar		3042			Lena Point, AK, United States;Valdez, AK, United States;Whittier, AK, United States;Hillsboro, OR, United States
+385	Ogasawara Cable Network		834			Hahajima, Japan;Chichijima, Japan;Hachijo, Japan
+386	Okinawa Cellular Cable		696			Nago, Japan;Kagoshima, Japan
+387	Okinawa Remote Islands		757			Aguni, Japan;Yomitan, Japan;Ama, Japan;Tokashiki, Japan;Kumejima, Japan;Yonaguni, Japan;Itoman, Japan;Hateruma, Japan
+388	Okinawa-Miyakojima-Ishigaki		422			Shiraho, Japan;Yaese, Japan
+389	Oman Australia Cable (OAC)	11000	10497	2022		Perth, WA, Australia;Barka, Oman;West Island, Cocos (Keeling) Islands;Diego Garcia, British Indian Ocean Territory
+390	OMRAN/EPEG		931			Barka, Oman;Chabahar, Iran;Jask, Iran;Khasab, Oman;Diba, Oman
+391	Oran-Valencia (ORVAL)		751			Valencia, Spain;Oran, Algeria;Algiers, Algeria
+392	Oskarshamn-Visby		122			Visby, Sweden;Oskarshamn, Sweden
+393	OTEGLOBE Kokkini-Bari		658			Bari, Italy
+394	Pacific Caribbean Cable System (PCCS)		6262			Balboa, Panama;Manta, Ecuador;Jacksonville, FL, United States;Tortola, Virgin Islands (U.K.);Maria Chiquita, Panama;Hudishibana, Aruba;Mahuma, Curaçao;Cartagena, Colombia;San Juan, PR, United States
+395	Pacific Crossing-1 (PC-1)		19577			
+396	Pacific Light Cable Network (PLCN)		12429			Baler, Philippines;Toucheng, Taiwan;Hermosa Beach, CA, United States
+397	Padang-Tua Pejat		148			Padang, Indonesia;Tua Pejat, Indonesia
+398	Palapa Ring East		4079			Waingapu, Indonesia;Kupang, Indonesia;Kokar, Indonesia;Timika, Indonesia;Kota Mappi, Indonesia;Nabire, Indonesia;Teluk, Indonesia
+399	Palapa Ring Middle		1655			Manado, Indonesia;Tobelo, Indonesia;Ternate, Indonesia;Sofifi, Indonesia;Luwuk, Indonesia;Sanana, Indonesia;Kendari, Indonesia;Buranga, Indonesia;Lakudo, Indonesia;Baubau, Indonesia
+400	Palapa Ring West		1660			Singkawang, Indonesia;Tanjung Pinggir, Indonesia;Lingga, Indonesia;Kuala Tungkal, Indonesia;Karimun, Indonesia;Tebingtinggi Island, Indonesia;Bengkalis, Indonesia;Dumai, Indonesia
+401	Palawan-Iloilo Cable System		277			Taytay, Philippines;San Jose de Buenavista, Philippines
+402	Pan European Crossing (UK-Belgium)		107			Broadstairs, United Kingdom;Bredene, Belgium
+403	Pan European Crossing (UK-Ireland)		463			Bude, United Kingdom;Ballinesker, Ireland;Ballygrangans, Ireland;Whitesands Bay, United Kingdom
+404	Pan-American Crossing (PAC)		6653			Fort Amador, Panama;Grover Beach, CA, United States;Mazatlán, Mexico;Tijuana, Mexico;Unqui, Costa Rica
+405	Paniolo Cable Network		403			Kekaha, HI, United States;Makaha, HI, United States;Hawaii Kai, HI, United States;Lahaina, HI, United States;Makena, HI, United States;Kawaihae, HI, United States
+406	Patara-2		676			Waisai, Indonesia;Supiori, Indonesia;Manokwari, Indonesia
+407	PEACE Cable		21248			Bizerte, Tunisia;Karachi, Pakistan;Mombasa, Kenya;Abu Talat, Egypt;Marseille, France;Zafarana, Egypt;Victoria, Seychelles;Yeroskipos, Cyprus;Mellieha, Malta;Kulhudhufushi, Maldives;Tuas, Singapore;Jeddah, Saudi Arabia;Berbera, Somalia;Kalba, United Arab Emirates
+408	Penbal-4		323			Valencia, Spain;Mallorca, Spain
+409	Penbal-5		312			Gavá, Spain;Ses Covetes, Spain
+410	Pencan-8		1361			Conil de la Frontera, Spain;Candelaria, Canary Islands, Spain
+411	Pencan-9		1292			Chipiona, Spain;Tarahales, Spain
+412	Persona		384			Rose Blanche, NL, Canada;New Victoria, NS, Canada
+413	Petropavlovsk-Kamchatsky - Anadyr		2216			Petropavlovsk-Kamchatsky, Russia;Ugolnye Kopi, Russia
+414	PGASCOM		314			Kuala Tungkal, Indonesia;Tanjung Pinggir, Indonesia;Sakra Island, Singapore
+415	Philippine Domestic Submarine Cable Network (PDSCN)		2335			Ilijan, Philippines;Caticlan, Philippines;Boracay, Philippines;Lucena, Philippines;Calatrava, Philippines;Pasacao, Philippines;Roxas City, Philippines;Iloilo City, Philippines;Bacolod, Philippines;San Carlos, Philippines;Toledo, Philippines;Placer, Philippines;Zamboanguita, Philippines;Dipolog City, Philippines;Surigao City, Philippines;Maasin, Philippines;Palompon, Philippines;Liloan, Philippines;Calbayog, Philippines;Palanas, Philippines;Bulan, Philippines;Siargao Island, Philippines;Cagdianao, Philippines;Camiguin Island, Philippines;Kinoguitan, Philippines;Baclayon, Philippines;Cagayan de Oro, Philippines;Liloy, Philippines;Zamboanga, Philippines;Talisay, Philippines;Tagbilaran, Philippines
+416	Piano Isole Minori		774			Gaeta, Italy;Santo Stefano, Italy;Capraia Isola, Italy;Portoferraio, Italy;Torre Mileto, Italy;San Nicola di Tremiti, Italy;Cala d'Oliva, Italy;Stintino, Italy;Portoscuso, Italy;Carloforte, Italy;Stromboli, Italy;Canneto, Italy;Lipari, Italy;Vulcano Bleu, Italy;Patti, Italy;Alicudi Porto, Italy;Ustica, Italy;Isola delle Femmine, Italy;Trapani, Italy;Marettimo, Italy;Lampedusa, Italy;Linosa, Italy;Marsala, Italy
+417	Picot-1		244			Poindimie, New Caledonia;Xepenehe, New Caledonia;Mouly, New Caledonia
+418	PIPE Pacific Cable-1 (PPC-1)		6094			Sydney, NSW, Australia;Piti, Guam;Madang, Papua New Guinea
+419	Pishgaman Oman Iran (POI) Network		351			Chabahar, Iran;Barka, Oman
+420	PLDT Domestic Fiber Optic Network (DFON)		1988			Nasugbu, Philippines;Calbayog, Philippines;Ormoc, Philippines;Cadiz City, Philippines;Dumaguete, Philippines
+421	PNG LNG		400			Kikori, Papua New Guinea;Port Moresby, Papua New Guinea
+422	Polar Circle Cable		757			Trondheim, Norway;Narvik, Norway
+423	Polar Express		1098			Amderma, Russia;Teriberka, Russia
+424	Portsmouth-Ryde 10		10			Portsmouth, United Kingdom;Ryde, United Kingdom
+425	Portsmouth-Ryde 11		12			Ryde, United Kingdom;Portsmouth, United Kingdom
+426	POSEIDON		137	2014		Yeroskipos, Cyprus;Pentaskhinos, Cyprus
+427	Prat		3053			Puerto Montt, Chile;Arica, Chile
+428	Projeto AmazÃ´nia Conectada (PAC 01)		713			Tefé, Brazil;Novo Airão, Brazil
+429	Projeto AmazÃ´nia Conectada (PAC 02)		813			São Gabriel da Cachoeira, Brazil;Novo Airão, Brazil
+430	Qatar-U.A.E. Submarine Cable System		351			Al-Kheesa, Qatar;Abu Dhabi, United Arab Emirates
+431	Quintillion Subsea Cable Network		1982			Prudhoe Bay, AK, United States;Nome, AK, United States;Utqiaġvik, AK, United States;Point Hope, AK, United States;Kotzebue, AK, United States;Wainwright, AK, United States
+432	R100 North		210			Fair Isle, United Kingdom;Scuthvie Bay, United Kingdom;Scoor, United Kingdom;Kiloran Bay, United Kingdom;Baile Mòr, United Kingdom;Fionnaphort, United Kingdom;Port Ramsay, United Kingdom;Port Appin, United Kingdom;Laig, United Kingdom;Morar, United Kingdom;Quoyness, United Kingdom;Hoxa, United Kingdom;Crockness, United Kingdom;Weddel, United Kingdom;Sandgarth, United Kingdom;Linksness, United Kingdom;Evie, United Kingdom;Westness, United Kingdom;Rapness, United Kingdom;Cusbay, United Kingdom;Bay of London, United Kingdom;Gump of Spurness, United Kingdom;Odie, United Kingdom;Symbister, United Kingdom;Skelberry, United Kingdom;Sumburgh, United Kingdom;Burravoe, United Kingdom;Mossbank, United Kingdom;Belmont, United Kingdom;Gutcher, United Kingdom
+433	Red2Med		346			Ras Ghareb, Egypt;Port Said, Egypt
+434	Rockabill		213			Portrane, Ireland;Southport, United Kingdom
+435	Rompin-Tioman Island		74			Kuala Rompin, Malaysia;Kampung Tekek, Malaysia
+436	ROMSAR 2		358			Sassari, Italy;Civitavecchia, Italy
+437	Romulo		236			Sagunto, Spain;Santa Ponsa, Spain
+438	Roquetas-Melilla (CAM)		169			Roquetas de Mar, Spain;Melilla, Spain
+439	Ruppione-Isolella		54			Ruppione, France;Propriano, France
+440	Russia-Japan Cable Network (RJCN)		1567			Nahodka, Russia
+441	RÃ¸nne-RÃ¸dvig		152			Rødvig, Denmark;Rønne, Denmark
+442	S-U-B Cable System		2049			Banjarmasin, Indonesia
+443	Saba, Statia Cable System (SSCS)		174			Basseterre, Saint Kitts and Nevis;Gustavia, Saint Barthélemy
+444	SAFE	13104	13006	2002		Melkbosstrand, South Africa;Penang, Malaysia;Kochi, India;Mtunzini, South Africa
+445	Sagres		211			Sesimbra, Portugal;Burgau, Portugal
+446	Sakhalin-Kuril Islands Cable		734			Okhotskoe, Russia;Krabozavodskoye, Russia
+447	Samoa-American Samoa (SAS)		136			Apia, Samoa;Pago Pago, American Samoa
+448	San Andres Isla Tolu Submarine Cable (SAIT)		761			San Andres, Colombia;Tolu, Colombia
+449	Sape-Labuan Bajo-Ende-Kupang		415			Ende, Indonesia;Kupang, Indonesia;Sape, Indonesia;Labuan Bajo, Indonesia
+450	SARCO		17			Bonifacio, France;Santa Teresa Gallura, Italy
+451	SAT-3/WASC	14350	14779	2002		Sesimbra, Portugal;Lagos, Nigeria;Melkbosstrand, South Africa;Dakar, Senegal;Abidjan, Côte d'Ivoire;Accra, Ghana;Douala, Cameroon;Cacuaco, Angola;Alta Vista, Canary Islands, Spain;Cotonou, Benin;Libreville, Gabon;Chipiona, Spain
+452	Saudi Arabia-Sudan-1 (SAS-1)		293	2003	Center3 Internet Exchanges, The Arab Investment Company, Sudatel	Port Sudan, Sudan;Jeddah, Saudi Arabia
+453	Saudi Arabia-Sudan-2 (SAS-2)		297			Port Sudan, Sudan;Jeddah, Saudi Arabia
+454	Saudi Vision		1157			Jeddah, Saudi Arabia;Haql, Saudi Arabia;Duba, Saudi Arabia;Yanbu, Saudi Arabia
+455	Scandinavian Ring North		18			Helsingborg, Sweden
+456	Scandinavian Ring South		33			Dragor, Denmark
+457	Scotland-Northern Ireland 3		38			Donaghadee, United Kingdom;Portpatrick, United Kingdom
+458	Scotland-Northern Ireland 4		80			Larne, United Kingdom;Girvan, United Kingdom
+459	Scylla	211	202	2021	euNetworks GmbH	Lowestoft, United Kingdom;Ijmuiden, Netherlands
+460	SEA-US		13759			Hermosa Beach, CA, United States;Magachgil, Yap, Micronesia;Ngeremlengui, Palau;Davao, Philippines;Kauditan, Indonesia;Piti, Guam
+461	sea2shore		31			Crescent Beach, RI, United States;Narragansett, RI, United States
+462	Seabras-1	10806	10411	2017	Seaborn Networks	Praia Grande, Brazil;Wall Township, NJ, United States
+463	SEACOM/Tata TGN-Eurasia		12940			Jeddah, Saudi Arabia;Djibouti City, Djibouti;Mtunzini, South Africa;Dar Es Salaam, Tanzania;Mombasa, Kenya;Maputo, Mozambique;Mumbai, India;Zafarana, Egypt
+464	SEALink		355			Coffman Cove, AK, United States;Lena Point, AK, United States
+465	SEALink South		184			Coffman Cove, AK, United States;Hollis, AK, United States;Ketchikan, AK, United States
+466	SeaMeWe-4	18800	19171	2005	etisalat, France Télécom, Singtel and others	Melaka, Malaysia;Karachi, Pakistan;Cox’s Bazar, Bangladesh;Colombo, Sri Lanka;Tuas, Singapore;Mumbai, India;Annaba, Algeria;Bizerte, Tunisia;Palermo, Italy;Marseille, France;Jeddah, Saudi Arabia;Fujairah, United Arab Emirates;Satun, Thailand;Alexandria, Egypt;Suez, Egypt
+467	SeaMeWe-5	20000	19036	2016		Qalhat, Oman;Haramous, Djibouti;Matara, Sri Lanka;Tuas, Singapore;Toulon, France;Abu Talat, Egypt;Zafarana, Egypt;Fujairah, United Arab Emirates;Karachi, Pakistan;Kuakata, Bangladesh;Melaka, Malaysia;Ngwe Saung, Myanmar;Catania, Italy;Marmaris, Turkey;Medan, Indonesia;Dumai, Indonesia;Al Hudaydah, Yemen;Yanbu, Saudi Arabia
+468	SEAX-1		218			Tanjung Pinggir, Indonesia;Nongsa, Indonesia;Tanah Merah, Singapore;Mersing, Malaysia
+469	Segunda FOS Canal de Chacao		36			Meimen, Chile;Linao, Chile
+470	Senegal Horn of Africa Regional Express (SHARE) Cable		661			Dakar, Senegal;Praia, Cape Verde
+471	Seychelles to East Africa System (SEAS)		1811			Dar Es Salaam, Tanzania;Victoria, Seychelles
+472	SHEFA-2	1000	811	2008		Banff, United Kingdom;Torshavn, Faroe Islands;Glen Lyon, United Kingdom;BP Clair Ridge, United Kingdom
+473	Silphium		404			Derna, Libya;Chania, Greece
+474	Sint Maarten Puerto Rico Network One (SMPR-1)		353	2004	ULTRACOM	Isla Verde, PR, United States;Saint Maarten, Sint Maarten
+475	Sir Abu Nuâayr Cable		135			Sharjah, United Arab Emirates;Sir Abu Nu'Ayr Island, United Arab Emirates
+476	Sirius North		129			Carrickfergus, United Kingdom;Saltcoats, United Kingdom
+477	Sirius South		218			Blackpool, United Kingdom;Dublin, Ireland
+478	Sistem Kabel Rakyat 1Malaysia (SKR1M)		3293			Mersing, Malaysia;Cherating, Malaysia
+479	SJJK		551			Kalianda, Indonesia;Anyer, Indonesia;Takesung, Indonesia;Bawean, Indonesia;Ujung Pankah, Indonesia
+480	Skagenfiber West		167			Larvik, Norway;Hirtshals, Denmark
+481	Skagerrak 4		218			Kristiansand, Norway;Tjele, Denmark
+482	SMPCS Packet-1		3091			Manado, Indonesia;Ambon, Indonesia;Fakfak, Indonesia;Bandaneria, Indonesia;Masohi, Indonesia;Namlea, Indonesia;Sanana, Indonesia;Sorong, Indonesia;Labuha, Indonesia;Kendari, Indonesia;Ternate, Indonesia;Sofifi, Indonesia
+483	SMPCS Packet-2		3654			Waisai, Indonesia;Sorong, Indonesia;Jayapura, Indonesia;Merauke, Indonesia;Sarmi, Indonesia;Biak, Indonesia;Manokwari, Indonesia;Tual, Indonesia;Kaimana, Indonesia;Timika, Indonesia
+484	Solas		203			Oxwich Bay, United Kingdom;Kilmore Quay, Ireland
+485	Sorsogon-Samar Submarine Fiber Optical Interconnection Project (SSSFOIP)		28			Santa Magdalena, Philippines;Allen, Philippines
+486	South America-1 (SAm-1)		22854	2000		Punta Cana, Dominican Republic;Valparaíso, Chile;Puerto San Jose, Guatemala;Boca Raton, FL, United States;Puerto Barrios, Guatemala;Salvador, Brazil;San Juan, PR, United States;Barranquilla, Colombia;Mancora, Peru;Punta Carnero, Ecuador;Rio de Janeiro, Brazil;Santos, Brazil;Las Toninas, Argentina
+487	South American Crossing (SAC)		18359			Valparaíso, Chile;Fort Amador, Panama;Puerto Viejo, Venezuela;Las Toninas, Argentina;Colón, Panama;Buenaventura, Colombia
+488	South Atlantic Cable System (SACS)	6165	5821	2018		Fortaleza, Brazil;Sangano, Angola
+489	South Atlantic Inter Link (SAIL)	6000	5557	2018		Fortaleza, Brazil;Kribi, Cameroon
+490	South Pacific Cable System (SPCS)/Mistral		7803			Puerto San Jose, Guatemala;Valparaíso, Chile;Lurin, Peru;Arica, Chile;Salinas, Ecuador
+491	Southeast Asia-Japan Cable (SJC)		7935			Telisai, Brunei;Tuas, Singapore;Minamiboso, Japan;Chung Hom Kok, China;Nasugbu, Philippines;Shantou, China
+492	Southeast Asia-Japan Cable 2 (SJC2)		9906			Changi South, Singapore;Chikura, Japan;Chung Hom Kok, China;Fangshan, Taiwan;Quy Nhon, Vietnam;Songkhla, Thailand;Shima, Japan;Busan, South Korea;Lingang, China;Tanshui, Taiwan
+493	Southern Caribbean Fiber		2666			Point Salines, Grenada;Chaguaramas, Trinidad and Tobago;Le Lamentin, Martinique;Rodney Bay, Saint Lucia;Basseterre, Saint Kitts and Nevis;Baillif, Guadeloupe;Dickenson Bay, Antigua and Barbuda;Needham’s Point, Barbados;St. Croix, Virgin Islands, Virgin Islands (U.S.);Kingstown, Saint Vincent and the Grenadines;Baie-Mahault, Guadeloupe;San Juan, PR, United States;St. Louis, Saint Martin;Gustavia, Saint Barthélemy;Bunkum Bay, Montserrat
+494	Southern Cross Cable Network (SCCN)		26559			Takapuna, New Zealand;Alexandria, NSW, Australia;Whenuapai, New Zealand;Brookvale, NSW, Australia;Morro Bay, CA, United States;Hillsboro, OR, United States;Kahe Point, HI, United States;Spencer Beach, HI, United States
+495	Southern Cross NEXT		14615			Alexandria, NSW, Australia;Takapuna, New Zealand;Hermosa Beach, CA, United States;Tabwakea, Kiribati;Nukunonu, Tokelau;Suva, Fiji;Savusavu, Fiji
+496	Sovetskaya Gavan-Ilyinskoye		178			Sovetskaya Gavan, Russia;Ilyinskoye, Russia
+497	Sovetskaya Gavan-Uglegorsk		124			Sovetskaya Gavan, Russia;Uglegorsk, Russia
+498	St. Pierre and Miquelon Cable		118			Fortune, NL, Canada;Lamaline, NL, Canada
+499	STO-HEL-One		185			Skatörarna, Finland;Lokalahti, Finland;Nothamnsbacken, Sweden;Hamnäs, Finland
+500	Strategic Evolution Underwater Link (SEUL)		34			Bomba, Belize;San Pedro, Belize
+501	Subcan Link 1		175			Las Caletillas, Spain;Piedra Santa, Spain
+502	Subcan Link 2		207			Las Caletillas, Spain;Piedra Santa, Spain
+503	Submarine Cable in the Philippines (SCiP)		1558			San Jose, Philippines;Taytay, Philippines;Coron, Philippines;Matnog, Philippines;Allen, Philippines;Ormoc, Philippines;Liloan, Philippines;Maasin, Philippines;Butuan City, Philippines;Cagayan de Oro, Philippines;Talisay, Philippines;Batangas, Philippines
+504	Sumatera Bangka Cable System (SBCS)		136			Muntok, Indonesia;Palembang, Indonesia
+505	Sunoque I		83			Baie-Comeau, QC, Canada;Pointe-au-Père, QC, Canada
+506	Sunoque II		50			Forestville, QC, Canada;Bic, QC, Canada
+507	Suriname-Guyana Submarine Cable System (SG-SCS)		1062			Georgetown, Guyana;Totness, Suriname;Chaguaramas, Trinidad and Tobago
+508	Svalbard Undersea Cable System	2714	2278	2003		Longyearbyen, Svalbard, Norway
+509	Sweden-Estonia (EE-S 1)		368	1995	Arelion, Telia Eesti, GN Store Nord	Tallinn, Estonia;Stavsnas, Sweden
+510	Sweden-Latvia		344			Ventspils, Latvia;Stockholm, Sweden
+511	T3		2933			Amanzimtoti, South Africa;Baie Jacotet, Mauritius
+512	Taba-Aqaba		15			Taba, Egypt;Aqaba, Jordan
+513	Taino-Carib		122			Miramar, PR, United States;Magen’s Bay, VI, United States
+514	Taiwan Penghu Kinmen Matsu No.2 (TPKM2)		462			Budai, Taiwan;Huxi Township, Taiwan;Yuanli, Taiwan;Jinhu Township, Taiwan;Tanshui, Taiwan;Dongyin, Taiwan
+515	Taiwan Penghu Kinmen Matsu No.3 (TPKM3)		535			Jincheng Township, Taiwan;Tainan, Taiwan;Nangan, Taiwan;Taoyuan, Taiwan;Xiju, Taiwan;Dongyin, Taiwan
+516	Taiwan Strait Express-1 (TSE-1)	270	203	2013		Fuzhou, China;Tanshui, Taiwan
+517	Tampnet North		869			Aberdeen, United Kingdom;Kårstø, Norway;Øygarden, Norway
+518	Tampnet South		749			Lista, Norway;Lowestoft, United Kingdom
+519	Tangerine	121	106	2000		Broadstairs, United Kingdom;Ostend, Belgium
+520	Tanjung Pandan-Sungai Kakap		386			Sungai Kakap, Indonesia;Tanjung Pandan, Indonesia
+521	Tannat		2085			Las Toninas, Argentina;Santos, Brazil;Maldonado, Uruguay
+522	Tarakan Selor Cable System (TSCS)		107			Tarakan, Indonesia;Tanjung Selor, Indonesia
+523	Tasman Global Access (TGA) Cable		2195			Raglan, New Zealand;Oxford Falls, NSW, Australia
+524	Tata TGN-Atlantic South		5688			Highbridge, United Kingdom;Wall Township, NJ, United States
+525	Tata TGN-Gulf		2523			Al-Kheesa, Qatar;Amwaj Island, Bahrain;Dubai, United Arab Emirates;Al Khobar, Saudi Arabia
+526	Tata TGN-Intra Asia (TGN-IA)		6660			Vung Tau, Vietnam;Changi South, Singapore;Deep Water Bay, China;Ballesteros, Philippines
+527	Tata TGN-Pacific		20596			Piti, Guam;Emi, Japan;Hillsboro, OR, United States;Los Angeles, CA, United States
+528	Tata TGN-Tata Indicom		3049			Changi South, Singapore;Chennai, India
+529	Tata TGN-Western Europe		3512			Bilbao, Spain;Seixal, Portugal
+530	Tautira-Teahupo'o		42			Tautira, French Polynesia;Teahupo'o, French Polynesia
+531	TE North/TGN-Eurasia/SEACOM/Alexandros/Medex		3705			Marseille, France;Abu Talat, Egypt;Pentaskhinos, Cyprus;Annaba, Algeria
+532	TEGOPA		183			Santa Cruz de La Palma, Canary Islands, Spain;Granadilla de Abona, Spain
+533	Telstra Endeavour	9000	8265	2008		Keawaula, HI, United States;Paddington, NSW, Australia
+534	Tenerife-Gran Canaria		87			Sardina, Canary Islands, Spain;El Médano, Canary Islands, Spain
+535	Tenerife-La Palma		130			Los Realejos, Canary Islands, Spain;Santa Cruz de La Palma, Canary Islands, Spain
+536	TERRA SW		481			Homer, AK, United States;Williamsport, AK, United States;Pile Bay, AK, United States;Newhalen, AK, United States;Illiamna, AK, United States;Kokhanok, AK, United States;Fish Camp, AK, United States;Port Alsworth, AK, United States
+537	Thailand Domestic Submarine Cable Network (TDSCN)		888			Sriracha, Thailand;Songkhla, Thailand
+538	Thailand-Indonesia-Singapore (TIS)		1028			Tanjung Pinggir, Indonesia;Songkhla, Thailand
+539	The East African Marine System (TEAMS)	4500	5067		etisalat, Government of Kenya	Mombasa, Kenya;Fujairah, United Arab Emirates
+540	Thetis		642			Kontokali, Greece;Aethos, Greece;Kavos, Greece;Plataria, Greece;Sitia, Greece;Plimmiri, Greece;Kremasti, Greece;Kardamena, Greece;Kochilari, Greece;Perivolos, Greece;Baxedes, Greece;Pirgaki, Greece;Naxos, Greece;Filizi, Greece;Naousa, Greece;Kalafati, Greece;Mykonos, Greece;Agios Sostis, Greece;Tinos, Greece;Syros, Greece
+541	Timor-Leste South Submarine Cable (TLSSC)		613			Dili, Timor-Leste
+542	TKO Connect		12			Tseung Kwan O, China;Chai Wan, China
+543	TMX5		336			San José del Cabo, Mexico;Mazatlán, Mexico
+544	Tobrok-Emasaed Cable System		138			Tobruk, Libya;El-Quawef, Libya
+545	Tokelau Submarine Cable		192			Atafu, Tokelau;Fakaofo, Tokelau
+546	Tonga Cable		753			Suva, Fiji;Nuku'alofa, Tonga
+547	Tonga Domestic Cable Extension (TDCE)		379			Neiafu, Tonga;Nuku'alofa, Tonga;Pangai, Tonga
+548	Topaz		8451			Port Alberni, BC, Canada;Takahagi, Japan;Shima, Japan;Vancouver, BC, Canada
+549	Trans Adriatic Express (TAE)		102			San Foca, Italy;Seman, Albania
+550	Trans-Pacific Express (TPE) Cable System		15302			Nedonna Beach, OR, United States;Chongming, China;Maruyama, Japan
+551	TRANSCAN-2		176			Arrecife, Canary Islands, Spain;Puerto del Rosario, Canary Islands, Spain;Morrojable, Canary Islands, Spain;Aguimes, Canary Islands, Spain
+552	TRANSCAN-3		216			Alta Vista, Canary Islands, Spain;Playa Blanca, Canary Islands, Spain
+553	Transworld (TW1)		1311			Fujairah, United Arab Emirates;Karachi, Pakistan;Al Seeb, Oman
+554	Trapani-Kelibia 2 (KELTRA-2)		183			Kelibia, Tunisia;Trapani, Italy
+555	TT-1		43			Toco, Trinidad and Tobago;Pigeon Point, Trinidad and Tobago
+556	Tui-Samoa		1651			Suva, Fiji;Tuasivi, Samoa;Apia, Samoa;Savusavu, Fiji;Leava, Wallis and Futuna;Mata-Utu, Wallis and Futuna
+557	Turcyos-1		94			Bozyazi, Turkey;Girne, Cyprus
+558	Turcyos-2	213	216	1991	Türk Telekom	Samandag, Turkey;Iskele, Cyprus
+559	Tverrlinken		66			Nesna, Norway;Mo I Rana, Norway
+560	UAE-Iran		183			Fujairah, United Arab Emirates;Jask, Iran
+561	UGARIT	239	210	1995		Tartous, Syria;Pentaskhinos, Cyprus
+562	UK-Channel Islands-7		149			L'Ancresse Bay, Guernsey;Stoke Fleming, United Kingdom
+563	UK-Channel Islands-8		238			St. Ouens Bay, Jersey;Goonhilly Downs, United Kingdom
+564	Ulleung-Mainland 2		143			Hosan-ri, South Korea;Ulleung, South Korea
+565	Ultramar GE		261			Sao Tome, Sao Tome and Principe;Annobon, Equatorial Guinea
+566	Ulysses 2		198			Lowestoft, United Kingdom;Ijmuiden, Netherlands
+567	UMO		2053			Thanlyin, Myanmar;Tuas, Singapore
+568	Unisur		241	1994		Maldonado, Uruguay;Las Toninas, Argentina
+569	Unitel North Submarine Cable (UNSC)		549			Cacongo, Angola;N'zeto, Angola;Cabinda, Angola;Soyo, Angola
+570	Unitirreno		1080			Genoa, Italy;Mazara del Vallo, Italy;Fiumicino, Italy;Olbia, Italy
+571	Unity/EAC-Pacific		8996			Chikura, Japan;Redondo Beach, CA, United States
+572	Vancouver-Bowen Island-Vancouver Island		75			Snug Cove, BC, Canada;Horseshoe Bay, BC, Canada;French Creek, BC, Canada;Cape Roger Curtis, BC, Canada
+573	Venezuelan Festoon		1235			Cabimas, Venezuela;Carúpano, Venezuela
+574	Vodafone Greece Domestic		103			Porto Rafti, Greece;Syros, Greece
+575	VÃ¤stervik-Visby		101			Västervik, Sweden;Visby, Sweden
+576	West Africa Cable System (WACS)	14500	16101	2012	Telecom Namibia, Altice Portugal, Tata Communications and others	El Goro, Canary Islands, Spain;Praia, Cape Verde;Abidjan, Côte d'Ivoire;Accra, Ghana;Seixal, Portugal;Yzerfontein, South Africa;Lome, Togo;Lagos, Nigeria;Limbe, Cameroon;Pointe-Noire, Congo, Rep.;Sangano, Angola;Muanda, Congo, Dem. Rep.;Swakopmund, Namibia
+577	Whidbey Island-Camano Island		7			Cama Beach, WA, United States;Greenbank, WA, United States
+578	Whidbey Island-Everett		11			Clinton, WA, United States;Everett, WA, United States
+579	Whidbey Island-Hat Island		5			Hat Island, WA, United States;Clinton, WA, United States
+580	Whidbey Island-Seattle		40			Maxwelton, WA, United States;Seattle, WA, United States
+581	X-Link Submarine Cable		731			Georgetown, Guyana;Pegwell, Barbados
+582	Yellow		5562			Bellport, NY, United States;Bude, United Kingdom
+583	YUI		737			Shiraho, Japan;Naha, Japan;Hirara, Japan;Nakadomari, Japan
+584	Yuza-Tobishima		37			Tobishima, Japan;Yuza, Japan
+585	Zayo Festoon		399			San Luis Obispo, CA, United States;Los Angeles, CA, United States
+586	Zeus		191			Lowestoft, United Kingdom;Zandvoort, Netherlands
+587	Ãles d'HyÃ¨res Cable		39			La Tour Fondue, France;Le Lavandou, France

@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.MoveIn
 import org.beachsync.proto.MoveOut
 import org.beachsync.proto.MovePlan
@@ -34,6 +35,7 @@ private fun Bar(part: Float) = Box(Modifier.widthIn(max = 300.dp).fillMaxWidth()
 /** The new app. [seen] goes up each time the page is looked at again. [go] runs what's due and calls back when a fresh process is; [next] makes one. */
 @Composable
 internal fun MoveInPage(seen: Int, go: (() -> Unit) -> Unit, next: () -> Unit, leave: () -> Unit) {
+    Named(NameTag.MOVE_IN)
     val ctx = LocalContext.current
     var step by remember { mutableStateOf(MoveIn.step(ctx)) }
     var beside by remember { mutableStateOf<Pair<MovePlan.Beside, MoveIn.Old?>?>(null) }; var looks by remember { mutableIntStateOf(0) }
@@ -65,6 +67,7 @@ internal fun MoveInPage(seen: Int, go: (() -> Unit) -> Unit, next: () -> Unit, l
 /** The old app. [seen] goes up each time the page is looked at again. */
 @Composable
 internal fun MoveOutPage(seen: Int, goOn: () -> Unit, open: () -> Unit, remove: () -> Unit) {
+    Named(NameTag.MOVE_OUT)
     val ctx = LocalContext.current
     var out by remember(seen) { mutableStateOf(Moved.out(ctx)) }; var left by remember { mutableIntStateOf(0) }
     val here = remember(seen) { Moved.to(ctx)?.let { ctx.packageManager.getLaunchIntentForPackage(it) } != null }

@@ -50,6 +50,7 @@ import kotlin.math.abs
 /** All the places in the app as one plain list, each with its present figure. */
 @Composable
 internal fun LookEverything(state: BenchState, actions: BenchActions, nav: LookNav, back: () -> Unit) {
+    Named(NameTag.EVERYTHING)
     val ctx = LocalContext.current
     val l = rememberListening(state, actions); val lib = l.lib
     var moments by remember { mutableIntStateOf(-1) }
@@ -108,18 +109,22 @@ internal fun Emoji(v: MeshView, top: Boolean = false) {
                     if (ReactPrefs.show) BasicText("${v.reactCounts[i]}", style = monoStyle.copy(fontSize = 15.sp, color = Ink.textSecondary), maxLines = 1)
                 }
             }
-        }
+            // Keet's parakeet after the signs, as high as they are.
+            Column(Modifier.weight(1f).heightIn(min = if (top) 112.dp else 84.dp), Arrangement.spacedBy(10.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) { Box(Modifier.height(48.dp), Alignment.Center) { org.beachsync.proto.ui.KeetBird(41.dp) }; if (ReactPrefs.show) BasicText("chat", style = monoStyle.copy(fontSize = 15.sp, color = Ink.textSecondary), maxLines = 1) }
+        } else org.beachsync.proto.ui.KeetLine()
         if (top || sent != null) LookText(if (!ReactPrefs.send) "Sending reactions is off in Settings." else if (sent != null) "Sent. It lands on the next bar." else "It lands on the next bar, for everyone at once.", Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
 }
 
 @Composable
 internal fun LookReact(state: BenchState, back: () -> Unit) {
+    Named(NameTag.REACTIONS)
     val ctx = LocalContext.current
     rememberTick(1000L).value
     val v = PearsEngine.view
-    LookPage("React", back) {
-        if (v == null) { LookText("You’re not connected to the others yet. Reactions work as soon as you are."); return@LookPage }
+    val keet = org.beachsync.proto.ui.rememberKeetChat(!state.counted)
+    LookPage("React", back, over = { org.beachsync.proto.ui.KeetChatSheets(keet) }) {
+        if (v == null) { org.beachsync.proto.ui.KeetLine(); LookText("You’re not connected to the others yet. Reactions work as soon as you are."); return@LookPage }
         Box { Emoji(v, top = true); ReactFloats(v, state.library, Modifier.matchParentSize()) }
         if (ReactPrefs.show) LookCount("${reacts(v)}", (if (reacts(v) == 1) "reaction" else "reactions") + " in the last minute")
         if (!v.sharing) { LookText("This phone isn’t passing music on, so there’s nobody it keeps listening.", Modifier.padding(top = LS.group.dp)); return@LookPage }
@@ -161,6 +166,7 @@ internal fun ReactFloats(v: MeshView, lib: LibraryStore?, modifier: Modifier, si
 /** How much music is on this phone, and until when the network could go away unheard (was Buffer). */
 @Composable
 internal fun LookAhead(state: BenchState, actions: BenchActions, nav: LookNav, back: () -> Unit) {
+    Named(NameTag.AHEAD_PAGE_V3)
     val l = rememberListening(state, actions); val lib = l.lib; val v = l.mesh
     var detail by remember { mutableStateOf(false) }
     LookPage("Ahead", back) {
@@ -254,6 +260,7 @@ internal fun SetLine(lib: LibraryStore, i: LibraryItem, bpm: Int?, at: Long? = n
 
 @Composable
 internal fun LookSetList(state: BenchState, actions: BenchActions, nav: LookNav, back: () -> Unit) {
+    Named(NameTag.SET_LIST_V3)
     val l = rememberListening(state, actions); val lib = l.lib
     val all = lib?.editions?.flatMap { it.items }?.distinctBy { it.id }.orEmpty()
     val order = lib?.let { runningOrder(it.editions, it.dMs, l.utc) }
@@ -304,6 +311,7 @@ internal fun LookSetList(state: BenchState, actions: BenchActions, nav: LookNav,
 /** One set: when it plays, what is here of it, and what can be done with it. */
 @Composable
 internal fun LookSet(state: BenchState, actions: BenchActions, id: String, nav: LookNav, passOn: (String) -> Unit, photo: (String) -> Unit, back: () -> Unit) {
+    Named(NameTag.A_SET)
     val l = rememberListening(state, actions); val lib = l.lib
     val item = lib?.editions?.flatMap { it.items }?.firstOrNull { it.id == id }
     LookPage(null, back) {
@@ -334,6 +342,7 @@ internal fun LookSet(state: BenchState, actions: BenchActions, id: String, nav: 
 /** The music dips, the bulletin plays, the music comes back. The curve is drawn from the three settings below it. */
 @Composable
 internal fun LookNews(lib: LibraryStore?, back: () -> Unit) {
+    Named(NameTag.NEWS_PAGE_V3)
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { News.load(ctx) }
     var rev by remember { mutableIntStateOf(0) }; rev.let { }

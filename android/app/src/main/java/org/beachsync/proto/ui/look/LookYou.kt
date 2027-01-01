@@ -76,6 +76,7 @@ internal fun LookName(state: BenchState?, actions: BenchActions?, write: () -> U
 
 @Composable
 internal fun LookWelcome(sources: Int, next: () -> Unit, back: () -> Unit) = LookPage(null, back, foot = { LookButton("Start", onClick = next) }) {
+    Named(NameTag.NAME_WELCOME_V3)
     Gap(90.dp); LookText("Your name")
     BasicText("Your phone makes its own", Modifier.padding(vertical = 10.dp).semantics { heading() }, large(L.title))
     LookText("No account, no email, no server. It gathers noise from its own parts, makes a key, and the key makes your name. Ten seconds.")
@@ -113,6 +114,7 @@ internal fun LookGather(rows: List<Gatherer.Row>, playing: Boolean, camera: () -
 
 @Composable
 internal fun LookScribble(gatherer: Gatherer, next: () -> Unit, back: () -> Unit) {
+    Named(NameTag.NAME_SCRIBBLE_V3)
     var mode by remember { mutableIntStateOf(0) }; val trail = remember { mutableStateListOf<Offset>() }; var count by remember { mutableIntStateOf(0) }; var moved by remember { mutableIntStateOf(0) }
     DisposableEffect(mode) { gatherer.move(mode == 1); onDispose { gatherer.move(false) } }
     LaunchedEffect(mode) { while (mode == 1) { moved = gatherer.motionBytes; delay(200) } }
@@ -141,6 +143,7 @@ private val HOW = listOf(
 /** [names]: each source by its name, as on the page before. [fault]: nothing was made, and why. */
 @Composable
 internal fun LookMix(made: Identity.Made?, names: Map<String, String>, fault: String?, again: () -> Unit, next: () -> Unit, back: () -> Unit) {
+    Named(NameTag.NAME_MIX_V3)
     var how by rememberSaveable { mutableStateOf(false) }
     LookPage(null, back, foot = { if (fault != null) LookButton("Try again", onClick = again) else LookButton(if (made == null) "One moment" else "Meet your name", enabled = made != null, onClick = next) }) {
         Gap(90.dp)
@@ -161,6 +164,7 @@ internal fun LookMix(made: Identity.Made?, names: Map<String, String>, fault: St
 internal fun LookMeet(m: Identity.Made, busy: Boolean, fault: String?, another: () -> Unit, keep: () -> Unit, back: () -> Unit) = LookPage(null, back, foot = {
     LookButton(if (busy) "One moment" else "Keep this name", enabled = !busy, onClick = keep); LookButton("Make another", Btn.TEXT, enabled = !busy, onClick = another)
 }) {
+    Named(NameTag.NAME_MEET_V3)
     LookText("Meet your name"); Gap(6.dp); Three(m.nym)
     Row(Modifier.padding(vertical = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Face(m.nym, null, 46.dp); LookText("Other listeners see this. Every phone works it out from your key, so it’s yours for as long as you keep the key.", Modifier.weight(1f)) }
     LookRow("Your key", "If two listeners ever share a name, its first four tell them apart", figure = shortKey(m.key), whatLines = 3)
@@ -196,6 +200,7 @@ internal fun LookWords24(lead: String, words: List<String>?, problem: String?, a
 /** Three of them, one at a time, from the paper. A wrong one leads back to the words. */
 @Composable
 internal fun LookCheckWords(quiz: List<Pair<Int, List<String>>>, words: List<String>, look: () -> Unit, done: () -> Unit) {
+    Named(NameTag.NAME_CHECK_V3)
     var at by remember(quiz) { mutableIntStateOf(0) }; var wrong by remember(quiz) { mutableStateOf<String?>(null) }
     val (i, options) = quiz[at.coerceAtMost(quiz.lastIndex)]
     LookPage(null, look, foot = { LookButton("Look at them again", if (wrong != null) Btn.FILLED else Btn.TEXT, onClick = look) }) {

@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import org.beachsync.proto.NameTag
 
 /**
  * Stereo pair (hand-off 15): one phone plays Left and the other Right. Both phones already follow flowtime, so this only picks the channel.
@@ -24,6 +25,7 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 fun StereoScreen(state: BenchState, actions: BenchActions, openBassEq: () -> Unit = {}, back: () -> Unit) {
+    Named(NameTag.PLAYS)
     val ui = rememberChannelUi()
     val out = actions.output()
     val running = state.session != null
@@ -35,7 +37,7 @@ fun StereoScreen(state: BenchState, actions: BenchActions, openBassEq: () -> Uni
         ) {
             ScreenHeader("Stereo pair", back)
             BasicText("Two phones make stereo: one plays Left, the other Right. Both are already on the same clock. Woofer turns a phone into the bass for a speaker.", style = Tokens.Text.body.style(Ink.textSecondary))
-            Card {
+            Card(NameTag.IN_STEREO_PAIR_THIS_PHONE_PLAYS) {
                 BasicText("THIS PHONE PLAYS", style = Tokens.Text.cardLabel.style())
                 // Hand-off 78: the same four tiles as the picker on Now playing.
                 ChannelTiles(ui, state, actions)
@@ -47,7 +49,7 @@ fun StereoScreen(state: BenchState, actions: BenchActions, openBassEq: () -> Uni
                     style = Tokens.Text.small.style(Ink.textSecondary),
                 )
             }
-            if (out.external) Card {
+            if (out.external) Card(NameTag.IN_STEREO_PAIR_BASS) {
                 Column(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).clickable(role = Role.Button) { ui.bass = true }, Arrangement.Center) {
                     BasicText("Woofer · bass settings", style = Tokens.Text.bodyStrong.style())
                     val p = state.woofer
@@ -59,11 +61,11 @@ fun StereoScreen(state: BenchState, actions: BenchActions, openBassEq: () -> Uni
                     BasicText(org.beachsync.proto.WooferParams.describe(state.woofer.preset), style = Tokens.Text.small.style(Ink.textSecondary))
                 }
             }
-            Card {
+            Card(NameTag.IN_STEREO_PAIR_NO_PAIRING_NEEDED) {
                 BasicText("NO PAIRING NEEDED", style = Tokens.Text.cardLabel.style())
                 BasicText("Each phone plays its own side against flowtime, so the two stay together without a link between them. Set one phone to Left and the other to Right.", style = Tokens.Text.small.style(Ink.textSecondary))
             }
-            Card {
+            Card(NameTag.IN_STEREO_PAIR_SET_UP) {
                 BasicText("SET UP", style = Tokens.Text.cardLabel.style())
                 BasicText("Stand the phones at the same height, facing you, 1 to 2 m apart. The same model matches best; otherwise run the earcup test on each phone's speaker first.", style = Tokens.Text.small.style(Ink.textSecondary))
             }

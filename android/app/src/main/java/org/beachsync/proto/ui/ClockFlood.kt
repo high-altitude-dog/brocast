@@ -63,6 +63,14 @@ object FloodPrefs {
     var speed by mutableStateOf(FloodSpeed.NORMAL); private set
     var onLock by mutableStateOf(true); private set
     private var loaded = false
+    /** How often the look's name has shown by itself on a clock tile. */
+    var hinted = 0; private set
+    /** When a clock tile last asked for a burst, to show what was picked. */
+    var asked = 0L; private set
+    private var last: FloodLook? = null
+    fun show() { asked = SystemClock.elapsedRealtime() }
+    fun hint(ctx: Context) { hinted++; p(ctx).edit().putInt("hints", hinted).apply() }
+    fun turnOn(ctx: Context) = set(ctx, look = ClockSwipe.back(last))
     val possible get() = Build.VERSION.SDK_INT >= 33 && !FloodShaders.failed
     /** Whether the tiles take the sources' colours at all. */
     val on get() = look != FloodLook.OFF && possible
@@ -74,8 +82,11 @@ object FloodPrefs {
         look = FloodLook.entries.firstOrNull { it.name == p(ctx).getString("look", null) } ?: FloodLook.LIQUID
         speed = FloodSpeed.entries.firstOrNull { it.name == p(ctx).getString("speed", null) } ?: FloodSpeed.NORMAL
         onLock = p(ctx).getBoolean("lock", true)
+        hinted = p(ctx).getInt("hints", 0)
+        last = FloodLook.entries.firstOrNull { it.name == p(ctx).getString("last", null) }
     }
     fun set(ctx: Context, look: FloodLook = this.look, speed: FloodSpeed = this.speed, onLock: Boolean = this.onLock) {
+        if (this.look != FloodLook.OFF) { last = this.look; p(ctx).edit().putString("last", this.look.name).apply() }
         this.look = look; this.speed = speed; this.onLock = onLock
         p(ctx).edit().putString("look", look.name).putString("speed", speed.name).putBoolean("lock", onLock).apply()
     }
@@ -122,6 +133,9 @@ class FloodRun(val map: FloodMap?, private val round: Boolean) {
     /** When each source's box last flashed, ns, and which way its colour left. */
     val flashed = LongArray(SourceKind.entries.size) { -1L }
     var shader by mutableStateOf<Any?>(null)
+    /** The look [shader] is, and the last burst asked for that this one has seen to. */
+    var shaderLook by mutableStateOf<FloodLook?>(null)
+    var answered = 0L
     private var kind = SourceKind.INTERNET
     private var before: SourceKind? = null
     private var began = -1L
@@ -175,11 +189,12 @@ class FloodRun(val map: FloodMap?, private val round: Boolean) {
         val s = shader as? RuntimeShader ?: return null
         if (w < 1 || h < 1) return null
         if (map == null) inlet = Flood.inlet(Flood.Box(0f, 0f, w, h), null, kind, round) else if (began < 0) aim()
+        val unit = if (map == null) dens else mapDens   // without a map the way in is worked out in the picture's own pixels
         fun c(name: String, x: Color) = s.setFloatUniform(name, x.red, x.green, x.blue)
         s.setFloatUniform("size", w, h); s.setFloatUniform("dens", dens); s.setFloatUniform("corner", cornerDp)
         s.setFloatUniform("t", (drift % 3600).toFloat()); s.setFloatUniform("age", (age(began) - Flood.HEAD_S).coerceAtMost(60f)); s.setFloatUniform("power", 1f)
         s.setFloatUniform("fresh", if (fresh) 1f else 0f); s.setFloatUniform("level", level.coerceAtLeast(0f)); s.setFloatUniform("hold", if (kind == SourceKind.HOLD) 1f else 0f)
-        s.setFloatUniform("inlet", inlet.x / mapDens, inlet.y / mapDens); s.setFloatUniform("dir", inlet.dx, inlet.dy)
+        s.setFloatUniform("inlet", inlet.x / unit, inlet.y / unit); s.setFloatUniform("dir", inlet.dx, inlet.dy)
         c("cur", sourceColour(kind)); c("prv", before?.let(::sourceColour) ?: ground); c("acc", Ink.accent); c("ground", ground); c("rim", rim)
         return RenderEffect.createRuntimeShaderEffect(s, "content")
     }
@@ -198,7 +213,8 @@ internal fun rememberFlood(map: FloodMap?, round: Boolean, fps: Int, lookMs: Lon
     val run = remember(map) { FloodRun(map, round) }
     val calm = remember { reducedMotion(ctx) } || ScreenPrefs.noFlashing
     val stillNow by rememberUpdatedState(still); val leadNow by rememberUpdatedState(lead); val levelNow by rememberUpdatedState(level); val feedsNow by rememberUpdatedState(feeds); val busy by rememberUpdatedState(inFlight.current)
-    LaunchedEffect(look) { if (Build.VERSION.SDK_INT >= 33) run.shader = withContext(Dispatchers.Default) { FloodShaders.make(ctx, look) } }
+    val seen by rememberUpdatedState(inView.current)
+    LaunchedEffect(look) { if (Build.VERSION.SDK_INT >= 33) { run.shader = withContext(Dispatchers.Default) { FloodShaders.make(ctx, look) }; run.shaderLook = look } }
     LaunchedEffect(look, speed, calm) {
         run.rate = speed.rate
         var last = System.nanoTime(); var drawn = last
@@ -206,8 +222,11 @@ internal fun rememberFlood(map: FloodMap?, round: Boolean, fps: Int, lookMs: Lon
             if (busy()) { delay(50); last = System.nanoTime(); continue }   // Home is moving under a finger: the flood waits
             val quiet = calm || stillNow()
             for (f in feedsNow(Session.nowBoot())) if (!quiet) run.feed(f, System.nanoTime())
+            // A clock tile asked to show what was picked: one burst, from the one in view, once its look is ready.
+            val asked = FloodPrefs.asked
+            if (asked != run.answered && run.shaderLook == look) { run.answered = asked; if (!quiet && seen() && SystemClock.elapsedRealtime() - asked < 2_000) run.feed(Fed(leadNow() ?: SourceKind.INTERNET, floods = true, fresh = false), System.nanoTime()) }
             val now = System.nanoTime()
-            val shown = map?.seen != false
+            val shown = map?.seen != false && seen()
             if (quiet || !shown || !(run.bursting || run.drifting)) { pace.rest(); run.rest(levelNow(), leadNow()); delay(lookMs); withFrameNanos { } ; last = System.nanoTime(); continue }
             if (run.bursting) { pace.frame(withFrameNanos { it }); if (System.nanoTime() - drawn < 1_000_000_000L / (if (pace.slow) minOf(fps, 30) else fps) - 3_000_000L) continue } else { pace.rest(); delay(66); withFrameNanos { } }
             drawn = System.nanoTime()
@@ -244,15 +263,16 @@ internal fun Modifier.flood(run: FloodRun, cornerDp: Float?, ground: Color, rim:
 
 /**
  * The flood over a whole screen. Worked out at [WIDE]th of the size each way and stretched, which takes the chip no more than the tile does; it is all soft edges, so nobody sees it. It has no
- * words in it: they stand above.
+ * words in it: they stand above. [cornerDp] and [rim]: for a card, whose edge has to stay where it is.
  */
 @Composable
-internal fun WideFlood(run: FloodRun, ground: Color) = androidx.compose.foundation.layout.BoxWithConstraints((if (run.map != null) Modifier.onGloballyPositioned { run.map.clockAt(it) } else Modifier).fillMaxSize().clip(RoundedCornerShape(0.dp))) {
+internal fun WideFlood(run: FloodRun, ground: Color, cornerDp: Float = 0f, rim: Color = ground) = androidx.compose.foundation.layout.BoxWithConstraints((if (run.map != null) Modifier.onGloballyPositioned { run.map.clockAt(it) } else Modifier).fillMaxSize().clip(RoundedCornerShape(cornerDp.dp))) {
+    val out = if (cornerDp > 0f) WIDE else WIDE * 1.01f   // a whole screen goes a little over its edge; a card's rim would be lost there
     androidx.compose.foundation.layout.Box(
-        Modifier.requiredSize(maxWidth / WIDE, maxHeight / WIDE).align(androidx.compose.ui.Alignment.Center).graphicsLayer { scaleX = WIDE * 1.01f; scaleY = WIDE * 1.01f }.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.graphicsLayer {
+        Modifier.requiredSize(maxWidth / WIDE, maxHeight / WIDE).align(androidx.compose.ui.Alignment.Center).graphicsLayer { scaleX = out; scaleY = out }.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.graphicsLayer {
             run.frame
             clip = true
-            if (Build.VERSION.SDK_INT >= 33) renderEffect = run.effect(size.width, size.height, density / WIDE, 0f, ground, ground, density)?.asComposeRenderEffect()
+            if (Build.VERSION.SDK_INT >= 33) renderEffect = run.effect(size.width, size.height, density / WIDE, cornerDp, ground, rim, density)?.asComposeRenderEffect()
         }.drawBehind { drawRect(Color.Black.copy(alpha = 0.004f)) },   // next to nothing: with nothing at all there is no picture for the flood to work on
     )
 }
@@ -278,6 +298,7 @@ internal fun Modifier.floodSource(run: FloodRun?, map: FloodMap, k: SourceKind, 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FloodPage(state: BenchState, back: () -> Unit) {
+    Named(NameTag.COLOURS)
     val ctx = LocalContext.current
     remember { FloodPrefs.load(ctx) }
     val tick = rememberTick(1000L).value
@@ -312,19 +333,19 @@ fun FloodPage(state: BenchState, back: () -> Unit) {
             .clickable(canMove, role = Role.Button) { give(lead) }.padding(horizontal = 18.dp).wrapContentHeight(), Tokens.Text.bodyStrong.style(if (canMove) Ink.text else Ink.muted))
         if (!FloodPrefs.possible) BasicText("This phone can't draw these: they need Android 13.", style = Tokens.Text.small.style(Ink.warn))
         else if (calm) BasicText("The colour keeps still while No flashing or reduced motion is on.", style = Tokens.Text.small.style(Ink.textSecondary))
-        Card {
+        Card(NameTag.IN_CLOCK_COLOURS_LOOK) {
             BasicText("LOOK", style = Tokens.Text.cardLabel.style())
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (l in FloodLook.entries) Pick(l.label, l == FloodPrefs.look) { FloodPrefs.set(ctx, look = l); if (l != FloodLook.OFF) give(lead) }
             }
         }
-        Card {
+        Card(NameTag.IN_CLOCK_COLOURS_SPEED) {
             BasicText("SPEED", style = Tokens.Text.cardLabel.style())
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (v in FloodSpeed.entries) Pick(v.label, v == FloodPrefs.speed) { FloodPrefs.set(ctx, speed = v); give(lead) }
             }
         }
-        Card { SwitchRow("On the lock screen too", "The Time dial fills in the same way", FloodPrefs.onLock) { FloodPrefs.set(ctx, onLock = it) } }
+        Card(NameTag.IN_CLOCK_COLOURS_WHERE) { SwitchRow("On the lock screen too", "The Time dial fills in the same way", FloodPrefs.onLock) { FloodPrefs.set(ctx, onLock = it) } }
         BasicText("On Home, internet time arrives about once a minute. Satellites give a reading every second, and the clock fills for one in ten. It keeps still in Battery Saver, and after any gap in the sound.", style = Tokens.Text.small.style(Ink.textSecondary))
     }
 }

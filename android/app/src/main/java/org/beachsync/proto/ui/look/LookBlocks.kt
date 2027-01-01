@@ -61,7 +61,6 @@ internal fun SwarmBlock(l: Listening, nav: LookNav) {
 internal fun ReactBlock(v: MeshView, lib: LibraryStore?, open: () -> Unit) {
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { ReactPrefs.load(ctx) }
-    if (!ReactPrefs.send && !ReactPrefs.show) return
     val n = reacts(v)
     Block("React", word = if (!ReactPrefs.show) null else if (n == 0) "quiet, last minute" else "$n in the last minute", open = open, gap = 0) { Box { Emoji(v); ReactFloats(v, lib, Modifier.matchParentSize()) } }
 }

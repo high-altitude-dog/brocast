@@ -15,14 +15,25 @@ import kotlin.math.max
 class PencilStroke(val kind: Int, val press: Float, val xy: FloatArray)
 
 object PencilPlan {
-    /** Every drawing by its name, each with its views: one, or two for the pictures of how to hold things (the phone, then the other thing). */
+    /** One view is this much further round than the one before. */
+    const val STEP_DEG = 3.75
+    /** The view a thing rests at: 30 degrees round. */
+    const val REST = 8
+    /** Views a second while it turns (hand-off 98 section 3): once round in 12 s. */
+    const val VIEW_MS = 125L
+
+    /** Every drawing by its name, each with its views: all the way round, or half for what looks the same from behind, or two for the pictures of how to hold things (the phone, then the other thing). A view is only read when it's asked for. */
     fun read(file: ByteArray): Map<String, List<List<PencilStroke>>> {
         val b = ByteBuffer.wrap(file).order(ByteOrder.LITTLE_ENDIAN)
         require(b.int == 0x314B5042) { "not a pencil file" }   // "BPK1"
         val out = LinkedHashMap<String, List<List<PencilStroke>>>()
         repeat(b.get().toInt() and 255) {
             val name = ByteArray(b.get().toInt() and 255).also { b.get(it) }.decodeToString()
-            out[name] = List(b.get().toInt() and 255) { val end = b.int + b.position(); val s = ArrayList<PencilStroke>(); while (b.position() < end) s.add(stroke(b)); s }
+            val from = IntArray((b.get().toInt() and 255) + 1); for (i in 0 until from.size - 1) { val long = b.int; from[i] = b.position(); b.position(b.position() + long) }; from[from.size - 1] = b.position() + 4
+            out[name] = object : AbstractList<List<PencilStroke>>() {
+                override val size = from.size - 1
+                override fun get(index: Int): List<PencilStroke> { val r = ByteBuffer.wrap(file).order(ByteOrder.LITTLE_ENDIAN); r.position(from[index]); val end = from[index + 1] - 4; val s = ArrayList<PencilStroke>(); while (r.position() < end) s.add(stroke(r)); return s }
+            }
         }
         return out
     }
@@ -33,6 +44,44 @@ object PencilPlan {
         val xy = FloatArray(2 * n); xy[0] = x / 4095f; xy[1] = y / 4095f
         for (i in 1 until n) { x += 2 * b.get(); y += 2 * b.get(); xy[2 * i] = x / 4095f; xy[2 * i + 1] = y / 4095f }
         return PencilStroke(k shr 6, (k and 63) / 63f, xy)
+    }
+
+    /** The phone by itself, [view] steps round: no file has it turning, so it's worked out here. A thin slab with round corners, seen from a little above. */
+    fun phone(view: Int): List<PencilStroke> {
+        val a = Math.toRadians(view * STEP_DEG); val ca = Math.cos(a); val sa = Math.sin(a); val up = Math.sin(Math.toRadians(7.0)); val flat = Math.cos(Math.toRadians(7.0))
+        fun at(x: Double, y: Double, z: Double) = (0.5 + x * ca + z * sa).toFloat() to (0.48 + y * flat + (-x * sa + z * ca) * up).toFloat()
+        // A rectangle with round corners on the plane [z], clockwise from the top, closed.
+        fun sheet(cx: Double, cy: Double, w: Double, h: Double, r: Double, z: Double): List<Pair<Float, Float>> {
+            val p = ArrayList<Pair<Float, Float>>()
+            for ((k, c) in listOf(w - r to -(h - r), w - r to h - r, -(w - r) to h - r, -(w - r) to -(h - r)).withIndex()) for (i in 0..5) { val t = Math.toRadians(-90.0 + 90 * k + 18 * i); p.add(at(cx + c.first + r * Math.cos(t), cy + c.second + r * Math.sin(t), z)) }
+            // Long sides get points of their own, so that the curve through them stays straight.
+            val q = ArrayList<Pair<Float, Float>>(); for (i in p.indices) { val u = p[i]; val v = p[(i + 1) % p.size]; q.add(u); if (i % 6 == 5) for (j in 1..7) q.add(u.first + (v.first - u.first) * j / 8 to u.second + (v.second - u.second) * j / 8) }
+            q.add(q[0]); return q
+        }
+        fun stroke(kind: Int, press: Float, p: List<Pair<Float, Float>>) = PencilStroke(kind, press, FloatArray(2 * p.size) { if (it % 2 == 0) p[it / 2].first else p[it / 2].second })
+        val w = 0.205; val h = 0.42; val d = 0.022; val front = ca >= 0; val z = if (front) d else -d
+        val near = sheet(0.0, 0.0, w, h, 0.05, z); val far = sheet(0.0, 0.0, w, h, 0.05, -z); val out = ArrayList<PencilStroke>()
+        for (i in 0..4) { val y = 0.935f + 0.008f * i; val half = (0.06 + 0.17 * Math.abs(ca)).toFloat() * (1 - 0.12f * i); out.add(stroke(3, 0.35f, listOf(0.5f - half to y, 0.5f to y + 0.002f, 0.5f + half to y))) }
+        // Of the far side only what stands out from behind the near one.
+        var run = ArrayList<Pair<Float, Float>>()
+        for (p in far) if (inside(near, p)) { if (run.size > 1) out.add(stroke(0, 0.7f, run)); run = ArrayList() } else run.add(p)
+        if (run.size > 1) out.add(stroke(0, 0.7f, run))
+        out.add(stroke(0, 0.95f, near))
+        if (Math.abs(ca) > 0.12) {
+            if (front) {
+                out.add(stroke(1, 0.7f, sheet(0.0, 0.0, w - 0.014, h - 0.014, 0.038, z))); out.add(stroke(1, 0.8f, sheet(0.0, -h + 0.04, 0.009, 0.009, 0.0089, z)))
+                for (i in 0..8) out.add(stroke(2, 0.4f, listOf(at(-0.15 + 0.012 * i, 0.02 + 0.03 * i, z), at(-0.02 + 0.012 * i, -0.24 + 0.03 * i, z))))
+            } else {
+                out.add(stroke(1, 0.8f, sheet(0.105, -0.315, 0.072, 0.072, 0.025, z))); for (y in listOf(-0.346, -0.284)) out.add(stroke(1, 0.9f, sheet(0.105, y, 0.024, 0.024, 0.0239, z)))
+                for (i in 0..8) out.add(stroke(2, 0.35f, listOf(at(-0.14 + 0.02 * i, 0.3, z), at(-0.08 + 0.02 * i, 0.1, z))))
+            }
+        }
+        return out
+    }
+    private fun inside(loop: List<Pair<Float, Float>>, p: Pair<Float, Float>): Boolean {
+        var odd = false
+        for (i in 0 until loop.size - 1) { val (x1, y1) = loop[i]; val (x2, y2) = loop[i + 1]; if ((y1 > p.second) != (y2 > p.second) && p.first < x1 + (x2 - x1) * (p.second - y1) / (y2 - y1)) odd = !odd }
+        return odd
     }
 
     /** Points about a sixtieth of the side apart, along a smooth curve through the stroke's own, for a drawing [side] wide. */

@@ -43,6 +43,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.FlowTime
 import org.beachsync.proto.Session
 import org.beachsync.proto.GpsFitter
@@ -78,7 +79,8 @@ internal class SkyFacts(gps: org.beachsync.proto.GpsTime, boot: Long) {
     // Under 1 ms in total: nothing is holding it back, so no row is tagged LIMIT (hand-off 13, "Very accurate").
     // Nothing measured now: the sums would make "accurate to 20 µs" out of zeros, or blame the link for an old fix's age (26 Dec 2026).
     val unheard = !noRaw && stamp == 0.0 && signal == 0.0
-    val heldMin = FlowTime.gps?.let { ((boot - it.boot0) / 60_000_000_000L).coerceAtLeast(0L) }
+    // From the last real time check: a held time that was corrected as it was brought back counts from the measured one.
+    val heldMin = FlowTime.gps?.let { ((boot - org.beachsync.proto.HoldLearn.rawOf(it).boot0) / 60_000_000_000L).coerceAtLeast(0L) }
     val accurate = !noRaw && !unheard && total < 1.0
     /** Nothing to put right on this phone. */
     val good = !unheard && (accurate || largest == Limit.SIGNAL)
@@ -120,6 +122,7 @@ internal fun compass(az: Float): String {
 
 @Composable
 fun SatellitesScreen(state: BenchState, actions: BenchActions, back: () -> Unit, openSignals: () -> Unit) {
+    Named(NameTag.SATELLITES)
     val boot = rememberTick(1000L).value
     // The satellites run from app open (the idle clock) as well as during a run, and only while the switch is on.
     val gps = (state.session?.gps ?: state.idleGps)?.takeIf { it.active }
@@ -136,7 +139,7 @@ fun SatellitesScreen(state: BenchState, actions: BenchActions, back: () -> Unit,
     if (gps == null) {
         Screen {
             ScreenHeader("Satellites", back)
-            Card {
+            Card(NameTag.IN_SATELLITES_NOT_RUNNING) {
                 BasicText("Satellites aren't running.", style = Tokens.Text.bodyStrong.style())
                 BasicText("Turn on Use satellites to start them. This screen then shows your chip and your sky.", style = Tokens.Text.body.style())
             }
@@ -177,7 +180,7 @@ fun SatellitesScreen(state: BenchState, actions: BenchActions, back: () -> Unit,
             picked?.let { label -> sats.firstOrNull { it.label == label }?.let { SatCard(it, tracks[label]?.rateKmS()) { picked = null } } }
             if (!noRaw) {
                 BasicText("WHAT LIMITS IT", Modifier.padding(top = 4.dp), Tokens.Text.cardLabel.style())
-                Card {
+                Card(NameTag.IN_SATELLITES_CHIP_TIME_STAMP) {
                     val top = max(stamp, max(signal, link)).coerceAtLeast(1e-6)
                     LimitRow("Chip time stamp", "the chip's own declared uncertainty", stamp, top, !unheard && !accurate && largest == Limit.CHIP)
                     LimitRow("Satellite signal", "how well the satellites agree", signal, top, !unheard && !accurate && largest == Limit.SIGNAL)
@@ -190,7 +193,7 @@ fun SatellitesScreen(state: BenchState, actions: BenchActions, back: () -> Unit,
             }
             // One box for the verdict and whether more satellites help (user, 15 Nov): below the sky, after what limits it.
             Verdict(f)
-            Card {
+            Card(NameTag.IN_SATELLITES_GOLD_OR_SILVER) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     BasicText(if (gold == false) "Silver link" else if (gold == true) "Gold link" else "Link", Modifier.weight(1f), Tokens.Text.bodyStrong.style())
                     if (gold != null) BasicText(if (gold) "GOLD" else "SILVER", Modifier.border(1.dp, Ink.accent, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp), Tokens.Text.cardLabel.style(Ink.accent))
@@ -361,7 +364,7 @@ private fun SatCard(s: Sat, rateKmS: Double?, close: () -> Unit) {
     val ctx = LocalContext.current
     val craft = org.beachsync.proto.GnssTable.get(ctx)[s.label]
     val fleetToday = org.beachsync.proto.GnssTable.fleet(ctx, s.letter)
-    Card {
+    Card(NameTag.IN_SATELLITES_ONE_SATELLITE) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             BasicText("● ", style = Tokens.Text.bodyStrong.style(if (s.used) Ink.accent else Ink.muted))
             BasicText(s.label, style = Tokens.Text.bodyStrong.style())

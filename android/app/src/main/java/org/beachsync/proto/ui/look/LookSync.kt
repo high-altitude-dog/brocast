@@ -53,7 +53,8 @@ private const val REACH = 100   // ms either way on a slider; the steps beside i
 internal fun LookSync(state: BenchState, actions: BenchActions, start: Int, back: () -> Unit, line: () -> Unit, card: () -> Unit) {
     val view = LocalView.current
     DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
-    var tab by rememberSaveable { mutableIntStateOf(start) }; var flash by remember { mutableStateOf(false) }; var beatFlash by remember { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableIntStateOf(start) }; Named(when (tab) { 0 -> NameTag.SYNC_SECONDS_V3; 1 -> NameTag.SYNC_BEATS_V3; else -> NameTag.SYNC_BOTH_V3 })
+    var flash by remember { mutableStateOf(false) }; var beatFlash by remember { mutableStateOf(false) }
     var bar by remember { mutableStateOf(false) }; var picture by remember { mutableDoubleStateOf(0.0) }; var why by remember { mutableStateOf(false) }
     val f = rememberSyncFrame({ flash && tab != 1 }) { picture }
     SyncClicks(state, actions, flash && tab != 1)

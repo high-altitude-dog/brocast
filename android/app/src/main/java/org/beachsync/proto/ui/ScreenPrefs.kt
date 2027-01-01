@@ -31,17 +31,34 @@ object ScreenPrefs {
     var lockPage by mutableStateOf(true)
         private set
     fun setLockPage(ctx: Context, on: Boolean) { lockPage = on; ctx.getSharedPreferences("screen", Context.MODE_PRIVATE).edit().putBoolean("lockPage", on).apply() }
-    /** Firefly: which beat of the bar this phone lights up on, 0 to 3. */
-    var fireflyBeat by mutableStateOf(0)
+    /** Settings › Screen: the small name at the bottom right of every tile and screen (ui/NameTags.kt). On unless turned off. */
+    var nameTags by mutableStateOf(true)
         private set
-    fun setFireflyBeat(ctx: Context, beat: Int) { fireflyBeat = beat.coerceIn(0, 3); ctx.getSharedPreferences("screen", Context.MODE_PRIVATE).edit().putInt("fireflyBeat", fireflyBeat).apply() }
+    fun setNameTags(ctx: Context, on: Boolean) { nameTags = on; ctx.getSharedPreferences("screen", Context.MODE_PRIVATE).edit().putBoolean("nameTags", on).apply() }
+    /** Firefly: for each of the bar's four beats a colour's number or the station's colour while it is on, else no flash ([org.beachsync.proto.FireflyPlan]). */
+    var firefly by mutableStateOf(org.beachsync.proto.FireflyPlan.read(null, 0))
+        private set
+    /** The colour each beat has, also while it is off. */
+    var fireflyColours by mutableStateOf(org.beachsync.proto.FireflyPlan.coloursKept(null, firefly))
+        private set
+    private fun keepFirefly(ctx: Context, on: List<Int>, colours: List<Int>) {
+        firefly = on; fireflyColours = colours
+        ctx.getSharedPreferences("screen", Context.MODE_PRIVATE).edit().putString("firefly", org.beachsync.proto.FireflyPlan.store(on)).putString("fireflyColours", org.beachsync.proto.FireflyPlan.store(colours)).apply()
+    }
+    fun tapFirefly(ctx: Context, beat: Int) = keepFirefly(ctx, org.beachsync.proto.FireflyPlan.tap(firefly, fireflyColours, beat), fireflyColours)
+    /** A colour chosen for a beat also turns it on. */
+    fun colourFirefly(ctx: Context, beat: Int, to: Int) = keepFirefly(ctx, firefly.mapIndexed { k, v -> if (k == beat) to else v }, fireflyColours.mapIndexed { k, v -> if (k == beat) to else v })
     private var loaded = false
 
     fun load(ctx: Context) {
         if (loaded) return
         val p = ctx.getSharedPreferences("screen", Context.MODE_PRIVATE)
         showBeatReports = p.getBoolean("beatReports", true); showOnAirToday = p.getBoolean("onAirToday", false); newHome = p.getBoolean("newHome", true); noFlashing = p.getBoolean("noFlashing", false); barFlash = p.getBoolean("barFlash", false)
-        screenLagMs = p.getFloat("screenLagMs", 0f).toDouble(); cardDpi = p.getFloat("cardDpi", 0f); countInFour = p.getBoolean("countInFour", false); lockPage = p.getBoolean("lockPage", true); fireflyBeat = p.getInt("fireflyBeat", 0).coerceIn(0, 3); loaded = true
+        screenLagMs = p.getFloat("screenLagMs", 0f).toDouble(); cardDpi = p.getFloat("cardDpi", 0f); countInFour = p.getBoolean("countInFour", false); lockPage = p.getBoolean("lockPage", true); nameTags = p.getBoolean("nameTags", true); firefly = org.beachsync.proto.FireflyPlan.read(p.getString("firefly", null), p.getInt("fireflyBeat", 0))
+        fireflyColours = org.beachsync.proto.FireflyPlan.coloursKept(p.getString("fireflyColours", null), firefly)
+        // The sharing that a build of 31 Dec 2026 had and that was taken out: its two settings go.
+        if (p.contains("fireflyShare") || p.contains("fireflyKm")) p.edit().remove("fireflyShare").remove("fireflyKm").apply()
+        loaded = true
         applyBars()
     }
 

@@ -47,6 +47,7 @@ private val STATION_KEY = Regex("^[0-9a-f]{64}$")
 /** Over whichever page asked for it. The web link opens for anyone; the station's own code is for a phone that has Brocast, and carries the station's relay. */
 @Composable
 internal fun LookShare(state: BenchState, actions: BenchActions, close: () -> Unit) {
+    Named(NameTag.SHARE_V3)
     val ctx = LocalContext.current; val clip = LocalClipboardManager.current
     BackHandler(onBack = close)
     val l = rememberListening(state, actions)
@@ -92,6 +93,7 @@ private fun send(ctx: Context, text: String) = ctx.startActivity(Intent.createCh
 /** The code as large as the phone, on white, with the screen at its brightest until it's closed. */
 @Composable
 private fun FullCode(link: String, station: String, close: () -> Unit) {
+    Named(NameTag.SHARE_CODE_V3)
     val ctx = LocalContext.current
     BackHandler(onBack = close)
     DisposableEffect(Unit) {
@@ -113,6 +115,7 @@ private fun FullCode(link: String, station: String, close: () -> Unit) {
 
 @Composable
 internal fun LookFind(state: BenchState, actions: BenchActions, join: (String) -> Unit, openPass: (PassLink) -> Unit, ownStation: () -> Unit, incoming: StationCode?, scanned: (StationCode) -> Unit, back: () -> Unit) {
+    Named(NameTag.FIND_V3)
     val ctx = LocalContext.current; val l = rememberListening(state, actions); val key = state.stationKey.trim().lowercase()
     LaunchedEffect(Unit) { markFindSeen(ctx) }
     LaunchedEffect(incoming) { incoming?.let(scanned) }
@@ -123,7 +126,7 @@ internal fun LookFind(state: BenchState, actions: BenchActions, join: (String) -
     var past by remember { mutableStateOf<List<StationEntry>>(emptyList()) }
     LaunchedEffect(key) { delay(400); past = withContext(Dispatchers.IO) { StationHistory.load(ctx) } }
     var search by remember { mutableStateOf("") }; var open by remember { mutableStateOf<String?>(null) }; var showing by remember { mutableStateOf<StationEntry?>(null) }
-    val keet = rememberKeetChat()
+    val keet = rememberKeetChat(!state.counted)
     fun scan() = QrScan.start(::ours) { raw -> takeCode(ctx, raw, scanned, openPass) }
     fun hide(k: String, name: String) { HiddenStations.hide(ctx, k, name); gone = HidePlan.Hidden(k, name); open = null }
     // Its relay (if its link had one) goes back to the engine's setting, as a scan would do.
@@ -199,7 +202,7 @@ private fun About(key: String, s: ListedStation?, keet: KeetChat, state: BenchSt
     if (s != null) { if (!s.nym.equals(s.name, true)) LookRow(nymCase(s.nym), "The name its key gives it"); if (s.tags.isNotEmpty() && s.line != null) LookRow("Tags", s.tags.joinToString(", ")) }
     LookRow("Its code starts", figure = keyShort(key))
     if (s != null) return@Column
-    if (PearsEngine.chat != null) LookRow("Its chat", if (privacy) "Off in Privacy mode" else "Opens in Keet, a separate app", dim = privacy, onClick = if (privacy) null else ({ openChat(ctx, keet, false) }))
+    LookRow("Its chat", if (PearsEngine.chat == null) "No chat room yet" else if (privacy) "Off in Privacy mode" else "Opens in Keet, a separate app", dim = privacy, onClick = if (privacy) null else ({ openChat(ctx, keet, false) }))
     PearsEngine.stationBlossom?.let { b ->
         if (b.free && b.servers.isNotEmpty()) LookRow("Backup servers", b.servers.joinToString(", ") + listOfNotNull(licenceName(b.licence), b.attribution).joinToString(", ").let { if (it.isEmpty()) "" else ". The music is free to share: $it" }, word = "${b.servers.size}")
         else LookRow("Backup servers", if (!b.free) "Not used: the station hasn't marked its music as free to share" else "It names none", word = "none", wordTint = Ink.muted)
@@ -226,6 +229,7 @@ private fun SearchLine(now: String, set: (String) -> Unit) = BasicTextField(now,
 /** What Brocast has fetched and passed on, and what it may use. Only what is counted or does something: the profiles and sliders come back when the engine has them. */
 @Composable
 internal fun LookData(swarm: () -> Unit, back: () -> Unit) {
+    Named(NameTag.DATA_V3)
     val ctx = LocalContext.current
     rememberTick(1000L).value
     val v = PearsEngine.view; var chat by remember { mutableStateOf(false) }; val privacy = PearsEngine.privacy

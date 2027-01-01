@@ -14,11 +14,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.beachsync.proto.AudioOutput
 import org.beachsync.proto.PencilPlan
@@ -31,7 +33,7 @@ import kotlin.math.sin
 
 /*
  * The pencil drawings (hand-off 98 §3): a line whose weight breathes and lightens at both ends, a second looser line on outlines, and the grain of paper. Drawn once, off the main thread, in
- * white; the colour is put on as it's shown, so it can follow the station or say who's clicking without drawing again. They stand still: turning them is for the New headphones card (BL-220).
+ * white; the colour is put on as it's shown, so it can follow the station or say who's clicking without drawing again. What the sound comes out of turns slowly ([rememberTurning]; user, 31 Dec 2026); the pictures of how to hold things stand still.
  */
 internal object Pencils {
     private var art: Map<String, List<List<PencilStroke>>>? = null
@@ -45,7 +47,11 @@ internal object Pencils {
     fun of(ctx: Context, o: AudioOutput): String? = PencilPlan.drawing(rules(ctx), o.name, o.kind, o.icon)
 
     fun drawn(name: String, view: Int, px: Int): Bitmap? = done.get("$name/$view/$px")
-    fun draw(ctx: Context, name: String, view: Int, px: Int): Bitmap? = drawn(name, view, px) ?: (if (name == PHONE) art(ctx)["hold-cup"]?.get(0)?.let(::alone) else art(ctx)[name]?.getOrNull(view))?.let { sketch(it, px) }?.also { done.put("$name/$view/$px", it) }
+    fun draw(ctx: Context, name: String, view: Int, px: Int): Bitmap? = drawn(name, view, px) ?: (if (name == PHONE) art(ctx)["hold-cup"]?.get(0)?.let(::alone) else art(ctx)[name]?.let { v -> v.getOrNull(if (v.size > 2) PencilPlan.REST else view) })?.let { sketch(it, px) }?.also { done.put("$name/$view/$px", it) }
+
+    /** How many views it takes to come round to the first again, and one of them. Into [on], which is used again. */
+    fun views(ctx: Context, name: String): Int = if (name == PHONE) 96 else art(ctx)[name]?.size ?: 0
+    fun turned(ctx: Context, name: String, view: Int, on: Bitmap) { (if (name == PHONE) PencilPlan.phone(view) else art(ctx)[name]?.getOrNull(view))?.let { sketch(it, on.width, on) } }
 
     /** The phone out of the picture of how to hold one, by itself in the middle. */
     const val PHONE = "phone"
@@ -57,8 +63,8 @@ internal object Pencils {
 
     private val WIDTH = floatArrayOf(2.1f, 1.62f, 1.26f, 1.26f)
 
-    private fun sketch(strokes: List<PencilStroke>, px: Int): Bitmap {
-        val out = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888); val c = android.graphics.Canvas(out)
+    private fun sketch(strokes: List<PencilStroke>, px: Int, on: Bitmap? = null): Bitmap {
+        val out = on?.also { it.eraseColor(0) } ?: Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888); val c = android.graphics.Canvas(out)
         // A small drawing gets a bolder line, or it fades into the dark.
         val u = px / 300f; val bold = (480f / px).coerceIn(1f, 1.7f); val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
         strokes.forEachIndexed { n, s ->
@@ -98,3 +104,34 @@ internal fun Pencil(name: String, size: Dp, tint: Color, modifier: Modifier = Mo
     val art by produceState(Pencils.drawn(name, view, px)?.asImageBitmap(), name, view, px) { value = withContext(Dispatchers.Default) { Pencils.draw(ctx, name, view, px)?.asImageBitmap() } }
     Canvas(modifier.size(size)) { art?.let { drawImage(it, colorFilter = ColorFilter.tint(tint)) } }
 }
+
+/** No larger than this, px: it's drawn again eight times a second, and pencil can take being stretched a little. */
+private const val TURN_PX = 440
+
+/**
+ * The thing by its name, turning slowly, as a picture to show with [PencilFace]. It rests at its usual view with No flashing or reduced motion; it waits while it's out of view, while Home moves and
+ * after a gap in the sound. Drawn off the main thread, each view into the next of three bitmaps, so that none is drawn on while it's shown.
+ */
+@Composable
+internal fun rememberTurning(name: String, size: Dp): State<ImageBitmap?> {
+    val ctx = LocalContext.current; val px = with(LocalDensity.current) { size.roundToPx() }; val calm = org.beachsync.proto.ui.calm()
+    val seen by rememberUpdatedState(org.beachsync.proto.ui.inView.current); val flight by rememberUpdatedState(org.beachsync.proto.ui.inFlight.current)
+    return produceState(Pencils.drawn(name, 0, px)?.asImageBitmap(), name, px, calm) {
+        value = withContext(Dispatchers.Default) { Pencils.draw(ctx, name, 0, px)?.asImageBitmap() }
+        val n = withContext(Dispatchers.Default) { Pencils.views(ctx, name) }; if (calm || n < 3) return@produceState
+        val side = min(px, TURN_PX); val three = Array(3) { Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888) }; val shown = Array(3) { three[it].asImageBitmap() }
+        var view = PencilPlan.REST; var k = 0
+        while (true) {
+            if (!seen() || flight() || org.beachsync.proto.MainActivity.session?.gaps?.still == true) { delay(200); continue }
+            val from = android.os.SystemClock.uptimeMillis(); view = (view + 1) % n; k = (k + 1) % 3
+            withContext(Dispatchers.Default) { Pencils.turned(ctx, name, view, three[k]) }
+            value = shown[k]
+            delay((PencilPlan.VIEW_MS - (android.os.SystemClock.uptimeMillis() - from)).coerceAtLeast(40))
+        }
+    }
+}
+
+/** A drawing from [rememberTurning]. It says nothing to TalkBack: the name beside it does. */
+@Composable
+internal fun PencilFace(art: State<ImageBitmap?>, size: Dp, tint: Color, modifier: Modifier = Modifier) =
+    Canvas(modifier.size(size)) { art.value?.let { drawImage(it, dstSize = androidx.compose.ui.unit.IntSize(this.size.width.toInt(), this.size.height.toInt()), colorFilter = ColorFilter.tint(tint)) } }

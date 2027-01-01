@@ -388,7 +388,7 @@ class MainActivity : ComponentActivity(), BenchActions {
         StationNames.load(this)
         NewLook.load(this)   // before the first page, so the old Home never shows for a moment
         StopNews.atStart(this)
-        setContent {
+        setContent { org.beachsync.proto.ui.NameTagHost {
             val fromTestScript = intent?.hasExtra("tickPattern") == true || intent?.hasExtra("soloSlot") == true
             val home = if (fromTestScript) Page.BENCH else Page.NOW
             var page by remember { mutableStateOf(home) }
@@ -529,7 +529,7 @@ class MainActivity : ComponentActivity(), BenchActions {
             org.beachsync.proto.ui.HomeCardsDriver(state, page == Page.NOW && onScreen)
             org.beachsync.proto.ui.HomeCardSheets(state, this) { page = Page.CALIBRATION }
             org.beachsync.proto.ui.ClockSheetHost(state)   // How the clock is set (hand-off 75), over whichever page opened it
-        }
+        } }
     }
 
     /** Running-order news (hand-off 41), once a second while the app is alive, on the main thread, from the library only. */

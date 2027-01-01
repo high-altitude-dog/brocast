@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.Event
 import org.beachsync.proto.EventLog
 import org.beachsync.proto.FlowTime
@@ -204,6 +205,7 @@ fun eventTime(e: Event): String = e.utc?.let { CLOCK_DIGITS.format(Instant.ofEpo
 
 @Composable
 fun TestBench(state: BenchState, actions: BenchActions, openLog: (Lane?) -> Unit, openNudge: () -> Unit, openTests: () -> Unit = {}, openVisualiser: () -> Unit = {}) {
+    Named(NameTag.BENCH)
     val running = state.session != null
     Column(
         Modifier.fillMaxSize().background(Ink.bg).safeDrawingPadding().imePadding().verticalScroll(rememberScrollState())
@@ -212,7 +214,7 @@ fun TestBench(state: BenchState, actions: BenchActions, openLog: (Lane?) -> Unit
     ) {
         Header(state)
         ClockCard(state)
-        Card {
+        Card(NameTag.IN_TEST_BENCH_SET_UP) {
             Locked(running) {
                 Segmented("Mode", listOf("Tick", "Stream"), if (state.stream) 1 else 0, !running) { state.stream = it == 1 }
                 Segmented("Time source", listOf("Auto", "GPS only", "NTP only", "Peer only"), state.policy.ordinal, !running) { state.policy = Policy.entries[it] }
@@ -322,7 +324,7 @@ private fun ClockCard(state: BenchState) {
     val fit = FlowTime.fit()
     val s = state.session
     val utc = if (s != null && fit != null) fit.utcAt(boot) else null
-    Card {
+    Card(NameTag.IN_TEST_BENCH_CLOCK) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 BasicText("TEDDINGTON · GREENWICH", style = Tokens.Text.cardLabel.style())
@@ -393,10 +395,11 @@ internal fun shortZone(line: String): String {
     return line.substring(0, at + 4) + line.substring(at + 4, at + 6).trimStart('0').ifEmpty { "0" } + if (minutes == "00") "" else ":$minutes"
 }
 
+/** A card on a page. [tag]: its name in the corner, which every card must give (user, 31 Dec 2026); null only where whoever draws it has named it already. */
 @Composable
-fun Card(modifier: Modifier = Modifier, borderColor: Color = Ink.border, content: @Composable () -> Unit) {
+fun Card(tag: NameTag?, modifier: Modifier = Modifier, borderColor: Color = Ink.border, content: @Composable () -> Unit) {
     Column(
-        if (LocalBare.current) modifier.fillMaxWidth().padding(horizontal = 6.dp) else modifier.fillMaxWidth().background(Ink.surface, RoundedCornerShape(Tokens.Radius.card.dp))
+        if (LocalBare.current) modifier.fillMaxWidth().nameTag(tag).padding(horizontal = 6.dp) else modifier.fillMaxWidth().nameTag(tag).background(Ink.surface, RoundedCornerShape(Tokens.Radius.card.dp))
             .border(Tokens.Stroke.card.dp, borderColor, RoundedCornerShape(Tokens.Radius.card.dp))
             .padding(vertical = 10.dp, horizontal = Tokens.Space.cardPaddingHorizontal.dp),
         verticalArrangement = Arrangement.spacedBy(Tokens.Space.rowGap.dp),
@@ -619,7 +622,7 @@ internal fun NudgeRow(state: BenchState, openNudge: () -> Unit, tickMs: Long = S
 private fun StatusGrid(state: BenchState, openLog: (Lane?) -> Unit) {
     val boot by rememberTick(STATUS_MS)
     val s = state.session
-    Card {
+    Card(NameTag.IN_TEST_BENCH_STATUS) {
         if (s == null) {
             BasicText("Stopped. Set up both phones the same way, then press Start on each.", style = Tokens.Text.body.style(Ink.muted))
             return@Card
@@ -665,7 +668,7 @@ private fun HoldAuditSection() {
     var reload by androidx.compose.runtime.remember { mutableStateOf(0) }
     var expanded by androidx.compose.runtime.remember { mutableStateOf<Long?>(null) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    Card {
+    Card(NameTag.IN_TEST_BENCH_HOLD_AUDIT) {
         Row(Modifier.fillMaxWidth().heightIn(min = Tokens.Space.touchTarget.dp).toggleable(open) { open = it }, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 BasicText("HOLD AUDIT", style = Tokens.Text.cardLabel.style())

@@ -48,6 +48,7 @@ private fun DrawScope.tile(g: SourceGroup?, at: Offset, s: Float, none: Color, a
 
 @Composable
 internal fun LookWhere(lib: LibraryStore?, setId: String, swarm: () -> Unit, another: () -> Unit, back: () -> Unit) {
+    Named(NameTag.WHERE_V3)
     val item = lib?.editions?.flatMap { it.items }?.firstOrNull { it.id == setId }
     var src by remember(setId) { mutableStateOf<BlockSources?>(null) }; var loaded by remember(setId) { mutableStateOf(false) }
     LaunchedEffect(setId) { while (true) { src = withContext(Dispatchers.IO) { lib?.let { BlockSources.read(it.sourcesFile(setId)) } }; loaded = true; if (lib == null || lib.file(setId).exists()) break; delay(2000) } }
@@ -116,6 +117,7 @@ private fun OneSquare(s: BlockSources, sec: Int?, seconds: Int, step: Int, whole
 /** Settings › Where it came from, and "Another set": each set with how much of it came from listeners. */
 @Composable
 internal fun LookWherePick(lib: LibraryStore?, back: () -> Unit, open: (String) -> Unit) {
+    Named(NameTag.WHERE_PICK_V3)
     val all = lib?.editions?.flatMap { it.items }?.distinctBy { it.id }.orEmpty()
     var part by remember { mutableStateOf<Map<String, Int>?>(null) }
     LaunchedEffect(all.size) {
@@ -158,6 +160,7 @@ private const val CARRIES_ON = "If you walk apart it stops, and carries on from 
 
 @Composable
 internal fun LookPassGive(lib: LibraryStore?, setId: String, stationKey: String, back: () -> Unit) {
+    Named(NameTag.PASS_GIVE_V3)
     rememberTick(1000).value
     val item = lib?.editions?.flatMap { it.items }?.firstOrNull { it.id == setId }; val name = item?.title ?: "This set"; val me = PearsEngine.myKey
     val start = remember { HashMap<String, Long>() }
@@ -184,6 +187,7 @@ internal fun LookPassGive(lib: LibraryStore?, setId: String, stationKey: String,
 
 @Composable
 internal fun LookPassReceive(lib: LibraryStore?, link: PassLink, station: String, join: (String) -> Unit, back: () -> Unit) {
+    Named(NameTag.PASS_TAKE_V3)
     BackHandler(onBack = back)
     rememberTick(1000).value
     var yes by remember(link) { mutableStateOf(false) }; var since by remember(link) { mutableLongStateOf(0L) }; var lastPct by remember(link) { mutableIntStateOf(-1) }; var moved by remember(link) { mutableLongStateOf(0L) }

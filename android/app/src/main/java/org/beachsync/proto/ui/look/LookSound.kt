@@ -50,9 +50,9 @@ internal fun rememberInUse(actions: BenchActions): InUse { rememberTick(1000L).v
 @Composable
 internal fun soundName(o: AudioOutput): String = if (!o.external) "This phone’s speaker" else if (o.icon.bluetooth && !o.named) PencilPlan.plainName(Pencils.of(LocalContext.current, o)) else o.name
 
-/** The thing itself, in pencil and in the station's colour; the phone's own speaker is the phone. */
+/** The thing itself, in pencil and in the station's colour, turning slowly; the phone's own speaker is the phone. */
 @Composable
-internal fun SoundArt(o: AudioOutput, size: Dp, modifier: Modifier = Modifier) = Pencil(Pencils.of(LocalContext.current, o) ?: Pencils.PHONE, size, Ink.accent, modifier)
+internal fun SoundArt(o: AudioOutput, size: Dp, modifier: Modifier = Modifier) = PencilFace(rememberTurning(Pencils.of(LocalContext.current, o) ?: Pencils.PHONE, size), size, Ink.accent, modifier)
 
 /** A measured figure as the page's headline: 64, and 52 from 100,000 µs, where it has a digit more. */
 @Composable
@@ -60,6 +60,7 @@ internal fun Headline(ms: Double) = FitTitle(fmtMicros(kotlin.math.abs(ms)), if 
 
 @Composable
 internal fun LookSound(state: BenchState, actions: BenchActions, nav: LookNav, bass: () -> Unit, placing: () -> Unit, back: () -> Unit) {
+    Named(NameTag.SOUND_PAGE)
     val u = rememberInUse(actions); val o = u.out; val c = u.now
     LookPage("Sound", back) {
         SoundArt(o, 190.dp, Modifier.align(Alignment.CenterHorizontally))
@@ -83,6 +84,7 @@ internal fun channelWord(c: Int) = when (c) { Renderer.LEFT -> "left"; Renderer.
 /** Calibration: how early, how sure, and where the number comes from. Any figure that's there can be chosen; the one set aside is kept, so nothing measured is lost by trying the other. */
 @Composable
 internal fun LookCalibration(state: BenchState, actions: BenchActions, back: () -> Unit, earcup: () -> Unit, speakers: () -> Unit, placing: () -> Unit, byEar: () -> Unit) {
+    Named(NameTag.CALIBRATION_V3)
     val u = rememberInUse(actions); val o = u.out; val c = u.now; val running = state.session != null
     val bluetooth = o.route.startsWith("Bluetooth"); val others = !o.external
     LookPage("Calibration", back, foot = {
@@ -160,6 +162,7 @@ internal fun Scene(p: Placing, size: Dp, still: Boolean, modifier: Modifier = Mo
 /** Every way to place things, a drawing and a line each; a tap opens the moving picture, with what to watch for. */
 @Composable
 internal fun LookPlacing(state: BenchState, actions: BenchActions, back: () -> Unit) {
+    Named(NameTag.PLACING_V3)
     val now = placingOf(actions.output()); var open by rememberSaveable { mutableStateOf<Placing?>(null) }; var phones by rememberSaveable { mutableIntStateOf(3) }
     LookPage("How to place things", back) {
         for (p in listOf(now) + (Placing.entries - now)) {

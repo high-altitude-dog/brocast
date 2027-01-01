@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.NtpServers
 import org.beachsync.proto.NtpFate
 import org.beachsync.proto.NtpRoundSnapshot
@@ -134,6 +135,7 @@ fun ClockSheetHost(state: BenchState) {
 
 @Composable
 private fun ClockSheetContent(state: BenchState, close: () -> Unit) {
+    Named(NameTag.SHEET_CLOCK)
     val boot = rememberTick(1000L).value
     val l = roundSeen(state, boot)
     val ctx = LocalContext.current

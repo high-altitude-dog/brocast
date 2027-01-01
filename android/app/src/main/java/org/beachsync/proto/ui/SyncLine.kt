@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.withTimeoutOrNull
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.FlowTime
 import org.beachsync.proto.Renderer
 import org.beachsync.proto.monoToBootNs
@@ -63,6 +64,7 @@ private const val CARD_MM = 85.6f
  */
 @Composable
 fun SyncLineScreen(state: BenchState, plain: Boolean = false, back: () -> Unit) {   // [plain], the Clean look: the rulers and figures come with the controls
+    Named(NameTag.SYNC_RULER)
     val view = LocalView.current
     val ctx = LocalContext.current
     DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
@@ -149,7 +151,7 @@ private fun DrawScope.lineText(text: String, x: Float, y: Float, sp: Float, colo
 @Composable
 private fun Controls(beats: Boolean, setBeats: (Boolean) -> Unit, lag: Double, setLag: (Double) -> Unit, save: () -> Unit, reset: () -> Unit, openCard: () -> Unit, modifier: Modifier) {
     Column(
-        modifier.fillMaxWidth().safeDrawingPadding().padding(12.dp).background(Ink.surface, RoundedCornerShape(Tokens.Radius.card.dp))
+        modifier.fillMaxWidth().safeDrawingPadding().padding(12.dp).nameTag(NameTag.IN_SYNC_LINE_CONTROLS).background(Ink.surface, RoundedCornerShape(Tokens.Radius.card.dp))
             .pointerInput(Unit) { detectTapGestures { } }.padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {

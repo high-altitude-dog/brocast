@@ -8,6 +8,27 @@ import kotlin.math.roundToInt
  * the drawing is in ui/look/.
  */
 
+/** The faces of Home's clock, in the order they come. In the sizes below a whole screen they stand sideways in one tile; as a whole screen each is a tile of its own. */
+enum class ClockFace(val label: String) { DIGITS("Digits"), DIAL("Dial"), SKY("Sun and moon"), EXACT("To the hundredth"), WORLD("Where the artists are") }
+
+/**
+ * The five whole-screen clock tiles (user, 31 Dec 2026): the digits are Local time's, the other four have their own. The names are stored, in both Homes.
+ * The two changes made once to an arrangement saved before, so that nobody loses a face, are here.
+ */
+object ClockTiles {
+    val OTHERS = ClockFace.entries.drop(1)
+    /** The tile's stored name, after Local time's own. */
+    fun name(f: ClockFace) = "CLOCK_" + f.name
+    /** [list] with the other four right after its Local time, in their order; one that's there already stays where it is. Without a Local time, as it was. */
+    fun <T> withOthers(list: List<T>, isLocal: (T) -> Boolean, has: (T, ClockFace) -> Boolean, make: (ClockFace) -> T): List<T> {
+        val at = list.indexOfFirst(isLocal); if (at < 0) return list
+        return list.take(at + 1) + OTHERS.filter { f -> list.none { has(it, f) } }.map(make) + list.drop(at + 1)
+    }
+    /** A whole-screen Local time that showed another [face] than the digits becomes that face's tile, where it stood. */
+    fun <T> asFace(list: List<T>, face: ClockFace, isScreenLocal: (T) -> Boolean, has: (T, ClockFace) -> Boolean, make: (ClockFace) -> T): List<T> =
+        if (face == ClockFace.DIGITS || list.any { has(it, face) }) list else list.map { if (isScreenLocal(it)) make(face) else it }
+}
+
 /** How a piece of Home is shown: the card or block, the same but higher, a line with its figure, one of up to three figures in a row, or a screen of its own. */
 enum class LookSize(val label: String) { FULL("Full"), TALL("Tall"), LINE("Line"), SMALL("Figure"), JUMBO("Full screen") }
 
@@ -17,6 +38,10 @@ enum class LookKind(val label: String) { MUSIC("The music"), TIME("The time"), P
 /** A piece of Home below the player. The player, the message and "Arrange this screen" aren't pieces: they're always there. [sizes]: the first is what it gets when added. */
 enum class LookPiece(val label: String, val what: String, val kind: LookKind, val sizes: List<LookSize>) {
     CLOCK("Local time", "The time the music runs on", LookKind.TIME, listOf(LookSize.FULL, LookSize.LINE, LookSize.JUMBO)),
+    CLOCK_DIAL(ClockFace.DIAL.label, "A clock with hands, and round it how exact it is", LookKind.TIME, listOf(LookSize.JUMBO)),
+    CLOCK_SKY(ClockFace.SKY.label, "The time, with today's sun and tonight's moon", LookKind.TIME, listOf(LookSize.JUMBO)),
+    CLOCK_EXACT(ClockFace.EXACT.label, "The time running to a hundredth of a second", LookKind.TIME, listOf(LookSize.JUMBO)),
+    CLOCK_WORLD(ClockFace.WORLD.label, "The time where today's artists come from", LookKind.TIME, listOf(LookSize.JUMBO)),
     SOURCES("Time sources", "Who sets the time, and the sky", LookKind.TIME, listOf(LookSize.FULL, LookSize.JUMBO)),   // can move, can't go: the satellites stay on Home
     CONNECTED("Swarm", "Who you get the music from", LookKind.PEOPLE, listOf(LookSize.FULL, LookSize.LINE, LookSize.SMALL, LookSize.JUMBO)),
     AHEAD("Ahead", "How much music is already here", LookKind.MUSIC, listOf(LookSize.LINE, LookSize.SMALL, LookSize.JUMBO)),
@@ -26,18 +51,21 @@ enum class LookPiece(val label: String, val what: String, val kind: LookKind, va
     ARRIVING("Arriving", "What is coming in, piece by piece, and how fast", LookKind.MUSIC, listOf(LookSize.FULL, LookSize.LINE, LookSize.JUMBO)),
     NEWS("News", "Play the latest bulletin over the music", LookKind.MUSIC, listOf(LookSize.FULL, LookSize.LINE, LookSize.JUMBO)),
     EVENT("Last event", "The latest thing the app noticed", LookKind.TIME, listOf(LookSize.LINE, LookSize.JUMBO)),
+    ENTER("Enter the set", "The visualiser in a small window. Tap it to go in", LookKind.MUSIC, listOf(LookSize.JUMBO)),
     LIVE("Live picture", "The visualiser, in a tile", LookKind.MUSIC, listOf(LookSize.FULL, LookSize.TALL, LookSize.JUMBO)),
     BEAT("Beat", "Bar, beat and tempo, while music plays", LookKind.MUSIC, listOf(LookSize.FULL, LookSize.LINE, LookSize.JUMBO)),
     SKY("Satellites in 3D", "The Earth and what flies over you, on a screen of its own", LookKind.TIME, listOf(LookSize.JUMBO)),
     PLACES("Internet time", "The world from where you are, and who your time comes from", LookKind.TIME, listOf(LookSize.JUMBO)),
     COURT("Who sets the time", "How far each source could be out, now and in six hours", LookKind.TIME, listOf(LookSize.JUMBO)),
+    HOLD(HoldTilePlan.NAME, "How well this phone keeps time by itself", LookKind.TIME, listOf(LookSize.JUMBO)),
+    TEMP(HoldTilePlan.TEMP_NAME, "The battery's temperature over the last day", LookKind.TIME, listOf(LookSize.JUMBO)),
     SHARE("Share an event", "Your next event, to one app after another", LookKind.PEOPLE, listOf(LookSize.JUMBO)),
     SUN("Sun", "Where it is now, and when it sets or rises", LookKind.TIME, listOf(LookSize.JUMBO)),
     MOON("Moon", "As it looks from here, now", LookKind.TIME, listOf(LookSize.JUMBO)),
     TIDE("Tide", "How high the sea near you is, and when it turns", LookKind.TIME, listOf(LookSize.JUMBO)),
     HERE("Location", "Where this phone is. It stays on this phone", LookKind.TIME, listOf(LookSize.JUMBO)),
     WHERE("Where it came from", "Who sent each part of the set that's on", LookKind.MUSIC, listOf(LookSize.JUMBO)),
-    FIREFLY("Firefly", "The whole screen lights up on your beat", LookKind.MUSIC, listOf(LookSize.JUMBO)),
+    FIREFLY("Firefly", "The whole screen lights up on your beats", LookKind.MUSIC, listOf(LookSize.JUMBO)),
     SOUND("Your sound", "What you listen with, and how late it is", LookKind.MUSIC, listOf(LookSize.JUMBO)),
     SYNC("Sync", "How close you are to the others, and why", LookKind.TIME, listOf(LookSize.FULL, LookSize.LINE, LookSize.JUMBO));
 
@@ -75,6 +103,10 @@ object LookPlan {
         val out = list.map { if (it.size in it.piece.sizes) it else LookItem(it.piece) }.distinctBy { it.piece to it.small }
         return if (out.any { it.piece == LookPiece.SOURCES }) out else out + LookItem(LookPiece.SOURCES)
     }
+
+    /** A whole-screen Local time saved while the clock showed [face] is that face's tile now. */
+    fun asFace(list: List<LookItem>, face: ClockFace): List<LookItem> = ClockTiles.asFace(list, face, { it.piece == LookPiece.CLOCK && it.size == LookSize.JUMBO },
+        { i, f -> i.piece.name == ClockTiles.name(f) }, { LookItem(LookPiece.valueOf(ClockTiles.name(it)), LookSize.JUMBO) })
 
     /** The sizes [i] can have among [others]: never a second one of a kind that's there already. */
     fun sizes(i: LookItem, others: List<LookItem>): List<LookSize> = i.piece.sizes.filter { s -> others.none { it.piece == i.piece && it.small == (s == LookSize.SMALL) } }

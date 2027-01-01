@@ -98,10 +98,13 @@ object Sun {
     /** A rough place for a time zone when the phone has no position: its main city if known, else the zone's offset as longitude. */
     fun zonePlace(zone: java.util.TimeZone): Pair<Double, Double> = ZONES[zone.id] ?: (40.0 to zone.rawOffset / 3_600_000.0 * 15.0)
 
+    /** [zonePlace] by the zone's id. */
+    fun place(id: String): Pair<Double, Double> = ZONES[id] ?: zonePlace(java.util.TimeZone.getTimeZone(id))
+
     /** Whether [zonePlace] is that zone's own city, and not a guess from its offset. */
     fun knows(zone: String) = zone in ZONES
 
-    private val ZONES = mapOf(
+    val ZONES: Map<String, Pair<Double, Double>> = mapOf(
         "Europe/London" to (51.5 to -0.13), "Europe/Paris" to (48.86 to 2.35), "Europe/Berlin" to (52.52 to 13.4), "Europe/Madrid" to (40.42 to -3.7),
         "Europe/Rome" to (41.9 to 12.5), "Europe/Amsterdam" to (52.37 to 4.9), "Europe/Lisbon" to (38.72 to -9.14), "Europe/Athens" to (37.98 to 23.73),
         "America/New_York" to (40.71 to -74.0), "America/Chicago" to (41.88 to -87.63), "America/Denver" to (39.74 to -104.99),

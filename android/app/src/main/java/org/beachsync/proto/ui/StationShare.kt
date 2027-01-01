@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.BuildConfig
 import org.beachsync.proto.EventPlan
 import org.beachsync.proto.EventStore
@@ -104,6 +105,7 @@ private val STATION_HM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
  */
 @Composable
 internal fun StationShareSheet(stationKey: String, lib: LibraryStore?, playing: LibraryItem?, startsInS: Long, close: () -> Unit, openQr: (String) -> Unit) {
+    Named(NameTag.SHEET_SHARE)
     val ctx = LocalContext.current
     val joined = Regex("^[0-9a-fA-F]{64}$").matches(stationKey.trim())
     LaunchedEffect(Unit) { EventStore.load(ctx) }
@@ -188,6 +190,7 @@ private fun PreviewCard(station: String, lib: LibraryStore?, playing: LibraryIte
 /** The h69 white QR sheet, carrying the web link when opened from Share, so any phone camera opens it. Brightness goes to full while open. */
 @Composable
 internal fun WebQrSheet(link: String, close: () -> Unit) {
+    Named(NameTag.SHEET_WEB_CODE)
     val ctx = LocalContext.current
     val ink = Color.Black
     val dim = ink.copy(alpha = 0.6f)

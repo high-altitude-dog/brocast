@@ -18,6 +18,8 @@ Compose screens follow the same rule. They run on the UI thread, read state the 
 
 - **Rules live in plain Kotlin.** What a screen says and decides goes in a `…Plan.kt` with no `android.*`, tested in `simtest/`. Screens only show it.
 - **Two looks.** A new setting or page goes in V2.0 (`ui/`) and in V3.0 (`ui/look/`). Never remove a V2.0 screen because V3.0 has one. Improve the tuned tiles; never replace one without offering both.
+- **Keet is in every look of React and in every player, always** (user, 31 Dec 2026), with or without a chat room: `KeetBird` or `KeetLine` (`ui/KeetChat.kt`). `testKeet` in `simtest/` guards it. Start a station with its `--chat` link, or the button has no room to open.
+- **Every tile, card, page and sheet has a name** in `NamePlan.kt`, those inside a page too ("Time signals, Sky"): `Card` asks for it. A tile drawn by hand gets `Modifier.nameTag(…)`.
 - **One app.** A new feature never asks `TestFeatures.on`: it goes straight into the app, or gets a line in `ui/Waiting.kt`.
 - **Messages** use `MessageCard` or `MessagePage` (`ui/OneThing.kt`): never two filled buttons, red, or the word "error".
 - **A new `object` with state that screens watch** goes in `ui/SharedStates.kt`, or a start can crash.

@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.Stop
 import org.beachsync.proto.StopKind
 import org.beachsync.proto.StopNews
@@ -41,6 +42,7 @@ internal fun StopCard(s: Stop, no: Act) {
 /** The report, whole, before anything is sent: what's on this page is what goes. */
 @Composable
 internal fun StopPage(s: Stop, back: () -> Unit) {
+    Named(NameTag.STOPPED)
     val ctx = LocalContext.current
     val text = remember(s) { StopNews.text(ctx, s) }
     LaunchedEffect(s) { StopNews.answered(ctx) }

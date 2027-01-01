@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.OwnStation
 import org.beachsync.proto.StationEntry
 import org.beachsync.proto.StationHistory
@@ -50,12 +51,13 @@ internal fun sendKeeper(ctx: Context, k: KeeperLink) {
 /** The tuned look's page. */
 @Composable
 internal fun KeeperPage(state: BenchState?, close: () -> Unit) {
+    Named(NameTag.KEEPER)
     val ctx = LocalContext.current; val k = rememberKeeperLink(state)
     Screen {
         ScreenHeader("Brocast on a computer", close)
         BasicText(KEEPER_LEAD, style = Tokens.Text.body.style(Ink.textSecondary))
-        if (k == null) { Card { BasicText("Find a station first, or make your own. Then its steps are here.", style = Tokens.Text.body.style()) }; return@Screen }
-        Card {
+        if (k == null) { Card(NameTag.IN_ON_A_COMPUTER_NO_STATION) { BasicText("Find a station first, or make your own. Then its steps are here.", style = Tokens.Text.body.style()) }; return@Screen }
+        Card(NameTag.IN_ON_A_COMPUTER_STEPS) {
             BasicText(if (k.own) "YOUR OWN STATION" else "THE STATION YOU'RE TUNED TO", style = Tokens.Text.cardLabel.style())
             BasicText(k.name, style = Tokens.Text.bodyStrong.style())
             BasicText("1. Open the guide on the computer and put the keeper on. It needs about 300 MB, and space for the music.", style = Tokens.Text.body.style())

@@ -122,7 +122,7 @@ internal fun InternetTimeTile(state: BenchState, openAll: (() -> Unit)?) {   // 
     // Where the phone is: the last fix it already has, if satellites are on; else worked out from the quickest answers. Not asked for, stored or logged.
     val here = remember(rows) { (if (state.satellitesOn(ctx)) lastPosition(ctx) else null) ?: roughlyHere(rows) }
     var picked by remember { mutableStateOf<String?>(null) }
-    Card {
+    Card(null) {
         if (openAll != null) BasicText("Internet time", style = Tokens.Text.body.style(Ink.muted).copy(fontSize = 14.5.sp))
         Column(Modifier.semantics(mergeDescendants = true) { if (!waiting) liveRegion = LiveRegionMode.Polite }) {
             BasicText(title, style = head(34f))
@@ -226,6 +226,7 @@ private fun PlaceDial(rows: List<PlaceRow>, here: Pair<Double, Double>, kept: Se
 /** Internet time (hand-off 93 §4): every place and what happened to it, choosing some, and adding one. */
 @Composable
 internal fun InternetTimePage(back: () -> Unit) {
+    Named(NameTag.NET)
     BackHandler(onBack = back)
     var tab by remember { mutableIntStateOf(0) }
     var board by remember { mutableStateOf(NtpClient.board) }

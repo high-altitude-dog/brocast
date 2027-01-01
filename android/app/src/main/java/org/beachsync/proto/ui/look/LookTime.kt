@@ -42,6 +42,7 @@ import kotlin.math.roundToInt
 internal fun LookTimeSignals(state: BenchState, actions: BenchActions, satellites: () -> Unit, back: () -> Unit) {
     if (NtpServersNav.open) { LookInternetTime(state) { NtpServersNav.open = false }; return }
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    Named(when (tab) { 0 -> NameTag.SIGNALS_NOW_V3; 1 -> NameTag.SIGNALS_COMPARE_V3; else -> NameTag.SIGNALS_CHECK_V3 })
     var fact by remember { mutableStateOf<Int?>(null) }
     LookPage("Time signals", back, over = { fact?.let { SourceSheet(it, state.session, rememberTick(1000L).value, satellites) { fact = null } } }) {
         LookWords(listOf("Now", "Compare", "Check"), tab) { tab = it }
@@ -92,8 +93,9 @@ private fun TimeNow(state: BenchState, actions: BenchActions, satellites: () -> 
             }
         }
         LookRow("Changed hands", "Since the music started", figure = "${FlowTime.switches}")
-        val sun = remember(boot / 60_000_000_000L) {
-            val (lat, lon) = (if (sats) lastPosition(ctx) else null) ?: Sun.zonePlace(java.util.TimeZone.getDefault())
+        val city = org.beachsync.proto.ui.rememberCity()
+        val sun = remember(boot / 60_000_000_000L, city) {
+            val (lat, lon) = (if (sats) lastPosition(ctx) else null) ?: org.beachsync.proto.ui.cityPlace(city)
             val z = java.time.ZoneId.systemDefault(); val day = Sun.day(java.time.LocalDate.now(z).toEpochDay() * 86_400_000L, lat, lon)
             when (day) { is Sun.Day.Times -> "${hmOf(day.riseMs * 1_000_000L)} to ${hmOf(day.setMs * 1_000_000L)}"; Sun.Day.AlwaysUp -> "up all day"; Sun.Day.NeverUp -> "not today" }
         }
@@ -182,6 +184,7 @@ private fun Check(state: BenchState) {
 /** The gap a change of time source left, and how the music closes it (was Flowtime realignment). */
 @Composable
 internal fun LookRealign(state: BenchState, actions: BenchActions, back: () -> Unit) {
+    Named(NameTag.REALIGN_V3)
     val boot = rememberTick(250L).value
     val s = state.session; val n = s?.nudge; val gap = n?.gapAt(boot) ?: 0L; val closing = n != null && n.state.closing && gap != 0L
     val period = if (n != null && gap != 0L) n.effectivePeriodS(abs(gap)) else state.nudgePeriodS ?: NudgeControl.RECOMMENDED_S
@@ -226,6 +229,7 @@ internal fun LookRealign(state: BenchState, actions: BenchActions, back: () -> U
 
 @Composable
 internal fun LookLog(state: BenchState, lane: Lane?, back: () -> Unit) {
+    Named(NameTag.LOG_V3)
     val boot = rememberTick(1000L).value; val ctx = LocalContext.current; val clip = LocalClipboardManager.current
     val all = state.eventLog?.recent(200).orEmpty()
     var tab by rememberSaveable(lane) { mutableIntStateOf(when (lane) { null -> 0; Lane.CLOCK -> 1; Lane.AUDIO -> 2; Lane.OUTPUT -> 3; Lane.NET -> 4 }) }

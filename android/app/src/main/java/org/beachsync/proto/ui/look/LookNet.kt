@@ -41,6 +41,7 @@ private val EVERY = listOf("1 min", "5 min", "10 min", "30 min", "When needed")
 
 @Composable
 internal fun LookInternetTime(state: BenchState, back: () -> Unit) {
+    Named(NameTag.NET_V3)
     BackHandler(onBack = back)
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var board by remember { mutableStateOf(NtpClient.board) }

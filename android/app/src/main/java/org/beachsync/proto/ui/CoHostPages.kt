@@ -59,6 +59,7 @@ private fun Digits(text: String, modifier: Modifier = Modifier, next: Int = -1) 
 /** On the phone that has the station. */
 @Composable
 internal fun GivePage(back: () -> Unit, toWords: () -> Unit) {
+    Named(NameTag.CO_HOST_GIVE)
     val ctx = LocalContext.current; val g = Handover.give
     val leave = { Handover.stopGiving(ctx); back() }
     DisposableEffect(Unit) { onDispose { Handover.stopGiving(ctx) } }
@@ -93,6 +94,7 @@ internal fun GivePage(back: () -> Unit, toWords: () -> Unit) {
 /** On the co-host's phone. [listen]: tune in to a station; [tuned]: whether this phone has one already. */
 @Composable
 internal fun TakePage(t: Handover.Take, tuned: Boolean, listen: (String) -> Unit, done: () -> Unit, back: () -> Unit) {
+    Named(NameTag.CO_HOST_TAKE)
     val ctx = LocalContext.current; val scope = rememberCoroutineScope()
     val leave = { Handover.close(ctx); back() }
     val said = CoHostPlan.taking(t.at, t.name, t.me, t.left, t.why)

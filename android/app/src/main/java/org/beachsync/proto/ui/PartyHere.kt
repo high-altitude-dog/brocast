@@ -82,13 +82,14 @@ internal fun partyGlance(): Pair<String, String> {
 
 @Composable
 internal fun PartyPage(state: BenchState, actions: BenchActions, back: () -> Unit, measure: (Int) -> Unit) {
+    Named(NameTag.PARTY)
     val p = rememberParty()
     val ctx = LocalContext.current
     val calm = remember { reducedMotion(ctx) } || ScreenPrefs.noFlashing
     val moving = !calm && p.joined && p.guests.isNotEmpty()
     CalPage {
         ScreenHeader("Party here", back)
-        Card {
+        Card(NameTag.IN_PARTY_HERE_TOGETHER) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BasicText(p.face.headline, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, Tokens.Text.bodyStrong.style().copy(fontSize = 18.sp))
                 BasicText("● ${p.face.chip}", style = Tokens.Text.valueSmall.style(if (p.joined || p.guests.isNotEmpty()) Ink.accent else Ink.muted).copy(fontSize = 11.sp), maxLines = 1)
@@ -98,7 +99,7 @@ internal fun PartyPage(state: BenchState, actions: BenchActions, back: () -> Uni
             if (moving) BasicText("The circles jump at the same instant on every phone here. Hold two side by side to see it.", style = Tokens.Text.small.style(Ink.textSecondary))
             if (!p.joined) CalPill(if (p.guests.isEmpty()) "Start a party here" else "Join them", true) { Party.join() }
         }
-        if (p.joined || p.guests.isNotEmpty()) Card {
+        if (p.joined || p.guests.isNotEmpty()) Card(NameTag.IN_PARTY_HERE_WHOS_HERE) {
             BasicText("WHO'S HERE", style = Tokens.Text.cardLabel.style())
             if (p.joined) Who("You · " + nymCase(PearsEngine.view?.nym.orEmpty().ifEmpty { "this phone" }), PearsEngine.view?.nym, p.mine, null, null)
             p.guests.forEach { g -> Who(g.nym?.let(::nymCase) ?: "Someone", g.nym, g.card, g.gap, heardHere(Party.test, g.card)) }
@@ -107,7 +108,7 @@ internal fun PartyPage(state: BenchState, actions: BenchActions, back: () -> Uni
             oddClock(p.guests)?.let { Odd(it, p.guests) }
             val n = p.guests.size + 1
             val unknown = p.guests.any { !it.card.measured } || p.mine?.measured == false
-            if (n > 1) Card {
+            if (n > 1) Card(NameTag.IN_PARTY_HERE_SOUND_AS_ONE) {
                 BasicText("SOUND AS ONE", style = Tokens.Text.cardLabel.style())
                 BasicText(if (unknown) "Some speakers here aren't measured yet, so they may sound a little early or late." else "Every speaker here is measured. Do it again if someone new comes.", style = Tokens.Text.body.style())
                 CalPill("Measure the speakers together", unknown, state.session == null) { measure(minOf(n, Speakers.MAX_PHONES)) }
@@ -128,7 +129,7 @@ internal fun PartyPage(state: BenchState, actions: BenchActions, back: () -> Uni
 private fun Odd(o: OddClock, guests: List<PartyGuest>) {
     val by = fmtMicros(kotlin.math.abs(o.offMs)); val side = if (o.offMs > 0) "ahead of" else "behind"
     val name = o.who?.let { if (it < 0) null else guests.getOrNull(it)?.nym?.let(::nymCase) ?: "One phone" }
-    Card(borderColor = Ink.warn) {
+    Card(NameTag.IN_PARTY_HERE_A_CLOCK_IS_OFF, borderColor = Ink.warn) {
         BasicText(if (o.who == null) "▲ The clocks here don't agree" else if (name == null) "▲ This phone's time looks wrong" else "▲ $name's time looks wrong", style = Tokens.Text.bodyStrong.style(Ink.warn))
         BasicText(
             if (o.who == null) "They're $by apart, more than they say they could be. With one more phone here, Brocast could tell which one is out."

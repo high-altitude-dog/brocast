@@ -29,6 +29,7 @@ internal fun rememberLeaving(state: BenchState): Leaving {
 /** Settings › What leaves this phone (R15): who sees what, from the settings as they are now. */
 @Composable
 internal fun LeavesPhonePage(state: BenchState, back: () -> Unit) {
+    Named(NameTag.LEAVES)
     BackHandler(onBack = back)
     val f = rememberLeaving(state)
     Screen {
@@ -43,7 +44,7 @@ internal fun LeavesPhonePage(state: BenchState, back: () -> Unit) {
 @Composable
 private fun Rows(title: String, rows: List<LeaveRow>) {
     BasicText(title, Modifier.padding(top = 6.dp).semantics { heading() }, Tokens.Text.cardLabel.style())
-    Card {
+    Card(NameTag.IN_WHAT_LEAVES_THIS_PHONE_LIST) {
         for (r in rows) Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) { }, Arrangement.spacedBy(3.dp)) {
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
                 BasicText(r.who, Modifier.weight(1f), Tokens.Text.bodyStrong.style())

@@ -28,6 +28,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.Edition
 import org.beachsync.proto.Event
 import org.beachsync.proto.EventLog
@@ -162,7 +163,7 @@ internal fun OrderChangeCard(lib: LibraryStore, up: Edition, utcNs: Long, openLo
     val line = changeLine(lib.editions, lib.dMs, up)
     val shape = RoundedCornerShape(Tokens.Radius.card.dp)
     Column(
-        Modifier.fillMaxWidth().border(1.dp, cyan.copy(alpha = 0.5f), shape).clickable(role = Role.Button, onClick = openLog).padding(14.dp),
+        Modifier.fillMaxWidth().nameTag(NameTag.ORDER_CARD).border(1.dp, cyan.copy(alpha = 0.5f), shape).clickable(role = Role.Button, onClick = openLog).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(Modifier.fillMaxWidth()) {
@@ -185,7 +186,7 @@ internal fun OrderChangeCard(lib: LibraryStore, up: Edition, utcNs: Long, openLo
 @Composable
 internal fun CalledOffCard(startNs: Long, dMs: Long) {
     val shape = RoundedCornerShape(Tokens.Radius.card.dp)
-    Column(Modifier.fillMaxWidth().border(1.dp, Ink.border, shape).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().nameTag(NameTag.CALLED_OFF_CARD).border(1.dp, Ink.border, shape).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         BasicText("RUNNING ORDER", style = Tokens.Text.cardLabel.style(Ink.muted))
         BasicText("The change at ${hhmm(startNs + dMs * 1_000_000L)} was called off.", style = Tokens.Text.body.style(Ink.textSecondary))
     }

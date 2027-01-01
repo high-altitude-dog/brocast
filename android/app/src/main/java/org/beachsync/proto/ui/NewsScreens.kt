@@ -33,6 +33,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.Lane
 import org.beachsync.proto.LibraryStore
 import org.beachsync.proto.News
@@ -69,7 +70,7 @@ internal fun NewsCard() {
     val cyan = newsInk
     val shape = RoundedCornerShape(Tokens.Radius.card.dp)
     Column(
-        Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(cyan.copy(alpha = 0.10f), Color.Transparent)), shape).border(1.dp, cyan.copy(alpha = 0.6f), shape).padding(14.dp),
+        Modifier.fillMaxWidth().nameTag(NameTag.BULLETIN_CARD).background(Brush.horizontalGradient(listOf(cyan.copy(alpha = 0.10f), Color.Transparent)), shape).border(1.dp, cyan.copy(alpha = 0.6f), shape).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -129,6 +130,7 @@ internal fun BoxScope.NewsToast() {
 /** Settings › Listening › News on the headphone button. */
 @Composable
 fun NewsSettingsScreen(lib: LibraryStore?, back: () -> Unit) {
+    Named(NameTag.NEWS)
     val ctx = LocalContext.current
     LaunchedEffect(Unit) { News.load(ctx) }
     var rev by remember { mutableIntStateOf(0) }
@@ -143,7 +145,7 @@ fun NewsSettingsScreen(lib: LibraryStore?, back: () -> Unit) {
     ) {
         ScreenHeader("News on the button", back)
         BasicText("Press your headphones’ play/pause button while Brocast is playing: the music dips, the latest news bulletin plays over it, and the music comes back up. You stay in sync the whole time.", style = Tokens.Text.body.style(Ink.textSecondary))
-        Card {
+        Card(NameTag.IN_NEWS_SETTINGS_CHOICES) {
             SwitchRow("News on the headphone button", "On: play/pause gets the news. Off: the button stops the music, as before.", News.on) { News.on = it; save() }
             BasicText("News from", Modifier.padding(top = 6.dp), Tokens.Text.bodyStrong.style())
             Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -190,7 +192,7 @@ fun NewsSettingsScreen(lib: LibraryStore?, back: () -> Unit) {
             }
         }
         BasicText("WHAT IT DOES TO THE MUSIC", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
-        Card {
+        Card(NameTag.IN_NEWS_SETTINGS_FADE) {
             FadeDiagram(News.underPct, News.DOWN_S[News.fadeDown], News.UP_S[News.fadeUp], cyan)
             BasicText("Only the volume changes. The set keeps playing underneath at its synced place, so when it comes back up you’re still with everyone.", style = Tokens.Text.small.style(Ink.textSecondary))
         }
@@ -281,7 +283,7 @@ internal fun PlayNewsBox() {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     rememberTick(250).value
     val busy = News.phase != News.Phase.IDLE
-    Card(borderColor = Ink.cardBorder) {
+    Card(null, borderColor = Ink.cardBorder) {
         BasicText("PLAY NEWS", style = Tokens.Text.cardLabel.style())
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             HoldButton(Modifier.weight(1f), { News.playFrom(ctx, News.Source.BBC) }) { BbcMark() }

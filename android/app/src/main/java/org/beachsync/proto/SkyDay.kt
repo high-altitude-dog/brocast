@@ -21,7 +21,7 @@ class SkyDay(
     companion object {
         const val TURNS = 4
 
-        /** [exact]: [lat] and [lon] are the phone's own. A time zone's main city is near enough for the sun and moon, but not for a tide. */
+        /** [exact]: [lat] and [lon] are the phone's own, or the city the listener picked. A time zone's main city, which nobody chose, is near enough for the sun and moon, but not for a tide. */
         fun at(nowMs: Long, zone: ZoneId, lat: Double, lon: Double, exact: Boolean, tides: ByteArray?): SkyDay {
             val date = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
             val from = date.atStartOfDay(zone).toInstant().toEpochMilli(); val to = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()   // 23 or 25 hours when the clocks change
@@ -54,12 +54,13 @@ class SunTurn(val ms: Long, val rise: Boolean)
 
 /**
  * One day here, for the Sun, Moon and Tide tiles together: a [SkyDay] and the curves they draw. Made on a background thread, again as [until] passes. [exact]: made with the phone's own position,
- * else for the time zone's city, without a tide.
+ * else for a city: with a tide only where [picked], when the listener chose it (user, 31 Dec 2026).
  */
 class SkyHere(
     val day: SkyDay, val zone: ZoneId, val lat: Double, val lon: Double, val exact: Boolean, val madeMs: Long, /** The local day. */ val fromMs: Long, val toMs: Long,
     /** The sun's degrees above the horizon every [STEP], from [PAD] steps before the day to [PAD] after it. */ val sun: FloatArray,
     /** The highest its middle stands today, in degrees, and when. */ val highest: Double, val highestMs: Long, /** The next two, however far off. */ val suns: List<SunTurn>, val water: Water?,
+    /** The city by its zone id ([CityPlan]): whose sky it is where there is no position. The times stay [zone]'s. */ val city: String = zone.id, val picked: Boolean = false,
 ) {
     /** The water's height in metres every [STEP] from [fromMs]. */
     class Water(val fromMs: Long, val metres: DoubleArray) {
@@ -72,9 +73,9 @@ class SkyHere(
         const val PAD = 12
         private const val HOUR = 3_600_000L
 
-        fun at(nowMs: Long, zone: ZoneId, spot: Spot?, tides: ByteArray?): SkyHere {
-            val (lat, lon) = if (spot != null) spot.lat to spot.lon else Sun.zonePlace(java.util.TimeZone.getTimeZone(zone))
-            val day = SkyDay.at(nowMs, zone, lat, lon, spot != null, tides); val date = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+        fun at(nowMs: Long, zone: ZoneId, spot: Spot?, tides: ByteArray?, city: String = zone.id, picked: Boolean = false): SkyHere {
+            val (lat, lon) = if (spot != null) spot.lat to spot.lon else Sun.place(city)
+            val day = SkyDay.at(nowMs, zone, lat, lon, spot != null || picked, tides); val date = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
             val from = date.atStartOfDay(zone).toInstant().toEpochMilli(); val to = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
             val sun = FloatArray(((to - from) / STEP).toInt() + 1 + 2 * PAD) { Sun.above(from + (it - PAD) * STEP, lat, lon).toFloat() }
             val near = from + ((PAD until sun.size - PAD).maxBy { sun[it] } - PAD) * STEP; val top = (near - STEP..near + STEP step 60_000L).filter { it in from..to }.maxBy { Sun.above(it, lat, lon) }
@@ -85,7 +86,7 @@ class SkyHere(
                 k++
             }
             val water = day.tide?.let { t -> val a = nowMs - 7 * HOUR; Water(a, t.place.heights(LongArray((27 * HOUR / STEP).toInt() + 1) { a + it * STEP })) }
-            return SkyHere(day, zone, lat, lon, spot != null, nowMs, from, to, sun, Sun.above(top, lat, lon) - Sun.EDGE, top, suns.sortedBy { it.ms }.dropWhile { it.rise == up }.take(2), water)
+            return SkyHere(day, zone, lat, lon, spot != null, nowMs, from, to, sun, Sun.above(top, lat, lon) - Sun.EDGE, top, suns.sortedBy { it.ms }.dropWhile { it.rise == up }.take(2), water, city, spot == null && picked)
         }
     }
 }
@@ -135,6 +136,7 @@ object SkyPlan {
         val t = n.here.day.tide?.turns?.firstOrNull { it.ms > n.ms }
         return when {
             t != null -> "${if (t.high) "High" else "Low"} tide ${tideTime(t, clock)}" to "${if (t.high) "rising" else "falling"}, ${inTime(t.ms - n.ms)}"
+            n.here.picked -> if (n.here.day.tideMixed) "Not sure there" to "places near ${CityPlan.name(n.here.city)} have different tides" else "No tide there" to "none known within 25 km of ${CityPlan.name(n.here.city)}"
             !on -> "Satellites are off" to "a tide needs to know where you are"
             !n.here.exact -> "No position yet" to "a tide needs to know where you are"
             n.here.day.tideMixed -> "Not sure here" to "places close by have different tides"

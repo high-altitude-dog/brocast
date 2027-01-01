@@ -49,6 +49,7 @@ private val FED = listOf(SourceKind.SATELLITES, SourceKind.INTERNET, SourceKind.
 
 @Composable
 internal fun LookColours(back: () -> Unit) {
+    Named(NameTag.COLOURS_V3)
     val ctx = LocalContext.current
     remember { FloodPrefs.load(ctx) }
     val tick = rememberTick(1000L).value
@@ -96,6 +97,7 @@ private val ORDER = listOf("Newest", "Tempo", "Longest", "Artist")
 
 @Composable
 internal fun LookKept(state: BenchState, nav: LookNav, scan: () -> Unit, back: () -> Unit) {
+    Named(NameTag.KEPT_V3)
     val ctx = LocalContext.current; val lib = state.library
     val items = lib?.editions?.flatMap { it.items }?.distinctBy { it.id }.orEmpty()
     val now = rememberKept(lib)   // looked up again when a set arrives
@@ -134,6 +136,7 @@ internal fun LookKept(state: BenchState, nav: LookNav, scan: () -> Unit, back: (
 /** Where sets are kept: three ways, each with what it costs. */
 @Composable
 internal fun LookMusicPlace(state: BenchState, choose: (String) -> Unit, back: () -> Unit) {
+    Named(NameTag.MUSIC_PLACE_V3)
     val ctx = LocalContext.current; val current = state.musicChoice; val fault = state.musicChoiceError; val folderText = state.musicFolderText
     val was = if (current == SharedLibrary.DOCS || current == SharedLibrary.FOLDER || current.isEmpty()) SharedLibrary.DOCS else current
     var picked by remember { mutableStateOf(was) }
@@ -156,6 +159,7 @@ internal fun LookMusicPlace(state: BenchState, choose: (String) -> Unit, back: (
 
 @Composable
 internal fun LookWordsExplained(back: () -> Unit) {
+    Named(NameTag.DEFINITIONS_V3)
     BackHandler(onBack = back)
     var ask by remember { mutableStateOf("") }; val q = ask.trim()
     val shown = remember(q) { DEFINITIONS.sortedBy { it.term.lowercase() }.filter { q.isEmpty() || it.term.contains(q, true) || it.meaning.contains(q, true) } }
@@ -174,6 +178,7 @@ internal fun LookWordsExplained(back: () -> Unit) {
 
 @Composable
 internal fun LookLeaves(state: BenchState, back: () -> Unit) {
+    Named(NameTag.LEAVES_V3)
     BackHandler(onBack = back)
     val f = rememberLeaving(state); var tab by remember { mutableIntStateOf(0) }
     LookPage("What leaves\nthis phone", back, lead = PrivacyPlan.INTRO) {
@@ -194,6 +199,7 @@ internal fun LookLeaves(state: BenchState, back: () -> Unit) {
 
 @Composable
 internal fun LookKeeper(state: BenchState?, back: () -> Unit) {
+    Named(NameTag.KEEPER_V3)
     val ctx = LocalContext.current; val k = rememberKeeperLink(state)
     LookPage("Keep a station\non air", back, lead = KEEPER_LEAD, foot = if (k == null) null else ({ LookButton("Send the steps to my computer") { sendKeeper(ctx, k) } })) {
         if (k == null) { LookText("Find a station first, or make your own. Then its steps are here."); return@LookPage }
@@ -216,6 +222,7 @@ internal fun LookKeeper(state: BenchState?, back: () -> Unit) {
 /** The report before anything is sent: the first lines, and all of it on a tap. */
 @Composable
 internal fun LookStopped(s: Stop, back: () -> Unit) {
+    Named(NameTag.STOPPED_V3)
     val ctx = LocalContext.current
     val text = remember(s) { StopNews.text(ctx, s) }; val lines = remember(text) { text.trim().lines().map { it.replace("\tat ", "at\u00a0") } }   // "at" stays with its line
     var whole by remember(s) { mutableStateOf(false) }
@@ -249,6 +256,7 @@ private const val FIRST = 9
 
 @Composable
 internal fun LookCameraCard(state: BenchState, back: () -> Unit, start: (TestCardSetup) -> Unit) {
+    Named(NameTag.CARD_SETUP_V3)
     val ctx = LocalContext.current
     val names = listOf("L", "R", "A", "B", "My name"); val sides = listOf(Renderer.LEFT, Renderer.BOTH, Renderer.RIGHT)
     var name by remember { mutableIntStateOf(0) }; var side by remember { mutableIntStateOf(sides.indexOf(state.channel).coerceAtLeast(0)) }

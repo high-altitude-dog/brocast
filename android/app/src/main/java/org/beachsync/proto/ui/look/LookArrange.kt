@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.LookItem
 import org.beachsync.proto.LookKind
 import org.beachsync.proto.LookPiece
@@ -52,6 +53,7 @@ private class Placed(val id: Int, val item: LookItem)
 /** [player]: Now playing in a style, always first. [preview]: one piece as Home draws it. */
 @Composable
 internal fun LookArrange(player: @Composable (LookSize) -> Unit, preview: @Composable (LookItem) -> Unit, close: () -> Unit) {
+    Named(NameTag.ARRANGE_V3)
     val ctx = LocalContext.current; val haptic = LocalHapticFeedback.current; val density = LocalDensity.current
     val ids = remember { intArrayOf(0) }
     fun placed(l: List<LookItem>) = l.map { Placed(ids[0]++, it) }
@@ -194,6 +196,7 @@ private fun Still(what: String?, content: @Composable () -> Unit, lift: (() -> U
 /** A question over the page. The way that loses something is plain text; staying is the filled button. */
 @Composable
 internal fun LookAsk(title: String, what: String, yes: String, no: String, go: () -> Unit, stay: () -> Unit) = Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).pointerInput(Unit) { detectTapGestures { stay() } }, Alignment.Center) {
+    Named(NameTag.QUESTION_V3)
     LookCard(Modifier.widthIn(max = 380.dp).padding(horizontal = 32.dp).pointerInput(Unit) { detectTapGestures { } }) {
         BasicText(title, style = large(L.head, 27f)); LookText(what)
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) { LookButton(no, small = true, onClick = stay); LookButton(yes, Btn.TEXT, small = true, onClick = go) }

@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.PearsEngine
 import org.beachsync.proto.chatLink
 
@@ -42,16 +43,20 @@ private const val KEET_SITE = "https://keet.io"
 private const val PREF_EXPLAINED = "keetChatExplained"
 
 /** Which sheet is up: the first-time explainer, Keet missing, the Privacy-mode warning, or the Settings explanation. */
-internal enum class KeetSheet { EXPLAIN, MISSING, PRIVACY, ABOUT }
+internal enum class KeetSheet { EXPLAIN, MISSING, PRIVACY, ABOUT, NONE }
 
 internal class KeetChat {
     var sheet by mutableStateOf<KeetSheet?>(null)
     var installed by mutableStateOf(true)
+    var privacy by mutableStateOf(false)
 }
 
+/** One for the whole app, so that the parakeet can stand in any tile and the sheet still opens at the root. */
+internal object KeetNow { val chat = KeetChat() }
+
 @Composable
-internal fun rememberKeetChat(): KeetChat {
-    val k = remember { KeetChat() }
+internal fun rememberKeetChat(privacy: Boolean? = null): KeetChat {
+    val k = KeetNow.chat; if (privacy != null) SideEffect { k.privacy = privacy }
     val ctx = LocalContext.current
     val link = PearsEngine.chat
     // Checked when the link arrives and each time the screen comes back (after installing Keet, say).
@@ -75,7 +80,7 @@ private fun explained(ctx: Context) = ctx.getSharedPreferences("proto", Context.
 
 /** The tap: Keet missing → Get Keet; Privacy mode → the warning; the first time → the explainer; else straight into Keet. */
 internal fun openChat(ctx: Context, k: KeetChat, privacy: Boolean) {
-    val link = PearsEngine.chat ?: return
+    val link = PearsEngine.chat ?: run { k.sheet = KeetSheet.NONE; return }
     k.installed = keetInstalled(ctx, link)
     k.sheet = when {
         !k.installed -> KeetSheet.MISSING
@@ -106,10 +111,9 @@ private fun openSite(ctx: Context) {
     catch (_: ActivityNotFoundException) { android.widget.Toast.makeText(ctx, "No browser on this phone: keet.io", android.widget.Toast.LENGTH_LONG).show() }
 }
 
-/** The Chat chip in the React tile's header, right-aligned (hand-off 77): 32 dp high, a 44 dp touch target. Nothing at all without a link. */
+/** The Chat chip in the React tile's header, right-aligned (hand-off 77): 32 dp high, a 44 dp touch target. */
 @Composable
 internal fun KeetChatChip(k: KeetChat, privacy: Boolean) {
-    if (PearsEngine.chat == null) return
     val ctx = LocalContext.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!k.installed) BasicText("Chat app missing", Modifier.widthIn(max = 120.dp), Tokens.Text.small.style(Ink.textSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -117,10 +121,9 @@ internal fun KeetChatChip(k: KeetChat, privacy: Boolean) {
     }
 }
 
-/** BL-097 follow-up: the real Keet parakeet with a speech bubble above it saying "chat", for the React card's gesture row. Same tap and accessibility as the Chat chip. Nothing without a link. */
+/** BL-097 follow-up: the real Keet parakeet with a speech bubble above it saying "chat", for the React card's gesture row. Same tap and accessibility as the Chat chip. */
 @Composable
 internal fun KeetChatSaysChat(k: KeetChat, privacy: Boolean) {
-    if (PearsEngine.chat == null) return
     val ctx = LocalContext.current
     val colour = if (privacy && k.installed) Ink.muted else Ink.text
     val station = PearsEngine.STATION_NAME
@@ -141,16 +144,37 @@ internal fun KeetChatSaysChat(k: KeetChat, privacy: Boolean) {
     }
 }
 
-/** The station page's Chat row with an Open in Keet chip (none without a link). */
+/**
+ * Keet's parakeet by itself, for every look of React (user, 31 Dec 2026: "I want Keet in all looks"). It's always there: with no room, the tap says so. A look of React without it, or with [KeetLine], fails testKeet in simtest.
+ */
+@Composable
+internal fun KeetBird(size: androidx.compose.ui.unit.Dp) {
+    val k = rememberKeetChat(); val ctx = LocalContext.current
+    Box(Modifier.size(maxOf(size, 44.dp)).clickable(role = Role.Button) { openChat(ctx, k, k.privacy) }.semantics { contentDescription = keetSays(k) }, Alignment.Center) {
+        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(org.beachsync.proto.R.drawable.keet_parakeet), null, Modifier.size(size).clip(androidx.compose.foundation.shape.CircleShape).border(1.dp, Ink.border, androidx.compose.foundation.shape.CircleShape))
+    }
+}
+
+/** The parakeet with its words beside it, where there's room for a line. */
+@Composable
+internal fun KeetLine() {
+    val k = rememberKeetChat(); val ctx = LocalContext.current
+    Row(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { openChat(ctx, k, k.privacy) }.semantics(mergeDescendants = true) { contentDescription = keetSays(k) }, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(org.beachsync.proto.R.drawable.keet_parakeet), null, Modifier.size(38.dp).clip(androidx.compose.foundation.shape.CircleShape).border(1.dp, Ink.border, androidx.compose.foundation.shape.CircleShape))
+        BasicText("Chat in Keet", style = Tokens.Text.bodyStrong.style())
+    }
+}
+private fun keetSays(k: KeetChat) = if (PearsEngine.chat == null) "Chat in Keet. This station has no room yet" else if (!k.installed) "Chat. Get the chat app: chat runs in Keet, which isn't on this phone" else "Chat" + (if (k.privacy) ". Privacy mode is on" else "") + ". Opens ${PearsEngine.STATION_NAME}'s room in the Keet app"
+
+/** The station page's Chat row with an Open in Keet chip. */
 @Composable
 internal fun KeetStationRow(k: KeetChat, privacy: Boolean) {
-    if (PearsEngine.chat == null) return
     val ctx = LocalContext.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         BasicText("Chat", Modifier.width(96.dp).padding(top = 12.dp), Tokens.Text.body.style(Ink.textSecondary))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Chip(if (k.installed) "Open in Keet" else "Get chat app", k.installed, privacy) { openChat(ctx, k, privacy) }
-            BasicText("${PearsEngine.STATION_NAME}'s room · keet:// link signed with the station's catalog", style = Tokens.Text.small.style(Ink.textSecondary))
+            BasicText(if (PearsEngine.chat == null) "No chat room yet" else "${PearsEngine.STATION_NAME}'s room · keet:// link signed with the station's catalog", style = Tokens.Text.small.style(Ink.textSecondary))
         }
     }
 }
@@ -191,6 +215,7 @@ private fun Bubble(colour: Color) {
 @Composable
 internal fun KeetChatSheets(k: KeetChat) {
     val which = k.sheet ?: return
+    Named(if (which == KeetSheet.PRIVACY) NameTag.SHEET_CHAT_PRIVACY else NameTag.SHEET_CHAT)
     val ctx = LocalContext.current
     val close = { k.sheet = null }
     when (which) {
@@ -199,6 +224,11 @@ internal fun KeetChatSheets(k: KeetChat) {
             Explanation()
             if (which == KeetSheet.EXPLAIN) Buttons("Not now", close, "Open Keet") { openKeet(ctx, k) }
             else Buttons(null, close, "Done", close)
+        }
+        KeetSheet.NONE -> Sheet(close) {
+            BasicText("No chat room yet", style = Tokens.Text.screenTitle.style().copy(fontSize = 20.sp))
+            BasicText("A station's chat is a room in Keet. This station hasn't given one, or this phone hasn't heard from it yet. As soon as it does, this button opens it.", style = Tokens.Text.body.style(Ink.textSecondary))
+            Buttons(null, close, "OK", close)
         }
         KeetSheet.MISSING -> Sheet(close) {
             BasicText("Chat opens in Keet", style = Tokens.Text.screenTitle.style().copy(fontSize = 20.sp))

@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.FlowTime
 import org.beachsync.proto.SetBeatAnalyser
 import org.beachsync.proto.Session
@@ -40,7 +41,7 @@ import kotlin.math.roundToInt
  * It redraws every display frame, on the UI thread, reading only what the timing code already publishes. Shown only while the library is playing.
  */
 @Composable
-fun BeatCounter(state: BenchState, open: () -> Unit, plain: Boolean = false) {   // [plain]: the new look, without the box and the capitals
+fun BeatCounter(state: BenchState, open: () -> Unit, plain: Boolean = false, name: NameTag? = null) {   // [plain]: the new look, without the box and the capitals
     @Composable fun Lab(t: String, tint: Color = Ink.textSecondary) = BasicText(if (plain) t.lowercase().replace("bpm", "BPM") else t, style = if (plain) Tokens.Text.small.style(if (tint == Ink.accent) tint else Ink.muted).copy(fontSize = 13.sp) else Tokens.Text.cardLabel.style(tint).copy(fontSize = 9.5.sp))
     val s = state.session ?: return
     val lib = state.library ?: return
@@ -109,7 +110,7 @@ fun BeatCounter(state: BenchState, open: () -> Unit, plain: Boolean = false) {  
     // Full width (hand-off 43): the four cells across the whole card. Bar, beat and BPM sit on one compact line above the card
     // (user, 29 Nov), so the card is shorter. Idle shows dimmed dashes.
     val dim = if (idle && grid != null) Ink.muted else Ink.text
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth().nameTag(name), verticalArrangement = Arrangement.spacedBy(4.dp)) {
     RealignBar(s, frame)
     Row(Modifier.fillMaxWidth().padding(horizontal = if (plain) 0.dp else 4.dp).clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
         // For two bars after the bar start moved (a DJ mixed the next record in off the bar), the label says so, in accent.

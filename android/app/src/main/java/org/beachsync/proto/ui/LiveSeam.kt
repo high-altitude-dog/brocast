@@ -13,7 +13,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -349,13 +348,19 @@ internal fun DrawScope.drawRoll(n: SeamNodes, flowNow: Double, bpm: Double, toBa
     drawLine(grid, Offset(area.left, area.bottom), Offset(area.right, area.bottom), dp, alpha = 0.5f)
 }
 
+/** Goes to the "Enter the set" screen, where Home has it: true if it did. Null where there's no Home round it. */
+internal val LocalEnterTile = androidx.compose.runtime.compositionLocalOf<(() -> Boolean)?> { null }
+
 /** The way into the visualiser: the strip opens over the whole screen, landing on a bar line. Nothing without the set's visual. */
 @Composable
 internal fun rememberEnter(seam: SeamState, lib: LibraryStore?, open: () -> Unit): () -> Unit {
     val scope = rememberCoroutineScope()
+    val toTile = LocalEnterTile.current
     return enter@{
-        val n = seam.nodes ?: return@enter
         if (android.os.SystemClock.elapsedRealtime() < seam.deafUntil) return@enter
+        // Where Home has the screen for it, every tap leads there, and the way in is its window.
+        if (toTile?.invoke() == true) return@enter
+        val n = seam.nodes ?: return@enter
         if (seam.opening) return@enter
         seam.opening = true
         // The opening lasts until the next bar line that leaves it time to be seen.
@@ -382,13 +387,7 @@ internal fun LiveSeam(seam: SeamState, lib: LibraryStore?, open: () -> Unit) {
         Box(
             Modifier.fillMaxWidth().height(76.dp).onGloballyPositioned { seam.bounds = it.boundsInRoot() }
                 .clip(shape).background(Color.Black, shape).border(Tokens.Stroke.card.dp, Ink.grid, shape)
-                .pointerInput(Unit) {
-                    var pulled = 0f
-                    detectVerticalDragGestures(onDragStart = { pulled = 0f }) { change, dy ->
-                        pulled += dy
-                        if (pulled < -24.dp.toPx()) { change.consume(); enter() }
-                    }
-                }
+                // A tap only: a swipe that starts here is Home's (user, 31 Dec 2026: pulling up on it opened the visualiser by accident).
                 .clickable(role = Role.Button, onClick = enter)
                 .semantics { contentDescription = "Enter the set. Opens the visualiser for the music playing now" },
         ) {
@@ -400,7 +399,7 @@ internal fun LiveSeam(seam: SeamState, lib: LibraryStore?, open: () -> Unit) {
                 }
             }
             BasicText(
-                "ENTER THE SET ↑",
+                "ENTER THE SET ›",
                 Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 5.dp),
                 style = Tokens.Text.cardLabel.style().copy(color = Ink.text, fontSize = 10.sp),
             )

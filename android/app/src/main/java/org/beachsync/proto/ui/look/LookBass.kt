@@ -45,6 +45,7 @@ private fun nearest(list: List<Int>, v: Int) = list.indices.minBy { abs(list[it]
 
 @Composable
 internal fun LookPlays(state: BenchState, actions: BenchActions, bass: () -> Unit, back: () -> Unit) {
+    Named(NameTag.PLAYS_V3)
     rememberTick(1000L).value
     val o = actions.output(); val sides = o.kind != OutputKind.HEADPHONES; val woofer = o.external
     // What it plays on this output: a side only from a speaker, the bass only into one.
@@ -80,6 +81,7 @@ private val LEVELS = (WooferParams.MIN_DB..WooferParams.MAX_DB).toList()
 
 @Composable
 internal fun LookBassSpeaker(state: BenchState, actions: BenchActions, equaliser: () -> Unit, back: () -> Unit) {
+    Named(NameTag.BASS_V3)
     rememberTick(1000L).value
     val p = state.woofer; val o = actions.output(); fun set(n: WooferParams) = actions.setWoofer(n)
     LookPage("Bass speaker", back) {
@@ -124,6 +126,7 @@ private const val GAIN = 9   // a band goes this far up and down, dB
 
 @Composable
 internal fun LookEqualiser(state: BenchState, actions: BenchActions, back: () -> Unit) {
+    Named(NameTag.EQUALISER_V3)
     val p = state.woofer; fun set(n: WooferParams) = actions.setWoofer(n)
     fun edit(n: WooferParams) = set(n.copy(preset = WooferParams.CUSTOM))
     fun play(n: WooferParams) = set(n.copy(flip = p.flip, guard = p.guard))

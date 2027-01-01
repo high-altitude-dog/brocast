@@ -24,10 +24,10 @@ class MoveActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val old = Moved.shut(this)
         if (!old && !MoveIn.due(this)) { startOver(MainActivity::class.java, end = false); return }
-        setContent {
+        setContent { org.beachsync.proto.ui.NameTagHost {
             if (old) MoveOutPage(seen.intValue, ::goOn, ::openNew, ::remove)
             else MoveInPage(seen.intValue, { again -> MoveIn.go(applicationContext) { runOnUiThread { again() } } }, { startOver(if (MoveIn.due(this)) MoveActivity::class.java else MainActivity::class.java) }) { finish() }
-        }
+        } }
     }
     override fun onResume() { super.onResume(); seen.intValue++ }
 

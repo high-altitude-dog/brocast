@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.BlockSources
 import org.beachsync.proto.FlowTime
 import org.beachsync.proto.LibraryStore
@@ -91,6 +92,7 @@ internal fun sourceGroups(src: BlockSources, view: Int): List<SourceGroup> {
 
 @Composable
 fun WhereFromScreen(lib: LibraryStore?, setId: String, back: () -> Unit, openSwarm: () -> Unit) {
+    Named(NameTag.WHERE)
     val item = lib?.editions?.flatMap { it.items }?.firstOrNull { it.id == setId }
     var src by remember(setId) { mutableStateOf<BlockSources?>(null) }
     var loaded by remember(setId) { mutableStateOf(false) }
@@ -319,6 +321,7 @@ private fun LegendRow(g: SourceGroup, total: Int, lit: String?, onTap: () -> Uni
 /** Settings › Where it came from (hand-off 63): pick a set; sets with a record first. */
 @Composable
 fun WhereFromPickScreen(lib: LibraryStore?, back: () -> Unit, open: (String) -> Unit) {
+    Named(NameTag.WHERE_PICK)
     val all = lib?.editions?.flatMap { it.items }?.distinctBy { it.id }.orEmpty()
     var withLog by remember { mutableStateOf<Set<String>?>(null) }
     LaunchedEffect(all.size) { withLog = withContext(Dispatchers.IO) { all.filter { lib?.sourcesFile(it.id)?.exists() == true }.map { it.id }.toSet() } }

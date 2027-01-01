@@ -374,7 +374,7 @@ internal fun SnapHome(state: SnapState, tiles: List<HomeUnit>, pad: PaddingValue
         val shows by remember(state) { derivedStateOf { state.foot() > 0.01f } }
         if (shows) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().graphicsLayer { val o = state.foot(); translationY = (1 - o) * size.height; alpha = o }
             .background(Brush.verticalGradient(0f to Color.Transparent, 0.12f to Ink.bg.copy(alpha = 0.97f), 1f to Ink.bg)).padding(start = sideL, end = sideR, top = 8.dp, bottom = under)) {
-            Box(Modifier.fillMaxWidth().onSizeChanged { FitHeights.tell(footKey(density.fontScale), ceil(it.height / density.density - 0.01f).toInt(), true) }) { mini() }
+            Box(Modifier.fillMaxWidth().onSizeChanged { FitHeights.tell(footKey(density.fontScale), ceil(it.height / density.density - 0.01f).toInt(), true) }.nameTag(org.beachsync.proto.NameTag.PLAYER_LINE)) { mini() }
         }
     }
     // One dot a tile; those in view are lit.

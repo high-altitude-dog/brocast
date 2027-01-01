@@ -36,6 +36,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import org.beachsync.proto.NamePlan
+import org.beachsync.proto.NameTag
 
 /** Settings, Look, in either look. */
 internal fun pickLook(ctx: android.content.Context, p: HomePreset) {
@@ -47,6 +49,7 @@ internal fun pickLook(ctx: android.content.Context, p: HomePreset) {
 /** Only the LISTENING section for now: the design's other sections have nothing behind them yet. */
 @Composable
 fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, openCalibration: () -> Unit, openSatellites: () -> Unit, openSync: () -> Unit, openBeat: () -> Unit, openStereo: () -> Unit, openData: () -> Unit, openIdentity: (IdentityAt) -> Unit, openKept: () -> Unit, openWhereFrom: () -> Unit, openTestCard: () -> Unit = {}, openRealign: () -> Unit = {}, openDeveloper: () -> Unit = {}, openBassEq: () -> Unit = {}, openMoments: () -> Unit = {}, openTests: () -> Unit = {}, openFlood: () -> Unit = {}, openOwn: () -> Unit = {}, openNews: () -> Unit = {}) {
+    Named(NameTag.SETTINGS)
     if (DefinitionsNav.open) { DefinitionsScreen { DefinitionsNav.open = false }; return }
     if (NtpServersNav.open) { if (org.beachsync.proto.ui.look.NewLook.on) org.beachsync.proto.ui.look.LookInternetTime(state) { NtpServersNav.open = false } else InternetTimePage { NtpServersNav.open = false }; return }   // BL-103: Internet time servers
     if (LeavesPhone.open) { LeavesPhonePage(state) { LeavesPhone.open = false }; return }
@@ -60,7 +63,7 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
         val g = this
         g.add("Listening" to { 
             BasicText("LISTENING", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
-            Card {
+            Card(NameTag.IN_SETTINGS_LISTENING) {
                 SatellitesRow(state.satellitesOn(androidx.compose.ui.platform.LocalContext.current), actions::setSatellites, "GPS time only · your position stays on this phone")
                 SwitchRow("Be counted as a listener", "Adds you to the listener estimate · off: you still listen and share", state.counted, actions::setCounted)
                 SwitchRow("Show reactions", "Counts and floating emoji from other listeners", ReactPrefs.show) { ReactPrefs.set(ctx, show = it) }
@@ -103,7 +106,7 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
         })
         g.add("You" to { 
             BasicText("YOU", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
-            Card {
+            Card(NameTag.IN_SETTINGS_YOU) {
                 val made = org.beachsync.proto.PearsEngine.view?.nym?.ifEmpty { null } ?: org.beachsync.proto.Identity.nym
                 NavRow("Your name", made?.let { n -> n.lowercase().split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } } + " · made from your key" } ?: "You get one when you first listen to a station") { openIdentity(IdentityAt.NAME) }
                 if (made != null) NavRow("Back up your name", if (org.beachsync.proto.Identity.backedUp) "24 words · you wrote them down" else "24 words on paper bring it back on another phone") { openIdentity(IdentityAt.BACKUP) }
@@ -114,7 +117,7 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
                 }
                 NavRow("Brocast on a computer", "Keeps a station on air while phones are off") { openIdentity(IdentityAt.COMPUTER) }
             }
-            Card {
+            Card(NameTag.IN_SETTINGS_TIPS_AND_HELP) {
                 var tipsReset by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
                 NavRow(if (tipsReset) "Tips will show again" else "Tips", if (tipsReset) "You will see each first-time hint once more" else "Show the first-time hints again") { HelperFlags.resetAll(ctx); HomeCards.reset(ctx); tipsReset = true }
                 NavRow("I hear an echo", "Two phones side by side: what's out, and how to fix it") { HomeCards.sheet = HomeSheet.ECHO }
@@ -127,12 +130,13 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
         g.add("Screen" to { 
             androidx.compose.runtime.LaunchedEffect(Unit) { ScreenPrefs.load(ctx); Goosebumps.load(ctx) }
             BasicText("SCREEN", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
-            Card {
+            Card(NameTag.IN_SETTINGS_SCREEN) {
                 LookChoice(org.beachsync.proto.ui.look.NewLook.chosen) { pickLook(ctx, it) }
                 SnapPrefs.load(ctx); SwitchRow("Swipe screen by screen", "Home shows whole tiles, never a piece of one. Off: one long list", SnapPrefs.on) { SnapPrefs.set(ctx, it) }
                 if (!org.beachsync.proto.ui.look.NewLook.on) SwitchRow("New home screen", "Off shows the previous home screen", ScreenPrefs.newHome) { ScreenPrefs.setNewHome(ctx, it) }
                 if (ScreenPrefs.newHome) NavRow("Arrange Home", "Move, add and take off tiles, and pick a style for each") { HomeEditRequest.pending = true; back() }
                 FloodPrefs.load(ctx); NavRow("Clock colours", if (FloodPrefs.look == org.beachsync.proto.FloodLook.OFF) "Off" else "${FloodPrefs.look.label} · ${FloodPrefs.speed.label.lowercase()}", openFlood)
+                SwitchRow(NamePlan.SETTING, NamePlan.WHAT, ScreenPrefs.nameTags) { ScreenPrefs.setNameTags(ctx, it) }
                 SwitchRow("No flashing", "Nothing on screen ever flashes, whatever else is set", ScreenPrefs.noFlashing) { ScreenPrefs.set(ctx, noFlashing = it) }
                 SwitchRow("On air today card", "Countries on air today, on Now playing", ScreenPrefs.showOnAirToday) { ScreenPrefs.setShowOnAirToday(ctx, it) }
                 SwitchRow("Show beat reports", "When other listeners report the beats where you are", ScreenPrefs.showBeatReports) { ScreenPrefs.setShowBeatReports(ctx, it) }
@@ -148,14 +152,14 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
             BasicText("TIME", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
             InternetTimeCard(state.session?.ntp ?: org.beachsync.proto.ClockRounds.idleNtp, actions)
             // Flowtime realignment (user, 29 Nov): was the Stream gap card on Now playing. Auto or Manual, and the period a gap closes over.
-            Card { NavRow("Flowtime realignment", realignSummary(state), openRealign) }
+            Card(NameTag.IN_SETTINGS_FLOWTIME_REALIGNMENT) { NavRow("Flowtime realignment", realignSummary(state), openRealign) }
             // Archive (hand-off 64): only Open Kept for now. In the beta every set is kept, so Keep and Size limit have nothing to set, and there's no Archive screen yet.
         })
         g.add("Archive" to { 
             BasicText("ARCHIVE", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
-            Card { NavRow("Open Kept", "Every set on this phone · all kept in the beta", openKept) }
+            Card(NameTag.IN_SETTINGS_KEPT) { NavRow("Open Kept", "Every set on this phone · all kept in the beta", openKept) }
             // Where the sets are kept: Music/Brocast stays after an uninstall, and needs All files access.
-            Card { NavRow(state.musicFolderText, "Tap to choose where sets are kept · a change takes effect when Brocast restarts") { state.musicChoiceOpen = true } }
+            Card(NameTag.IN_SETTINGS_MUSIC_FOLDER) { NavRow(state.musicFolderText, "Tap to choose where sets are kept · a change takes effect when Brocast restarts") { state.musicChoiceOpen = true } }
         })
         g.add("Delivery" to { 
             BasicText("DELIVERY", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
@@ -163,7 +167,7 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
             // Once shown, the card stays while this page is open, so unblocking never shifts the page under the finger (a second tap opened Your identity).
             val blocked = org.beachsync.proto.PearsEngine.blocked
             var undo by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Set<String>>(emptySet()) }
-            if (blocked.isNotEmpty() || undo.isNotEmpty()) Card {
+            if (blocked.isNotEmpty() || undo.isNotEmpty()) Card(NameTag.IN_SETTINGS_BLOCKED_LISTENERS) {
                 val ctx = androidx.compose.ui.platform.LocalContext.current
                 Row(Modifier.heightIn(min = Tokens.Space.touchTarget.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -174,14 +178,14 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
                     else BasicText("Undo", Modifier.clickable(role = Role.Button) { org.beachsync.proto.PearsEngine.setBlocked(ctx, undo); undo = emptySet() }.padding(10.dp), Tokens.Text.body.style(Ink.accent))
                 }
             }
-            Card { NavRow("Where it came from", "Which listener sent each block of a set", openWhereFrom) }
-            Card { SwitchRow("Thank-you notes", "Once a day, after you've kept someone listening an hour", ReactPrefs.thanks) { ReactPrefs.set(ctx, thanks = it) } }
-            Card { NavRow("Data and sharing", "Blossom, and how a station's chat works", openData) }
+            Card(NameTag.IN_SETTINGS_WHERE_IT_CAME_FROM) { NavRow("Where it came from", "Which listener sent each block of a set", openWhereFrom) }
+            Card(NameTag.IN_SETTINGS_THANK_YOU_NOTES) { SwitchRow("Thank-you notes", "Once a day, after you've kept someone listening an hour", ReactPrefs.thanks) { ReactPrefs.set(ctx, thanks = it) } }
+            Card(NameTag.IN_SETTINGS_DATA_AND_SHARING) { NavRow("Data and sharing", "Blossom, and how a station's chat works", openData) }
             // Advanced (hand-off 64): the Sync view row the spec promised, with the other sync checks beside it.
         })
         g.add("Advanced" to { 
             BasicText("ADVANCED", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
-            Card {
+            Card(NameTag.IN_SETTINGS_TESTS_AND_TOOLS) {
                 NavRow("Sync view", "Check two phones side by side, by eye and ear", openSync)
                 NavRow("Beat sync view", "The same, flashing on a snare in the music", openBeat)
                 NavRow("Camera test card", "Film phones side by side to time screen and sound", openTestCard)
@@ -189,7 +193,7 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
         })
         g.add("Developer" to { 
             BasicText("DEVELOPER", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
-            Card {
+            Card(NameTag.IN_SETTINGS_SOUND_AND_TESTS) {
                 NavRow("Bass equaliser", "Woofer presets, filters and speaker protection · ${state.woofer.preset}") { openBassEq() }
                 if (TestFeatures.on) NavRow("Run a test", "A short test you start when you like · saved on this phone", openTests)
                 NavRow("Developer options", "Test bench · resets after a reboot") { openDeveloper() }
@@ -201,7 +205,7 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pagePadding(wc, gutter = 16.dp)), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ScreenHeader("Settings", back)
                 for ((_, g) in groups) g()
-                Card { VersionRow() }   // last, for everyone (hand-off 97)
+                Card(NameTag.IN_SETTINGS_VERSION) { VersionRow() }   // last, for everyone (hand-off 97)
             }
             TopScrim(Modifier.align(Alignment.TopCenter))
         }
@@ -324,6 +328,7 @@ private fun KeepWarmChoice(actions: BenchActions) {
     )
     asking?.let { m ->
         Sheet({ asking = null }) {
+            Named(NameTag.SHEET_WARM)
             BasicText("Keep satellites warm while Brocast is closed?", style = Tokens.Text.screenTitle.style())
             BasicText(
                 "To warm satellites while Brocast is closed, Android needs location 'Allow all the time'. Brocast uses it only to time the satellite receiver; your position never leaves the phone.",
@@ -350,7 +355,7 @@ private fun InternetTimeCard(ntp: org.beachsync.proto.NtpClient?, actions: Bench
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var every by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(org.beachsync.proto.NtpSettings.intervalMin) }
     val tick = rememberTick(1000L).value
-    Card {
+    Card(NameTag.IN_SETTINGS_INTERNET_TIME) {
         BasicText("Internet time", style = Tokens.Text.screenTitle.style())
         BasicText("Ask the time servers", style = Tokens.Text.body.style(Ink.textSecondary))
         val labels = listOf("1 min", "5 min", "10 min", "30 min", "Only when needed")

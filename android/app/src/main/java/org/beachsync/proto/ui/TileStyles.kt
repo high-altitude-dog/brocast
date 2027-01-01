@@ -122,16 +122,16 @@ internal fun SourcesLine(state: BenchState, boot: Long, signals: () -> Unit, sat
 internal fun ReactLine(v: MeshView, lib: LibraryStore?) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) { ReactPrefs.load(ctx) }
-    if (!ReactPrefs.send && !ReactPrefs.show) return
     var sent by remember { mutableIntStateOf(-1) }
     LaunchedEffect(sent) { if (sent >= 0) { delay(3000); sent = -1 } }
     Box {
         Row(Modifier.tile(null).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            for (i in EMOJI.indices) if (i != FACE) Row(
+            for (i in EMOJI.indices) if (i != FACE && (ReactPrefs.send || ReactPrefs.show)) Row(
                 Modifier.weight(1f).height(48.dp).alpha(if (sent >= 0 && sent != i) 0.35f else 1f).clickable(enabled = sent < 0 && ReactPrefs.send, role = Role.Button) { sent = i; PearsEngine.react(i) }
                     .clearAndSetSemantics { contentDescription = "React ${REACT_NAMES[i]}, ${v.reactCounts[i]} in the last minute"; onClick { if (sent < 0 && ReactPrefs.send) { sent = i; PearsEngine.react(i) }; true } },
                 Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
             ) { ReactGlyph(i, 24.dp); if (ReactPrefs.show && v.reactCounts[i] > 0) BasicText(reactCount(v.reactCounts[i]), style = Tokens.Text.valueSmall.style(Ink.textSecondary).copy(fontSize = 11.sp), maxLines = 1) }
+            KeetBird(30.dp)
         }
         ReactFloats(v, lib, Modifier.matchParentSize())
     }

@@ -46,6 +46,7 @@ internal fun LookRunATest(state: BenchState, actions: BenchActions, log: () -> U
 
 @Composable
 private fun Choose(back: () -> Unit) = LookPage("Run a test", back, lead = "It records what the phone did, asks where you were, and saves both here. Nothing leaves the phone unless you share it.") {
+    Named(NameTag.TEST_CHOOSE_V3)
     for (k in TestKind.entries) {
         val last = SavedTests.list?.firstOrNull { it.kind == k.id }
         LookRow(k.title, k.about + (last?.let { " Last time, ${testAgo(it.startMs)}: ${it.verdict.said()}." } ?: ""), whatLines = 5, dim = !k.built, figure = if (k.built) "${k.maxS / 60} min" else null, word = if (k.built) null else "not yet", wordTint = Ink.muted,
@@ -58,6 +59,7 @@ private fun Choose(back: () -> Unit) = LookPage("Run a test", back, lead = "It r
 /** A dot for each thing it needs; an amber ring for what isn't so yet, with the way to put it right on the same line. */
 @Composable
 private fun Before(state: BenchState, actions: BenchActions, back: () -> Unit) {
+    Named(NameTag.TEST_BEFORE_V3)
     val ctx = LocalContext.current; val k = TestPages.kind
     rememberTick(1000L).value   // looks again every second, so coming back from Android's settings is enough
     val rows = checksFor(k, TestRun.facts(ctx, state.satellites, state.session != null || state.earcup != null, state.library?.haveSets ?: 0, TestFeatures.on)).filterNot { BuildConfig.PLAY && it.fix == TestFix.BACKGROUND }
@@ -79,6 +81,7 @@ private fun Before(state: BenchState, actions: BenchActions, back: () -> Unit) {
 
 @Composable
 private fun Going(counting: Boolean) {
+    Named(NameTag.TEST_RUNNING_V3)
     val v = TestRun.view ?: return
     var sure by remember { mutableStateOf(false) }
     LaunchedEffect(sure) { if (sure) { delay(3000); sure = false } }
@@ -120,6 +123,7 @@ private fun Several(all: List<String>, on: List<String>, set: (String) -> Unit) 
 /** Where were you? Each one can be left out. */
 @Composable
 private fun Where(r: TestRecord, skip: () -> Unit, saved: (TestRecord) -> Unit) = key(r.id) {
+    Named(NameTag.TEST_ASK_V3)
     val ctx = LocalContext.current
     // What the phone knows is about now, so it's filled in only for the test that has just ended.
     var answers by remember { mutableStateOf(if (TestRun.phase == TestRun.Phase.ASK) TestRun.guesses(ctx) else emptyMap()) }
@@ -141,6 +145,7 @@ private fun TestVerdict?.said() = when (this) { TestVerdict.PASS -> "good"; Test
 /** The answer as a figure, then the rest as lines. */
 @Composable
 private fun Answer(state: BenchState, r: TestRecord, log: () -> Unit, back: () -> Unit) {
+    Named(NameTag.TEST_RESULT_V3)
     val ctx = LocalContext.current; val taps = rememberTaps() ?: 0
     var with by remember { mutableStateOf(false) }; var ask by remember(r.id) { mutableStateOf(false) }
     if (ask) { BackHandler { ask = false }; Where(r, { ask = false }) { TestPages.shown = it; ask = false }; return }
@@ -163,6 +168,7 @@ private fun Answer(state: BenchState, r: TestRecord, log: () -> Unit, back: () -
 
 @Composable
 private fun Saved(back: () -> Unit) {
+    Named(NameTag.TEST_SAVED_V3)
     val ctx = LocalContext.current
     var gone by remember { mutableStateOf<TestRecord?>(null) }
     val drop = { gone?.let { SavedTests.remove(ctx.applicationContext, it) }; gone = null }; val dropNow by rememberUpdatedState(drop)

@@ -16,6 +16,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.border
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
@@ -99,9 +112,15 @@ private class LivePage(ctx: Context, private val lib: LibraryStore) {
     }
 }
 
-/** The visualiser from edge to edge while somebody looks at it, and the set's photo with the reason where it has to keep still. [open]: the whole visualiser. */
+/** What a tile needs to show the visualiser: the set that's on, why it keeps still, and the page itself. */
+private class Live(val item: LibraryItem?, val artist: String, val why: String?, val page: LivePage?, val listed: Boolean, val card: Card)
+
+/** Where a tile's picture stands, for a Home that is one long list. Plain fields, as only the loop in [rememberLive] reads them. */
+private class Card { var shows = false; var top = 0f; var movedMs = 0L }
+
+/** The page of one tile, run only while the tile is in view, and dropped when it isn't. */
 @Composable
-internal fun JumboLive(state: BenchState, l: Listening, open: () -> Unit) {
+private fun rememberLive(state: BenchState, l: Listening): Live {
     val ctx = LocalContext.current; val lib = l.lib; val item = l.playing?.first; val id = item?.id
     val artist = item?.artist?.ifEmpty { null } ?: item?.let { lib?.artistOf(it.id)?.first }.orEmpty()
     // The files may arrive while it's in view. Null: not looked yet.
@@ -111,8 +130,8 @@ internal fun JumboLive(state: BenchState, l: Listening, open: () -> Unit) {
     val page = remember(lib, ctx) { lib?.let { LivePage(ctx, it) } }
 
     val seen by rememberUpdatedState(inView.current); val flight by rememberUpdatedState(inFlight.current); val may by rememberUpdatedState(why == null && picture == true)
-    // Where Home is one long list and not cut into screens, nobody says what is in view: the card's own place does. Plain fields, as only the loop below reads them.
-    val listed = LocalRoom.current == null; val card = remember { object { var shows = false; var top = 0f; var movedMs = 0L } }
+    // Where Home is one long list and not cut into screens, nobody says what is in view: the card's own place does.
+    val listed = LocalRoom.current == null; val card = remember { Card() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(page, lifecycle) {
         // At once, not with the next frame: there is none once the app is out of sight.
@@ -133,18 +152,77 @@ internal fun JumboLive(state: BenchState, l: Listening, open: () -> Unit) {
             }
         }
     }
+    return Live(item, artist, why, page, listed, card)
+}
 
-    Jumbo("Live picture", item?.let { setName(it.title, artist) }?.ifEmpty { null } ?: "Nothing on yet", artist, open, "open the visualiser", foot = { FootText(why ?: "Tap for the whole visualiser") }) {
-        BoxWithConstraints(Modifier.fillMaxSize().then(if (!listed) Modifier else Modifier.onGloballyPositioned {
-            val at = it.positionInWindow().y; if (at != card.top) { card.top = at; card.movedMs = SystemClock.elapsedRealtime() }
-            card.shows = it.boundsInWindow().height > it.size.height / 3f
-        })) {
-            val shape = maxWidth / maxHeight
-            if (page != null) key(page) { AndroidView({ page.host }, Modifier.fillMaxSize()) }
-            val photo by animateFloatAsState(if (page?.drawn == true) 0f else 1f, tween(400), label = "photo")
-            if (photo > 0f) Box(Modifier.fillMaxSize().alpha(photo).background(GROUND)) { JumboPhoto(lib, item, artist.ifEmpty { item?.title ?: "" }, shape) }
-            // Over it all, so the page gets no touch: a tap opens the visualiser, a swipe is Home's. The words above say the same to a screen reader.
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xB805070A), 0.24f to Color(0x4D05070A), 0.42f to Color.Transparent, 0.72f to Color(0x6605070A), 1f to GROUND)).pointerInput(open) { detectTapGestures { open() } })
+/** The page with the set's photo, or [before], over it until it has drawn. [over] lies on top of both, so that the page itself gets no touch. */
+@Composable
+private fun LiveBox(live: Live, lib: LibraryStore?, modifier: Modifier, over: Modifier, before: (@Composable () -> Unit)? = null) {
+    val card = live.card; val page = live.page; val item = live.item
+    BoxWithConstraints(modifier.then(if (!live.listed) Modifier else Modifier.onGloballyPositioned {
+        val at = it.positionInWindow().y; if (at != card.top) { card.top = at; card.movedMs = SystemClock.elapsedRealtime() }
+        card.shows = it.boundsInWindow().height > it.size.height / 3f
+    })) {
+        val shape = maxWidth / maxHeight
+        if (page != null) key(page) { AndroidView({ page.host }, Modifier.fillMaxSize()) }
+        val photo by animateFloatAsState(if (page?.drawn == true) 0f else 1f, tween(400), label = "photo")
+        if (photo > 0f) Box(Modifier.fillMaxSize().alpha(photo).background(GROUND)) { if (before != null) before() else JumboPhoto(lib, item, live.artist.ifEmpty { item?.title ?: "" }, shape) }
+        Box(Modifier.fillMaxSize().then(over))
+    }
+}
+
+/** The visualiser from edge to edge while somebody looks at it, and the set's photo with the reason where it has to keep still. [open]: the whole visualiser. */
+@Composable
+internal fun JumboLive(state: BenchState, l: Listening, open: () -> Unit) {
+    val live = rememberLive(state, l); val item = live.item; val artist = live.artist
+    Jumbo("Live picture", item?.let { setName(it.title, artist) }?.ifEmpty { null } ?: "Nothing on yet", artist, open, "open the visualiser", foot = { FootText(live.why ?: "Tap for the whole visualiser") }) {
+        // A tap opens the visualiser, a swipe is Home's. The words above say the same to a screen reader.
+        LiveBox(live, l.lib, Modifier.fillMaxSize(), Modifier.background(Brush.verticalGradient(0f to Color(0xB805070A), 0.24f to Color(0x4D05070A), 0.42f to Color.Transparent, 0.72f to Color(0x6605070A), 1f to GROUND)).pointerInput(open) { detectTapGestures { open() } })
+    }
+}
+
+/** "Enter the set": the visualiser in a small window of the screen's own shape, on the tile's plain ground. Only the window opens it, by a tap; a swipe that starts there is Home's. */
+@Composable
+internal fun JumboEnter(state: BenchState, l: Listening, open: () -> Unit) {
+    val live = rememberLive(state, l); val item = live.item; val screen = LocalContext.current.resources.displayMetrics
+    val screenWide = with(LocalDensity.current) { screen.widthPixels.toDp() }; val shape = screen.widthPixels.toFloat() / screen.heightPixels.coerceAtLeast(1)
+    Jumbo("Enter the set", item?.let { setName(it.title, live.artist) }?.ifEmpty { null } ?: "Nothing on yet", live.artist, null, "", foot = { FootText(live.why ?: "Tap the window to go in") }) { c ->
+        Box(Modifier.fillMaxSize().padding(start = c.start, top = c.top, end = c.end, bottom = c.bottom), Alignment.Center) {
+            val (w, h) = JumboPlan.window(screenWide.value, shape, c.roomWide.value, c.roomHigh.value); val corner = RoundedCornerShape(Tokens.Radius.card.dp)
+            LiveBox(live, l.lib, Modifier.size(w.dp, h.dp).clip(corner).border(Tokens.Stroke.card.dp, Ink.border, corner)
+                .clearAndSetSemantics { contentDescription = "Enter the set"; role = Role.Button; onClick("open the visualiser") { open(); true } },
+                Modifier.pointerInput(open) { detectTapGestures { open() } }) { Doorway(state, l, item) }
+        }
+    }
+}
+
+/** How far ahead the notes in the [Doorway] are seen coming, s. */
+private const val AHEAD_S = 9.0
+
+/**
+ * What stands in the window until the visualiser draws, and where it can't (user, 31 Dec 2026: not the artist's photo): a way in, with this set's own next notes coming towards you along it, each in
+ * its instrument's colour and as large as it's loud, and a frame passing every two seconds. Without the set's notes, only the frames. Still with No flashing.
+ */
+@Composable
+private fun Doorway(state: BenchState, l: Listening, item: LibraryItem?) {
+    val t = frames(state, calm()); val lib = l.lib; val n = SeamPortal.cache?.takeIf { it.id == item?.id }; val tint = item?.let { jumboColour(it, Ink.accent) } ?: Ink.accent
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        val s = lib?.let { earAt(it, t.longValue) }?.second ?: (t.longValue / 1e9 % 3600.0)
+        val mid = androidx.compose.ui.geometry.Offset(size.width / 2, size.height / 2); fun near(z: Float) = 1f / (1f + 7f * z)
+        drawRect(Brush.radialGradient(listOf(tint.copy(alpha = 0.34f), tint.copy(alpha = 0.07f), Color.Transparent), mid, size.height * 0.55f))
+        for (k in 4 downTo 0) {
+            val z = ((k + 1 - (s / 2.0 % 1.0)) / 5.0).toFloat(); val f = near(z) * 1.25f; val w = size.width * f; val h = size.height * f
+            drawRoundRect(tint.copy(alpha = 0.5f * (1 - z) * (z * 8f).coerceAtMost(1f)), androidx.compose.ui.geometry.Offset(mid.x - w / 2, mid.y - h / 2), androidx.compose.ui.geometry.Size(w, h), androidx.compose.ui.geometry.CornerRadius(w * 0.1f), style = androidx.compose.ui.graphics.drawscope.Stroke((2.4f * f).dp.toPx()))
+        }
+        if (n == null || n.colours.isEmpty()) return@Canvas
+        var lo = 0; var hi = n.t.size; while (lo < hi) { val m = (lo + hi) ushr 1; if (n.t[m] < s) lo = m + 1 else hi = m }
+        var end = lo; while (end < n.t.size && n.t[end] < s + AHEAD_S) end++
+        for (i in end - 1 downTo lo) {   // the far ones first
+            val k = n.inst[i].toInt(); if (k !in n.colours.indices) continue
+            val loud = (1f + (20f * kotlin.math.log10(maxOf(1e-6f, n.amp[i])) - n.ref[k]) / 24f).coerceIn(0f, 1f); if (loud < 0.05f) continue
+            val z = ((n.t[i] - s) / AHEAD_S).toFloat(); val f = near(z); val a = 2 * Math.PI * (k + 0.5 + 0.32 * n.y[i]) / n.colours.size - Math.PI / 2
+            val at = androidx.compose.ui.geometry.Offset(mid.x + size.width * 0.56f * f * kotlin.math.cos(a).toFloat(), mid.y + size.height * 0.56f * f * kotlin.math.sin(a).toFloat())
+            val r = (2f + 7f * loud) * f; drawCircle(n.colours[k].copy(alpha = 0.22f * (1 - z)), (r * 2.1f).dp.toPx(), at); drawCircle(n.colours[k].copy(alpha = (0.25f + 0.75f * loud) * (1 - z)), r.dp.toPx(), at)
         }
     }
 }

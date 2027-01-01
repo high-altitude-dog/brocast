@@ -52,6 +52,7 @@ private fun side(az: Float) = listOf("north", "north-east", "east", "south-east"
 
 @Composable
 internal fun LookSatellites(state: BenchState, actions: BenchActions, back: () -> Unit, signals: () -> Unit) {
+    Named(NameTag.SATELLITES_V3)
     val boot = rememberTick(1000L).value; val ctx = LocalContext.current
     val gps = (state.session?.gps ?: state.idleGps)?.takeIf { it.active }; val on = state.satellitesOn(ctx)
     var ringed by rememberSaveable { mutableStateOf<String?>(null) }; var one by rememberSaveable { mutableStateOf<String?>(null) }; var space by rememberSaveable { mutableStateOf(false) }
@@ -147,6 +148,7 @@ private fun SkyPlot(sats: List<Sat>, ringed: String?, modifier: Modifier = Modif
 /** One satellite: how far away it is now, then everything known of it. A swipe sideways goes to the next one round the sky. */
 @Composable
 private fun OneSatellite(s: Sat, sats: List<Sat>, heard: Boolean, rate: Double?, go: (String) -> Unit, back: () -> Unit) {
+    Named(NameTag.ONE_SATELLITE_V3)
     val ctx = LocalContext.current; val here = sats.any { it.label == s.label }
     val round by rememberUpdatedState(sats.sortedBy { it.azimuthDeg }); val at by rememberUpdatedState(s); val open by rememberUpdatedState(go)
     fun step(by: Int) { val i = round.indexOfFirst { it.label == at.label }; if (round.isNotEmpty()) open(round[Math.floorMod((if (i < 0) round.indexOfFirst { it.azimuthDeg >= at.azimuthDeg }.coerceAtLeast(0) else i + by), round.size)].label) }
@@ -186,6 +188,7 @@ private fun OneSatellite(s: Sat, sats: List<Sat>, heard: Boolean, rate: Double?,
 /** The sky in 3D with the screen to itself: the tuned picture, its own gestures and buttons, and the way back. */
 @Composable
 private fun Space(state: BenchState, gps: GpsTime, ringed: String?, ring: (String?) -> Unit, back: () -> Unit) {
+    Named(NameTag.SPACE_V3)
     val ctx = LocalContext.current; val i = WindowInsets.safeDrawing.asPaddingValues(); val gaps = state.session?.gaps
     val here = gps.position ?: remember { if (state.satellitesOn(ctx)) lastPosition(ctx) else null }
     // Opens on its tour; a satellite tapped here stays the ringed one on the page.

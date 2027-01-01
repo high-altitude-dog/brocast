@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.AudioOutput
 import org.beachsync.proto.OutputIcon
 import org.beachsync.proto.OutputKind
@@ -219,15 +220,16 @@ private fun DrawScope.car(turn: Int, wave: Float, m: TextMeasurer, st: TextStyle
 /** Every picture on one page, to look at before starting (Calibration, How to place things). */
 @Composable
 fun PlacingPage(state: BenchState, actions: BenchActions, back: () -> Unit) {
+    Named(NameTag.PLACING)
     var pick by remember { mutableStateOf(placingOf(actions.output())) }
     var phones by remember { mutableIntStateOf(2) }
     CalPage {
         ScreenHeader("How to place things", back)
-        Card {
+        Card(NameTag.IN_PLACING_WHAT_YOURE_TESTING) {
             BasicText("WHAT ARE YOU TESTING?", style = Tokens.Text.cardLabel.style())
             Choices(Placing.entries, pick, { if (it == Placing.PHONES) "The phone's own speaker" else it.title }) { pick = it }
         }
-        Card {
+        Card(NameTag.IN_PLACING_HOW_MANY_PHONES) {
             BasicText(pick.title.uppercase(), style = Tokens.Text.cardLabel.style())
             PlacingGuide(pick, phones, state.session != null)
             if (pick == Placing.PHONES) Choices((2..8).toList(), phones, { if (it == 2) "2 phones" else "$it" }) { phones = it }

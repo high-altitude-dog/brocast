@@ -62,6 +62,7 @@ internal fun LookStation(at: OwnAt, go: (OwnAt) -> Unit, back: () -> Unit, choos
 
 @Composable
 private fun Start(back: () -> Unit, choose: () -> Unit, restore: () -> Unit) = LookPage(null, back, foot = { LookButton("Choose files", onClick = choose); LookButton("I have a station: bring it back", Btn.TEXT, onClick = restore) }) {
+    Named(NameTag.OWN_START_V3)
     Gap(70.dp); LookText("Start a station")
     BasicText("Begin with your music", Modifier.padding(vertical = 10.dp).semantics { heading() }, large(L.title))
     LookText("Pick your music files: MP3, M4A, FLAC, WAV or Opus. Each one becomes a set. Brocast does the rest, on this phone, with no account."); Gap(24.dp)
@@ -73,6 +74,7 @@ private fun Start(back: () -> Unit, choose: () -> Unit, restore: () -> Unit) = L
 
 @Composable
 private fun Sets(back: () -> Unit, choose: () -> Unit, next: () -> Unit) {
+    Named(NameTag.OWN_SETS_V3)
     val sets = OwnStation.sets; val good = sets.filter { it.step != Step.FAILED }; val ready = good.count { it.step == Step.READY || it.made }
     var open by remember { mutableStateOf<Int?>(null) }; var sure by remember { mutableStateOf(false) }; val usable = ready > 0; val accent = Ink.accent; val track = Ink.track
     OwnSetOpen(open) { open = it }?.let { return }
@@ -127,6 +129,7 @@ internal fun LookTyped(now: String, hint: String, label: String, title: Boolean 
 
 @Composable
 private fun NameIt(back: () -> Unit, startMs: Long?, setStart: (Long?) -> Unit, next: () -> Unit) {
+    Named(NameTag.OWN_NAME_V3)
     val ctx = LocalContext.current; val sets = OwnStation.sets.filter { it.step != Step.FAILED }; val total = sets.sumOf { it.seconds }
     val ideas = remember(sets.map { it.artist to it.title }) { OwnStationPlan.names(sets.map { it.artist }, PearsEngine.view?.nym?.let { nymCase(it) }, sets.firstOrNull()?.title) }
     var all by rememberSaveable { mutableStateOf(false) }; var line by rememberSaveable { mutableStateOf(false) }; var tags by rememberSaveable { mutableStateOf(false) }; var tagText by rememberSaveable { mutableStateOf(OwnStation.tags.joinToString(", ")) }
@@ -179,6 +182,7 @@ private fun OrderRing(sets: List<OwnSet>, start: Long, soon: Boolean) {
 
 @Composable
 private fun LookOver(back: () -> Unit, startMs: Long?, toSets: () -> Unit, toWords: () -> Unit, publish: () -> Unit) {
+    Named(NameTag.OWN_REVIEW_V3)
     val sets = OwnStation.sets.filter { it.step != Step.FAILED }; val waiting = sets.count { it.pending && !(it.made && !PearsEngine.running) }; val kept = sets.count { it.kept }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(10_000); now = System.currentTimeMillis() } }
@@ -207,6 +211,7 @@ private fun StepLine(done: Boolean, now: Boolean, text: String, under: String? =
 
 @Composable
 internal fun LookAir(done: Boolean, leftMs: Long, sets: List<OwnSet>, share: () -> Unit, events: () -> Unit, giveUp: () -> Unit, openSettings: () -> Unit, home: () -> Unit, back: () -> Unit, over: @Composable BoxScope.() -> Unit) {
+    Named(NameTag.OWN_AIR_V3)
     val going = OwnStation.going; val e = OwnStation.engine; val holders = sets.maxOfOrNull { it.holders ?: 0 } ?: 0
     LookPage(null, back, over = over, foot = {
         if (done) { LookButton("Share it", onClick = share); LookButton(EventPlan.entry(EventStore.all.isNotEmpty(), true), Btn.LINE, onClick = events); LookButton("Go to my station", Btn.TEXT, onClick = home) } else if (going == Going.NO) LookButton("Go to my station", Btn.LINE, onClick = home) else LookButton("Stop publishing", Btn.LINE, onClick = giveUp)
@@ -232,6 +237,7 @@ internal fun LookAir(done: Boolean, leftMs: Long, sets: List<OwnSet>, share: () 
 
 @Composable
 internal fun LookStationHome(state: String, air: Boolean, tuned: Boolean, news: @Composable () -> Unit, share: () -> Unit, events: () -> Unit, coHost: () -> Unit, off: () -> Unit, leave: () -> Unit, toSets: () -> Unit, toName: () -> Unit, toWords: () -> Unit, toReview: () -> Unit, toAir: () -> Unit, back: () -> Unit, over: @Composable BoxScope.() -> Unit) {
+    Named(NameTag.OWN_HOME_V3)
     val sets = OwnStation.sets; val out = sets.filter { it.out }; val fresh = sets.count { it.step == Step.READY && !it.out }; var who by rememberSaveable { mutableStateOf(false) }
     val busy = OwnStation.going != Going.NO && OwnStation.going != Going.DONE
     LookPage(null, back, over = over, foot = { if (busy) LookButton("See how it’s going", onClick = toAir) else if (fresh > 0) LookButton("Publish ${setCount(fresh)} more", onClick = toReview) else if (OwnStation.changed) LookButton("Publish the changes", onClick = toReview) else LookButton("Share it", onClick = share) }) {
@@ -260,6 +266,7 @@ internal fun LookStationHome(state: String, air: Boolean, tuned: Boolean, news: 
 /** Off the air: three choices, one button, and nothing red: it's no danger to anybody's music. */
 @Composable
 internal fun LookOffAir(close: () -> Unit) {
+    Named(NameTag.OWN_OFF_V3)
     var pick by rememberSaveable { mutableIntStateOf(0) }; val now = remember { System.currentTimeMillis() }; val times = listOf(60, 1440, null)
     LookPage(null, close, foot = { LookButton("Take it off") { OwnStation.stop(times[pick]); close() }; LookButton("Leave it on", Btn.TEXT, onClick = close) }) {
         Gap(80.dp); LookText(OwnStation.name.ifBlank { "Your station" })

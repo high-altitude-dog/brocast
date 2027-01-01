@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.AudioOutput
 import org.beachsync.proto.OutputKind
 import org.beachsync.proto.Renderer
@@ -214,11 +215,12 @@ fun BoxScope.ChannelOverlays(ui: ChannelUi, state: BenchState, actions: BenchAct
         }
     }
     if (ui.picker) Sheet({ ui.picker = false }) {
+        Named(NameTag.SHEET_PLAYS)
         BasicText("This phone plays", style = Tokens.Text.screenTitle.style())
         ChannelTiles(ui, state, actions)
         BasicText("Left and Right for two phones side by side. Woofer for a phone driving a bass speaker. Back to Stereo when the app restarts.", style = Tokens.Text.small.style(Ink.textSecondary))
     }
-    if (ui.bass) Sheet({ ui.bass = false }) { BassSettings(state, actions) }
+    if (ui.bass) Sheet({ ui.bass = false }) { Named(NameTag.SHEET_BASS); BassSettings(state, actions) }
 }
 
 /** The four tiles (hand-off 78): Left · Right on top, Stereo · Woofer below. Long-press Woofer for its bass settings. */

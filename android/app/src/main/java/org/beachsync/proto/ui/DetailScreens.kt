@@ -1,6 +1,7 @@
 package org.beachsync.proto.ui
 
 import android.graphics.Paint
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.fmtMillis
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -136,6 +137,7 @@ internal fun Screen(content: @Composable () -> Unit) {
 
 @Composable
 fun EventLogScreen(state: BenchState, lane: Lane?, back: () -> Unit) {
+    Named(NameTag.LOG)
     val boot = rememberTick(SCREEN_TICK_MS).value
     var filter by remember(lane) { mutableStateOf(lane) }
     val all = state.eventLog?.recent(200).orEmpty()
@@ -161,7 +163,7 @@ fun EventLogScreen(state: BenchState, lane: Lane?, back: () -> Unit) {
         }
         Timeline(all, boot)
         val shown = all.filter { filter == null || it.lane == filter }
-        Card {
+        Card(NameTag.IN_EVENT_LOG_EMPTY) {
             if (shown.isEmpty()) BasicText("No events yet", style = Tokens.Text.body.style(Ink.muted))
             for (e in shown) {
                 Row {
@@ -207,7 +209,7 @@ private fun Chip(label: String, on: Boolean, lane: Lane?, onClick: () -> Unit) {
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun Timeline(events: List<org.beachsync.proto.Event>, boot: Long) {
-    Card {
+    Card(NameTag.IN_EVENT_LOG_TIMELINE) {
         BasicText("TIMELINE · LOG TIME · 1 S TO 1 H", style = Tokens.Text.cardLabel.style())
         Row {
             Column(Modifier.width(62.dp)) {
@@ -277,6 +279,7 @@ internal fun progressToPeriod(p: Float) = NudgeControl.MIN_PERIOD_S * (NudgeCont
 
 @Composable
 fun StreamGapScreen(state: BenchState, actions: BenchActions, back: () -> Unit) {
+    Named(NameTag.REALIGN)
     val boot by rememberUpdatedState(rememberTick(SCREEN_TICK_MS).value)
     val s = state.session
     val n = s?.nudge
@@ -287,7 +290,7 @@ fun StreamGapScreen(state: BenchState, actions: BenchActions, back: () -> Unit) 
     val rate = if (closing) n.state.rate else if (gap != 0L) gap / (period * 1e9) else 0.0   // signed: positive speeds the audio up
     Screen {
         ScreenHeader("Flowtime realignment", back)
-        Card {
+        Card(NameTag.IN_REALIGNMENT_HELD_GAP) {
             BasicText("HELD GAP", style = Tokens.Text.cardLabel.style())
             BasicText(if (gap == 0L) "In step" else fmtDuration(gap.toDouble()), style = Tokens.Text.hero.style())
             if (gap != 0L) BasicText(gapWord(gap) + (if (closing) " · " + nudgeWord(rate).lowercase() else ""), style = Tokens.Text.bodyStrong.style(Ink.accent))
@@ -310,7 +313,7 @@ fun StreamGapScreen(state: BenchState, actions: BenchActions, back: () -> Unit) 
                 }
             }
         }
-        Card {
+        Card(NameTag.IN_REALIGNMENT_CLOSE_IT_OVER) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 BasicText("CLOSE IT OVER", style = Tokens.Text.cardLabel.style())
                 BasicText("%.0f s".format(Locale.ROOT, period), style = Tokens.Text.value.style(Ink.accent))
@@ -331,8 +334,8 @@ fun StreamGapScreen(state: BenchState, actions: BenchActions, back: () -> Unit) 
                 Tokens.Text.body.style(Ink.accent),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                InsetTile("TIME LEFT", if (gap == 0L) "—" else "%.1f s".format(Locale.ROOT, if (closing) n.secondsLeft(boot) else period), "", Modifier.weight(1f))
-                InsetTile("PITCH CHANGE", if (rate == 0.0) "—" else fmtPitch(rate), if (rate == 0.0) "" else "%.1f ¢".format(Locale.ROOT, abs(1200 * log2(1 + rate))), Modifier.weight(1f))
+                InsetTile(NameTag.IN_REALIGNMENT_TIME_LEFT, "TIME LEFT", if (gap == 0L) "—" else "%.1f s".format(Locale.ROOT, if (closing) n.secondsLeft(boot) else period), "", Modifier.weight(1f))
+                InsetTile(NameTag.IN_REALIGNMENT_PITCH_CHANGE, "PITCH CHANGE", if (rate == 0.0) "—" else fmtPitch(rate), if (rate == 0.0) "" else "%.1f ¢".format(Locale.ROOT, abs(1200 * log2(1 + rate))), Modifier.weight(1f))
             }
             if (gap != 0L) Preview(gap, period)
         }
@@ -354,9 +357,9 @@ fun StreamGapScreen(state: BenchState, actions: BenchActions, back: () -> Unit) 
 }
 
 @Composable
-private fun InsetTile(label: String, value: String, extra: String, modifier: Modifier) {
+private fun InsetTile(tag: NameTag, label: String, value: String, extra: String, modifier: Modifier) {
     Column(
-        modifier.background(Ink.bg, RoundedCornerShape(Tokens.Radius.tile.dp)).border(Tokens.Stroke.card.dp, Ink.border, RoundedCornerShape(Tokens.Radius.tile.dp)).padding(10.dp),
+        modifier.nameTag(tag).background(Ink.bg, RoundedCornerShape(Tokens.Radius.tile.dp)).border(Tokens.Stroke.card.dp, Ink.border, RoundedCornerShape(Tokens.Radius.tile.dp)).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         BasicText(label, style = Tokens.Text.cardLabel.style().copy(fontSize = 9.5.sp), maxLines = 1)
@@ -434,6 +437,7 @@ private fun Preview(gap: Long, period: Double) {
 /** The app asks one NPL server at a time, so the design's several NTP nodes and rows are one. Satellite positions aren't collected yet. */
 @Composable
 fun TimeSignalsScreen(state: BenchState, actions: BenchActions, openSatellites: () -> Unit, back: () -> Unit) {
+    Named(NameTag.SIGNALS)
     if (NtpServersNav.open) { InternetTimePage { NtpServersNav.open = false }; return }
     val boot = rememberTick(SCREEN_TICK_MS).value
     val s = state.session
@@ -442,8 +446,8 @@ fun TimeSignalsScreen(state: BenchState, actions: BenchActions, openSatellites: 
     Box(Modifier.fillMaxSize()) {
     Screen {
         ScreenHeader("Time signals", back)
-        AdjudicationTile(state); InternetTimeTile(state) { NtpServersNav.open = true }   // hand-offs 96 and 93
-        Card {
+        Box(Modifier.nameTag(NameTag.IN_TIME_SIGNALS_WHO_SETS_THE_TIME)) { AdjudicationTile(state) }; Box(Modifier.nameTag(NameTag.IN_TIME_SIGNALS_INTERNET_TIME)) { InternetTimeTile(state) { NtpServersNav.open = true } }   // hand-offs 96 and 93
+        Card(NameTag.IN_TIME_SIGNALS_SOURCES) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
                 BasicText("SOURCES", style = Tokens.Text.cardLabel.style())
                 val chosen = FlowTime.chosen
@@ -462,7 +466,7 @@ fun TimeSignalsScreen(state: BenchState, actions: BenchActions, openSatellites: 
             BasicText("Signals land on the beat: the clock that keeps everyone in time also keeps the bars. Tap the satellites, the mast or the hourglass to see what each is. Sunrise and sunset for where you are, worked out on this phone.", style = Tokens.Text.small.style())
         }
         ClockDiagnosis()
-        Card {
+        Card(NameTag.IN_TIME_SIGNALS_SKY) {
             BasicText("SKY", style = Tokens.Text.cardLabel.style())
             SatellitesRow(state.satellitesOn(androidx.compose.ui.platform.LocalContext.current), actions::setSatellites, "Position stays on this phone · Off = Privacy mode")
             BasicText("Your chip and sky in Satellites", Modifier.clickable(onClick = openSatellites).padding(vertical = 6.dp), Tokens.Text.body.style(Ink.accent))
@@ -472,7 +476,7 @@ fun TimeSignalsScreen(state: BenchState, actions: BenchActions, openSatellites: 
                 BasicText("${grade}full tracking", style = Tokens.Text.small.style(Ink.textSecondary))
             } else BasicText("—", style = Tokens.Text.value.style(Ink.muted))
         }
-        Card {
+        Card(NameTag.IN_TIME_SIGNALS_SAFETY_CHECK) {
             val us = s?.ntp?.minusGpsUs ?: Double.NaN
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -509,11 +513,12 @@ internal fun SourcesField(s: Session?, boot: Long, picked: Int?, state: BenchSta
     // Where the sun is: the last known position (it never leaves the phone), else the time zone's main city, "approx.".
     val minute = System.currentTimeMillis() / 60_000L
     val place = remember(minute / 10) { lastPosition(ctx) }
-    val (lat, lon) = place ?: org.beachsync.proto.Sun.zonePlace(java.util.TimeZone.getDefault())
+    val city = rememberCity()
+    val (lat, lon) = place ?: cityPlace(city)
     val nowMs = minute * 60_000L
     val zone = java.time.ZoneId.systemDefault()
     val localMidnightUtc = java.time.LocalDate.now(zone).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
-    val day = remember(minute) { org.beachsync.proto.Sun.day(localMidnightUtc, lat, lon) }
+    val day = remember(minute, lat, lon) { org.beachsync.proto.Sun.day(localMidnightUtc, lat, lon) }
     val hhmm = { ms: Long -> java.time.Instant.ofEpochMilli(ms).atZone(zone).toLocalTime().toString().take(5) }
     val sunFrac: Float? = when (day) {
         is org.beachsync.proto.Sun.Day.Times -> if (nowMs in day.riseMs..day.setMs) ((nowMs - day.riseMs).toFloat() / (day.setMs - day.riseMs)) else null
@@ -741,6 +746,7 @@ internal fun sourceFactSheet(which: Int, s: Session?, boot: Long): SourceFactShe
 
 @Composable
 internal fun SourceSheet(which: Int, s: Session?, boot: Long, openSatellites: () -> Unit, close: () -> Unit) {
+    Named(NameTag.SHEET_SOURCE)
     val x = sourceFactSheet(which, s, boot); val name = x.name; val stateWord = x.stateWord; val definition = x.definition; val rows = x.rows
     Sheet(close) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -886,7 +892,7 @@ private fun ClockDiagnosis() {
         if (ref != null && !peer) { append("${ref.name} in charge. "); for (c in others) append(said(c) + " ") }
         else append(if (peer) "Borrowed from ${org.beachsync.proto.peerSourceName()}: compare on that phone." else "Nothing in charge yet.")
     }
-    Card(Modifier.clearAndSetSemantics {
+    Card(NameTag.IN_TIME_SIGNALS_CLOCK_DIAGNOSIS, Modifier.clearAndSetSemantics {
         contentDescription = summary
         customActions = clocks.filter { it.src != null && it.utc != null }.map { k ->
             androidx.compose.ui.semantics.CustomAccessibilityAction((if (flashing(k.name)) "Stop flashing " else "Flash on the second ") + k.name) { toggleFlash(k.name); true }

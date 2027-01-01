@@ -1,5 +1,6 @@
 package org.beachsync.proto.ui
 
+import org.beachsync.proto.NameTag
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -108,7 +109,7 @@ internal fun OutputTile(out: AudioOutput, cal: Calibration, lagMs: Double?, modi
 /** Shown once, on Now playing, when Bluetooth headphones are first heard without the permission (never at first launch). */
 @Composable
 internal fun HeadphonesNameCard(onContinue: () -> Unit, notNow: () -> Unit) {
-    Card {
+    Card(NameTag.IN_SHOW_YOUR_HEADPHONES_NAME) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutputGlyph(OutputIcon.BT_HEADPHONES, 28.dp, Ink.accent, Modifier.padding(end = 12.dp))
             BasicText("Show your headphones' name?", style = Tokens.Text.bodyStrong.style().copy(fontSize = 17.sp))
@@ -128,7 +129,7 @@ internal fun HeadphonesNameCard(onContinue: () -> Unit, notNow: () -> Unit) {
 /** Said once, on Now playing (hand-off 69): where the music is kept. Change opens Settings › Music folder. */
 @Composable
 internal fun MusicNoticeCard(change: () -> Unit, ok: () -> Unit) {
-    Card {
+    Card(NameTag.IN_WHERE_YOUR_MUSIC_IS_KEPT) {
         BasicText("Your music is kept in Documents/Brocast", style = Tokens.Text.screenTitle.style())
         BasicText("It stays there if you remove the app, so a reinstall takes it back in seconds instead of downloading it again.", style = Tokens.Text.body.style(Ink.textSecondary))
         ButtonPair("Change", "Got it", change, ok)

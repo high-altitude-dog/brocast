@@ -77,6 +77,7 @@ internal fun LockedPage(l: LockLook, set: LockSet?, quiet: () -> Unit, stop: () 
     LaunchedEffect(Unit) { Flags.init(ctx) }
     val calm = l.still || ScreenPrefs.noFlashing || remember { runCatching { Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }.getOrDefault(false) }
     var face by rememberSaveable { mutableStateOf(Face.MUSIC) }
+    Named(when (face) { Face.MUSIC -> NameTag.LOCK_MUSIC; Face.TIME -> NameTag.LOCK_TIME; Face.PEOPLE -> NameTag.LOCK_PEOPLE; Face.NEXT -> NameTag.LOCK_NEXT })
     val turn = { by: Int -> face = Face.entries[Math.floorMod(face.ordinal + by, Face.entries.size)] }
     val ripple = remember { Animatable(1f) }
 

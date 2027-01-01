@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.BeatFeatures
 import org.beachsync.proto.FlowTime
 import org.beachsync.proto.LibraryItem
@@ -124,6 +125,7 @@ internal fun KeptTempos(kept: List<LibraryItem>, infos: Map<String, KeptInfo>) {
 
 @Composable
 fun KeptScreen(state: BenchState, back: () -> Unit, openArtist: (String) -> Unit, passOn: (String) -> Unit = {}, scan: () -> Unit = {}) {
+    Named(NameTag.KEPT)
     val lib = state.library
     val items = lib?.editions?.flatMap { it.items }?.distinctBy { it.id }.orEmpty()
     val kept = items.filter { lib!!.file(it.id).exists() }
@@ -170,7 +172,7 @@ fun KeptScreen(state: BenchState, back: () -> Unit, openArtist: (String) -> Unit
                 Stat("LISTENING", kept.sumOf { it.seconds }.let { listeningText(it, narrow) }, "all play offline", Modifier.weight(1.3f))
                 Stat("STORAGE", mb(kept.sumOf { lib!!.file(it.id).length() }), "on this phone", Modifier.weight(1f))
             }
-            if (allBpm.isNotEmpty()) Card {
+            if (allBpm.isNotEmpty()) Card(NameTag.IN_KEPT_TEMPO_MAP) {
                 Row(Modifier.fillMaxWidth()) {
                     BasicText("TEMPO MAP", Modifier.weight(1f), Tokens.Text.cardLabel.style())
                     BasicText("$from–$to BPM · ${kept.count { inRange(it) }} of ${kept.size}", style = Tokens.Text.valueSmall.style(Ink.accent).copy(fontSize = 12.sp))
@@ -274,7 +276,7 @@ private fun KeptCard(lib: LibraryStore, item: LibraryItem, info: KeptInfo?, play
         else -> "BPM: working out"
     }
     Column(
-        Modifier.fillMaxWidth().alpha(if (inside) 1f else 0.32f).background(Ink.surface, shape)
+        Modifier.fillMaxWidth().nameTag(NameTag.IN_KEPT_ONE_SET).alpha(if (inside) 1f else 0.32f).background(Ink.surface, shape)
             .border(if (expanded) 1.5.dp else Tokens.Stroke.card.dp, if (expanded) Ink.accent else Ink.border, shape)
             .clickable(role = Role.Button, onClick = toggle).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),

@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.delay
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.FlowTime
 import org.beachsync.proto.Edition
 import org.beachsync.proto.LibraryItem
@@ -103,6 +104,7 @@ private fun logScale(ns: Double) = if (ns.isNaN() || ns <= 0.0) 0f else ((log10(
 
 @Composable
 fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, openNudge: () -> Unit, openBench: () -> Unit, openSettings: () -> Unit, openSignals: () -> Unit, openCalibration: () -> Unit, openSatellites: () -> Unit, openStereo: () -> Unit, openArtist: () -> Unit, openSwarm: () -> Unit, openBuffer: () -> Unit, openKept: () -> Unit = {}, openWhere: (String) -> Unit = {}, openFind: () -> Unit = {}, openVisual: () -> Unit = {}, openSetList: () -> Unit = {}) {
+    Named(NameTag.HOME_BEFORE)
     val boot by rememberSecondTick()
     val s = state.session
     val listen = {
@@ -125,7 +127,7 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
     val seam = rememberSeam(lib, s != null)   // the Enter the set bar for everyone (user, 2 Dec), not only with Test features
     var shareOpen by remember { mutableStateOf(false) }
     var qrLink by remember { mutableStateOf<String?>(null) }
-    val keet = rememberKeetChat()   // station chat in Keet (handoff-75 §2)
+    val keet = rememberKeetChat(!state.counted)   // station chat in Keet (handoff-75 §2)
     Box(Modifier.fillMaxSize()) {
     Column(
         Modifier.fillMaxSize().background(Ink.bg).safeDrawingPadding().verticalScroll(rememberScrollState())
@@ -151,7 +153,7 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
         if (state.headphonesNameOffer && out.icon.bluetooth && !out.named) HeadphonesNameCard(actions::askHeadphonesName, actions::notNowHeadphonesName)
         // The Now Playing box (hand-off 54): photo, title, artist with flag (hand-off 56) and set, the Stereo and Kept pills, and the SET LIST button.
         val cardShape = RoundedCornerShape(14.dp)
-        Column(Modifier.fillMaxWidth().background(Ink.surface, cardShape).border(Tokens.Stroke.card.dp, Ink.border, cardShape).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().nameTag(NameTag.BEFORE_NOW).background(Ink.surface, cardShape).border(Tokens.Stroke.card.dp, Ink.border, cardShape).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // The visible "NOW PLAYING" label is gone (user, 29 Nov); screen readers still get the heading.
             Box(Modifier.size(1.dp).semantics { heading(); contentDescription = "Now playing" })
             Row(Modifier.fillMaxWidth().height(96.dp)) {
@@ -186,12 +188,12 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
             LiveSeam(seam, lib, openVisual)
             SetListButton(state.library, openSetList)   // hand-off 63: replaces the Library bar
         }
-        if (ScreenPrefs.showOnAirToday) OnAirToday(state.library, playing?.first, openSetList)
+        if (ScreenPrefs.showOnAirToday) OnAirToday(state.library, playing?.first, openSetList, NameTag.ONAIR_CARD)
         NewsCard()
         Dial(s, s?.gps ?: state.idleGps, boot, state.localTime, lagUncNs, openSatellites, openSignals)
-        ReceivingBox(state.library, openSwarm, openWhere)
-        BeatCounter(state, openBuffer)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+        ReceivingBox(state.library, openSwarm, openWhere, NameTag.ARRIVING_CARD)
+        BeatCounter(state, openBuffer, name = NameTag.BEAT_CARD)
+        Row(Modifier.fillMaxWidth().nameTag(NameTag.BEFORE_PLAY), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
             PlayStopButton(s != null, lockedByDownload, listen)
             SyncBadge(s, boot, lagUncNs, if (s != null && dueMissing) lib.partPct.coerceAtLeast(0) else if (lockedByDownload) (lib?.partPct ?: -1).coerceAtLeast(0) else null, Modifier.weight(1f))
         }
@@ -200,22 +202,22 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
         when {
             news != null && lib != null -> OrderChangeCard(lib, news, FlowTime.fit()?.utcAt(boot) ?: (System.currentTimeMillis() * 1_000_000L), openLog)
             off != null && lib != null -> CalledOffCard(off.first, lib.dMs)
-            else -> EventRow(state.eventLog, SECOND_MS, true, openLog)
+            else -> Box(Modifier.nameTag(NameTag.EVENT_CARD)) { EventRow(state.eventLog, SECOND_MS, true, openLog) }
         }
-        SyncCard(s, boot, lagUncNs, out.kind.label.lowercase(), out.external, openSignals)
+        Box(Modifier.nameTag(NameTag.SYNC_CARD)) { SyncCard(s, boot, lagUncNs, out.kind.label.lowercase(), out.external, openSignals) }
         // Flowtime realignment (was the Stream gap row) lives in Settings › Time now (user, 29 Nov); the slim bar above BAR · BEAT · BPM shows one in progress.
-        mesh?.let { MeshCard(it, openSwarm, orderEndMs(lib)) }
-        mesh?.let { ReactionTray(it, state.library, chat = { KeetChatChip(keet, privacy = !state.counted) }) }
+        mesh?.let { Box(Modifier.nameTag(NameTag.BEFORE_MESH)) { MeshCard(it, openSwarm, orderEndMs(lib)) } }
+        mesh?.let { ReactionTray(it, state.library, chat = { KeetChatChip(keet, privacy = !state.counted) }, name = NameTag.REACT_CARD) }
         Row(Modifier.fillMaxWidth().height(IntrinsicTile), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val gpsNow = s?.gps ?: state.idleGps
             val gold = when (gpsNow?.gold) { true -> "Gold · "; false -> "Silver · "; null -> "" }
-            Tile("SOURCE", FlowTime.shown(boot)?.name ?: "—", if (gpsNow != null && gpsNow.active) "$gold${gpsNow.used} sats" else "Satellites off", Modifier.weight(1f))
+            Tile("SOURCE", FlowTime.shown(boot)?.name ?: "—", if (gpsNow != null && gpsNow.active) "$gold${gpsNow.used} sats" else "Satellites off", Modifier.weight(1f).nameTag(NameTag.BEFORE_SOURCE))
             // Named for the output in use: this lag also applies to a phone's own speaker.
-            OutputTile(out, cal, s?.lagInUseMs, Modifier.weight(1f), openCalibration)
-            Tile("AHEAD", aheadText(lib != null && playing != null, everythingHere, ahead), if (everythingHere) "all downloaded" else "downloaded", Modifier.weight(1f).clickable(role = Role.Button, onClick = openBuffer))
+            OutputTile(out, cal, s?.lagInUseMs, Modifier.weight(1f).nameTag(NameTag.BEFORE_OUTPUT), openCalibration)
+            Tile("AHEAD", aheadText(lib != null && playing != null, everythingHere, ahead), if (everythingHere) "all downloaded" else "downloaded", Modifier.weight(1f).nameTag(NameTag.BEFORE_AHEAD).clickable(role = Role.Button, onClick = openBuffer))
         }
-        Card { SatellitesRow(state.satellitesOn(androidx.compose.ui.platform.LocalContext.current), actions::setSatellites, "Position stays on this phone · off = Privacy mode") }
-        PlayNewsBox()
+        Card(NameTag.BEFORE_SATELLITES) { SatellitesRow(state.satellitesOn(androidx.compose.ui.platform.LocalContext.current), actions::setSatellites, "Position stays on this phone · off = Privacy mode") }
+        Box(Modifier.nameTag(NameTag.NEWS_CARD)) { PlayNewsBox() }
     }
     ChannelOverlays(chUi, state, actions)
     OrderNews.toast?.let { Toast(it.first, null, {}, Modifier.align(Alignment.BottomCenter)) }
@@ -375,7 +377,7 @@ private fun Dial(s: Session?, gps: org.beachsync.proto.GpsTime?, boot: Long, sho
     val bottomPath = remember { android.graphics.Path() }
     // Tapping anywhere on the clock opens Time signals whatever the source (user, 25 Nov and 2 Dec). Nothing inside takes taps of its own.
     // Press and hold the clock for Satellites (what the GPS glyph's own tap did before 2 Dec).
-    Box(Modifier.fillMaxWidth().height(214.dp).combinedClickable(role = Role.Button, onClickLabel = "Time signals", onLongClickLabel = "Satellites", onLongClick = openSatellites, onClick = openSignals), Alignment.Center) {
+    Box(Modifier.fillMaxWidth().height(214.dp).nameTag(NameTag.BEFORE_DIAL).combinedClickable(role = Role.Button, onClickLabel = "Time signals", onLongClickLabel = "Satellites", onLongClick = openSatellites, onClick = openSignals), Alignment.Center) {
         Canvas(Modifier.size(214.dp).semantics { contentDescription = "Flowtime error $flowErr" }) {
             val c = center
             fun at(angle: Float, r: Float) = Offset(c.x + r * sin(Math.toRadians(angle.toDouble())).toFloat(), c.y - r * cos(Math.toRadians(angle.toDouble())).toFloat())
@@ -488,7 +490,7 @@ internal fun SyncCard(s: Session?, boot: Long, lagUncNs: Double, outputWord: Str
     val half = if (flow.isNaN()) Double.NaN else sqrt(flow * flow + lagUncNs * lagUncNs)
     val total = s?.syncErrorNs(boot, lagUncNs) ?: half
     val held = if (s != null) s.nudge.gapAt(boot).toDouble() else 0.0
-    Card(Modifier.clickable(role = Role.Button, onClick = open)) {
+    Card(null, Modifier.clickable(role = Role.Button, onClick = open)) {
         BasicText("SYNC", style = Tokens.Text.cardLabel.style())
         if (total.isNaN() || half.isNaN()) {
             BasicText("Getting time from the satellites or the internet.", style = Tokens.Text.body.style(Ink.textSecondary))

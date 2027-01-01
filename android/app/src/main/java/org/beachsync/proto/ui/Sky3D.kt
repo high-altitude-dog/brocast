@@ -142,13 +142,13 @@ internal object LandDots {
     }.getOrNull()?.also { raw = it } ?: ShortArray(0)   // a failed read is not cached, so the next screen visit tries again
 }
 
-/** The camera for one frame: position, basis and focal length, and how to put a scene point on screen. Each level frames the whole Earth. */
-private class Cam(heading: Double, tilt: Double, zoom: Double, val w: Float, val h: Float) {
+/** The camera for one frame: position, basis and focal length, and how to put a scene point on screen. Each level frames the whole Earth. [across]: the length, px, that the picture is made to fit. */
+private class Cam(heading: Double, tilt: Double, zoom: Double, val w: Float, val h: Float, across: Float) {
     val px: Double; val py: Double; val pz: Double
     private val fx: Double; private val fy: Double; private val fz: Double
     private val rx: Double; private val ry: Double
     private val ux: Double; private val uy: Double; private val uz: Double
-    val focal = h / 2.0 / tan(Math.toRadians(FOV_DEG / 2))
+    val focal = across / 2.0 / tan(Math.toRadians(FOV_DEG / 2))
     val dist: Double
 
     init {
@@ -441,7 +441,8 @@ internal fun Sky3D(sats: List<Sat>, position: Pair<Double, Double>?, picked: Str
         ) {
             drawLine(Ink.border, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
             drawLine(Ink.border, Offset(0f, size.height - 1), Offset(size.width, size.height - 1), 1.dp.toPx())
-            val cam = Cam(heading.toDouble(), (tilt + hintTilt).coerceAtMost(85f).toDouble(), (zoom + hintZoom).coerceAtMost(2f).toDouble(), size.width, size.height)
+            val cam = Cam(heading.toDouble(), (tilt + hintTilt).coerceAtMost(85f).toDouble(), (zoom + hintZoom).coerceAtMost(2f).toDouble(), size.width, size.height,
+                if (fill) size.minDimension else size.height)   // a whole screen is far higher than wide: by its height the dome ran off both sides (31 Dec 2026)
             val p = FloatArray(3)
             val q = FloatArray(3)
             val s1 = (zoom.coerceIn(0f, 1f)).let { it * it * (3 - 2 * it) }

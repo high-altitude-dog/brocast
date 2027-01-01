@@ -51,6 +51,66 @@ object Flood {
     }
 }
 
+/** What the whole-screen Local time decides (user, 31 Dec 2026): sideways changes the look, a tap brings the other Clock colours settings. */
+object ClockSwipe {
+    /**
+     * Whose whole screen fills with colour: Local time's alone. The height says how exact the time is, which has nothing to do with the sun or with where the artists are,
+     * and the dial and the hundredths say it in their own way (user, 31 Dec 2026).
+     */
+    fun fills(f: ClockFace) = f == ClockFace.DIGITS
+    /** The looks a swipe goes through, round and round. Off isn't one: landing on nothing looks broken. */
+    val ROUND = FloodLook.entries.filter { it != FloodLook.OFF }
+    /** The look [by] on from [from]. From Off a swipe turns it on, at the first or the last. */
+    fun turned(from: FloodLook, by: Int): FloodLook = if (from == FloodLook.OFF) (if (by > 0) ROUND.first() else ROUND.last()) else ROUND[Math.floorMod(ROUND.indexOf(from) + by, ROUND.size)]
+    /** A flick from this speed counts, in dp a second: what the platform's pager takes, so it's what the faces took. */
+    const val FLING_DP_S = 400f
+    /**
+     * A finger that moved [dx] of a tile [wide] and left at [v]: 1 the next look (to the left), -1 the one before, 0 springs back. A flick ([fling] or faster) goes however short it was,
+     * and one back the other way cancels; a slower finger has to come a quarter of the way.
+     */
+    fun go(dx: Float, wide: Float, v: Float, fling: Float): Int {
+        val by = if (dx < 0) 1 else -1
+        return when {
+            wide <= 0f || dx == 0f -> 0
+            kotlin.math.abs(v) >= fling -> if ((v < 0) == (dx < 0)) by else 0
+            kotlin.math.abs(dx) >= wide / 4 -> by
+            else -> 0
+        }
+    }
+    /** How much of the old colour is gone with the finger [dx] along: most of it by half way. */
+    fun faded(dx: Float, wide: Float): Float = if (wide <= 0f) 0f else (kotlin.math.abs(dx) / wide * 2).coerceAtMost(1f) * 0.85f
+    /** What "On" turns back on. */
+    fun back(last: FloodLook?): FloodLook = last?.takeIf { it != FloodLook.OFF } ?: FloodLook.LIQUID
+
+    /** The strip of settings goes after this long without a touch. */
+    const val STRIP_MS = 6_000L
+    /** How long it stays from the last touch, null for as long as it likes: a screen reader takes its time. */
+    fun stripMs(reader: Boolean): Long? = if (reader) null else STRIP_MS
+
+    /** The look's name shows by itself the first few times a clock tile comes to rest, this long. */
+    const val HINTS = 3
+    const val HINT_MS = 2_000L
+    fun hints(shown: Int) = shown < HINTS
+
+    /** Why nothing moves, or there's no colour, or it can't be drawn; null when all is well. One reason at a time, the longest-lasting first. [noTime]: no source has given the time yet. [gap]: the sound had one, a minute ago or less. */
+    fun why(possible: Boolean, noFlashing: Boolean, reducedMotion: Boolean, saver: Boolean, noTime: Boolean = false, gap: Boolean = false): String? = when {
+        !possible -> "This phone can't draw these: they need Android 13."
+        noFlashing -> "Keeping still: No flashing is on."
+        reducedMotion -> "Keeping still: reduced motion is on."
+        saver -> "Keeping still: Battery Saver is on."
+        noTime -> "The colour comes with the first time check"
+        gap -> "Still for a minute, because the sound had a gap"
+        else -> null
+    }
+}
+
+/** Where Home gives no whole screens, several clock cards stand at once: the look's name shows on one of them, once each time Home is opened. The first to ask has it until it's gone. */
+class OneHint {
+    private var by: Any? = null
+    fun claim(who: Any): Boolean = (by == null).also { if (it) by = who }
+    fun free(who: Any) { if (by === who) by = null }
+}
+
 /**
  * Whether this phone keeps up with 60 pictures a second. On the Moto g32 nearly half came late (26 Dec 2026), which also keeps its graphics chip flat out
  * while music may be playing. Once more than a quarter of 40 are late, [slow] stays on until the app is started again, and the flood is drawn at half the rate.

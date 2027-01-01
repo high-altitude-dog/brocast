@@ -66,6 +66,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.AppFile
 import org.beachsync.proto.GooseRow
 import org.beachsync.proto.LibraryStore
@@ -154,6 +155,7 @@ private class MomentPage(private val ctx: Context, private val lib: LibraryStore
 
 @Composable
 fun MomentsScreen(state: BenchState, back: () -> Unit) {
+    Named(NameTag.MOMENTS)
     val ctx = LocalContext.current
     val lib = state.library
     var rows by remember { mutableStateOf<List<GooseRow>?>(null) }

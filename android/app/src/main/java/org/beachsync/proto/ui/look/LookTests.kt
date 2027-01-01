@@ -61,6 +61,7 @@ internal fun LookEarcup(state: BenchState, actions: BenchActions, back: () -> Un
 
 @Composable
 private fun Place(state: BenchState, actions: BenchActions, o: AudioOutput, back: () -> Unit) {
+    Named(NameTag.EARCUP_PLACE_V3)
     val ctx = LocalContext.current; val best = placingOf(o); var pick by remember(o.key) { mutableStateOf(best) }; var more by rememberSaveable { mutableStateOf(false) }
     val running = state.session != null; val ready = o.external && !running; val volume = volumeOf(ctx); val (loud, enough) = volumeSaid(volume)
     LookPage(null, back, foot = {
@@ -84,6 +85,7 @@ private fun Place(state: BenchState, actions: BenchActions, o: AudioOutput, back
 
 @Composable
 private fun Listen(run: EarcupRun, o: AudioOutput, actions: BenchActions) {
+    Named(NameTag.EARCUP_LISTEN_V3)
     val phase = run.phase; val done = run.results.filterNotNull(); val missed = run.results.any { it == null }
     val left = (2 * EarcupRun.legSeconds() - (System.currentTimeMillis() - run.startedMs) / 1000.0).coerceAtLeast(0.0)
     LookPage(null, { actions.cancelEarcup() }, foot = { LookButton("Stop", Btn.LINE) { actions.cancelEarcup() } }) {
@@ -102,6 +104,7 @@ private fun later(ms: Double) = "${fmtMicros(abs(ms))} ${if (ms >= 0) "later" el
 
 @Composable
 private fun Heard(p: EarcupOutcome.Pass, o: AudioOutput, actions: BenchActions, back: () -> Unit) {
+    Named(NameTag.EARCUP_HEARD_V3)
     val value = actions.earcupValue(p); var sum by rememberSaveable { mutableStateOf(false) }
     // How sure the test itself is. The phone's own speaker comes on top: where nobody has measured that, there's nothing to add this to, however good the test was.
     val pm = p.scatterMs + 1.0; val alone = value.plusMinusMs - pm > 15.0
@@ -142,6 +145,7 @@ private fun Heard(p: EarcupOutcome.Pass, o: AudioOutput, actions: BenchActions, 
 private fun Missed(head: String, fix: String, p: Placing?, actions: BenchActions, back: () -> Unit) = LookPage(null, { actions.resetEarcup(); back() }, foot = {
     LookButton("Try again") { actions.resetEarcup() }; LookButton("Not now", Btn.TEXT) { actions.resetEarcup(); back() }
 }) {
+    Named(NameTag.EARCUP_MISSED_V3)
     if (p != null) Scene(p, 236.dp, false, Modifier.align(Alignment.CenterHorizontally)) else Gap(90.dp)
     BasicText(head, Modifier.padding(top = 14.dp, bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, large(L.head)); LookText(fix); LookText("Nothing was saved.", Modifier.padding(top = 8.dp), Ink.muted)
 }
@@ -150,6 +154,7 @@ private fun Missed(head: String, fix: String, p: Placing?, actions: BenchActions
 
 @Composable
 internal fun LookSpeakers(state: BenchState, actions: BenchActions, start: Int, openParty: () -> Unit, back: () -> Unit) {
+    Named(NameTag.SPEAKERS_STOPPED_V3)
     rememberTick(250L).value
     val t = state.speakers; val r = t?.result; val stopped = t?.problem
     when {
@@ -168,6 +173,7 @@ private fun seconds(phones: Int) = ceil((Speakers.RUNS - 1) * (Speakers.runMs(ph
 
 @Composable
 private fun Choose(state: BenchState, actions: BenchActions, start: Int, back: () -> Unit) {
+    Named(NameTag.SPEAKERS_CHOOSE_V3)
     var phones by rememberSaveable { mutableIntStateOf(start) }
     val stop = if (state.session != null) "Stop the music first: the test needs the speaker to itself." else if (actions.output().external) "Disconnect your headphones first: this is for the phone’s own speaker." else null
     LookPage("Speaker test", back, "Phones click in turn and all of them listen. Then they play as one.", foot = {
@@ -194,6 +200,7 @@ private fun readySaid(r: SpeakerWire.Ready, volume: Int, timed: Boolean): Triple
 
 @Composable
 private fun Gather(t: SpeakerTest, back: () -> Unit) {
+    Named(NameTag.SPEAKERS_GATHER_V3)
     val here = t.found; val set = here.count { it.ready == SpeakerWire.Ready.YES && it.timed }.coerceAtMost(Speakers.MAX_PHONES - 1); val missing = t.want - 1 - set; val able = t.ready() == SpeakerWire.Ready.YES
     LookPage("Speaker test", back, foot = if (!t.lead) null else ({
         LookButton(if (missing > 0) "Waiting for ${numberWord(missing).lowercase()} more" else "Start", enabled = missing <= 0 && able) { t.go() }
@@ -215,6 +222,7 @@ private fun Gather(t: SpeakerTest, back: () -> Unit) {
 /** Each phone's clicks as dots that fill as they sound: the same picture as in the tuned page, since it shows at a glance whose turn it is. */
 @Composable
 private fun Turns(t: SpeakerTest, actions: BenchActions) {
+    Named(NameTag.SPEAKERS_TURNS_V3)
     val n = t.names.size; val since = (System.nanoTime() - t.firstClick) / 1e6; val warming = since < Speakers.dueMs(0, Speakers.PRACTICE, n)
     val left = (Speakers.RUNS - 2 - t.runIndex).coerceAtLeast(0) * (Speakers.runMs(n) + 1000) + (Speakers.runMs(n) - Speakers.LEAD_MS - since).coerceAtLeast(0.0) + 1000
     LookPage(null, { actions.endSpeakers() }, foot = { LookButton("Stop", Btn.LINE) { actions.endSpeakers() } }) {
@@ -240,6 +248,7 @@ private fun Turns(t: SpeakerTest, actions: BenchActions) {
 /** The result: how far apart they play, all on one line of time, then each phone. A phone saves its own value, on its own screen. */
 @Composable
 private fun Together(t: SpeakerTest, r: GroupResult, actions: BenchActions, openParty: () -> Unit, back: () -> Unit) {
+    Named(NameTag.SPEAKERS_RESULT_V3)
     val me = r.rows[t.slot]; val o = actions.output(); var saved by remember(r) { mutableStateOf(false) }; val anchor = t.slot == r.anchor
     val heard = r.rows.withIndex().filter { it.value.ok }; val mine = speakerWorth(me.ok, me.measuredMs); val first = heard.minOfOrNull { it.value.laterMs } ?: 0.0
     val can = me.ok && !anchor && mine.usable && o.kind == OutputKind.PHONE_SPEAKER && !o.external

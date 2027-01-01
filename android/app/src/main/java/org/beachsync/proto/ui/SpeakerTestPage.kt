@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.CalSource
 import org.beachsync.proto.Calibration
 import org.beachsync.proto.GroupResult
@@ -48,6 +49,7 @@ import kotlin.math.ceil
  */
 @Composable
 fun SpeakerTestPage(state: BenchState, actions: BenchActions, start: Int = 2, openParty: () -> Unit = {}, back: () -> Unit) {
+    Named(NameTag.SPEAKERS)
     rememberTick(250L).value
     val t = state.speakers
     CalPage {
@@ -57,7 +59,7 @@ fun SpeakerTestPage(state: BenchState, actions: BenchActions, start: Int = 2, op
         when {
             t == null -> Choose(state, actions, start)
             t.stage == SpeakerTest.Stage.CLICKING || t.stage == SpeakerTest.Stage.WORKING -> Turns(t, actions)
-            stopped != null -> Card {
+            stopped != null -> Card(NameTag.IN_SPEAKER_TEST_STOPPED_CARD) {
                 BasicText("▲ ${stopped.first}", Modifier.semantics { liveRegion = LiveRegionMode.Polite }, Tokens.Text.bodyStrong.style(Ink.warn))
                 BasicText(stopped.second, style = Tokens.Text.body.style())
                 BasicText("Nothing was saved.", style = Tokens.Text.small.style())
@@ -66,14 +68,14 @@ fun SpeakerTestPage(state: BenchState, actions: BenchActions, start: Int = 2, op
             r != null -> {
                 Result(t, r, actions)
                 val n = r.rows.count { it.ok }
-                if (n > 1) Card {
+                if (n > 1) Card(NameTag.IN_SPEAKER_TEST_SAME_PLACE) {
                     BasicText("$n phones, one place", style = Tokens.Text.bodyStrong.style())
                     BasicText("They heard each other, so they're a party now. See who's here and how close they are.", style = Tokens.Text.body.style())
                     CalPill("Open Party here", false, onClick = openParty)
                 }
             }
             t.lead -> Gather(t)
-            else -> Card {
+            else -> Card(NameTag.IN_SPEAKER_TEST_JOINED) {
                 BasicText("2 · JOINED", style = Tokens.Text.cardLabel.style())
                 val who = t.leader
                 BasicText(if (who == null) "Looking for the phone that starts the test…" else "Joined $who. Start the test on that phone.", Modifier.semantics { liveRegion = LiveRegionMode.Polite }, Tokens.Text.bodyStrong.style())
@@ -94,7 +96,7 @@ private fun Choose(state: BenchState, actions: BenchActions, start: Int) {
         actions.output().external -> "Disconnect your headphones first: this test is for the phone's own speaker."
         else -> null
     }
-    Card {
+    Card(NameTag.IN_SPEAKER_TEST_CHOOSE) {
         BasicText("1 · CHOOSE", style = Tokens.Text.cardLabel.style())
         BasicText("How many phones?", style = Tokens.Text.bodyStrong.style())
         Choices((2..Speakers.MAX_PHONES).toList(), phones, { "$it" }) { phones = it }
@@ -152,7 +154,7 @@ private fun Gather(t: SpeakerTest) {
     val here = t.found
     val team = here.filter { it.ready == SpeakerWire.Ready.YES && it.timed }.take(Speakers.MAX_PHONES - 1)
     val set = team.size
-    Card {
+    Card(NameTag.IN_SPEAKER_TEST_PHONES_HERE) {
         BasicText("2 · PHONES HERE", style = Tokens.Text.cardLabel.style())
         OwnState(t)
         here.forEach { p ->
@@ -173,7 +175,7 @@ private fun Turns(t: SpeakerTest, actions: BenchActions) {
     rememberTick(250L).value   // the test is one object whose fields change, so Compose would skip this without a tick of its own
     val n = t.names.size
     val since = (System.nanoTime() - t.firstClick) / 1e6
-    Card {
+    Card(NameTag.IN_SPEAKER_TEST_TAKING_TURNS) {
         BasicText("3 · TAKING TURNS", style = Tokens.Text.cardLabel.style())
         BasicText(if (since < Speakers.dueMs(0, Speakers.PRACTICE, n)) "Warming up" else if (t.runIndex < Speakers.RUNS - 1) "Round ${t.runIndex + 1} of ${Speakers.RUNS - 1}" else "One more round, as the first two didn't agree", style = Tokens.Text.bodyStrong.style())
         t.names.forEachIndexed { i, name ->
@@ -206,7 +208,7 @@ private fun Result(t: SpeakerTest, r: GroupResult, actions: BenchActions) {
     val out = actions.output()
     val reference = t.slot == r.anchor
     val steady = me.measuredMs < 15.0
-    Card {
+    Card(NameTag.IN_SPEAKER_TEST_RESULT_CARD) {
         BasicText("4 · RESULT", style = Tokens.Text.cardLabel.style())
         BasicText(
             when {

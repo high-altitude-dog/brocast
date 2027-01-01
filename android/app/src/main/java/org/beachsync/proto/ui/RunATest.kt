@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.AppFile
 import org.beachsync.proto.CheckRow
 import org.beachsync.proto.Light
@@ -131,6 +132,7 @@ fun RunATestScreen(state: BenchState, actions: BenchActions, openLog: () -> Unit
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Choose(back: () -> Unit) {
+    Named(NameTag.TEST_CHOOSE)
     val saved = SavedTests.list
     Screen {
         ScreenHeader("Run a test", back) {
@@ -174,6 +176,7 @@ internal fun testAgo(ms: Long): String {
 
 @Composable
 private fun Check(state: BenchState, actions: BenchActions, back: () -> Unit) {
+    Named(NameTag.TEST_BEFORE)
     val ctx = LocalContext.current
     val k = TestPages.kind
     rememberTick(1000L).value   // looks again every second, so coming back from Android's settings is enough
@@ -183,7 +186,7 @@ private fun Check(state: BenchState, actions: BenchActions, back: () -> Unit) {
     val start = { TestRun.start(ctx, k, rows) { dir -> actions.startTest(k, dir) } }
     Screen {
         ScreenHeader(k.title, back)
-        Card {
+        Card(NameTag.IN_RUN_A_TEST_CHECKS) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 BasicText("BEFORE YOU START", style = Tokens.Text.cardLabel.style(Ink.textSecondary))
                 BasicText(if (red > 0) "$red to fix" else "Ready", Modifier.semantics { liveRegion = LiveRegionMode.Polite }, Tokens.Text.valueSmall.style(if (red > 0) Ink.danger else Ink.accent))
@@ -245,13 +248,14 @@ internal fun mend(ctx: Context, f: TestFix, actions: BenchActions) {
 
 @Composable
 private fun Running(counting: Boolean) {
+    Named(NameTag.TEST_RUNNING)
     val v = TestRun.view ?: return
     var sure by remember { mutableStateOf(false) }
     LaunchedEffect(sure) { if (sure) { delay(3000); sure = false } }
     BackHandler { if (sure || counting) TestRun.stop() else sure = true }
     Screen {
         ScreenHeader(v.kind.title, { if (sure || counting) TestRun.stop() else sure = true })
-        Card {
+        Card(NameTag.IN_RUN_A_TEST_TIME_LEFT) {
             if (counting) {
                 val left = kotlin.math.ceil(TestRun.COUNT_S - v.s).toInt().coerceIn(0, TestRun.COUNT_S)
                 BasicText("${v.kind.title.uppercase()} · NEEDS SOUND", style = Tokens.Text.cardLabel.style(Ink.textSecondary))
@@ -313,13 +317,14 @@ private fun StepRow(s: TestStep) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Questions(r: TestRecord, skip: () -> Unit, saved: (TestRecord) -> Unit) = key(r.id) {
+    Named(NameTag.TEST_ASK)
     val ctx = LocalContext.current
     // What the phone knows is about now, so it's filled in only for the test that has just ended.
     var answers by remember { mutableStateOf(if (TestRun.phase == TestRun.Phase.ASK) TestRun.guesses(ctx) else emptyMap()) }
     var rating by remember { mutableStateOf<Int?>(null) }
     var tags by remember { mutableStateOf(emptyList<String>()) }
     var note by remember { mutableStateOf("") }
-    Card {
+    Card(NameTag.IN_RUN_A_TEST_WHERE_YOU_WERE) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             BasicText("WHERE WERE YOU?", style = Tokens.Text.cardLabel.style(Ink.textSecondary))
             Box(Modifier.heightIn(min = 44.dp).clickable(role = Role.Button, onClick = skip), Alignment.Center) { BasicText("Skip all", style = Tokens.Text.body.style()) }
@@ -377,13 +382,14 @@ private fun TestVerdict?.marked() = if (this == null) "" else when (this) { Test
 
 @Composable
 private fun Result(state: BenchState, r: TestRecord, openLog: () -> Unit, back: () -> Unit) {
+    Named(NameTag.TEST_RESULT)
     val ctx = LocalContext.current
     val moments = rememberMoments()
     var withMoments by remember { mutableStateOf(false) }
     var later by remember(r.id) { mutableStateOf(false) }
     Screen {
         ScreenHeader(r.title, back)
-        Card {
+        Card(NameTag.IN_RUN_A_TEST_VERDICT) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 BasicText("${r.title} · ${SavedTests.whenWords(r.startMs)}".uppercase(), style = Tokens.Text.cardLabel.style(Ink.textSecondary))
                 r.rating?.let { BasicText("$it/5", style = Tokens.Text.valueSmall.style(Ink.accent)) }
@@ -438,6 +444,7 @@ internal fun sendTests(ctx: Context, tests: List<TestRecord>, moments: Boolean) 
 
 @Composable
 private fun Saved(back: () -> Unit) {
+    Named(NameTag.TEST_SAVED)
     val ctx = LocalContext.current
     var gone by remember { mutableStateOf<TestRecord?>(null) }
     val drop = { gone?.let { SavedTests.remove(ctx.applicationContext, it) }; gone = null }
@@ -450,7 +457,7 @@ private fun Saved(back: () -> Unit) {
     Box {
         Screen {
             ScreenHeader("Saved tests", back)
-            Card {
+            Card(NameTag.IN_SAVED_TESTS_LIST) {
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     BasicText("SAVED TESTS · ${list?.size ?: 0}", style = Tokens.Text.cardLabel.style(Ink.textSecondary))
                     if (!list.isNullOrEmpty()) Box(Modifier.heightIn(min = 44.dp).clickable(role = Role.Button) { drop(); sendTests(ctx, list, withMoments) }, Alignment.Center) { BasicText("Share all", style = Tokens.Text.body.style()) }

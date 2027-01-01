@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import org.beachsync.proto.NameTag
 
 /** Opens [DefinitionsScreen] over Settings (same pattern as [NtpServersNav]), so no MainActivity wiring is needed. */
 object DefinitionsNav {
@@ -72,6 +73,7 @@ val DEFINITIONS: List<Definition> = listOf(
 /** Settings > Definitions: a short plain-English glossary. Each term is a heading for TalkBack; the box filters by term or words in the meaning. */
 @Composable
 fun DefinitionsScreen(back: () -> Unit) {
+    Named(NameTag.DEFINITIONS)
     BackHandler(onBack = back)
     var query by remember { mutableStateOf("") }
     val q = query.trim()
@@ -82,7 +84,7 @@ fun DefinitionsScreen(back: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ScreenHeader("Definitions", back)
-        Card {
+        Card(NameTag.IN_DEFINITIONS_SEARCH) {
             Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 BasicTextField(
                     query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 10.dp).semantics { contentDescription = "Search definitions" },
@@ -92,7 +94,7 @@ fun DefinitionsScreen(back: () -> Unit) {
             }
         }
         if (shown.isEmpty()) BasicText("Nothing matches \"$q\"", Modifier.padding(top = 8.dp), Tokens.Text.small.style(Ink.textSecondary))
-        for (d in shown) Card {
+        for (d in shown) Card(NameTag.IN_DEFINITIONS_ONE_WORD) {
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 BasicText(d.term, Modifier.semantics { heading() }, Tokens.Text.bodyStrong.style())
                 BasicText(d.meaning, style = Tokens.Text.small.style(Ink.textSecondary))

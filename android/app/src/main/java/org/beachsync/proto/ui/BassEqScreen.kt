@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import org.beachsync.proto.NameTag
 import org.beachsync.proto.EqBand
 import org.beachsync.proto.Woofer
 import org.beachsync.proto.WooferParams
@@ -58,6 +59,7 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BassEqScreen(state: BenchState, actions: BenchActions, back: () -> Unit) {
+    Named(NameTag.EQUALISER)
     val p = state.woofer
     fun set(n: WooferParams) = actions.setWoofer(n)
     fun edit(n: WooferParams) = set(n.copy(preset = WooferParams.CUSTOM))
@@ -69,7 +71,7 @@ fun BassEqScreen(state: BenchState, actions: BenchActions, back: () -> Unit) {
         ScreenHeader("Bass equaliser", back)
         BasicText("For a phone playing Woofer into a speaker. Pick the preset closest to the speaker, then adjust. Changes play at once.", style = Tokens.Text.body.style(Ink.textSecondary))
         ClipLight(state)
-        Card {
+        Card(NameTag.IN_EQUALISER_PRESET) {
             BasicText("PRESET", style = Tokens.Text.cardLabel.style())
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (pr in WooferParams.PRESETS) Chip(pr.preset, p.preset == pr.preset, "${pr.preset} preset. ${WooferParams.describe(pr.preset)}") { set(pr.copy(flip = p.flip, guard = p.guard)) }
@@ -80,8 +82,8 @@ fun BassEqScreen(state: BenchState, actions: BenchActions, back: () -> Unit) {
             Switch("A/B: classic chain", "On plays the original filter and limiter, to compare", p.bypass) { set(p.copy(bypass = !p.bypass)) }
         }
         QuickCompare(p, ::set)
-        Card { Curve(p) }
-        Card {
+        Card(NameTag.IN_EQUALISER_CURVE) { Curve(p) }
+        Card(NameTag.IN_EQUALISER_FILTERS) {
             BasicText("FILTERS", style = Tokens.Text.cardLabel.style())
             Stepper("High-pass (protects the speaker)", HP, p.hpHz, { if (it == 0) "Off" else "$it Hz" }) { edit(p.copy(hpHz = it)) }
             Chips("High-pass slope", listOf(12, 24), p.hpSlope, { "$it dB/oct" }) { edit(p.copy(hpSlope = it)) }
@@ -90,11 +92,11 @@ fun BassEqScreen(state: BenchState, actions: BenchActions, back: () -> Unit) {
             Chips("Low-pass slope", WooferParams.SLOPES_LP.toList(), p.lpSlope, { "$it dB/oct" }) { edit(p.copy(lpSlope = it)) }
         }
         LowMidCard(p, ::set, ::edit)
-        Card {
+        Card(NameTag.IN_EQUALISER_BANDS) {
             BasicText("EQUALISER", style = Tokens.Text.cardLabel.style())
             for (b in 0 until 4) Band(b, p.bands[b]) { nb -> edit(p.copy(bands = p.bands.toMutableList().also { it[b] = nb })) }
         }
-        Card {
+        Card(NameTag.IN_EQUALISER_VOLUME_AND_LOUDNESS) {
             BasicText("VOLUME AND LOUDNESS", style = Tokens.Text.cardLabel.style())
             Stepper("Bass level", (WooferParams.MIN_DB..WooferParams.MAX_DB).toList(), p.levelDb, ::db) { edit(p.copy(levelDb = it)) }
             Stepper("Loudness at low volume", (0..12).toList(), p.loudnessDb, { if (it == 0) "Off" else "up to +$it dB" }) { edit(p.copy(loudnessDb = it)) }
@@ -104,13 +106,13 @@ fun BassEqScreen(state: BenchState, actions: BenchActions, back: () -> Unit) {
             Stepper("Harmonic bass", (0..100 step 10).toList(), p.harmonics, { if (it == 0) "Off" else "$it%" }) { edit(p.copy(harmonics = it)) }
             BasicText("Adds overtones of the deepest notes, so a small speaker sounds deeper than it can play.", style = Tokens.Text.small.style(Ink.textSecondary))
         }
-        Card {
+        Card(NameTag.IN_EQUALISER_LIMITER) {
             BasicText("LIMITER", style = Tokens.Text.cardLabel.style())
             Stepper("Ceiling", listOf(-1, -2, -3, -4, -5, -6), p.ceilingDb.roundToInt(), { "$it dBFS" }) { edit(p.copy(ceilingDb = it.toDouble())) }
             Stepper("Soft knee", (0..12 step 2).toList(), p.kneeDb.roundToInt(), { if (it == 0) "Hard" else "$it dB" }) { edit(p.copy(kneeDb = it.toDouble())) }
             BasicText("Headroom below full scale leaves room for Bluetooth coding; the knee makes the limiter ease in.", style = Tokens.Text.small.style(Ink.textSecondary))
         }
-        Card {
+        Card(NameTag.IN_EQUALISER_SPEAKER_GUARD) {
             Switch("Speaker guard", "If the speaker disconnects in Woofer mode, mute, then set the volume to 20%", p.guard) { set(p.copy(guard = !p.guard)) }
             Switch("Flip polarity", "Try it if the bass gets thinner next to the other speakers", p.flip) { set(p.copy(flip = !p.flip)) }
             BasicText("Delay through this chain: ${"%.1f".format(java.util.Locale.ROOT, remember(p) { Woofer.delayMs(p) })} ms, made up for automatically.", style = Tokens.Text.small.style(Ink.textSecondary))
@@ -121,7 +123,7 @@ fun BassEqScreen(state: BenchState, actions: BenchActions, back: () -> Unit) {
 /** Low-mid / rumble (6 Dec 2026): a second band, about 120-400 Hz, mixed into this phone's bass. Plain layout, for Claude Desktop to restyle. */
 @Composable
 private fun LowMidCard(p: WooferParams, set: (WooferParams) -> Unit, edit: (WooferParams) -> Unit) {
-    Card {
+    Card(NameTag.IN_EQUALISER_LOW_MID) {
         BasicText("LOW-MID / RUMBLE", style = Tokens.Text.cardLabel.style())
         Switch("Low-mid / rumble", "Also plays the kick body, rumble and bass-line notes above the crossover, for a fuller surround feel", p.lmOn) { edit(p.copy(lmOn = !p.lmOn)) }
         if (p.lmOn) {
@@ -166,7 +168,7 @@ private fun QuickCompare(p: WooferParams, set: (WooferParams) -> Unit) {
     val pa = WooferParams.decode(a) ?: WooferParams.SMALL
     val pb = WooferParams.decode(b) ?: WooferParams.TIGHT
     fun play(n: WooferParams) = set(n.copy(flip = p.flip, guard = p.guard))
-    Card {
+    Card(NameTag.IN_EQUALISER_QUICK_COMPARE) {
         BasicText("QUICK COMPARE", style = Tokens.Text.cardLabel.style())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = "Previous preset: ${WooferParams.stepPreset(p.preset, -1).preset}" }) {
