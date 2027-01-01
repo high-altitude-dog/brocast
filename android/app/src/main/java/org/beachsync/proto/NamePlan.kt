@@ -53,9 +53,6 @@ enum class NameTag(val text: String, val looks: Set<InLook>, val by: String) {
     CLOCK_LINE_V3("Local time line", V3, "Line"),
     CLOCK_DIGITS("Clock digits", FS, "ClockTile"),
     CLOCK_DIAL("Clock dial", FS, "ClockTile"),
-    CLOCK_SKY("Clock with sun and moon", FS, "ClockTile"),
-    CLOCK_EXACT("Clock to the hundredth", FS, "ClockTile"),
-    CLOCK_WORLD("Clock where the artists are", FS, "ClockTile"),
     SOURCES_LINE("Time sources line", C_V2, "SourcesLine"),
     SOURCES_CARD("Time sources card", C_V2, "TimeSourcesTile"),
     SOURCES_V3("Time sources card", V3, "SourcesCard"),
@@ -575,9 +572,6 @@ object NamePlan {
     fun of(i: LookItem): NameTag = when (i.piece) {
         LookPiece.CLOCK -> pick(i.size, NameTag.CLOCK_DIGITS, NameTag.CLOCK_V3, NameTag.CLOCK_LINE_V3)
         LookPiece.CLOCK_DIAL -> NameTag.CLOCK_DIAL
-        LookPiece.CLOCK_SKY -> NameTag.CLOCK_SKY
-        LookPiece.CLOCK_EXACT -> NameTag.CLOCK_EXACT
-        LookPiece.CLOCK_WORLD -> NameTag.CLOCK_WORLD
         LookPiece.SOURCES -> pick(i.size, NameTag.SOURCES_FULL, NameTag.SOURCES_V3)
         LookPiece.CONNECTED -> pick(i.size, NameTag.SWARM_FULL, NameTag.SWARM_V3, NameTag.SWARM_LINE_V3, NameTag.SWARM_FIGURE_V3)
         LookPiece.AHEAD -> pick(i.size, NameTag.AHEAD_FULL, NameTag.AHEAD_LINE_V3, NameTag.AHEAD_LINE_V3, NameTag.AHEAD_FIGURE_V3)

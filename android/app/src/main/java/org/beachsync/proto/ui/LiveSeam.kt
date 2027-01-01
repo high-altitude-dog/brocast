@@ -358,7 +358,7 @@ internal fun rememberEnter(seam: SeamState, lib: LibraryStore?, open: () -> Unit
     val toTile = LocalEnterTile.current
     return enter@{
         if (android.os.SystemClock.elapsedRealtime() < seam.deafUntil) return@enter
-        // Where Home has the screen for it, every tap leads there, and the way in is its window.
+        // Where Home has the screen for it, every tap leads there, and the way in is the bar on it.
         if (toTile?.invoke() == true) return@enter
         val n = seam.nodes ?: return@enter
         if (seam.opening) return@enter
@@ -383,12 +383,12 @@ internal fun rememberEnter(seam: SeamState, lib: LibraryStore?, open: () -> Unit
 internal fun LiveSeam(seam: SeamState, lib: LibraryStore?, open: () -> Unit) {
     val enter = rememberEnter(seam, lib, open)
     AnimatedVisibility(seam.nodes != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-        val shape = RoundedCornerShape(10.dp)
+        val shape = RoundedCornerShape(10.dp); val own = remember { arrayOfNulls<Rect>(1) }   // Home can have two of these: it opens from the one that was tapped
         Box(
-            Modifier.fillMaxWidth().height(76.dp).onGloballyPositioned { seam.bounds = it.boundsInRoot() }
+            Modifier.fillMaxWidth().height(76.dp).onGloballyPositioned { own[0] = it.boundsInRoot(); seam.bounds = own[0] }
                 .clip(shape).background(Color.Black, shape).border(Tokens.Stroke.card.dp, Ink.grid, shape)
                 // A tap only: a swipe that starts here is Home's (user, 31 Dec 2026: pulling up on it opened the visualiser by accident).
-                .clickable(role = Role.Button, onClick = enter)
+                .clickable(role = Role.Button) { seam.bounds = own[0]; enter() }
                 .semantics { contentDescription = "Enter the set. Opens the visualiser for the music playing now" },
         ) {
             Canvas(Modifier.fillMaxSize()) {

@@ -185,9 +185,9 @@ internal fun ClockPager(f: ClockFacts, dots: Dp = 18.dp, under: Modifier = Modif
 private fun Face(face: ClockFace, f: ClockFacts, live: () -> Boolean, big: Boolean) = when (face) {
     ClockFace.DIGITS -> Unit
     ClockFace.DIAL -> DialFace(f, live, big)
-    ClockFace.SKY -> SkyFace(f, big)
-    ClockFace.EXACT -> ExactFace(f, live, big)
-    ClockFace.WORLD -> WorldFace(f, big)
+    ClockFace.SKY -> SkyFace(f)
+    ClockFace.EXACT -> ExactFace(f, live)
+    ClockFace.WORLD -> WorldFace(f)
 }
 
 /**
@@ -365,8 +365,8 @@ private fun DialFace(f: ClockFacts, live: () -> Boolean, big: Boolean) {
 
 /** Today's sun over the horizon, where it is now, and tonight's moon as it looks. Worked out on the phone. */
 @Composable
-private fun SkyFace(f: ClockFacts, big: Boolean) {
-    val k = if (big) 1.7f else 1f; fun note(tint: Color = Ink.textSecondary) = small(tint).let { if (big) it.copy(fontSize = 15.sp) else it }
+private fun SkyFace(f: ClockFacts) {
+    val k = 1f; fun note(tint: Color = Ink.textSecondary) = small(tint)
     val ctx = LocalContext.current; val minute = rememberTick(1000L).value / 60_000_000_000L
     class Sky(val rise: Double, val set: Double, val up: Boolean?, val riseText: String, val setText: String, val lit: Double, val waxing: Boolean, val moon: String)
     val city = rememberCity()
@@ -382,9 +382,8 @@ private fun SkyFace(f: ClockFacts, big: Boolean) {
     }
     val z = f.now().atZone(f.zone); val at = (z.toLocalTime().toSecondOfDay()) / 86_400.0; val up = sky.up ?: (at in sky.rise..sky.set)
     val left = when { sky.up == true -> "the sun stays up"; sky.up == false -> "no sun today"; at < sky.rise -> "sunrise in ${span(sky.rise - at)}"; at < sky.set -> "sunset in ${span(sky.set - at)}"; else -> "sun back in ${span(1 - at + sky.rise)}" }
-    Box(if (big) Modifier.fillMaxWidth().heightIn(max = 520.dp).fillMaxHeight() else Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
-        if (big) Column { BasicText(HMIN.format(z), style = mono(64f).copy(lineHeight = 68.sp)); BasicText(left, style = note(Ink.text), maxLines = 1) }
-        else Column { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { BasicText(HMIN.format(z), style = mono(26f)); BasicText(left, style = small(Ink.text), maxLines = 1) } }
+    Box(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Column { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { BasicText(HMIN.format(z), style = mono(26f)); BasicText(left, style = small(Ink.text), maxLines = 1) } }
         Canvas(Modifier.fillMaxSize()) {
             val y0 = size.height * 0.72f; val amp = size.height * 0.34f; val noon = (sky.rise + sky.set) / 2; val half = (sky.set - sky.rise) / 2; val edge = cos(2 * PI * half)
             // Above the horizon as high as there's room; below it a shallow curve, clear of the times.
@@ -398,12 +397,12 @@ private fun SkyFace(f: ClockFacts, big: Boolean) {
             }
             val p = Offset((at * size.width).toFloat(), if (half in 0.01..0.49) y(at) else if (up) y0 - amp else size.height * 0.9f)
             if (up) { drawCircle(Brush.radialGradient(listOf(SUN.copy(alpha = 0.7f), Color.Transparent), p, 22.dp.toPx() * k), 22.dp.toPx() * k, p); drawCircle(SUN, 6.dp.toPx() * k, p) } else { drawCircle(Ink.bg, 5.dp.toPx() * k, p); drawCircle(SUN, 5.dp.toPx() * k, p, style = Stroke(1.5.dp.toPx() * k)) }
-            moon(if (big) Offset(size.width - 34.dp.toPx(), 40.dp.toPx()) else Offset(size.width - 22.dp.toPx(), size.height * 0.44f), if (big) 26.dp.toPx() else 13.dp.toPx(), sky.lit, sky.waxing)
+            moon(Offset(size.width - 22.dp.toPx(), size.height * 0.44f), 13.dp.toPx(), sky.lit, sky.waxing)
         }
         BoxWithConstraints(Modifier.fillMaxWidth().align(Alignment.BottomStart)) {
             if (sky.riseText.isNotEmpty()) { BasicText("↑ ${sky.riseText}", Modifier.offset(x = (maxWidth * sky.rise.toFloat() - 20.dp).coerceIn(0.dp, maxWidth - 130.dp)), note()); BasicText("↓ ${sky.setText}", Modifier.offset(x = (maxWidth * sky.set.toFloat() - 20.dp).coerceIn(64.dp, maxWidth - 60.dp)), note()) }
         }
-        BasicText(sky.moon.lowercase(), if (big) Modifier.align(Alignment.TopEnd).offset(y = 74.dp) else Modifier.align(Alignment.CenterEnd).offset(y = 16.dp), note(), maxLines = 1)
+        BasicText(sky.moon.lowercase(), Modifier.align(Alignment.CenterEnd).offset(y = 16.dp), note(), maxLines = 1)
     }
 }
 
@@ -421,42 +420,34 @@ private fun DrawScope.moon(c: Offset, r: Float, lit: Double, waxing: Boolean) {
 
 /** The hundredths running, and under them the span this phone knows "now" to be in. */
 @Composable
-private fun ExactFace(f: ClockFacts, live: () -> Boolean, big: Boolean) {
+private fun ExactFace(f: ClockFacts, live: () -> Boolean) {
     val at = rememberMoment(live, 40)
-    Column(if (big) Modifier.fillMaxSize() else Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp), if (big) Arrangement.spacedBy(34.dp, Alignment.CenterVertically) else Arrangement.SpaceBetween) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.SpaceBetween) {
         BasicText("TO THE HUNDREDTH", style = Tokens.Text.cardLabel.style())
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val sp = min(if (big) 72f else 40f, maxWidth.value / (11 * 0.62f) / LocalDensity.current.fontScale); at.value; val now = f.now()
+            val sp = min(40f, maxWidth.value / (11 * 0.62f) / LocalDensity.current.fontScale); at.value; val now = f.now()
             BasicText(buildAnnotatedString { append(HMS.withZone(f.zone).format(now)); withStyle(SpanStyle(color = f.tint)) { append(".%02d".format(Locale.ROOT, now.nano / 10_000_000)) } }, style = Tokens.Text.clock.style(if (f.synced) Ink.text else Ink.muted).copy(fontSize = sp.sp, shadow = SHADE), maxLines = 1, softWrap = false)
         }
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Canvas(Modifier.fillMaxWidth().height(if (big) 44.dp else 20.dp)) {
+            Canvas(Modifier.fillMaxWidth().height(20.dp)) {
                 // 100 ms either way, by how many tens it is, so 0.1 ms still shows.
                 val mid = size.width / 2; val y = size.height / 2; fun x(ms: Double) = (mid * (log10(ms.coerceIn(0.1, 1000.0)) + 1) / 4).toFloat()
                 drawLine(Ink.text.copy(alpha = 0.3f), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
                 for (ms in listOf(1.0, 10.0, 100.0)) for (d in listOf(-1, 1)) drawLine(Ink.text.copy(alpha = 0.5f), Offset(mid + d * x(ms), y - 4.dp.toPx()), Offset(mid + d * x(ms), y + 4.dp.toPx()), 1.dp.toPx())
-                if (!f.errNs.isNaN()) { val w = x(f.errNs / 1e6).coerceAtLeast(2.dp.toPx()); drawLine(f.tint.copy(alpha = 0.65f), Offset(mid - w, y), Offset(mid + w, y), (if (big) 18 else 8).dp.toPx(), StrokeCap.Round) }
+                if (!f.errNs.isNaN()) { val w = x(f.errNs / 1e6).coerceAtLeast(2.dp.toPx()); drawLine(f.tint.copy(alpha = 0.65f), Offset(mid - w, y), Offset(mid + w, y), 8.dp.toPx(), StrokeCap.Round) }
                 drawLine(Ink.text, Offset(mid, 0f), Offset(mid, size.height), 2.dp.toPx())
             }
-            BasicText(if (f.synced && !f.errNs.isNaN()) "now, give or take ${fmtDuration(f.errNs)}, ${f.fed.substringBefore(" ±").substringBefore(", to within")}" else "this phone’s own clock, may be seconds off", style = small(Ink.text).let { if (big) it.copy(fontSize = 15.sp) else it }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicText(if (f.synced && !f.errNs.isNaN()) "now, give or take ${fmtDuration(f.errNs)}, ${f.fed.substringBefore(" ±").substringBefore(", to within")}" else "this phone’s own clock, may be seconds off", style = small(Ink.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
 /** The time where today's artists come from, the one on now first. */
 @Composable
-private fun WorldFace(f: ClockFacts, big: Boolean) {
+private fun WorldFace(f: ClockFacts) {
     val minute = rememberTick(1000L).value / 1_000_000_000L; val now = f.now()
     val places = remember(f.nowFrom, minute / 30) { val all = onAirFlags(f.lib, now.epochSecond * 1_000_000_000L)?.first.orEmpty(); (listOfNotNull(f.nowFrom) + all).distinct().mapNotNull { c -> zoneOf(c)?.let { c to it } }.take(6) }
-    if (big) Column(Modifier.fillMaxSize(), Arrangement.spacedBy(24.dp, Alignment.CenterVertically)) {
-        BasicText("WHERE THE ARTISTS ARE", style = Tokens.Text.cardLabel.style())
-        if (places.isEmpty()) BasicText("Shows the time at home for today’s artists, once there is a running order.", style = small(Ink.text).copy(fontSize = 15.sp))
-        for ((c, z) in places) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(18.dp), Alignment.CenterVertically) {
-            val t = now.atZone(z); FlagRect(c, 40.dp, 30.dp)
-            BasicText(countryName(c) + if (t.hour in 7..18) "" else ", night", Modifier.weight(1f), small(Ink.text).copy(fontSize = 17.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BasicText(HMIN.format(t), style = mono(34f, if (c == f.nowFrom) f.tint else Ink.text), maxLines = 1)
-        }
-    } else Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.SpaceBetween) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.SpaceBetween) {
         BasicText("WHERE THE ARTISTS ARE", style = Tokens.Text.cardLabel.style())
         if (places.isEmpty()) BasicText("Shows the time at home for today’s artists, once there is a running order.", style = small(Ink.text))
         for (row in places.chunked(2)) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp)) {

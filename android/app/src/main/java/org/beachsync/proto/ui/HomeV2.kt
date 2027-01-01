@@ -149,7 +149,8 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
     val styles = HomeLayoutPrefs.items()
     val cleanPlay = styles.any { it.tile == HomeTile.PLAY && it.size == TileSize.LARGE }   // Desktop's player shows the lanes for everyone, also while this phone is silent
     val score = styles.any { it.tile == HomeTile.BEAT && it.size == TileSize.JUMBO }   // the full-screen Beat draws every sound, also while this phone is silent
-    val seam = rememberSeam(lib, s != null || cleanPlay || score, plain = cleanPlay || score)
+    val bar = styles.any { it.tile == HomeTile.ENTER }   // its bar too
+    val seam = rememberSeam(lib, s != null || cleanPlay || score || bar, plain = cleanPlay || score || bar)
     var soundOpen by remember { mutableStateOf(false) }
     var shareOpen by remember { mutableStateOf(false) }
     var qrLink by remember { mutableStateOf<String?>(null) }
@@ -211,9 +212,6 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
             }, LocalJumboTop.current)
             HomeTile.BEAT -> JumboBeat(state, l, seam.nodes, look.beat)
             HomeTile.CLOCK_DIAL -> ClockTile(l, ClockFace.DIAL, openSignals)
-            HomeTile.CLOCK_SKY -> ClockTile(l, ClockFace.SKY, openSignals)
-            HomeTile.CLOCK_EXACT -> ClockTile(l, ClockFace.EXACT, openSignals)
-            HomeTile.CLOCK_WORLD -> ClockTile(l, ClockFace.WORLD, openSignals)
             HomeTile.SOURCES -> JumboSources(state, boot, openSignals, openSatellites)
             HomeTile.SYNC -> JumboSync(state, l, openSignals, openCalibration)
             HomeTile.REACT -> JumboReact(l, look.react)
@@ -238,7 +236,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
             HomeTile.WHERE -> JumboWhere(l, look)
             HomeTile.SOUND -> JumboSound(l, openCalibration)
             HomeTile.FIREFLY -> JumboFirefly(state, l)
-            HomeTile.ENTER -> JumboEnter(state, l, openVisual)
+            HomeTile.ENTER -> JumboEnter(l, seam, openVisual)
             HomeTile.LIVE -> JumboLive(state, l, openVisual)
             else -> {}
         } else when (item.tile) {
@@ -264,7 +262,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
             }
             HomeTile.LIVE -> LivePictureTile(square = if (useSize) item.size == TileSize.TALL else wc == WindowClass.MEDIUM, openVisual)
             HomeTile.BEAT -> when (item.size) { TileSize.LINE -> BeatLine(state, look.beat); TileSize.LARGE -> if (s != null) CleanTile { BeatCounter(state, openBuffer, plain = true) }; else -> BeatCounter(state, openBuffer) }
-            HomeTile.CLOCK_DIAL, HomeTile.CLOCK_SKY, HomeTile.CLOCK_EXACT, HomeTile.CLOCK_WORLD -> {}   // only as a screen of its own, above
+            HomeTile.CLOCK_DIAL -> {}   // only as a screen of its own, above
             HomeTile.LOCAL -> if (item.size == TileSize.JUMBO) ClockTile(l, ClockFace.DIGITS, openSignals) else if (item.size == TileSize.LARGE) CleanTile(card = false) { ClockCard(l, openSignals) } else LocalTimeTile(boot, hearNs, line = useSize && item.size == TileSize.LINE, s?.gaps, lib = lib, from = playing?.first?.id?.let { lib?.artistOf(it)?.second?.firstOrNull() }) { openSignals() }
             HomeTile.SOURCES -> when (item.size) { TileSize.LINE -> SourcesLine(state, boot, openSignals, openSatellites); TileSize.LARGE -> CleanTile(card = false) { SourcesCard(state, boot, look) }; else -> TimeSourcesTile(state, boot, openSignals, openSatellites) }
             HomeTile.SKY -> SkyTile(state, openSatellites)

@@ -67,7 +67,7 @@ import kotlin.math.abs
 
 /*
  * More Jumbo tiles (user, 27 Dec 2026): the sun, the moon, the tide, where this phone is, who sent the set that's on, and how late the sound is. The frame is in JumboTiles.kt; what they say and
- * where things stand is in SkyDay.kt (SkyPlan) and JumboPlan.kt. None of them moves: they are drawn again when a figure changes, the sky once a minute.
+ * where things stand is in SkyDay.kt (SkyPlan) and JumboPlan.kt. The sun and the moon move until they are touched ([rememberShow]); the others are drawn again when a figure changes, the sky once a minute.
  */
 
 /** True in Arrange's small pictures: they show no place, not even by a name. */
@@ -159,6 +159,42 @@ internal fun DrawScope.sky(up: Float, words: Float, y0: Float) {
 }
 
 // The sun is in SunSky.kt, the moon in MoonBall.kt.
+
+/** A tile that moves by itself from when it comes into view until the first touch (user, 1 Jan 2027). [stoppedBy] is when that touch came down: it only stops, it doesn't also turn or pick something. */
+@Stable
+internal class SelfShow { var on by mutableStateOf(false); var stopped = false; var stoppedBy = -1L }
+
+/**
+ * Runs [step] with the seconds since the last frame while the tile is in view and hasn't been touched, after [begin] each time it comes into view. It waits while Home moves and after a gap in the sound;
+ * never with reduced motion or No flashing, nor in Arrange's small picture. Put [watching] round the whole tile.
+ */
+@Composable
+internal fun rememberShow(state: BenchState, begin: suspend () -> Unit, step: suspend (Float) -> Unit): SelfShow {
+    val show = remember { SelfShow() }; val calm = calm(); val small = LocalSmall.current
+    val seen by rememberUpdatedState(inView.current); val flight by rememberUpdatedState(inFlight.current); val first by rememberUpdatedState(begin); val next by rememberUpdatedState(step)
+    LaunchedEffect(calm, small) {
+        if (calm || small) { show.on = false; return@LaunchedEffect }
+        while (true) {
+            while (!seen()) delay(100)
+            show.stopped = false; show.on = true; first(); var last = 0L
+            while (seen() && !show.stopped) {
+                if (flight() || state.session?.gaps?.still == true) { last = 0L; delay(100); continue }
+                val now = withFrameNanos { it }; if (last != 0L && !show.stopped) next(((now - last) / 1e9f).coerceAtMost(0.05f)); last = now
+            }
+            show.on = false
+            while (seen()) delay(100)
+        }
+    }
+    return show
+}
+
+/** The first touch anywhere on the tile stops the [show]; whatever was touched still gets it. */
+internal fun Modifier.watching(show: SelfShow, stop: () -> Unit): Modifier = pointerInput(show) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+        if (show.on) { show.stoppedBy = down.uptimeMillis; show.stopped = true; show.on = false; stop() }
+    }
+}
 
 // -- Tide: the screen filled as high as the sea --
 

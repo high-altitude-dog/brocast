@@ -49,7 +49,7 @@ import kotlin.math.hypot
 
 /*
  * The moon as it stands in the sky here and now, and a ball to look around on (user, 31 Dec 2026: "show the details of the moon, and allow the user to navigate them"). Its tilt, its light and the
- * few degrees it rocks are the real ones. A finger turns it, two make it larger, a touch says what a place is. The rules are in MoonPlan.kt, the photographs are made by tools/moon.py.
+ * few degrees it rocks are the real ones. While it's in view it turns by itself, from how it stands now, until the screen is touched (user, 1 Jan 2027). A finger turns it, two make it larger, a touch says what a place is. The rules are in MoonPlan.kt, the photographs are made by tools/moon.py.
  */
 
 /** A photograph ready to be stretched over its net. */
@@ -67,6 +67,7 @@ private object MoonData {
     fun sharp(ctx: Context, p: Int) = Skin(picture(ctx, "$p"), false)
 }
 
+private const val ROUND_S = 30.0   // once round in this many seconds
 private const val SHARP = 1.5f   // larger than this, the sharp photographs are worth it
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -76,14 +77,15 @@ internal fun JumboMoon(state: BenchState) {
     val ctx = LocalContext.current.applicationContext; val calm = calm(); val small = LocalSmall.current; val accent = Ink.accent
     val h = n.here; val clock = clockOf(h.zone); val d = h.day; val says = SkyPlan.moon(n, clock); val rise = d.moonRiseMs?.let(clock) ?: "not today"; val set = d.moonSetMs?.let(clock) ?: "not today"; val next = dateOf(h.zone)(d.nextPhaseMs)
     val after = "${d.nextPhase.words.lowercase()}, $next"; val sky = if (small) null else whose(n); val city = sky?.first.orEmpty()
-    val face = remember(n) { Moon.facing(n.ms, h.lat, h.lon) }; val sun = remember(face) { MoonPlan.point(face.sunLat, face.sunLon) }
+    val face = remember(n) { Moon.facing(n.ms, h.lat, h.lon) }
     val whole by produceState<Skin?>(null) { value = withContext(Dispatchers.IO) { MoonData.whole(ctx) } }
     val places by produceState(emptyList<MoonPlan.Place>()) { if (!small) value = withContext(Dispatchers.IO) { MoonData.places(ctx) } }
 
     var lat by remember { mutableDoubleStateOf(face.lat) }; var lon by remember { mutableDoubleStateOf(face.lon) }; var zoom by remember { mutableFloatStateOf(1f) }
     var goal by remember { mutableStateOf<Triple<Double, Double, Float>?>(null) }; var touched by remember { mutableLongStateOf(0L) }
     var sights by remember { mutableStateOf<MoonPlan.Sights?>(null) }; var picked by remember { mutableStateOf<MoonPlan.Place?>(null) }
-    LaunchedEffect(face) { if (touched == 0L) { lat = face.lat; lon = face.lon } }
+    val show = rememberShow(state, { goal = null; picked = null; sights = null; touched = 0L; zoom = 1f; lat = face.lat; lon = face.lon }) { s -> lon = MoonPlan.half(lon + 360.0 * s / ROUND_S) }
+    LaunchedEffect(face) { if (touched == 0L && !show.on) { lat = face.lat; lon = face.lon } }
     LaunchedEffect(goal) {
         val to = goal ?: return@LaunchedEffect; val la = lat; val lo = lon; val zo = zoom; val by = MoonPlan.turn(lo, to.second)
         if (!calm) { val from = withFrameNanos { it }; while (true) { val f = ((withFrameNanos { it } - from) / 7e8).coerceAtMost(1.0); val e = f * f * (3 - 2 * f); lat = la + (to.first - la) * e; lon = MoonPlan.half(lo + by * e); zoom = (zo + (to.third - zo) * e).toFloat(); if (f >= 1) break } }
@@ -97,8 +99,8 @@ internal fun JumboMoon(state: BenchState) {
     /** The next one with something to tell, from west to east. */
     fun step(by: Int) { val s = sights ?: return; val told = places.filter { s.has(it.kind) && it.fact.isNotEmpty() }.sortedBy { it.lon }; if (told.isNotEmpty()) pick(told[Math.floorMod(told.indexOfFirst { it === picked }.let { i -> if (i >= 0) i + by else told.indexOfFirst { it.lon > (picked?.lon ?: lon) } + minOf(by, 0) }, told.size)]) }
 
-    // Looking around, the night side is light enough to see what's there.
-    val dark by animateFloatAsState(if (touched == 0L) 0.07f else 0.5f, if (calm) tween(0) else tween(700), label = "dark")
+    // Looking for places, the night side is light enough to see what's there.
+    val dark by animateFloatAsState(if (touched == 0L || (sights == null && picked == null)) 0.07f else 0.5f, if (calm) tween(0) else tween(700), label = "dark")
     val far by remember { derivedStateOf { MoonPlan.far(lat, lon) } }
     val sharp = remember { mutableStateMapOf<Int, Skin>() }; var reach by remember { mutableDoubleStateOf(90.0) }
     val wanted by remember { derivedStateOf { if (zoom < SHARP) emptyList() else MoonPlan.near(lat, lon, reach / zoom * 1.3) } }
@@ -108,16 +110,16 @@ internal fun JumboMoon(state: BenchState) {
         for (p in wanted) if (p !in sharp) sharp[p] = withContext(Dispatchers.IO) { MoonData.sharp(ctx, p) }
     }
 
-    Jumbo("Moon", says.first, says.second, null, "", talk = talk("Moon", says, "Rises $rise", "Sets $set", "Next: $after", city), foot = {
+    Box(Modifier.watching(show) { touch() }, propagateMinConstraints = true) { Jumbo("Moon", says.first, says.second, null, "", talk = talk("Moon", says, "Rises $rise", "Sets $set", "Next: $after", city), foot = {
         val beside = LocalBeside.current; val fine = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 13.sp, lineHeight = 17.sp, shadow = LIFT); val p = picked
         if (touched == 0L) {
             Figures("Rises $rise, sets $set. Next: $after", "Next: $after", rise to "rises", set to "sets", next to d.nextPhase.words.lowercase())
             if (sky != null && !tight()) { FootText(city, lines = 2); PickCity(sky.second) }
-            if (!beside && !small) BasicText("As it stands in the sky now. Drag sideways to turn it, pinch to zoom, touch a place.", style = fine)
+            if (!beside && !small) BasicText(if (show.on) "Turning to show every side, in the light of its phase now. Touch the screen to stop it." else "As it stands in the sky now. Drag sideways to turn it, pinch to zoom, touch a place.", style = fine)
         } else if (p != null) {
             BasicText(p.label, style = Tokens.Text.bodyStrong.style(accent).copy(fontSize = 17.sp, shadow = LIFT), maxLines = 1, overflow = TextOverflow.Ellipsis); FootText(MoonPlan.about(p), Ink.text, if (tight()) 3 else 6)
         } else if (!tight()) {
-            FootText(if (far) "This is the far side. It's never seen from Earth." else "The side that faces the Earth. The night side is drawn lighter while you look around.", Ink.text, 3)
+            FootText(if (sights == null) "Lit as it is now: ${says.first.lowercase()}." else if (far) "This is the far side. It's never seen from Earth." else "The side that faces the Earth. The night side is drawn lighter while you look around.", Ink.text, 3)
             if (!beside) BasicText("Drag to turn, pinch to zoom, touch a place to hear about it.", style = fine)
         }
         if (!small) FlowRow(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -146,7 +148,7 @@ internal fun JumboMoon(state: BenchState) {
                     }
                 } while (ev.changes.any { it.pressed })
                 if (turns || two) { if (sights == null) sights = MoonPlan.Sights.SEAS }
-                else if (!lost && gone.getDistance() <= slop) {
+                else if (!lost && gone.getDistance() <= slop && down.uptimeMillis != show.stoppedBy) {
                     val v = MoonPlan.View(lat, lon, north, size.width / 2f, clear.top.toPx() + clear.roomHigh.toPx() / 2, r()); touch()
                     val p = MoonPlan.touched(all, v, down.position.x, down.position.y, 22.dp.toPx(), sights); if (p != null) pick(p) else { picked = null; if (sights == null) sights = MoonPlan.Sights.SEAS }
                 }
@@ -157,6 +159,8 @@ internal fun JumboMoon(state: BenchState) {
             reach = MoonPlan.reach(one * zoom, hypot(size.width, c.roomHigh.toPx()) / 2) * zoom
             drawCircle(Brush.radialGradient(0f to Color(0xFFB9C7DA).copy(alpha = 0.05f + 0.20f * n.lit.toFloat()), 1f to Color.Transparent, center = mid, radius = glow), glow, mid)
             val v = MoonPlan.View(lat, lon, face.north, mid.x, mid.y, r)
+            // The light stays where it is for whoever looks up now, and the ball turns under it: so it always shows the phase the moon has (user, 1 Jan 2027).
+            val sun = MoonPlan.point(face.sunLat, face.sunLon + MoonPlan.turn(face.lon, lon))
             clipRect(0f, if (zoom > 1f) c.top.toPx() else 0f, size.width, if (zoom > 1f) size.height - c.bottom.toPx() else size.height) {
                 drawCircle(Color(0xFF6E6C68), r - 1f, mid)
                 drawIntoCanvas { k ->
@@ -172,7 +176,7 @@ internal fun JumboMoon(state: BenchState) {
                 if (touched != 0L) names(c, v, places, sights, picked, accent) { s, tint, sp -> text.measure(s, Tokens.Text.small.style(tint).copy(fontSize = sp.sp, shadow = LIFT), maxLines = 1) }
             }
         }
-    }
+    } }
 }
 
 /** The names of what's in view, the best known and largest first, as many as there's room for; the [picked] one always. */

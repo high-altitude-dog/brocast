@@ -53,16 +53,13 @@ private val WIDE = listOf(TileSize.LINE, TileSize.FULL, TileSize.LARGE, TileSize
 enum class HomeTile(val label: String, val blurb: String, val group: String, private val styles: List<TileSize> = emptyList()) {
     STATION("Station", "", ""),   // station line and the notices that come and go: not a tile (h87 §6), always above the tiles
     PLAY("Now playing · Enter the set", "", "", WIDE),   // always on Home, always first
-    ENTER("Enter the set", "The visualiser in a small window. Tap it to go in.", "PLAY", listOf(TileSize.JUMBO)),
+    ENTER("Enter the set", "The music in a bar. Tap it to go into the visualiser.", "PLAY", listOf(TileSize.JUMBO)),
     LIVE("Live picture", "The visualiser, live, in a tile. Tap for full screen.", "PLAY", listOf(TileSize.SHORT, TileSize.TALL, TileSize.JUMBO)),
     BEAT("Beat counter", "Bar, beat and BPM.", "PLAY", ALL),
     TIME("Time and sky", "Local time, source, the sky.", "TIME"),
     // Hand-off 90 (BL-184): these two take its place ([HomeArrangement.timeTiles]).
     LOCAL("Local time", "The time the music runs on, and what feeds it.", "TIME", ALL),
     CLOCK_DIAL(ClockFace.DIAL.label, "A clock with hands, and round it how exact it is.", "TIME", listOf(TileSize.JUMBO)),
-    CLOCK_SKY(ClockFace.SKY.label, "The time, with today's sun and tonight's moon.", "TIME", listOf(TileSize.JUMBO)),
-    CLOCK_EXACT(ClockFace.EXACT.label, "The time running to a hundredth of a second.", "TIME", listOf(TileSize.JUMBO)),
-    CLOCK_WORLD(ClockFace.WORLD.label, "The time where today's artists come from.", "TIME", listOf(TileSize.JUMBO)),
     SOURCES("Time sources", "Who sets the time, who is next, and the sky.", "TIME", WIDE),   // can move, can't be removed: the satellites stay on Home
     // From the pages (user, 26 Dec 2026): each also has its page.
     SKY("Satellites in 3D", "The Earth and what flies over you. Turn it, pinch it.", "TIME", listOf(TileSize.FULL, TileSize.JUMBO)),
@@ -115,7 +112,7 @@ enum class HomeTile(val label: String, val blurb: String, val group: String, pri
             // Medium: the station line spans both columns (HomeV2 draws it above the grid); Play and People-ish on the left, Time on the right.
             HomeShape.TWO -> when (this) { STATION, PLAY, LIVE, BEAT, EVENT, REACT, PARTY -> 0; else -> 1 }
             // Expanded: Play, Time, People.
-            HomeShape.THREE -> when (this) { STATION, PLAY, LIVE, BEAT -> 0; TIME, LOCAL, CLOCK_DIAL, CLOCK_SKY, CLOCK_EXACT, CLOCK_WORLD, SOURCES, SYNC, EVENT, ONAIR, NEWS -> 1; else -> 2 }
+            HomeShape.THREE -> when (this) { STATION, PLAY, LIVE, BEAT -> 0; TIME, LOCAL, CLOCK_DIAL, SOURCES, SYNC, EVENT, ONAIR, NEWS -> 1; else -> 2 }
         }
     }
 }
@@ -140,7 +137,7 @@ object HomeArrangement {
     }
     /** Full screen, never arranged: a screen each for what's good to look at from across the room, or on a phone standing by the speaker. The others can be added in Arrange. */
     private val JUMBO: List<HomeItem> by lazy {
-        listOf(HomeTile.PLAY, HomeTile.ENTER, HomeTile.LOCAL, HomeTile.CLOCK_DIAL, HomeTile.CLOCK_SKY, HomeTile.CLOCK_EXACT, HomeTile.CLOCK_WORLD, HomeTile.BEAT, HomeTile.FIREFLY, HomeTile.REACT, HomeTile.MESH, HomeTile.ONAIR, HomeTile.SYNC, HomeTile.SOURCES, HomeTile.SKY, HomeTile.PLACES, HomeTile.ROUND, HomeTile.HOLD, HomeTile.TEMP, HomeTile.PARTY, HomeTile.AHEAD, HomeTile.SUN, HomeTile.MOON, HomeTile.TIDE, HomeTile.HERE, HomeTile.BTC, HomeTile.WHERE, HomeTile.SOUND, HomeTile.SHARE).map { HomeItem(it, it.sizeIn(HomePreset.JUMBO)) }
+        listOf(HomeTile.PLAY, HomeTile.ENTER, HomeTile.LOCAL, HomeTile.CLOCK_DIAL, HomeTile.BEAT, HomeTile.FIREFLY, HomeTile.REACT, HomeTile.MESH, HomeTile.ONAIR, HomeTile.SYNC, HomeTile.SOURCES, HomeTile.SKY, HomeTile.PLACES, HomeTile.ROUND, HomeTile.HOLD, HomeTile.TEMP, HomeTile.PARTY, HomeTile.AHEAD, HomeTile.SUN, HomeTile.MOON, HomeTile.TIDE, HomeTile.HERE, HomeTile.BTC, HomeTile.WHERE, HomeTile.SOUND, HomeTile.SHARE).map { HomeItem(it, it.sizeIn(HomePreset.JUMBO)) }
     }
     /** [list] with every tile in the style of [p]. */
     fun all(list: List<HomeItem>, p: HomePreset) = list.map { it.copy(size = it.tile.sizeIn(p)) }
@@ -176,7 +173,7 @@ object HomeArrangement {
     private fun weight(i: HomeItem): Int = when (i.tile) {
         HomeTile.STATION -> 60; HomeTile.ENTER -> 460; HomeTile.PLAY -> if (i.size == TileSize.LINE) 72 else 340; HomeTile.LIVE -> if (i.size == TileSize.TALL) 340 else 196; HomeTile.BEAT -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 150
         HomeTile.LOCAL -> if (i.small) 24 else if (i.size == TileSize.LINE) 48 else 170; HomeTile.SOURCES -> if (i.size == TileSize.LINE) 48 else 300
-        HomeTile.SKY -> 300; HomeTile.CLOCK_DIAL, HomeTile.CLOCK_SKY, HomeTile.CLOCK_EXACT, HomeTile.CLOCK_WORLD -> 460; HomeTile.PLACES -> 560; HomeTile.COURT -> 430; HomeTile.SHARE, HomeTile.SUN, HomeTile.MOON, HomeTile.TIDE, HomeTile.HERE, HomeTile.BTC, HomeTile.WHERE, HomeTile.SOUND, HomeTile.FIREFLY, HomeTile.HOLD, HomeTile.TEMP, HomeTile.ROUND -> 460
+        HomeTile.SKY -> 300; HomeTile.CLOCK_DIAL -> 460; HomeTile.PLACES -> 560; HomeTile.COURT -> 430; HomeTile.SHARE, HomeTile.SUN, HomeTile.MOON, HomeTile.TIDE, HomeTile.HERE, HomeTile.BTC, HomeTile.WHERE, HomeTile.SOUND, HomeTile.FIREFLY, HomeTile.HOLD, HomeTile.TEMP, HomeTile.ROUND -> 460
         HomeTile.TIME -> 260; HomeTile.SYNC -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 260; HomeTile.REACT -> if (i.small) 24 else if (i.size == TileSize.LINE) 48 else 120
         HomeTile.PARTY -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 160; HomeTile.MESH -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 200; HomeTile.AHEAD -> if (i.small) 24 else 70
         HomeTile.ONAIR -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 180; HomeTile.RECEIVING -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 150

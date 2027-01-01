@@ -12,21 +12,21 @@ import kotlin.math.roundToInt
 enum class ClockFace(val label: String) { DIGITS("Digits"), DIAL("Dial"), SKY("Sun and moon"), EXACT("To the hundredth"), WORLD("Where the artists are") }
 
 /**
- * The five whole-screen clock tiles (user, 31 Dec 2026): the digits are Local time's, the other four have their own. The names are stored, in both Homes.
+ * The whole-screen clock tiles (user, 31 Dec 2026): the digits are Local time's, the dial has its own. The user had the other three deleted on 1 Jan 2027; those faces are only in the small clock. The names are stored, in both Homes.
  * The two changes made once to an arrangement saved before, so that nobody loses a face, are here.
  */
 object ClockTiles {
-    val OTHERS = ClockFace.entries.drop(1)
+    val OTHERS = listOf(ClockFace.DIAL)
     /** The tile's stored name, after Local time's own. */
     fun name(f: ClockFace) = "CLOCK_" + f.name
-    /** [list] with the other four right after its Local time, in their order; one that's there already stays where it is. Without a Local time, as it was. */
+    /** [list] with the [OTHERS] right after its Local time, in their order; one that's there already stays where it is. Without a Local time, as it was. */
     fun <T> withOthers(list: List<T>, isLocal: (T) -> Boolean, has: (T, ClockFace) -> Boolean, make: (ClockFace) -> T): List<T> {
         val at = list.indexOfFirst(isLocal); if (at < 0) return list
         return list.take(at + 1) + OTHERS.filter { f -> list.none { has(it, f) } }.map(make) + list.drop(at + 1)
     }
     /** A whole-screen Local time that showed another [face] than the digits becomes that face's tile, where it stood. */
     fun <T> asFace(list: List<T>, face: ClockFace, isScreenLocal: (T) -> Boolean, has: (T, ClockFace) -> Boolean, make: (ClockFace) -> T): List<T> =
-        if (face == ClockFace.DIGITS || list.any { has(it, face) }) list else list.map { if (isScreenLocal(it)) make(face) else it }
+        if (face !in OTHERS || list.any { has(it, face) }) list else list.map { if (isScreenLocal(it)) make(face) else it }
 }
 
 /** How a piece of Home is shown: the card or block, the same but higher, a line with its figure, one of up to three figures in a row, or a screen of its own. */
@@ -39,9 +39,6 @@ enum class LookKind(val label: String) { MUSIC("The music"), TIME("The time"), P
 enum class LookPiece(val label: String, val what: String, val kind: LookKind, val sizes: List<LookSize>) {
     CLOCK("Local time", "The time the music runs on", LookKind.TIME, listOf(LookSize.FULL, LookSize.LINE, LookSize.JUMBO)),
     CLOCK_DIAL(ClockFace.DIAL.label, "A clock with hands, and round it how exact it is", LookKind.TIME, listOf(LookSize.JUMBO)),
-    CLOCK_SKY(ClockFace.SKY.label, "The time, with today's sun and tonight's moon", LookKind.TIME, listOf(LookSize.JUMBO)),
-    CLOCK_EXACT(ClockFace.EXACT.label, "The time running to a hundredth of a second", LookKind.TIME, listOf(LookSize.JUMBO)),
-    CLOCK_WORLD(ClockFace.WORLD.label, "The time where today's artists come from", LookKind.TIME, listOf(LookSize.JUMBO)),
     SOURCES("Time sources", "Who sets the time, and the sky", LookKind.TIME, listOf(LookSize.FULL, LookSize.JUMBO)),   // can move, can't go: the satellites stay on Home
     CONNECTED("Swarm", "Who you get the music from", LookKind.PEOPLE, listOf(LookSize.FULL, LookSize.LINE, LookSize.SMALL, LookSize.JUMBO)),
     AHEAD("Ahead", "How much music is already here", LookKind.MUSIC, listOf(LookSize.LINE, LookSize.SMALL, LookSize.JUMBO)),
@@ -51,7 +48,7 @@ enum class LookPiece(val label: String, val what: String, val kind: LookKind, va
     ARRIVING("Arriving", "What is coming in, piece by piece, and how fast", LookKind.MUSIC, listOf(LookSize.FULL, LookSize.LINE, LookSize.JUMBO)),
     NEWS("News", "Play the latest bulletin over the music", LookKind.MUSIC, listOf(LookSize.FULL, LookSize.LINE, LookSize.JUMBO)),
     EVENT("Last event", "The latest thing the app noticed", LookKind.TIME, listOf(LookSize.LINE, LookSize.JUMBO)),
-    ENTER("Enter the set", "The visualiser in a small window. Tap it to go in", LookKind.MUSIC, listOf(LookSize.JUMBO)),
+    ENTER("Enter the set", "The music in a bar. Tap it to go into the visualiser", LookKind.MUSIC, listOf(LookSize.JUMBO)),
     LIVE("Live picture", "The visualiser, in a tile", LookKind.MUSIC, listOf(LookSize.FULL, LookSize.TALL, LookSize.JUMBO)),
     BEAT("Beat", "Bar, beat and tempo, while music plays", LookKind.MUSIC, listOf(LookSize.FULL, LookSize.LINE, LookSize.JUMBO)),
     SKY("Satellites in 3D", "The Earth and what flies over you, on a screen of its own", LookKind.TIME, listOf(LookSize.JUMBO)),

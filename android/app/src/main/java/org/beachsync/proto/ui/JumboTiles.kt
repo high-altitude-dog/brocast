@@ -180,7 +180,7 @@ internal fun figure(sp: Float, tint: Color = Ink.text) = Tokens.Text.value.style
 
 // -- Now playing: whoever is on, filling the screen --
 
-/** The artist from edge to edge, the set's name as large as it fits, the sounds and Play in reach of a thumb. [top]: the buttons, the station and its messages, which stand on the picture; [chips]: stereo, kept, the set list. */
+/** The artist from edge to edge, the set's name as large as it fits, Play in reach of a thumb (the bar that leads into the set is on "Enter the set"; user, 1 Jan 2027). [top]: the buttons, the station and its messages, which stand on the picture; [chips]: stereo, kept, the set list. */
 @Composable
 internal fun JumboPlay(l: Listening, seam: SeamState, v: DockView, listen: () -> Unit, openArtist: () -> Unit, openVisual: () -> Unit, measure: () -> Unit, chips: @Composable () -> Unit, top: @Composable () -> Unit) {
     val room = LocalRoom.current ?: return JumboCard { JumboPlay(l, seam, v, listen, openArtist, openVisual, measure, chips, top) }
@@ -207,7 +207,6 @@ internal fun JumboPlay(l: Listening, seam: SeamState, v: DockView, listen: () ->
                 reg?.second?.firstOrNull()?.let { BasicText(countryName(it), style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 14.sp, shadow = LIFT), maxLines = 1) }
             }
             chips()
-            LiveSeam(seam, lib, openVisual)
             val enter = rememberEnter(seam, lib, openVisual)
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
                 DockButton(l.s != null, v.state, l.locked, v, seam.still) { pressPlay(seam, l.s, v, listen) }

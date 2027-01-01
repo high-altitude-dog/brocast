@@ -43,10 +43,11 @@ import kotlin.math.abs
 import kotlin.math.sin
 
 /*
- * The sun over the sea, with today's sky in the colours the sun's height gives it (user, 31 Dec 2026: the one before was boring). When it comes into view the day runs by, from midnight to now. A finger
- * takes the sun through the day, and the sky, the stars and the water go with it. SunPlan.kt is the rules. Only the stars and the light on the water move by themselves, slowly.
+ * The sun over the sea, with today's sky in the colours the sun's height gives it (user, 31 Dec 2026: the one before was boring). While it's in view the day runs by, round and round from now, until the screen is touched (user,
+ * 1 Jan 2027); then it stands still there. A finger takes the sun through the day, and the sky, the stars and the water go with it. SunPlan.kt is the rules. Only the stars and the light on the water move by themselves, slowly.
  */
 private val DISC = Color(0xFFFFE9B0); private val LOW_DISC = Color(0xFFFF9A45)
+private const val DAY_S = 20f   // a day runs by in this many seconds
 
 /** Where the picture's parts are, the same for what stands still and what moves. */
 private class Scene(d: DrawScope, c: Clear, val h: SkyHere, most: Float, least: Float) {
@@ -72,19 +73,18 @@ internal fun JumboSun(state: BenchState) {
     fun rest() { touched = 0L; go(0f) }
     fun play() { touched = System.nanoTime(); run?.cancel(); run = scope.launch { plays = true; try { off.snapTo(within(-9e9f)); off.animateTo(within(9e9f), tween(if (calm) 40_000 else 14_000, easing = LinearEasing)) } finally { plays = false } } }
     LaunchedEffect(touched) { if (touched != 0L) { delay(90_000); rest() } }
-    // Each time it's first seen, the day runs by up to now.
-    val seen by rememberUpdatedState(inView.current)
-    LaunchedEffect(Unit) { if (!calm && !small) { while (!seen()) delay(100); if (touched == 0L) { run = scope.launch { off.snapTo(within(-9e9f)); off.animateTo(0f, tween(3200, easing = FastOutSlowInEasing)) } } } }
+    // Each time it comes into view the day runs by from now, and after midnight from the midnight before, until a touch. Meanwhile the words stay those of now, and the sun carries its time.
+    val show = rememberShow(state, { run?.cancel(); plays = false; touched = 0L; off.snapTo(0f) }) { s -> val to = off.value + s / DAY_S * (day.second - day.first); off.snapTo(if (to >= day.second) day.first.toFloat() else within(to)) }
 
     // The words go by five minutes, a quarter of an hour while it runs, so that they aren't made anew for every frame.
-    val step by remember { derivedStateOf { Math.round(off.value / if (off.isRunning) 900_000f else 300_000f) * if (off.isRunning) 3 else 1 } }; val away = touched != 0L
+    val step by remember { derivedStateOf { if (show.on) 0 else Math.round(off.value / if (off.isRunning) 900_000f else 300_000f) * if (off.isRunning) 3 else 1 } }; val away = touched != 0L
     val at = n.ms + if (off.isRunning) step * 300_000L else off.value.toLong(); val says = if (away) SunPlan.says(at, h.lat, h.lon, clock) else usual
-    Jumbo("Sun", says.first, says.second, null, "", talk = talk("Sun", says, "Daylight today: $long", "$top $highest", city), foot = {
+    Box(Modifier.watching(show) { touched = System.nanoTime() }, propagateMinConstraints = true) { Jumbo("Sun", says.first, says.second, null, "", talk = talk("Sun", says, "Daylight today: $long", "$top $highest", city), foot = {
         val beside = LocalBeside.current; val fine = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 13.sp, lineHeight = 17.sp, shadow = LIFT)
         if (!away) {
             Figures("Daylight $long, $top $highest", "Daylight $long", long to "daylight today", top to highest)
             if (sky != null && !tight()) { FootText(city, lines = 2); PickCity(sky.second) }
-            if (!beside && !small) { if (n.sun <= 0) SunPlan.overhead(n.ms)?.let { (where, deg) -> FootText("Right now the sun is $deg° up over $where.", Ink.text, 2) }; BasicText("Today from midnight to midnight, left to right. Drag the sun through it.", style = fine) }
+            if (!beside && !small) { if (n.sun <= 0) SunPlan.overhead(n.ms)?.let { (where, deg) -> FootText("Right now the sun is $deg° up over $where.", Ink.text, 2) }; BasicText(if (show.on) "Today is running by, from midnight to midnight. Touch the screen to stop it." else "Today from midnight to midnight, left to right. Drag the sun through it.", style = fine) }
         } else if (!tight()) FootText(SunPlan.does(at, h.lat, h.lon), Ink.text, 3)
         if (!small) FlowRow(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             fun to(ms: Long) { touched = System.nanoTime(); go((ms - n.ms).toFloat()) }
@@ -108,7 +108,7 @@ internal fun JumboSun(state: BenchState) {
                     gone += pan; if (!turns && !lost && gone.getDistance() > slop) { if (abs(gone.x) > abs(gone.y)) { turns = true; run?.cancel(); to = off.value } else lost = true }   // up and down is Home's
                     if (turns) { touched = System.nanoTime(); to = within(to + pan.x * per); val t = to; scope.launch { off.snapTo(t) }; ev.changes.forEach { it.consume() } }
                 } while (ev.changes.any { it.pressed })
-                if (!turns && !lost && gone.getDistance() <= slop) { touched = System.nanoTime(); go(day.first + down.position.x * per) }
+                if (!turns && !lost && gone.getDistance() <= slop && down.uptimeMillis != show.stoppedBy) { touched = System.nanoTime(); go(day.first + down.position.x * per) }
             }
         })) {
             val s = Scene(this, c, h, most, least); val ms = shown(); val up = high(ms); val y0 = s.y0; val at0 = Offset(s.x(ms), s.y(up)); val low = 1 - (up / 14f).coerceIn(0f, 1f); val warm = lerp(DISC, LOW_DISC, low); val r = s.r * (1 + 0.22f * low)
@@ -133,7 +133,7 @@ internal fun JumboSun(state: BenchState) {
             drawLine(lerp(edge, Color.White, 0.35f).copy(alpha = 0.7f), Offset(0f, y0), Offset(size.width, y0), 1.dp.toPx())
             val notes = Notes(this, c.start.toPx(), size.width - c.end.toPx())
             if (up <= 0) { drawCircle(Color(0xFF0B1A24), r * 0.5f, at0); drawCircle(warm.copy(alpha = 0.75f), r * 0.5f, at0, style = Stroke(1.6.dp.toPx())); notes.keep(Rect(at0, r * 0.6f)) } else notes.keep(Rect(at0, r))
-            text.measure("${Math.round(up - Sun.EDGE)}°", note).let { m -> val side = r + 7.dp.toPx() + m.size.width / 2; if (up > 0) notes.put(m, if (at0.x > size.width / 2) at0.x - side else at0.x + side, at0.y - m.size.height / 2) }
+            text.measure((if (show.on) "${clock(ms / 600_000 * 600_000)}, " else "") + "${Math.round(up - Sun.EDGE)}°", note).let { m -> val side = r + 7.dp.toPx() + m.size.width / 2; if (up > 0) notes.put(m, if (at0.x > size.width / 2) at0.x - side else at0.x + side, at0.y - m.size.height / 2) }
             val t = (h.day.sun as? Sun.Day.Times); for (e in listOfNotNull(t?.riseMs, t?.setMs)) if (e in h.fromMs..h.toMs) { drawCircle(Color.White, 3.dp.toPx(), Offset(s.x(e), y0)); notes.put(text.measure(clock(e), note), s.x(e), y0 + 7.dp.toPx()) }
             for (d in outer) if (abs(d.highest - h.highest) > 4) { val m = text.measure("${if (d.date.monthValue == 6) "21 June" else "21 December"}, ${Math.round(d.highest)}°", faint); notes.put(m, s.x(h.highestMs), s.y(d.highest) + 5.dp.toPx(), s.y(d.highest) - m.size.height - 4.dp.toPx()) }
         }
@@ -147,5 +147,5 @@ internal fun JumboSun(state: BenchState) {
                 drawLine(warm.copy(alpha = shine * (0.62f - 0.5f * f)), Offset(o - half, y), Offset(o + half, y), (1.2f + 1.8f * f).dp.toPx(), StrokeCap.Round)
             }
         } }
-    }
+    } }
 }

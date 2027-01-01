@@ -162,10 +162,10 @@ internal fun LookHome(state: BenchState, actions: BenchActions, nav: LookNav) {
         else HomeUnit("CLEAN-PLAY", listOf(""), listOf(0f), listOf(300), main = true) { usual() }
     @Composable fun below(groups: List<List<LookItem>>) { for (g in groups) key(g.first().piece, g.first().small) {
         // Holding a piece by its name opens Arrange Home, as before; the beat's own hold marks bar 1.
-        Box((if (g.first().piece == LookPiece.BEAT) Modifier else Modifier.holdLabelToEdit { haptic.performHapticFeedback(HapticFeedbackType.LongPress); arranging = true }).nameTag(blockTag(g.first())), propagateMinConstraints = true) { Pieces(g, state, l, dock, nav, seam.nodes) }
+        Box((if (g.first().piece == LookPiece.BEAT) Modifier else Modifier.holdLabelToEdit { haptic.performHapticFeedback(HapticFeedbackType.LongPress); arranging = true }).nameTag(blockTag(g.first())), propagateMinConstraints = true) { Pieces(g, state, l, dock, nav, seam) }
     } }
     if (arranging) { LookArrange({ if (it == LookSize.JUMBO) Box(Modifier.nameTag(NameTag.PLAYER_FULL_V3)) { JumboSmall { wide { station(true) } } } else player() },
-        { Box(Modifier.nameTag(blockTag(it)), propagateMinConstraints = true) { if (it.size == LookSize.JUMBO) JumboSmall { Pieces(listOf(it), state, l, dock, nav, seam.nodes) } else Pieces(listOf(it), state, l, dock, nav, seam.nodes) } }) { arranging = false }; return }
+        { Box(Modifier.nameTag(blockTag(it)), propagateMinConstraints = true) { if (it.size == LookSize.JUMBO) JumboSmall { Pieces(listOf(it), state, l, dock, nav, seam) } else Pieces(listOf(it), state, l, dock, nav, seam) } }) { arranging = false }; return }
     // Where Home isn't cut into screens it is a high card, like any other tile made for one.
     @Composable fun usual() = if (LookLayout.player == LookSize.JUMBO) wide {} else player()
     @Composable fun arrange() = Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Word("Arrange this screen", Ink.muted) { arranging = true }; Word("Settings", Ink.muted, nav.settings) }
@@ -438,7 +438,7 @@ private fun blockTag(i: LookItem) = if (i.size == LookSize.SMALL || i.size == Lo
 
 /** A run of figures, a run of lines, or one card or block. */
 @Composable
-private fun Pieces(g: List<LookItem>, state: BenchState, l: Listening, v: DockView, nav: LookNav, sounds: SeamNodes?) {
+private fun Pieces(g: List<LookItem>, state: BenchState, l: Listening, v: DockView, nav: LookNav, seam: SeamState) {
     val first = g.first()
     when (first.size) {
         LookSize.SMALL -> Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.spacedBy(8.dp)) { for (i in g) Figure(i.piece, l, nav, Modifier.weight(1f).nameTag(NamePlan.of(i))) }
@@ -449,9 +449,6 @@ private fun Pieces(g: List<LookItem>, state: BenchState, l: Listening, v: DockVi
         LookSize.TALL -> LivePictureTile(square = true, nav.visualsFromHome)
         LookSize.JUMBO -> if (first.piece != LookPiece.CLOCK) when (first.piece) {
             LookPiece.CLOCK_DIAL -> ClockTile(l, ClockFace.DIAL, nav.signals)
-            LookPiece.CLOCK_SKY -> ClockTile(l, ClockFace.SKY, nav.signals)
-            LookPiece.CLOCK_EXACT -> ClockTile(l, ClockFace.EXACT, nav.signals)
-            LookPiece.CLOCK_WORLD -> ClockTile(l, ClockFace.WORLD, nav.signals)
             LookPiece.SKY -> SkyTile(state, nav.satellites)
             LookPiece.PLACES -> JumboPlaces(state) { NtpServersNav.open = true }
             LookPiece.ROUND -> JumboRound(state) { ClockSheet.open = true }
@@ -476,8 +473,8 @@ private fun Pieces(g: List<LookItem>, state: BenchState, l: Listening, v: DockVi
             LookPiece.ARRIVING -> JumboArriving(l, nav.ahead)
             LookPiece.NEWS -> JumboNews(nav.news)
             LookPiece.EVENT -> JumboEvents(state, l, nav.log)
-            LookPiece.BEAT -> JumboBeat(state, l, sounds, nav.beat)
-            LookPiece.ENTER -> JumboEnter(state, l, nav.visualsFromHome)
+            LookPiece.BEAT -> JumboBeat(state, l, seam.nodes, nav.beat)
+            LookPiece.ENTER -> JumboEnter(l, seam, nav.visualsFromHome)
             LookPiece.LIVE -> JumboLive(state, l, nav.visualsFromHome)
             LookPiece.SYNC -> JumboSync(state, l, nav.signals, nav.calibration)
             else -> {}

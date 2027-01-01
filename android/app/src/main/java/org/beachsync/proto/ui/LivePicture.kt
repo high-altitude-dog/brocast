@@ -16,19 +16,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.border
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
@@ -155,9 +145,9 @@ private fun rememberLive(state: BenchState, l: Listening): Live {
     return Live(item, artist, why, page, listed, card)
 }
 
-/** The page with the set's photo, or [before], over it until it has drawn. [over] lies on top of both, so that the page itself gets no touch. */
+/** The page with the set's photo over it until it has drawn. [over] lies on top of both, so that the page itself gets no touch. */
 @Composable
-private fun LiveBox(live: Live, lib: LibraryStore?, modifier: Modifier, over: Modifier, before: (@Composable () -> Unit)? = null) {
+private fun LiveBox(live: Live, lib: LibraryStore?, modifier: Modifier, over: Modifier) {
     val card = live.card; val page = live.page; val item = live.item
     BoxWithConstraints(modifier.then(if (!live.listed) Modifier else Modifier.onGloballyPositioned {
         val at = it.positionInWindow().y; if (at != card.top) { card.top = at; card.movedMs = SystemClock.elapsedRealtime() }
@@ -166,7 +156,7 @@ private fun LiveBox(live: Live, lib: LibraryStore?, modifier: Modifier, over: Mo
         val shape = maxWidth / maxHeight
         if (page != null) key(page) { AndroidView({ page.host }, Modifier.fillMaxSize()) }
         val photo by animateFloatAsState(if (page?.drawn == true) 0f else 1f, tween(400), label = "photo")
-        if (photo > 0f) Box(Modifier.fillMaxSize().alpha(photo).background(GROUND)) { if (before != null) before() else JumboPhoto(lib, item, live.artist.ifEmpty { item?.title ?: "" }, shape) }
+        if (photo > 0f) Box(Modifier.fillMaxSize().alpha(photo).background(GROUND)) { JumboPhoto(lib, item, live.artist.ifEmpty { item?.title ?: "" }, shape) }
         Box(Modifier.fillMaxSize().then(over))
     }
 }
@@ -181,48 +171,15 @@ internal fun JumboLive(state: BenchState, l: Listening, open: () -> Unit) {
     }
 }
 
-/** "Enter the set": the visualiser in a small window of the screen's own shape, on the tile's plain ground. Only the window opens it, by a tap; a swipe that starts there is Home's. */
+/** "Enter the set": the bar with the set's sounds going by, which opens into the visualiser (user, 1 Jan 2027: it stood on the player, which was too crowded, and here was a window). */
 @Composable
-internal fun JumboEnter(state: BenchState, l: Listening, open: () -> Unit) {
-    val live = rememberLive(state, l); val item = live.item; val screen = LocalContext.current.resources.displayMetrics
-    val screenWide = with(LocalDensity.current) { screen.widthPixels.toDp() }; val shape = screen.widthPixels.toFloat() / screen.heightPixels.coerceAtLeast(1)
-    Jumbo("Enter the set", item?.let { setName(it.title, live.artist) }?.ifEmpty { null } ?: "Nothing on yet", live.artist, null, "", foot = { FootText(live.why ?: "Tap the window to go in") }) { c ->
+internal fun JumboEnter(l: Listening, seam: SeamState, open: () -> Unit) {
+    val item = l.playing?.first; val artist = item?.artist?.ifEmpty { null } ?: item?.let { l.lib?.artistOf(it.id)?.first }.orEmpty()
+    Jumbo("Enter the set", item?.let { setName(it.title, artist) }?.ifEmpty { null } ?: "Nothing on yet", artist, null, "",
+        foot = { FootText(if (seam.nodes != null) "Tap the bar to go in" else if (item != null) "The bar comes once this set’s sounds are on the phone" else "The bar comes once a set is on") }) { c ->
         Box(Modifier.fillMaxSize().padding(start = c.start, top = c.top, end = c.end, bottom = c.bottom), Alignment.Center) {
-            val (w, h) = JumboPlan.window(screenWide.value, shape, c.roomWide.value, c.roomHigh.value); val corner = RoundedCornerShape(Tokens.Radius.card.dp)
-            LiveBox(live, l.lib, Modifier.size(w.dp, h.dp).clip(corner).border(Tokens.Stroke.card.dp, Ink.border, corner)
-                .clearAndSetSemantics { contentDescription = "Enter the set"; role = Role.Button; onClick("open the visualiser") { open(); true } },
-                Modifier.pointerInput(open) { detectTapGestures { open() } }) { Doorway(state, l, item) }
-        }
-    }
-}
-
-/** How far ahead the notes in the [Doorway] are seen coming, s. */
-private const val AHEAD_S = 9.0
-
-/**
- * What stands in the window until the visualiser draws, and where it can't (user, 31 Dec 2026: not the artist's photo): a way in, with this set's own next notes coming towards you along it, each in
- * its instrument's colour and as large as it's loud, and a frame passing every two seconds. Without the set's notes, only the frames. Still with No flashing.
- */
-@Composable
-private fun Doorway(state: BenchState, l: Listening, item: LibraryItem?) {
-    val t = frames(state, calm()); val lib = l.lib; val n = SeamPortal.cache?.takeIf { it.id == item?.id }; val tint = item?.let { jumboColour(it, Ink.accent) } ?: Ink.accent
-    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-        val s = lib?.let { earAt(it, t.longValue) }?.second ?: (t.longValue / 1e9 % 3600.0)
-        val mid = androidx.compose.ui.geometry.Offset(size.width / 2, size.height / 2); fun near(z: Float) = 1f / (1f + 7f * z)
-        drawRect(Brush.radialGradient(listOf(tint.copy(alpha = 0.34f), tint.copy(alpha = 0.07f), Color.Transparent), mid, size.height * 0.55f))
-        for (k in 4 downTo 0) {
-            val z = ((k + 1 - (s / 2.0 % 1.0)) / 5.0).toFloat(); val f = near(z) * 1.25f; val w = size.width * f; val h = size.height * f
-            drawRoundRect(tint.copy(alpha = 0.5f * (1 - z) * (z * 8f).coerceAtMost(1f)), androidx.compose.ui.geometry.Offset(mid.x - w / 2, mid.y - h / 2), androidx.compose.ui.geometry.Size(w, h), androidx.compose.ui.geometry.CornerRadius(w * 0.1f), style = androidx.compose.ui.graphics.drawscope.Stroke((2.4f * f).dp.toPx()))
-        }
-        if (n == null || n.colours.isEmpty()) return@Canvas
-        var lo = 0; var hi = n.t.size; while (lo < hi) { val m = (lo + hi) ushr 1; if (n.t[m] < s) lo = m + 1 else hi = m }
-        var end = lo; while (end < n.t.size && n.t[end] < s + AHEAD_S) end++
-        for (i in end - 1 downTo lo) {   // the far ones first
-            val k = n.inst[i].toInt(); if (k !in n.colours.indices) continue
-            val loud = (1f + (20f * kotlin.math.log10(maxOf(1e-6f, n.amp[i])) - n.ref[k]) / 24f).coerceIn(0f, 1f); if (loud < 0.05f) continue
-            val z = ((n.t[i] - s) / AHEAD_S).toFloat(); val f = near(z); val a = 2 * Math.PI * (k + 0.5 + 0.32 * n.y[i]) / n.colours.size - Math.PI / 2
-            val at = androidx.compose.ui.geometry.Offset(mid.x + size.width * 0.56f * f * kotlin.math.cos(a).toFloat(), mid.y + size.height * 0.56f * f * kotlin.math.sin(a).toFloat())
-            val r = (2f + 7f * loud) * f; drawCircle(n.colours[k].copy(alpha = 0.22f * (1 - z)), (r * 2.1f).dp.toPx(), at); drawCircle(n.colours[k].copy(alpha = (0.25f + 0.75f * loud) * (1 - z)), r.dp.toPx(), at)
+            // Elsewhere the way in leads to this screen; from here it's the visualiser itself.
+            CompositionLocalProvider(LocalEnterTile provides null) { LiveSeam(seam, l.lib, open) }
         }
     }
 }

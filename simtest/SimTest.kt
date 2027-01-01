@@ -3373,7 +3373,7 @@ fun testClockTiles() {
     println("A clock face a screen")
     val round = generateSequence(FloodLook.LIQUID) { ClockSwipe.turned(it, 1) }.take(11).toList()
     check(round.take(10) == FloodLook.entries - FloodLook.OFF && round[10] == FloodLook.LIQUID && ClockSwipe.turned(FloodLook.LIQUID, -1) == FloodLook.STRANDS, "ten looks, round and round, Off not among them")
-    check(ClockFace.entries.filter(ClockSwipe::fills) == listOf(ClockFace.DIGITS), "only Local time fills with colour; the other four whole-screen clocks don't")
+    check(ClockFace.entries.filter(ClockSwipe::fills) == listOf(ClockFace.DIGITS), "only Local time fills with colour; the other whole-screen clocks don't")
     check(ClockSwipe.turned(FloodLook.OFF, 1) == FloodLook.LIQUID && ClockSwipe.turned(FloodLook.OFF, -1) == FloodLook.STRANDS, "from Off a swipe turns it on, at the first or the last")
     fun go(dx: Float, v: Float = 0f) = ClockSwipe.go(dx, 400f, v, 1000f)
     check(go(-99f, -200f) == 0 && go(99f, 200f) == 0 && go(-100f) == 1 && go(390f) == -1 && ClockSwipe.go(50f, 0f, 2000f, 1000f) == 0, "a slow short drag springs back; a quarter of the way goes, one look a swipe")
@@ -3386,16 +3386,16 @@ fun testClockTiles() {
     check(ClockSwipe.stripMs(false) == 6000L && ClockSwipe.stripMs(true) == null, "the strip goes after 6 s, never for a screen reader")
     check((0..2).all { ClockSwipe.hints(it) } && !ClockSwipe.hints(3), "the look's name shows by itself three times")
     check(ClockSwipe.why(true, false, false, false) == null && ClockSwipe.why(false, true, true, true)!!.contains("Android 13") && listOf(ClockSwipe.why(true, true, false, false), ClockSwipe.why(true, false, true, false), ClockSwipe.why(true, false, false, true)).map { it!!.substringAfter(": ") } == listOf("No flashing is on.", "reduced motion is on.", "Battery Saver is on."), "the strip says why nothing moves")
-    check(ClockFace.entries.drop(1) == ClockTiles.OTHERS && ClockTiles.OTHERS.map { LookPiece.valueOf(ClockTiles.name(it)) }.all { it.sizes == listOf(LookSize.JUMBO) && it.label == ClockFace.valueOf(it.name.removePrefix("CLOCK_")).label && it !in LookPlan.HOME.map { i -> i.piece } }, "four tiles, whole screens only, named after their faces")
+    check(ClockTiles.OTHERS == listOf(ClockFace.DIAL) && LookPiece.entries.none { it.name == "CLOCK_SKY" || it.name == "CLOCK_EXACT" || it.name == "CLOCK_WORLD" } && ClockTiles.OTHERS.map { LookPiece.valueOf(ClockTiles.name(it)) }.all { it.sizes == listOf(LookSize.JUMBO) && it.label == ClockFace.valueOf(it.name.removePrefix("CLOCK_")).label && it !in LookPlan.HOME.map { i -> i.piece } }, "one more tile, a whole screen only, named after its face")
     // Names stand in for the stored tiles of a Home.
     fun own(f: ClockFace) = ClockTiles.name(f)
     fun four(l: List<String>) = ClockTiles.withOthers(l, { it == "LOCAL" }, { i, f -> i == own(f) }, ::own)
-    check(four(listOf("PLAY", "LOCAL", "BEAT")) == listOf("PLAY", "LOCAL", "CLOCK_DIAL", "CLOCK_SKY", "CLOCK_EXACT", "CLOCK_WORLD", "BEAT"), "a saved Full screen Home gets the four after Local time, in order")
-    check(four(listOf("PLAY", "BEAT")) == listOf("PLAY", "BEAT") && four(listOf("CLOCK_SKY", "LOCAL")) == listOf("CLOCK_SKY", "LOCAL", "CLOCK_DIAL", "CLOCK_EXACT", "CLOCK_WORLD"), "none without Local time, and none twice")
+    check(four(listOf("PLAY", "LOCAL", "BEAT")) == listOf("PLAY", "LOCAL", "CLOCK_DIAL", "BEAT"), "a saved Full screen Home gets the dial after Local time")
+    check(four(listOf("PLAY", "BEAT")) == listOf("PLAY", "BEAT") && four(listOf("CLOCK_DIAL", "LOCAL")) == listOf("CLOCK_DIAL", "LOCAL"), "none without Local time, and none twice")
     fun kept(l: List<String>, f: ClockFace) = ClockTiles.asFace(l, f, { it == "LOCAL" }, { i, x -> i == own(x) }, ::own)
-    check(kept(listOf("PLAY", "LOCAL", "BEAT"), ClockFace.SKY) == listOf("PLAY", "CLOCK_SKY", "BEAT") && kept(listOf("LOCAL"), ClockFace.DIGITS) == listOf("LOCAL") && kept(listOf("LOCAL", "CLOCK_DIAL"), ClockFace.DIAL) == listOf("LOCAL", "CLOCK_DIAL"), "a whole-screen Local time that showed another face becomes its tile")
+    check(kept(listOf("PLAY", "LOCAL", "BEAT"), ClockFace.DIAL) == listOf("PLAY", "CLOCK_DIAL", "BEAT") && kept(listOf("LOCAL"), ClockFace.SKY) == listOf("LOCAL") && kept(listOf("LOCAL"), ClockFace.DIGITS) == listOf("LOCAL") && kept(listOf("LOCAL", "CLOCK_DIAL"), ClockFace.DIAL) == listOf("LOCAL", "CLOCK_DIAL"), "a whole-screen Local time that showed another face becomes its tile")
     val home = listOf(LookItem(LookPiece.CLOCK, LookSize.JUMBO), LookItem(LookPiece.SOURCES))
-    check(LookPlan.asFace(home, ClockFace.EXACT) == listOf(LookItem(LookPiece.CLOCK_EXACT, LookSize.JUMBO), LookItem(LookPiece.SOURCES)) && LookPlan.asFace(LookPlan.HOME, ClockFace.DIAL) == LookPlan.HOME && LookPlan.read(LookPlan.store(LookPlan.asFace(home, ClockFace.WORLD)))!!.first().piece == LookPiece.CLOCK_WORLD, "the same in V3.0; a smaller Local time keeps its sideways faces")
+    check(LookPlan.asFace(home, ClockFace.EXACT) == home && LookPlan.asFace(home, ClockFace.SKY) == home && LookPlan.asFace(home, ClockFace.DIAL) == listOf(LookItem(LookPiece.CLOCK_DIAL, LookSize.JUMBO), LookItem(LookPiece.SOURCES)) && LookPlan.asFace(LookPlan.HOME, ClockFace.DIAL) == LookPlan.HOME && LookPlan.read(LookPlan.store(LookPlan.asFace(home, ClockFace.DIAL)))!!.first().piece == LookPiece.CLOCK_DIAL, "the same in V3.0; a smaller Local time keeps its sideways faces")
     // Full screen with four more screens: long swipes alone still show every tile, round and back.
     val tiles = List(24) { FitTile(listOf(700), full = it > 0) } + FitTile(listOf(48), top = false)
     val w = FitPlan.windows(tiles, 860, 780, 0, 8); val on = FitPlan.screens(w)
@@ -3594,6 +3594,8 @@ fun testSoundPlan() {
     check("pencil: all 17 drawings are there, all the way round or half, and the three for holding have two views", art.size == 17 && art.all { (n, v) -> if (n.startsWith("hold-")) v.size == 2 else v.size in listOf(48, 96) })
     val phone = (0 until 96).map { PencilPlan.phone(it) }; fun wide(v: List<PencilStroke>) = v.filter { it.kind == 0 }.flatMap { k -> k.xy.filterIndexed { i, _ -> i % 2 == 0 } }.let { it.max() - it.min() }
     check("pencil: the phone is drawn from every side, inside the picture, and is thin from the edge", phone.all { v -> v.size > 6 && v.all { k -> k.xy.size >= 4 && k.xy.all { it in 0f..1f } } } && wide(phone[0]) > 0.4f && wide(phone[24]) < 0.08f && wide(phone[48]) > 0.4f)
+    check("pencil: outlines know how they move, hatching stays on the paper, and the phone's lines go where the next view has them", art.values.all { v -> v.all { s -> s.all { k -> if (k.kind < 2) k.move?.size == k.xy.size else k.move == null } } } && art["over-ear"]!![8].any { k -> k.move?.any { it != 0f } == true } &&
+        PencilPlan.phone(3).last { it.kind == 0 }.let { a -> val b = PencilPlan.phone(4).last { it.kind == 0 }; a.xy.indices.all { Math.abs(a.xy[it] + a.move!![it] - b.xy[it]) < 0.002f } })
     check("pencil: every stroke is inside the picture", art.values.all { v -> v.all { s -> s.isNotEmpty() && s.all { k -> k.kind in 0..3 && k.press in 0f..1f && k.xy.all { it in -0.02f..1.02f } } } })
     val line = PencilPlan.along(floatArrayOf(0f, 0f, 1f, 0f), 300f)
     check("pencil: a straight line stays straight, in steps of a sixtieth", line.size == 2 * 61 && line[120] == 300f && (0..60).all { line[2 * it + 1] == 0f })
@@ -3976,11 +3978,9 @@ fun testCityPlan() {
     check(CityPlan.whose(edmonton, false) == ("For Edmonton, your time zone’s city." to "Not in Edmonton? Pick your city") && CityPlan.whose("America/Vancouver", true) == ("For Vancouver, the city you picked." to "Change") && CityPlan.whose("America/Detroit", false).second == "Pick your city", "and says whose sky it is")
 }
 
-/** "Enter the set": the window's size, and the tile added once to an arrangement saved before. */
+/** "Enter the set": the tile added once to an arrangement saved before. */
 fun testEnter() {
     println("Enter the set")
-    val up = JumboPlan.window(400f, 0.45f, 364f, 600f); val low = JumboPlan.window(400f, 0.45f, 364f, 300f); val side = JumboPlan.window(900f, 2.2f, 450f, 300f)
-    check(abs(up.first - 240f) < 0.01f && abs(up.second - 240f / 0.45f) < 0.01f && low.second == 300f && abs(low.first - 135f) < 0.01f && side.first == 450f && abs(side.second - 450f / 2.2f) < 0.01f, "enter: 60 % of the width in the screen's shape, smaller where there is no room ($up, $low, $side)")
     val saved = listOf("PLAY", "LOCAL", "BEAT")
     check(JumboPlan.withEnter(saved) == listOf("PLAY", "ENTER", "LOCAL", "BEAT") && JumboPlan.withEnter(JumboPlan.withEnter(saved)) == JumboPlan.withEnter(saved), "enter: added once, straight after the player")
     val moved = listOf("PLAY", "LOCAL", "ENTER", "BEAT")
