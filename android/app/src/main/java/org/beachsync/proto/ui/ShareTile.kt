@@ -86,8 +86,8 @@ import kotlin.math.roundToInt
 
 /*
  * Share an event (user, 27 Dec 2026): the event's photo cut into strips, one for each app. A strip is dark until its post is out and then in full colour. Pull it to the left for the next step,
- * push it to the right for the one before. A tile for the whole screen on Home, and the page "Post it" of an event. SharePlan.kt is the rules, SharePicture.kt the pictures, ShareStore.kt keeps
- * how far it got. Everything that follows the finger is only drawn: nothing is composed, measured or made for it.
+ * push it to the right for the one before. A tile for the whole screen on Home, and the page "Post it" of an event. SharePlan.kt is the rules, SharePicture.kt the strips' pictures, ShareStore.kt keeps
+ * how far it got. Each can be posted again and again, in any design (DesignPages.kt; user, 1 Jan 2027). Everything that follows the finger is only drawn: nothing is composed, measured or made for it.
  */
 
 private val GROUND_OF = Color(0xFF0A0C0F)
@@ -99,23 +99,23 @@ private fun words(sp: Float, tint: Color = Ink.text, weight: Int = 400, track: F
 
 /** On Home the next event to come; as a page [one] event. [station]: the one that's on, [colour] its colour. */
 @Composable
-internal fun ShareTile(station: String, colour: String?, one: StationEvent? = null) {
-    if (LocalRoom.current == null) { JumboCard { ShareTile(station, colour, one) }; return }
+internal fun ShareTile(station: String, colour: String?, one: StationEvent? = null, studio: ((Studio) -> Unit)? = null) {
+    if (LocalRoom.current == null) { JumboCard { ShareTile(station, colour, one, studio) }; return }
     val ctx = LocalContext.current; val key = station.trim().lowercase()
-    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { OwnStation.load(ctx) }; EventStore.load(ctx); ShareStore.load(ctx) }
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { OwnStation.load(ctx) }; EventStore.load(ctx); DesignStore.load(ctx); ShareStore.load(ctx) }
     val now by produceState(System.currentTimeMillis()) { while (true) { delay(60_000); value = System.currentTimeMillis() } }
-    if (!ShareStore.loaded) { Box(Modifier.fillMaxSize().background(GROUND_OF)); return }
+    if (!ShareStore.loaded || !DesignStore.loaded) { Box(Modifier.fillMaxSize().background(GROUND_OF)); return }
     val e = one ?: EventPlan.sorted(EventStore.all, now).first.firstOrNull()
-    if (e == null) NoEvent(key, colour) else key(e.id) { Sharing(e, key, colour) }
+    if (e == null) NoEvent(key, colour) else key(e.id) { Sharing(e, key, colour, studio ?: { ShareStore.wanted = e.id to it; HomeCards.sheet = HomeSheet.EVENTS }) }
 }
 
 /** "Post it" for one event: the tile with a way back, and the list there was before it. */
 @Composable
-internal fun SharePage(e: StationEvent, station: String, colour: String?, back: () -> Unit, asList: () -> Unit) {
+internal fun SharePage(e: StationEvent, station: String, colour: String?, back: () -> Unit, studio: (Studio) -> Unit, asList: () -> Unit) {
     Named(NameTag.EVENT_POST)
     val i = WindowInsets.safeDrawing.asPaddingValues(); val left = i.calculateLeftPadding(LayoutDirection.Ltr); val right = i.calculateRightPadding(LayoutDirection.Ltr); val top = i.calculateTopPadding()
     Box(Modifier.fillMaxSize().background(GROUND_OF)) {
-        CompositionLocalProvider(LocalRoom provides PaddingValues(start = maxOf(20.dp, left), end = maxOf(20.dp, right), top = top + 48.dp, bottom = i.calculateBottomPadding())) { ShareTile(station, colour, e) }
+        CompositionLocalProvider(LocalRoom provides PaddingValues(start = maxOf(20.dp, left), end = maxOf(20.dp, right), top = top + 48.dp, bottom = i.calculateBottomPadding())) { ShareTile(station, colour, e, studio) }
         Row(Modifier.fillMaxWidth().padding(start = maxOf(8.dp, left), end = maxOf(8.dp, right), top = top).heightIn(min = 48.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             if (NewLook.on) IconButton(Glyph.BACK, "Back", onClick = back) else TextKey("‹ Back", Ink.text, back)
             TextKey("As a list", Ink.text, asList)
@@ -124,7 +124,7 @@ internal fun SharePage(e: StationEvent, station: String, colour: String?, back: 
 }
 
 @Composable
-private fun TextKey(text: String, tint: Color, go: () -> Unit) = Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clickable(role = Role.Button, onClick = go).padding(horizontal = 12.dp), Alignment.Center) { BasicText(text, style = words(16f, tint).copy(shadow = LIFT)) }
+internal fun TextKey(text: String, tint: Color, go: () -> Unit) = Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clickable(role = Role.Button, onClick = go).padding(horizontal = 12.dp), Alignment.Center) { BasicText(text, style = words(16f, tint).copy(shadow = LIFT)) }
 
 @Composable
 private fun FilledKey(text: String, tint: Color, modifier: Modifier, arrows: Boolean = false, go: () -> Unit) = Row(
@@ -180,10 +180,10 @@ private class Places { var from: List<ShareStrip> = emptyList(); var to: List<Sh
     fun x(i: Int) = mix(from[i].x, to[i].x); fun top(i: Int) = mix(from[i].top, to[i].top); fun wide(i: Int) = mix(from[i].wide, to[i].wide); fun high(i: Int) = mix(from[i].high, to[i].high).coerceAtLeast(0f); fun row(i: Int) = mix(from[i].row, to[i].row).coerceAtLeast(0f) }
 
 /** One app as it stands, with its words measured. */
-private class Strip(val app: ShareApp, val s: ShareAt, val shape: ShareShape, val has: Boolean, val open: Boolean, val named: Boolean, val name: TextLayoutResult, val word: TextLayoutResult?, val push: TextLayoutResult, val pull: TextLayoutResult) {
-    val absent = SharePlan.absent(app, has); val out = SharePlan.isOut(s); val lit = SharePlan.lit(app, shape, s.at); val live = !absent && !s.left
+private class Strip(val app: ShareApp, val s: ShareAt, val posts: Int, val shape: ShareShape, val has: Boolean, val open: Boolean, val named: Boolean, val name: TextLayoutResult, val word: TextLayoutResult?, val push: TextLayoutResult, val pull: TextLayoutResult) {
+    val absent = SharePlan.absent(app, has); val out = SharePlan.isOut(s) || posts > 0; val lit = if (posts > 0 && !open) 1f else SharePlan.lit(app, shape, s.at); val live = !absent && !s.left
     /** Nothing more to pull it to. */
-    val fixed = absent || out && !open
+    val fixed = absent
     val grip = named && !open && live && !out && lit == 0f
 }
 
@@ -206,7 +206,7 @@ private fun TextMeasurer.title(text: String, sizes: List<Float>, f: Float, wide:
 private val TITLES = listOf(58f, 52f, 46f, 40f, 34f, 28f)
 
 @Composable
-private fun Sharing(e: StationEvent, key: String, colour: String?) = BoxWithConstraints(Modifier.fillMaxSize().background(GROUND_OF).clipToBounds()) {
+private fun Sharing(e: StationEvent, key: String, colour: String?, studio: (Studio) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize().background(GROUND_OF).clipToBounds()) {
     val ctx = LocalContext.current; val density = LocalDensity.current; val scope = rememberCoroutineScope(); val calm = calm(); val room = LocalRoom.current!!; val measure = rememberTextMeasurer(64)
     val start = room.calculateLeftPadding(LayoutDirection.Ltr); val end = room.calculateRightPadding(LayoutDirection.Ltr); val top = room.calculateTopPadding(); val bottom = room.calculateBottomPadding()
     val high = maxHeight; val wide = maxWidth; val wpx = constraints.maxWidth.toFloat(); val side = high - top - bottom < 480.dp
@@ -218,11 +218,12 @@ private fun Sharing(e: StationEvent, key: String, colour: String?) = BoxWithCons
     val here by produceState<Here?>(null, front) { if (front || value == null) value = withContext(Dispatchers.IO) { here(ctx) } }
     val has = remember(here) { ShareApp.entries.filter { a -> val h = here; val t = SharePlan.target(a, ShareShape.POST); t == null || h == null || PostPlan.choose(t, h.taking, h.apps) != null }.toSet() }
     val all = ShareApp.entries.associateWith { ShareStore.of(e.id, it) }; val open = ShareStore.open?.takeIf { it.first == e.id }?.second?.takeIf { !SharePlan.absent(it, it in has) }?.ordinal
-    val count = SharePlan.count(all, has); val done = here != null && SharePlan.whole(count)
+    val posts = remember(DesignStore.log, e.id) { ShareApp.entries.associateWith { DesignPlan.postsOf(DesignStore.log, e.id, it).size } }
+    val count = SharePlan.count(all, has, posts.filterValues { it > 0 }.keys); val done = here != null && SharePlan.whole(count)
 
-    // -- The photo as one, when everything is out --
+    // -- The photo as one, at the moment the last one goes out; not when the page is opened again, to post again --
     var whole by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(done, here != null) { if (here == null) return@LaunchedEffect; if (done && whole != null) delay(700); whole = done }
+    LaunchedEffect(done, here != null) { if (here == null) return@LaunchedEffect; if (whole == null) whole = false else if (done) { delay(700); whole = true } else whole = false }
     if (whole == true && done && open == null) { Whole(p, art, photo, tint, count.first, start, end, top, bottom) { whole = false }; return@BoxWithConstraints }
 
     // -- A photo for it --
@@ -231,7 +232,7 @@ private fun Sharing(e: StationEvent, key: String, colour: String?) = BoxWithCons
         if (u != null) { reading = true; scope.launch {
             val b = EventStore.readPhoto(ctx, u); val was = EventStore.all.firstOrNull { it.id == e.id }
             if (b == null) say(ctx, "That photo can’t be read. Try another.")
-            else if (was != null) { val new = was.copy(photo = EventPlan.newPhoto(was.photo, System.currentTimeMillis())); if (EventStore.save(ctx, new, b)) { EventDraft.photoKept(new); ShareStore.newPhoto(ctx, e.id) } else say(ctx, "It couldn’t be saved. Is the phone full?") }
+            else if (was != null) { val new = was.copy(photo = EventPlan.newPhoto(was.photo, System.currentTimeMillis())); if (EventStore.save(ctx, new, b)) { EventDraft.photoKept(new) } else say(ctx, "It couldn’t be saved. Is the phone full?") }
             reading = false
         } }
     }
@@ -239,19 +240,20 @@ private fun Sharing(e: StationEvent, key: String, colour: String?) = BoxWithCons
 
     // -- How large the words at the top are, and so where the strips begin --
     val title = PosterPlan.big(p); val time = "${p.day}, ${p.hour}"; val scale = density.fontScale; val inner = wide - start - end; val foot = if (open != null || side) 0.dp else 56.dp
+    val bar = if (open != null || side || high - top - bottom < 560.dp) 0.dp else 76.dp   // the designs, between the words and the strips
     val add = if (e.photo > 0) 0.dp else with(density) { measure.measure("Add a photo", words(16f)).size.width.toDp() }.coerceAtMost(inner * 0.45f) + 14.dp
     class Head(val f: Float, val size: Float, val high: Dp)
-    val head = remember(title, time, p.place, inner, scale, high, top, bottom, side, add, open != null) {
+    val head = remember(title, time, p.place, inner, scale, high, top, bottom, side, add, bar, open != null) {
         val w = with(density) { (inner - if (e.photo > 0) 48.dp else 0.dp).roundToPx() }; val under = with(density) { (inner - add).roundToPx() }
         if (side) Head(1f, 28f, if (open != null) 0.dp else 48.dp) else if (open != null) Head(1f, 28f, 54.dp)
         else (10 downTo 4).firstNotNullOf { n ->
             val f = n / 10f; val (z, h) = measure.title(title, TITLES, f, w); val s = words(16f * f, lead = 1.4f)
             val t = with(density) { (h + measure.measure(time, s, constraints = Constraints(maxWidth = under)).size.height + measure.measure(p.place, s, constraints = Constraints(maxWidth = under)).size.height).toDp() } + 28.dp
-            Head(f, z, t).takeIf { n == 4 || high - top - bottom - foot - t >= (ShareApp.entries.size * 52).dp }
+            Head(f, z, t).takeIf { n == 4 || high - top - bottom - foot - bar - t >= (ShareApp.entries.size * 52).dp }
         }
     }
-    val target = remember(all.values.map { it.left }, open, wide, high, head.high, top, bottom, side) {
-        SharePlan.strips(all.values.map { it.left }, open, wide.value, (top + head.high).value, (high - top - bottom - head.high - foot).value, if (side) 48f else 64f, if (side) 6f else 12f)
+    val target = remember(all.values.map { it.left }, open, wide, high, head.high, bar, top, bottom, side) {
+        SharePlan.strips(all.values.map { it.left }, open, wide.value, (top + head.high + bar).value, (high - top - bottom - head.high - bar - foot).value, if (side) 48f else 64f, if (side) 6f else 12f)
     }
     val places = remember { Places() }; val before = remember { arrayOf(IntSize.Zero) }
     remember(target) {
@@ -262,14 +264,14 @@ private fun Sharing(e: StationEvent, key: String, colour: String?) = BoxWithCons
     LaunchedEffect(target) { if (places.t.floatValue < 1f) animate(0f, 1f, animationSpec = tween(340, easing = SETTLE)) { v, _ -> places.t.floatValue = v }; places.t.floatValue = 1f }
 
     // -- Each app as it stands --
-    val faces = remember(all, has, open, target, scale, tint) {
+    val faces = remember(all, posts, has, open, target, scale, tint) {
         with(density) {
-            fun word(a: ShareApp, s: ShareAt, shape: ShareShape): String = if (open == a.ordinal) (if (side) "" else SharePlan.steps(a, shape).let { l -> if (SharePlan.form(a, shape) != null && s.at in 1 until l.size) "${s.at} of ${l.size - 1}" else "" }) else SharePlan.state(a, shape, s, a in has)
+            fun word(a: ShareApp, s: ShareAt, shape: ShareShape): String = if (open == a.ordinal) (if (side) "" else SharePlan.steps(a, shape).let { l -> if (SharePlan.form(a, shape) != null && s.at in 1 until l.size) "${s.at} of ${l.size - 1}" else "" }) else SharePlan.state(a, shape, s, a in has, posts.getValue(a))
             class Raw(val word: TextLayoutResult?, val room: Float)
             val raw = ShareApp.entries.map { a ->
                 val s = all.getValue(a); val shape = SharePlan.shape(a, s, a in has); val r = target[a.ordinal]; val w = word(a, s, shape)
                 val t = if (w.isEmpty()) null else measure.line(w, words(14f, lead = 1.15f), r.wide.dp.toPx() * 0.42f, r.row.dp.toPx() * 0.7f)
-                val grip = open != a.ordinal && !SharePlan.absent(a, a in has) && !s.left && s.at <= 1
+                val grip = open != a.ordinal && !SharePlan.absent(a, a in has) && !s.left && s.at <= 1 && posts.getValue(a) == 0
                 Raw(t, (r.wide.dp - (if (r.x > 0f) 14.dp else start) - 25.dp - 14.dp - 12.dp).toPx() - (if (grip) 57.dp + (if (t != null) 12.dp else 0.dp) else end).toPx() - (t?.size?.width ?: 0))
             }
             // The names are all as large as the longest lets them be; one that shares its line with a word may be smaller.
@@ -278,7 +280,7 @@ private fun Sharing(e: StationEvent, key: String, colour: String?) = BoxWithCons
             val f = names.filterIndexed { i, _ -> raw[i].word == null }.minOrNull() ?: 1f
             ShareApp.entries.map { a ->
                 val s = all.getValue(a); val shape = SharePlan.shape(a, s, a in has); val i = a.ordinal; val r = target[i]; val isOpen = open == i; val z = if (s.left && open == null) minOf(17f, usual * f) else usual * minOf(f, names[i])
-                Strip(a, s, shape, a in has, isOpen, isOpen || open == null, measure.line(a.label, words(z, weight = 500, track = -0.02f, lead = 1.1f), raw[i].room), raw[i].word,
+                Strip(a, s, posts.getValue(a), shape, a in has, isOpen, isOpen || open == null, measure.line(a.label, words(z, weight = 500, track = -0.02f, lead = 1.1f), raw[i].room), raw[i].word,
                     measure.line(SharePlan.pushed(s, isOpen), words(16f), r.wide.dp.toPx() * 0.5f, r.row.dp.toPx() * 0.8f), measure.fitted(SharePlan.action(a, shape, s.at, isOpen), words(20f, weight = 700, lead = 1.1f), minOf(210.dp, r.wide.dp - 60.dp).toPx(), (if (isOpen) 200.dp else r.high.dp - 16.dp).toPx()))
             }
         }
@@ -299,9 +301,9 @@ private fun Sharing(e: StationEvent, key: String, colour: String?) = BoxWithCons
         } else {
             val h = hand; val t = SharePlan.target(f.app, f.shape); val to = if (t == null || h == null) null else PostPlan.choose(t, h.taking, h.apps)
             if (t != null && to == null) { say(ctx, "${f.app.label} didn’t open. Try Another app."); return false }
-            val shape = t?.shape ?: PosterShape.POST; val look = SharePlan.look(f.s, event.photo > 0)
-            val b = sharePicture(ctx, event, poster, shape, look, hue, shape.w)
-            if (b == null) { say(ctx, if (look == ShareLook.PHOTO) "The photo can’t be read. Pick another look." else "It couldn’t be made. Try again."); return false }
+            val shape = t?.shape ?: PosterShape.POST; val kind = SharePlan.kind(f.app, f.shape) ?: DesignKind.POST; val design = DesignStore.inUse(event, kind)
+            val b = designPicture(ctx, event, poster, design, DesignPlan.sheet(kind), hue, shape.w)
+            if (b == null) { say(ctx, if (design.ground == DesignGround.PHOTO) "The photo can’t be read. Pick another design." else "It couldn’t be made. Try again."); return false }
             if (!withContext(Dispatchers.IO) { writePicture(ctx, b, shape, tile = true) }) { say(ctx, "It couldn’t be made. Is the phone full?"); return false }
             if (!again) { if (step == ShareStep.WORDS) copyWords(ctx, PosterPlan.caption(poster)); if (step == ShareStep.TITLE) copyWords(ctx, PostPlan.title(poster)) }
             if (!(if (to == null) AppFile.sendPoster(ctx, shape, PosterPlan.caption(poster), tile = true) else AppFile.post(ctx, shape, to.first, to.second, tile = true))) { say(ctx, if (to == null) "It couldn’t be shared. Try again." else "${f.app.label} didn’t open. Try Another app."); return false }
@@ -316,9 +318,9 @@ private fun Sharing(e: StationEvent, key: String, colour: String?) = BoxWithCons
             return
         }
         ShareStore.put(ctx, event.id, f.app, next)
-        if (SharePlan.isOut(next)) { ShareStore.open = null; pull.rest() } else { ShareStore.open = event.id to f.app; wipe(i) }
+        if (SharePlan.isOut(next)) { val kind = SharePlan.kind(f.app, f.shape); DesignStore.posted(ctx, Posted(event.id, f.app, kind, kind?.let { DesignStore.inUse(event, it).id }, System.currentTimeMillis())); ShareStore.open = null; pull.rest() } else { ShareStore.open = event.id to f.app; wipe(i) }
     }
-    fun backward(i: Int) { val f = now[i]; val s = SharePlan.back(f.app, f.shape, f.s, f.open); ShareStore.put(ctx, event.id, f.app, s); if (f.open && s.at == 0) ShareStore.open = null; pull.rest() }
+    fun backward(i: Int) { val f = now[i]; if (SharePlan.isOut(f.s)) DesignStore.undo(ctx, event.id, f.app); val s = SharePlan.back(f.app, f.shape, f.s, f.open); ShareStore.put(ctx, event.id, f.app, s); if (f.open && s.at == 0) ShareStore.open = null; pull.rest() }
     /** One at a time, and whatever ends it, the strips are free again. */
     fun act(what: suspend () -> Unit) { if (pull.busy) return; pull.spring?.cancel(); pull.busy = true; scope.launch { try { what() } finally { pull.busy = false; if (pull.i >= 0) pull.rest() } } }
     /** A tap, the button and a screen reader do what the pull does. */
@@ -393,13 +395,15 @@ private fun Sharing(e: StationEvent, key: String, colour: String?) = BoxWithCons
                     if (e.photo == 0L) Box(Modifier.width(add).height(48.dp).clickable(role = Role.Button, onClick = choose), Alignment.CenterEnd) { Fitted { BasicText(if (reading) "Getting it…" else "Add a photo", Modifier.fillMaxWidth(), words(16f, if (reading) QUIET else tint).copy(textAlign = TextAlign.End)) } }
                 }
             }
+            if (bar > 0.dp) DesignBar(e, p, tint.toArgb(), bar, Modifier.padding(start = start, end = end).offset(y = top + head.high)) { studio(Studio.DESIGNS) }
             Row(Modifier.align(Alignment.BottomStart).padding(start = start, end = end, bottom = bottom).fillMaxWidth().height(foot), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                Fitted(Modifier.weight(0.42f).fillMaxHeight()) { BasicText(SharePlan.countWord(count), style = words(15f, Ink.textSecondary, lead = 1.15f)) }
-                Fitted(Modifier.weight(0.58f).fillMaxHeight()) { BasicText(SharePlan.PULL, Modifier.fillMaxWidth(), words(15f, Ink.textSecondary, lead = 1.15f).copy(textAlign = TextAlign.End)) }
+                Fitted(Modifier.weight(0.5f).fillMaxHeight()) { BasicText(if (count.first == 0) SharePlan.PULL else "${SharePlan.countWord(count)}. ${SharePlan.AGAIN}", style = words(14f, Ink.textSecondary, lead = 1.2f)) }
+                Box(Modifier.weight(0.5f).heightIn(min = 48.dp).clickable(role = Role.Button) { studio(Studio.PRINT) }, Alignment.CenterEnd) { Fitted { BasicText("Print posters, stickers ›", Modifier.fillMaxWidth(), words(15f, tint, lead = 1.2f).copy(textAlign = TextAlign.End)) } }
             }
         } else if (open == null) Row(Modifier.padding(start = start, end = end, top = top).fillMaxWidth().height(head.high), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            Fitted(Modifier.weight(0.62f).fillMaxHeight()) { BasicText(title, Modifier.semantics { heading() }, words(28f, weight = 500, track = -0.03f, lead = 1.05f), maxLines = 2, overflow = TextOverflow.Ellipsis) }
-            Fitted(Modifier.weight(0.38f).fillMaxHeight()) { BasicText(SharePlan.countWord(count), Modifier.fillMaxWidth(), words(14f, Ink.textSecondary, lead = 1.15f).copy(textAlign = TextAlign.End)) }
+            Fitted(Modifier.weight(0.55f).fillMaxHeight()) { BasicText(title, Modifier.semantics { heading() }, words(28f, weight = 500, track = -0.03f, lead = 1.05f), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            Fitted(Modifier.weight(0.25f).fillMaxHeight()) { BasicText(SharePlan.countWord(count), Modifier.fillMaxWidth(), words(14f, Ink.textSecondary, lead = 1.15f).copy(textAlign = TextAlign.End)) }
+            TextKey("Designs", tint) { studio(Studio.DESIGNS) }
         } else if (!side) Row(Modifier.padding(start = start, end = (end - 12.dp).coerceAtLeast(0.dp), top = top).fillMaxWidth().height(head.high), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Fitted(Modifier.weight(1f).fillMaxHeight()) { BasicText(title, Modifier.semantics { heading() }, words(28f, weight = 500, track = -0.02f, lead = 1.05f), maxLines = 2, overflow = TextOverflow.Ellipsis) }
             TextKey("All apps", Ink.textSecondary) { if (!pull.busy) ShareStore.open = null }
@@ -409,7 +413,7 @@ private fun Sharing(e: StationEvent, key: String, colour: String?) = BoxWithCons
         for ((i, f) in faces.withIndex()) if (f.named) key(f.app) {
             val r = target[i]; val fine = !f.absent && here != null
             Box(Modifier.offset(r.x.dp, r.top.dp).size(r.wide.dp, r.row.dp).then(if (!f.open && fine && !f.fixed) Modifier.clickable(onClickLabel = if (f.s.left) "bring it back" else SharePlan.action(f.app, f.shape, f.s.at, false), role = Role.Button) { go(i) } else Modifier).semantics(mergeDescendants = true) {
-                contentDescription = SharePlan.talk(f.app, f.shape, f.s, f.has)
+                contentDescription = SharePlan.talk(f.app, f.shape, f.s, f.has, f.posts)
                 if (fine) customActions = listOfNotNull(
                     if (!f.fixed && !f.s.left) CustomAccessibilityAction(SharePlan.action(f.app, f.shape, f.s.at, f.open)) { go(i); true } else null,
                     CustomAccessibilityAction(SharePlan.pushed(f.s, f.open)) { step(i); true })
@@ -424,7 +428,7 @@ private fun Sharing(e: StationEvent, key: String, colour: String?) = BoxWithCons
                 translate(0f, (places.top(i) - r.top).dp.toPx()) { clipRect(0f, 0f, size.width, (places.high(i) - r.row).coerceAtLeast(0f).dp.toPx()) { this@drawWithContent.drawContent() } }
             }.background(GROUND_OF)) {
                 Box(Modifier.fillMaxSize().graphicsLayer { val d = pull.of(i); translationX = if (d < 0f) -d else if (pull.r.floatValue == Float.MAX_VALUE) d * -0.1f else 0f }.padding(start = start, end = end, top = 12.dp, bottom = 14.dp)) {
-                    StepOf(f.app, f.s, f.shape, f.has, e, p, tint, side, { if (!pull.busy) ShareStore.put(ctx, e.id, f.app, it) }, { go(i) }) { act { hand(now[i], true) } }
+                    StepOf(f.app, f.s, f.shape, f.has, e, p, tint, side, { if (!pull.busy) ShareStore.put(ctx, e.id, f.app, it) }, { studio(Studio.DESIGNS) }, { go(i) }) { act { hand(now[i], true) } }
                 }
             }
             if (side) Box(Modifier.offset(0.dp, r.top.dp).width(wide).padding(end = (end - 12.dp).coerceAtLeast(0.dp)), Alignment.TopEnd) { TextKey("All apps", Ink.textSecondary) { if (!pull.busy) ShareStore.open = null } }
@@ -483,14 +487,14 @@ private fun PhotoSign(tint: Color) = Canvas(Modifier.size(24.dp)) {
 /** What one step shows, what there is to choose, and the button that goes on. Beside each other where it's low. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StepOf(app: ShareApp, s: ShareAt, shape: ShareShape, has: Boolean, e: StationEvent, p: Poster, tint: Color, side: Boolean, change: (ShareAt) -> Unit, go: () -> Unit, again: () -> Unit) {
-    val step = SharePlan.step(app, shape, s.at) ?: return; val form = SharePlan.form(app, shape); val target = SharePlan.target(app, shape); val photo = e.photo > 0; val look = SharePlan.look(s, photo)
+private fun StepOf(app: ShareApp, s: ShareAt, shape: ShareShape, has: Boolean, e: StationEvent, p: Poster, tint: Color, side: Boolean, change: (ShareAt) -> Unit, designs: () -> Unit, go: () -> Unit, again: () -> Unit) {
+    val step = SharePlan.step(app, shape, s.at) ?: return; val form = SharePlan.form(app, shape); val target = SharePlan.target(app, shape); val kind = SharePlan.kind(app, shape); val ctx = LocalContext.current
     @Composable fun body(m: Modifier) = when {
         step == ShareStep.UP -> Fitted(m) { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             BasicText(ShareStep.UP.label, style = words(60f, weight = 500, track = -0.04f, lead = 0.98f)); BasicText(SharePlan.UP, style = words(18f, Ink.textSecondary, lead = 1.4f))
             Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = again), Alignment.CenterStart) { BasicText("Open ${if (app == ShareApp.OTHER) "the list" else app.label} again", style = words(17f, tint)) }
         } }
-        step == ShareStep.PICTURE -> Preview(e, p, target?.shape ?: PosterShape.POST, look, tint, m)
+        step == ShareStep.PICTURE -> Preview(e, p, kind ?: DesignKind.POST, tint, m)
         step == ShareStep.TITLE -> Fitted(m) { Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { BasicText(PostPlan.title(p), style = words(34f, weight = 500, track = -0.02f, lead = 1.15f)); BasicText(SharePlan.TITLE_WHY, style = words(16f, QUIET)) } }
         form != null -> Fitted(m) { Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             PostPlan.fields(p).forEachIndexed { j, (name, text) -> val on = j == s.at - 1; Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
@@ -506,11 +510,10 @@ private fun StepOf(app: ShareApp, s: ShareAt, shape: ShareShape, has: Boolean, e
         } }
     }
     @Composable fun chips() {
-        val shapes = if (s.at == 1) SharePlan.shapes(app, has).takeIf { it.size > 1 }.orEmpty() else emptyList(); val looks = if (step == ShareStep.PICTURE) SharePlan.looks(photo) else emptyList()
-        if (shapes.isNotEmpty() || looks.isNotEmpty()) FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally)) {
-            if (shapes.isNotEmpty()) Row { for (x in shapes) Chip(x.label, x == shape, tint) { change(s.copy(shape = x, at = 1)) } }
-            if (looks.isNotEmpty()) Row { for (x in looks) Chip(x.label, x == look, tint) { change(s.copy(look = x)) } }
-        }
+        val shapes = if (s.at == 1) SharePlan.shapes(app, has).takeIf { it.size > 1 }.orEmpty() else emptyList()
+        if (s.at == 1) { val said = DesignPlan.history(DesignPlan.postsOf(DesignStore.log, e.id, app), DesignStore.own) { "${EventPlan.day(it, java.util.TimeZone.getDefault().id)}, ${EventPlan.clock(it, java.util.TimeZone.getDefault().id)}" }; if (said.isNotEmpty()) BasicText(said, style = words(14f, QUIET), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        if (shapes.isNotEmpty()) FlowRow(Modifier.fillMaxWidth(), Arrangement.Center) { for (x in shapes) Chip(x.label, x == shape, tint) { change(s.copy(shape = x, at = 1)) } }
+        if (step == ShareStep.PICTURE && kind != null) DesignRail(e, p, kind, tint.toArgb(), if (side) 64.dp else 88.dp, { DesignStore.use(ctx, e.id, kind, it.id) }, designs)
     }
     val action = SharePlan.action(app, shape, s.at, true)
     if (side) Row(Modifier.fillMaxSize(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
@@ -520,19 +523,15 @@ private fun StepOf(app: ShareApp, s: ShareAt, shape: ShareShape, has: Boolean, e
 }
 
 @Composable
-private fun Chip(text: String, on: Boolean, tint: Color, pick: () -> Unit) = Box(Modifier.heightIn(min = 48.dp).selectable(on, role = Role.RadioButton, onClick = pick).drawBehind { if (on) drawRect(tint, Offset(0f, size.height - 2.dp.toPx()), Size(size.width, 2.dp.toPx())) }.padding(horizontal = 9.dp), Alignment.Center) {
+internal fun Chip(text: String, on: Boolean, tint: Color, pick: () -> Unit) = Box(Modifier.heightIn(min = 48.dp).selectable(on, role = Role.RadioButton, onClick = pick).drawBehind { if (on) drawRect(tint, Offset(0f, size.height - 2.dp.toPx()), Size(size.width, 2.dp.toPx())) }.padding(horizontal = 9.dp), Alignment.Center) {
     BasicText(text, style = words(16f, if (on) Ink.text else QUIET), maxLines = 1)
 }
 
 /** The very picture that's handed over, smaller. */
 @Composable
-private fun Preview(e: StationEvent, p: Poster, shape: PosterShape, look: ShareLook, tint: Color, m: Modifier) = BoxWithConstraints(m, Alignment.Center) {
-    val ctx = LocalContext.current; val s = minOf(maxWidth.value / shape.w, maxHeight.value / shape.h); val w = (shape.w * s).dp; val h = (shape.h * s).dp; val px = with(LocalDensity.current) { w.roundToPx() }.coerceIn(1, shape.w)
-    class Made(val shape: PosterShape, val b: androidx.compose.ui.graphics.ImageBitmap)
-    val made by produceState<Made?>(null, e.id, e.photo, p, shape, look, tint, px) { value = if (px < 8) null else sharePicture(ctx, e, p, shape, look, tint.toArgb(), px)?.let { Made(shape, it.asImageBitmap()) } }
-    Box(Modifier.size(w, h).background(Ink.surface).border(1.dp, Ink.grid).semantics { contentDescription = "The picture, ${look.label.lowercase()}: ${PosterPlan.big(p)}. ${p.day}, ${p.hour}. ${p.place}. ${SharePlan.bring(p)}. ${SharePlan.find(p)}" }) {
-        made?.takeIf { it.shape == shape }?.let { Image(it.b, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
-    }
+private fun Preview(e: StationEvent, p: Poster, kind: DesignKind, tint: Color, m: Modifier) = BoxWithConstraints(m, Alignment.Center) {
+    val d = DesignStore.inUse(e, kind); val on = DesignPlan.sheet(kind)
+    DesignView(e, p, d, on, tint.toArgb(), rememberSmallPhoto(e, 2), minOf(maxWidth, maxHeight * on.w / on.h), Modifier.border(1.dp, Ink.grid).semantics { contentDescription = "The picture, ${d.name}: ${PosterPlan.big(p)}. ${p.day}, ${p.hour}. ${p.place}" })
 }
 
 /** Out everywhere: the photo as it is. */
@@ -551,6 +550,6 @@ private fun Whole(p: Poster, art: ShareArt?, photo: Boolean, tint: Color, n: Int
     }
     Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().layout { m, c -> val q = m.measure(c); foot = q.height; layout(q.width, q.height) { q.place(0, 0) } }.then(if (photo) Modifier else Modifier.background(tint)).padding(start = start, end = end, top = 14.dp, bottom = bottom + 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         BasicText(SharePlan.wholeWord(n), Modifier.weight(1f), words(22f, ink, 500, -0.02f, 1.1f))
-        Box(Modifier.weight(1f, false).heightIn(min = 48.dp).background(if (photo) Ink.text else GROUND_OF, RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = strips).padding(horizontal = 18.dp, vertical = 8.dp), Alignment.Center) { BasicText("Show the strips", style = words(16f, if (photo) GROUND_OF else Ink.text)) }
+        Box(Modifier.weight(1f, false).heightIn(min = 48.dp).background(if (photo) Ink.text else GROUND_OF, RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = strips).padding(horizontal = 18.dp, vertical = 8.dp), Alignment.Center) { BasicText("Post again", style = words(16f, if (photo) GROUND_OF else Ink.text)) }
     }
 }

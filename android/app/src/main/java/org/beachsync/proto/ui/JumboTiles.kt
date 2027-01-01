@@ -180,7 +180,7 @@ internal fun figure(sp: Float, tint: Color = Ink.text) = Tokens.Text.value.style
 
 // -- Now playing: whoever is on, filling the screen --
 
-/** The artist from edge to edge, the set's name as large as it fits, Play in reach of a thumb (the bar that leads into the set is on "Enter the set"; user, 1 Jan 2027). [top]: the buttons, the station and its messages, which stand on the picture; [chips]: stereo, kept, the set list. */
+/** The artist from edge to edge, the set's name as large as it fits, Play in reach of a thumb (the bar that leads into the set is on "Enter the set"; user, 1 Jan 2027). [top]: the buttons, the station and its messages, which stand on the picture; [chips]: Keet, stereo, kept. The set list has a tile of its own (SetTile.kt). */
 @Composable
 internal fun JumboPlay(l: Listening, seam: SeamState, v: DockView, listen: () -> Unit, openArtist: () -> Unit, openVisual: () -> Unit, measure: () -> Unit, chips: @Composable () -> Unit, top: @Composable () -> Unit) {
     val room = LocalRoom.current ?: return JumboCard { JumboPlay(l, seam, v, listen, openArtist, openVisual, measure, chips, top) }

@@ -16,6 +16,7 @@ import { isPrivate } from './net.js'
 import { Proofs } from './proofs.js'
 import { nymOfPerson, nymText } from './nym.js'
 import { DialBack } from './dialback.js'
+import { Talk } from './talk.js'
 import { guarded, shield } from './guard.js'
 import { Room } from './room.js'
 
@@ -52,10 +53,11 @@ export class Mesh {
    * maxConns: with more connections than this, one that was made to this node ends (peers.js pickToDrop); null: no limit (the station).
    * peersFile: where the peer exchange keeps the listeners that worked, or null. stationsFile: the same for the list of stations.
    * releasesFile: and for the release list. orbitsFile: and for the satellites' orbits; without it this node has no part in them.
+   * talkFile: and for the station's Keet conversation.
    * keepStore: open the store with the key stored in it, not this seed's: a station that changed its key and kept its catalog (docs/station-keys.md),
    * and every phone (worklet.js says why).
    */
-  constructor ({ dir, seed, bootstrap, maxPeers = 64, relaySketch = true, lan = true, relayThrough = null, forceRelay = null, onconn = null, dialBack = true, onlog = null, keepStore = false, maxConns = null, peersFile = null, stationsFile = null, releasesFile = null, orbitsFile = null }) {
+  constructor ({ dir, seed, bootstrap, maxPeers = 64, relaySketch = true, lan = true, relayThrough = null, forceRelay = null, onconn = null, dialBack = true, onlog = null, keepStore = false, maxConns = null, peersFile = null, stationsFile = null, releasesFile = null, orbitsFile = null, talkFile = null }) {
     const k = keysFromSeed(seed)
     this.keyPair = k.keyPair
     this.store = keepStore ? new Corestore(dir) : new Corestore(dir, { primaryKey: k.primaryKey, unsafe: true })
@@ -118,6 +120,8 @@ export class Mesh {
     this.releases = this.heart.releases = new Releases({ gossip: this.heart, file: releasesFile, log: (t) => { if (onlog) onlog(t) } })
     // Where the satellites are, for phones that hear only a few (orbits.js). A host that wants to know sets orbits.onorbits.
     this.orbits = this.heart.orbits = orbitsFile === null ? null : new Orbits({ gossip: this.heart, file: orbitsFile, log: (t) => { if (onlog) onlog(t) } })
+    // The station's Keet conversation (talk.js). A host that wants to know sets talk.ontalk.
+    this.talk = this.heart.talk = new Talk({ station: () => this.heart.key, now: () => this._now(), file: talkFile, log: (t) => { if (onlog) onlog(t) } })
     this.maxConns = maxConns
     this.keep = () => false // (hex key) => never end this connection to make room
     this.gave = () => 0 // (hex key) => bytes of music it has sent
@@ -258,7 +262,7 @@ export class Mesh {
     shield(Protomux.from(conn), (id) => this.mute !== null && id && this.mute(conn, id))
     this.store.replicate(conn)
     this.proofs.attach(conn)
-    if (conn.remotePublicKey) this.heart.attach(conn)
+    if (conn.remotePublicKey) { this.heart.attach(conn); this.talk.attach(conn) }
     const k = conn.remotePublicKey ? hex(conn.remotePublicKey) : null
     const fc = Protomux.from(conn).createChannel({
       protocol: 'brocast/country/1',
@@ -528,6 +532,7 @@ export class Mesh {
   async close () {
     clearTimeout(this._helloTimer)
     this.heart.close()
+    this.talk.close()
     this.px.close()
     this.dir.close()
     this.dialBack?.close()

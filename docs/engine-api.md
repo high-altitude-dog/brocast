@@ -49,6 +49,8 @@ Reserved for later: `publishHeadsetResult` (design §7).
 
 **A co-host (question 20, 27 Dec, `pears/engine/handover.js`, `docs/phone-station.md`).** `mine` takes `give` `{ secret, about: { n, l, t, c } }`, answered with `{ link, ms }`, `giveStop`, `take` `{ link }`, `digits` `{ digits }`, answered with `{ sent }`, and `takeStop`. Event 117 says how it goes: `{ from: "give", state: "digits"|"done"|"ended", digits, nym, left, why }` and `{ from: "take", state: "reaching"|"ask"|"have"|"ended", me, key, about, left, secret, why }`. **`have` holds the station's secret: never log this event.**
 
+**The station's Keet conversation (1 Jan 2027, `pears/engine/talk.js`, `docs/keet-relay.md`).** Event 118, all of it at every change: `{ talk: { n, messages: [{ s, at, by, t, e }] } }`, oldest first, at most 100; `n` is when it last changed (ms), `s` the message's number in the room, `at` Unix seconds, `by` a name or empty, `e` 1 if edited. `talk: null` when another station is followed.
+
 **Names (27 Dec, `docs/nym.md`, "People and stations").** Every `nym` is worked out by the engine that shows it, never sent. A person's (doing word, colour, breed): `me.nym`, peers that are listeners, the sources in `<id>.src`, event 117's `nym` and `me`, a room message, a reaction, a time answer, and `mine`'s `new`, `key` and `secret` with `kind: "listener"`. A station's (colour, fruit, animal): `mine` without that, `stations`, `successor`, and peers that are the station or a keeper.
 
 **On a hotspot (question 15, 27 Dec, `docs/source-cost.md`).** With `share: false`, `start` takes `near`: the networks of the Wi-Fi this phone is on or gives, `["192.168.43.0/24"]`. It then shares with phones there and nobody else; the status says `sharesNear: true`. Ignored in Privacy mode.

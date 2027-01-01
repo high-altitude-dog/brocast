@@ -80,6 +80,9 @@ enum class HomeTile(val label: String, val blurb: String, val group: String, pri
     SHARE("Share an event", "Your next event, to one app after another.", "PEOPLE", listOf(TileSize.JUMBO)),
     AHEAD("Ahead", "How much music is downloaded ahead.", "LISTENING", ALL),
     ONAIR("On air today", "Today's running order.", "PEOPLE", ALL),
+    SETLIST("Set list", "What is on, what comes next, and when.", "LISTENING", listOf(TileSize.JUMBO)),
+    RECTANGLES(org.beachsync.proto.JumboPlan.RECT_NAME, org.beachsync.proto.JumboPlan.RECT_WHAT + ".", "LISTENING", listOf(TileSize.JUMBO)),
+    TEMPO(org.beachsync.proto.JumboPlan.TEMPO_NAME, org.beachsync.proto.JumboPlan.TEMPO_WHAT + ".", "LISTENING", listOf(TileSize.JUMBO)),
     RECEIVING("Receiving", "What is arriving, and how fast.", "LISTENING", ALL),
     WHERE("Where it came from", "Who sent each part of the set that's on.", "LISTENING", listOf(TileSize.JUMBO)),
     FIREFLY("Firefly", "The whole screen lights up on your beats.", "PLAY", listOf(TileSize.JUMBO)),
@@ -137,7 +140,7 @@ object HomeArrangement {
     }
     /** Full screen, never arranged: a screen each for what's good to look at from across the room, or on a phone standing by the speaker. The others can be added in Arrange. */
     private val JUMBO: List<HomeItem> by lazy {
-        listOf(HomeTile.PLAY, HomeTile.ENTER, HomeTile.LOCAL, HomeTile.CLOCK_DIAL, HomeTile.BEAT, HomeTile.FIREFLY, HomeTile.REACT, HomeTile.MESH, HomeTile.ONAIR, HomeTile.SYNC, HomeTile.SOURCES, HomeTile.SKY, HomeTile.PLACES, HomeTile.ROUND, HomeTile.HOLD, HomeTile.TEMP, HomeTile.PARTY, HomeTile.AHEAD, HomeTile.SUN, HomeTile.MOON, HomeTile.TIDE, HomeTile.HERE, HomeTile.BTC, HomeTile.WHERE, HomeTile.SOUND, HomeTile.SHARE).map { HomeItem(it, it.sizeIn(HomePreset.JUMBO)) }
+        listOf(HomeTile.PLAY, HomeTile.ENTER, HomeTile.LOCAL, HomeTile.CLOCK_DIAL, HomeTile.BEAT, HomeTile.FIREFLY, HomeTile.REACT, HomeTile.MESH, HomeTile.ONAIR, HomeTile.SETLIST, HomeTile.RECTANGLES, HomeTile.TEMPO, HomeTile.SYNC, HomeTile.SOURCES, HomeTile.SKY, HomeTile.PLACES, HomeTile.ROUND, HomeTile.HOLD, HomeTile.TEMP, HomeTile.PARTY, HomeTile.AHEAD, HomeTile.SUN, HomeTile.MOON, HomeTile.TIDE, HomeTile.HERE, HomeTile.BTC, HomeTile.WHERE, HomeTile.SOUND, HomeTile.SHARE).map { HomeItem(it, it.sizeIn(HomePreset.JUMBO)) }
     }
     /** [list] with every tile in the style of [p]. */
     fun all(list: List<HomeItem>, p: HomePreset) = list.map { it.copy(size = it.tile.sizeIn(p)) }
@@ -173,7 +176,7 @@ object HomeArrangement {
     private fun weight(i: HomeItem): Int = when (i.tile) {
         HomeTile.STATION -> 60; HomeTile.ENTER -> 460; HomeTile.PLAY -> if (i.size == TileSize.LINE) 72 else 340; HomeTile.LIVE -> if (i.size == TileSize.TALL) 340 else 196; HomeTile.BEAT -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 150
         HomeTile.LOCAL -> if (i.small) 24 else if (i.size == TileSize.LINE) 48 else 170; HomeTile.SOURCES -> if (i.size == TileSize.LINE) 48 else 300
-        HomeTile.SKY -> 300; HomeTile.CLOCK_DIAL -> 460; HomeTile.PLACES -> 560; HomeTile.COURT -> 430; HomeTile.SHARE, HomeTile.SUN, HomeTile.MOON, HomeTile.TIDE, HomeTile.HERE, HomeTile.BTC, HomeTile.WHERE, HomeTile.SOUND, HomeTile.FIREFLY, HomeTile.HOLD, HomeTile.TEMP, HomeTile.ROUND -> 460
+        HomeTile.SKY -> 300; HomeTile.CLOCK_DIAL -> 460; HomeTile.PLACES -> 560; HomeTile.COURT -> 430; HomeTile.SHARE, HomeTile.SUN, HomeTile.MOON, HomeTile.TIDE, HomeTile.HERE, HomeTile.SETLIST, HomeTile.RECTANGLES, HomeTile.TEMPO, HomeTile.BTC, HomeTile.WHERE, HomeTile.SOUND, HomeTile.FIREFLY, HomeTile.HOLD, HomeTile.TEMP, HomeTile.ROUND -> 460
         HomeTile.TIME -> 260; HomeTile.SYNC -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 260; HomeTile.REACT -> if (i.small) 24 else if (i.size == TileSize.LINE) 48 else 120
         HomeTile.PARTY -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 160; HomeTile.MESH -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 200; HomeTile.AHEAD -> if (i.small) 24 else 70
         HomeTile.ONAIR -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 180; HomeTile.RECEIVING -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 150
@@ -264,6 +267,9 @@ object HomeLayoutPrefs {
         if (!p.getBoolean("holdTiles", false)) toHoldTiles(p)
         if (!p.getBoolean("enterTile", false)) toEnterTile(p)
         if (!p.getBoolean("roundTile", false)) toRoundTile(p)
+        addOnce(p, "setListTile", HomeTile.SETLIST, org.beachsync.proto.JumboPlan::withSetList)
+        addOnce(p, "tempoTile", HomeTile.TEMPO, org.beachsync.proto.JumboPlan::withTempo)
+        addOnce(p, "rectanglesTile", HomeTile.RECTANGLES, org.beachsync.proto.JumboPlan::withRectangles)   // last, so that it comes straight after the set list
     }
 
     /** Once, when the clock's faces became tiles (31 Dec 2026), so that nobody loses one: [ClockTiles]. Remembered, so one that's taken off stays off. */
@@ -301,6 +307,20 @@ object HomeLayoutPrefs {
             val now = org.beachsync.proto.RoundPlan.withTile(was.map { it.tile.name }).map { n -> was.firstOrNull { it.tile.name == n } ?: HomeItem(HomeTile.valueOf(n), TileSize.JUMBO) }
             if (now != was) {
                 full = now; knownFull = knownFull + HomeTile.ROUND.name
+                e.putString("homeLayoutFull", now.joinToString(",") { "${it.tile.name}:${it.size.name.lowercase()}" }).putString("homeKnownFull", knownFull.joinToString(","))
+            }
+        }
+        e.apply()
+    }
+
+    /** Once for each tile that came later (from 1 Jan 2027: Set list, Tempo map, Set list rectangles): a saved Full screen arrangement gets [tile] where [with] puts it. Remembered under [key], so one that's taken off stays off. */
+    private fun addOnce(p: android.content.SharedPreferences, key: String, tile: HomeTile, with: (List<String>) -> List<String>) {
+        if (p.getBoolean(key, false)) return
+        val e = p.edit().putBoolean(key, true)
+        full?.let { was ->
+            val now = with(was.map { it.tile.name }).map { n -> was.firstOrNull { it.tile.name == n } ?: HomeItem(HomeTile.valueOf(n), TileSize.JUMBO) }
+            if (now != was) {
+                full = now; knownFull = knownFull + tile.name
                 e.putString("homeLayoutFull", now.joinToString(",") { "${it.tile.name}:${it.size.name.lowercase()}" }).putString("homeKnownFull", knownFull.joinToString(","))
             }
         }

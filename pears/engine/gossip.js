@@ -106,6 +106,7 @@ export class Gossip {
     this.dir = null // and the Directory, after it
     this.releases = null // and the Releases, after that
     this.orbits = null // and the Orbits, last
+    this.talk = null // the Talk (talk.js): a channel of its own; only told which station is followed
     this.key = null // the station followed (hex)
     this.packed = null
     this.rec = null // the opened record
@@ -123,7 +124,7 @@ export class Gossip {
   }
 
   /** The station this node follows, so its record can be taken from a peer before this node has one. */
-  follow (keyHex) { const other = keyHex !== this.key; this.key = keyHex; this.px?.setStation(keyHex); if (other) this.orbits?.followed() }
+  follow (keyHex) { const other = keyHex !== this.key; this.key = keyHex; this.px?.setStation(keyHex); if (other) { this.orbits?.followed(); this.talk?.followed() } }
 
   /** This node's record of its station, already checked by its owner (StationPointer, StationRecord): passed on to every peer that hasn't it. */
   setRecord (packed) {
@@ -134,7 +135,7 @@ export class Gossip {
     const other = this.key !== packed.key
     this.key = packed.key
     this.px?.setStation(packed.key)
-    if (other) this.orbits?.followed()
+    if (other) { this.orbits?.followed(); this.talk?.followed() }
     this.packed = packed
     this.rec = r
     this.chain = r.chain ? new Chain({ key: b4a.from(packed.key, 'hex'), seq: r.seq, chain: r.chain, now: this.now, was: sameKey ? this.chain : null }) : null

@@ -207,7 +207,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
     val renderOne: @Composable (HomeItem, Boolean, Boolean) -> Unit = { item, oneColumn, useSize ->
         if (item.size == TileSize.JUMBO && item.tile != HomeTile.LOCAL && item.tile != HomeTile.SKY) when (item.tile) {
             HomeTile.PLAY -> JumboPlay(l, seam, rememberDock(seam, lib, playing, s, lockedByDownload, dueMissing, hearNs, cal, out.kind.label.lowercase(), mesh), listen, openArtist, openVisual, openCalibration, {
-                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { KeetBird(32.dp); ChannelChip(chUi, state.channel, out.kind == org.beachsync.proto.OutputKind.HEADPHONES, compact = true); KeptBadge(openKept); SetListChip(lib, openSetList) }
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { KeetBird(32.dp); ChannelChip(chUi, state.channel, out.kind == org.beachsync.proto.OutputKind.HEADPHONES, compact = true); KeptBadge(openKept) }
                 ChannelHint(chUi)
             }, LocalJumboTop.current)
             HomeTile.BEAT -> JumboBeat(state, l, seam.nodes, look.beat)
@@ -219,6 +219,9 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
             HomeTile.PARTY -> JumboParty(state, openParty)
             HomeTile.AHEAD -> JumboAhead(l, openBuffer)
             HomeTile.ONAIR -> JumboLineUp(l, openSetList)
+            HomeTile.SETLIST -> JumboSetList(l, openSetList)
+            HomeTile.RECTANGLES -> JumboRectangles(l, openSetList, look.artist, look.passOn)
+            HomeTile.TEMPO -> JumboTempo(l, openKept)
             HomeTile.RECEIVING -> JumboArriving(l, openBuffer)
             HomeTile.NEWS -> JumboNews(look.news)
             HomeTile.PLACES -> JumboPlaces(state) { NtpServersNav.open = true }
@@ -268,7 +271,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
             HomeTile.SKY -> SkyTile(state, openSatellites)
             HomeTile.PLACES -> FullPage { InternetTimeTile(state) { NtpServersNav.open = true } }
             HomeTile.COURT -> FullPage { AdjudicationTile(state, "Who sets the time") }
-            HomeTile.SHARE, HomeTile.SUN, HomeTile.MOON, HomeTile.TIDE, HomeTile.HERE, HomeTile.BTC, HomeTile.WHERE, HomeTile.SOUND, HomeTile.FIREFLY, HomeTile.ENTER, HomeTile.HOLD, HomeTile.TEMP, HomeTile.ROUND -> {}   // only as a screen of its own, above
+            HomeTile.SETLIST, HomeTile.RECTANGLES, HomeTile.TEMPO, HomeTile.SHARE, HomeTile.SUN, HomeTile.MOON, HomeTile.TIDE, HomeTile.HERE, HomeTile.BTC, HomeTile.WHERE, HomeTile.SOUND, HomeTile.FIREFLY, HomeTile.ENTER, HomeTile.HOLD, HomeTile.TEMP, HomeTile.ROUND -> {}   // only as a screen of its own, above
             HomeTile.TIME -> {}   // Local time and Time sources take its place ([HomeArrangement.timeTiles])
             HomeTile.AHEAD -> if (item.size == TileSize.LINE) LineTile("AHEAD", if (everythingHere) "All of it is here" else aheadGlance(lib != null && playing != null, everythingHere, ahead), aheadMore, open = openBuffer)
             else if (item.size == TileSize.LARGE) CleanFigure("Ahead", if (everythingHere) "All here" else l.ahead.joinToString(" "), if (everythingHere) "$aheadMore, it plays with no network" else "of music already on this phone, $aheadMore", openBuffer)

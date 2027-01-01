@@ -60,15 +60,18 @@ internal fun SkyTile(state: BenchState, open: () -> Unit) {
 /** True where a tile has the screen to itself: then its card has no edge and no ground of its own. */
 internal val LocalBare = compositionLocalOf { false }
 
+/** As high as it likes, but drawn smaller where that is more than there is room for. */
+internal fun Modifier.noHigher() = layout { m, c ->
+    val p = m.measure(c.copy(minHeight = 0, maxHeight = Constraints.Infinity)); val s = minOf(1f, c.maxHeight / p.height.coerceAtLeast(1).toFloat())
+    layout(p.width, (p.height * s).toInt()) { p.placeWithLayer(0, 0) { scaleX = s; scaleY = s; transformOrigin = TransformOrigin(0.5f, 0f) } }
+}
+
 /** A tile from a page, with a screen of its own: in the middle, from edge to edge, and at large text sizes no higher than there is room. Anywhere else it is the tile as it was. */
 @Composable
 internal fun FullPage(content: @Composable () -> Unit) {
     val room = LocalRoom.current
     if (room == null) { content(); return }
     Box(Modifier.fillMaxSize().background(Ink.bg).padding(room).padding(vertical = 10.dp), Alignment.Center) {
-        Box(Modifier.layout { m, c ->
-            val p = m.measure(c.copy(minHeight = 0, maxHeight = Constraints.Infinity)); val s = minOf(1f, c.maxHeight / p.height.coerceAtLeast(1).toFloat())
-            layout(p.width, (p.height * s).toInt()) { p.placeWithLayer(0, 0) { scaleX = s; scaleY = s; transformOrigin = TransformOrigin(0.5f, 0f) } }
-        }) { CompositionLocalProvider(LocalBare provides true) { content() } }
+        Box(Modifier.noHigher()) { CompositionLocalProvider(LocalBare provides true) { content() } }
     }
 }

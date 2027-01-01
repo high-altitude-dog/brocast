@@ -14,6 +14,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/** The pages behind the strips: designs, and paper. */
+enum class Studio { DESIGNS, PRINT }
+
 /** How far each event has been shared, app by app ([SharePlan]), in shares.txt in the app's own folder: numbers and names of apps, nothing of the event. Main thread; the file is read and written off it. */
 object ShareStore {
     private var all by mutableStateOf<Map<Pair<Long, ShareApp>, ShareAt>>(emptyMap())
@@ -21,6 +24,8 @@ object ShareStore {
         private set
     /** The strip that has the screen, and of which event; while Brocast runs. */
     var open by mutableStateOf<Pair<Long, ShareApp>?>(null)
+    /** Asked for from the tile on Home: a page of the events' ones, and for which event. */
+    var wanted by mutableStateOf<Pair<Long, Studio>?>(null)
     private val writing = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -36,10 +41,8 @@ object ShareStore {
     }
 
     fun put(ctx: Context, event: Long, app: ShareApp, s: ShareAt) = change(ctx) { it + ((event to app) to s) }
-    /** The event has another photo: that's the one to show, whatever was picked before. */
-    fun newPhoto(ctx: Context, event: Long) = change(ctx) { m -> m.mapValues { (k, s) -> if (k.first == event) s.copy(look = null) else s } }
     /** The event is gone. */
-    suspend fun forget(ctx: Context, event: Long) { load(ctx); if (open?.first == event) open = null; change(ctx) { m -> m.filterKeys { it.first != event } } }
+    suspend fun forget(ctx: Context, event: Long) { DesignStore.forget(ctx, event); load(ctx); if (open?.first == event) open = null; change(ctx) { m -> m.filterKeys { it.first != event } } }
 
     /** Always the latest, one after another; it goes on to the end whatever page is left. */
     private fun change(ctx: Context, how: (Map<Pair<Long, ShareApp>, ShareAt>) -> Map<Pair<Long, ShareApp>, ShareAt>) {

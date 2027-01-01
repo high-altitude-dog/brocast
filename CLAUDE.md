@@ -35,6 +35,7 @@ Compose screens follow the same rule. They run on the UI thread, read state the 
 |---|---|---|
 | `android/` | The app: Kotlin and Compose, package `org.beachsync.proto` | **`android/CLAUDE.md`: read it before you change the app** |
 | `pears/` | The engine: the mesh, stations, the keeper, their tests | `pears/CLAUDE.md` |
+| `relay/` | Reads a station's Keet room, for listeners to read in Brocast | `docs/keet-relay.md` |
 | `server/` | The test server and the upload page | `server/CLAUDE.md` |
 | `measure/` | Measuring phones by sound or adb, and the test rig | `measure/CLAUDE.md` |
 | `tools/` | Releases, checks before one, drawings, tides | each script's header |

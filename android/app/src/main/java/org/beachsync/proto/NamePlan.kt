@@ -106,6 +106,9 @@ enum class NameTag(val text: String, val looks: Set<InLook>, val by: String) {
     ONAIR_V3("On air today block", V3, "OnAirBlock"),
     ONAIR_LINE_V3("On air today line", V3, "Line"),
     ONAIR_FULL("On air today", FS, "JumboLineUp"),
+    SET_LIST_FULL("Set list", FS, "JumboSetList"),
+    RECTANGLES_FULL("Set list rectangles", FS, "JumboRectangles"),
+    TEMPO_FULL("Kept, Tempo map", FS, "JumboTempo"),
     SHARE_FULL("Share an event", FS, "ShareTile"),
 
     // ---- Tiles: what is here and what comes in ----
@@ -405,6 +408,9 @@ enum class NameTag(val text: String, val looks: Set<InLook>, val by: String) {
     EVENT_EDIT("One event page", ALL, "EditPage"),
     EVENT_DELETE("Delete an event page", ALL, "EventPages"),
     EVENT_POST("Post an event, strips", ALL, "SharePage"),
+    EVENT_DESIGNS("Post an event, designs", ALL, "DesignsPage"),
+    EVENT_DESIGN("Post an event, edit a design", ALL, "DesignEditor"),
+    EVENT_PRINT("Post an event, posters and stickers", ALL, "PrintPage"),
     EVENT_POST_LIST("Post an event, as a list", ALL, "PostPage"),
     EVENT_FORM("Post an event, a site's form", ALL, "FormPage"),
 
@@ -510,6 +516,7 @@ enum class NameTag(val text: String, val looks: Set<InLook>, val by: String) {
     SHEET_WARM("Keep satellites warm sheet", NOT_V3, "KeepWarmChoice"),
     SHEET_COUNTRY("Show your country sheet", NOT_V3, "CountryAskSheet"),
     SHEET_CHAT("Chat in Keet sheet", ALL, "KeetChatSheets"),
+    PAGE_CHAT("Chat page", ALL, "KeetChatSheets"),
     SHEET_CHAT_PRIVACY("Chat and Privacy mode sheet", ALL, "KeetChatSheets"),
     SHEET_SET("One set sheet", NOT_V3, "SetSheet"),
     SHEET_LISTENER("One listener sheet", NOT_V3, "PeerSheet"),
@@ -578,6 +585,9 @@ object NamePlan {
         LookPiece.REACTIONS -> pick(i.size, NameTag.REACT_FULL, NameTag.REACT_V3, NameTag.REACT_LINE_V3, NameTag.REACT_FIGURE_V3)
         LookPiece.PARTY -> pick(i.size, NameTag.PARTY_FULL, NameTag.PARTY_V3, NameTag.PARTY_LINE_V3, NameTag.PARTY_FIGURE_V3)
         LookPiece.ONAIR -> pick(i.size, NameTag.ONAIR_FULL, NameTag.ONAIR_V3, NameTag.ONAIR_LINE_V3)
+        LookPiece.SETLIST -> NameTag.SET_LIST_FULL
+        LookPiece.RECTANGLES -> NameTag.RECTANGLES_FULL
+        LookPiece.TEMPO -> NameTag.TEMPO_FULL
         LookPiece.ARRIVING -> pick(i.size, NameTag.ARRIVING_FULL, NameTag.ARRIVING_V3, NameTag.ARRIVING_LINE_V3)
         LookPiece.NEWS -> pick(i.size, NameTag.NEWS_FULL, NameTag.NEWS_V3, NameTag.NEWS_LINE_V3)
         LookPiece.EVENT -> pick(i.size, NameTag.EVENT_FULL, NameTag.EVENT_LINE_V3)

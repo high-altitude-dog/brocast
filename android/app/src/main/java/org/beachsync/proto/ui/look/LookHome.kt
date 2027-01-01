@@ -79,6 +79,8 @@ internal class LookNav(
     val log: () -> Unit, val nudge: () -> Unit, val bench: () -> Unit, val settings: () -> Unit, val signals: () -> Unit, val calibration: () -> Unit, val satellites: () -> Unit, val stereo: () -> Unit,
     val aSet: (String) -> Unit, val swarm: () -> Unit, val ahead: () -> Unit, val kept: () -> Unit, val whereFrom: (String) -> Unit, val wherePick: () -> Unit, val party: () -> Unit, val find: () -> Unit, val visuals: () -> Unit, val visualsFromHome: () -> Unit,
     val setList: () -> Unit, val react: () -> Unit, val everything: () -> Unit, val news: () -> Unit, val beat: () -> Unit, val sync: () -> Unit, val ownStation: () -> Unit, val moments: () -> Unit, val sound: () -> Unit,
+    /** The photo of a set's artist, and passing a set on, straight from Home. */
+    val artist: (String) -> Unit, val passOn: (String) -> Unit,
 )
 
 /** The layout arranged in the new look. Its own, so turning New look off brings the old Home back as it was; until something is moved here, it follows the one arranged there. */
@@ -470,6 +472,9 @@ private fun Pieces(g: List<LookItem>, state: BenchState, l: Listening, v: DockVi
             LookPiece.REACTIONS -> JumboReact(l, nav.react)
             LookPiece.PARTY -> JumboParty(state, nav.party)
             LookPiece.ONAIR -> JumboLineUp(l, nav.setList)
+            LookPiece.SETLIST -> JumboSetList(l, nav.setList)
+            LookPiece.RECTANGLES -> JumboRectangles(l, nav.setList, nav.artist, nav.passOn)
+            LookPiece.TEMPO -> JumboTempo(l, nav.kept)
             LookPiece.ARRIVING -> JumboArriving(l, nav.ahead)
             LookPiece.NEWS -> JumboNews(nav.news)
             LookPiece.EVENT -> JumboEvents(state, l, nav.log)

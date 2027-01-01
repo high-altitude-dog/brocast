@@ -37,6 +37,7 @@ object PrivacyPlan {
         LeaveRow("Your country", if (f.showCountry) "Shown" else "Not shown", if (f.showCountry) "Phones you connect to may show its flag. They work it out from your address." else "Phones you connect to are asked not to show it.", f.showCountry),
         LeaveRow("Your station", f.ownStation ?: "None", if (f.ownStation != null) "Its name, its sets and what you wrote about it are public. Phones that have them keep them. Only a co-host you add yourself can publish on it too." else "If you start one, its name and sets are public.", f.ownStation != null),
         LeaveRow("Phones beside you", if (f.party) "In a party" else "Not in a party", if (f.party) "Phones here on the same Wi-Fi see this phone’s model, what it plays through and how exact its clock is." else "In a party or a speaker test, phones on the same Wi-Fi see this phone’s model and how exact its clock is.", f.party),
+        LeaveRow("The station’s chat", "Passed on", "What was said in the station’s Keet room goes from phone to phone, like the music. Nobody hears that you read it. To write, you open Keet, where people in the room see your address."),
         LeaveRow("The time", "When asked", "A phone you’re connected to may ask this one for the time. The answer says how exact it is and which time servers it came from."),
         LeaveRow("Beat corrections and reports", "When you send one", "“The beat is wrong here” goes to the station. So does a report that Brocast stopped, once you’ve read it and send it. The station keeps it without your name."),
     ) + if (!f.car) emptyList() else listOf(
@@ -49,7 +50,7 @@ object PrivacyPlan {
             if (f.satellites) "Satellites give the time, and with it a position. It sets the sun, the moon, the city by the clock and the order of the time servers on this phone, and ${if (f.map) "is never sent itself, but BTC Map asks for the map around it and keeps that on this phone for a while" else "is never sent or written down"}. Android may ask the phone’s maker for satellite data by itself." else "Satellites are off, so Brocast doesn’t ask where you are.", f.satellites),
         LeaveRow("The microphone", "Only in a test", "It listens for clicks in a calibration test, or for noise while a name is made. The sound is never kept or sent.", false),
         LeaveRow("The camera", "Only when you scan", "It reads a code, or a dark picture’s noise while a name is made. No picture is kept or sent.", false),
-        LeaveRow("Your events", "On this phone", "They stay here, with the photo you add to one. The place and the photo go only where you post them yourself.", false),
+        LeaveRow("Your events", "On this phone", "They stay here, with the photo you add to one, your designs, and where you posted them. The place and the photo go only where you post or print them yourself.", false),
         LeaveRow("What you’ve played", "On this phone", "Stations you’ve had, goosebumps, tests and settings stay here, until you share one.", false),
     )
 }

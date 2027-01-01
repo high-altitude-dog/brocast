@@ -105,6 +105,10 @@ private fun clock(s: Long) = if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s % 
 private fun mb(b: Long) = if (b >= 1_000_000_000) "%.2f GB".format(b / 1e9) else "${(b / 1e6).roundToInt()} MB"
 private val DAY = SimpleDateFormat("d MMM", Locale.UK)
 
+/** The sets that are whole on this phone. */
+@Composable
+internal fun rememberKept(l: org.beachsync.proto.ui.look.Listening): List<LibraryItem> { val lib = l.lib; return remember(lib?.editions, lib?.haveSets, l.boot / 30_000_000_000L) { lib?.let { s -> s.editions.flatMap { it.items }.distinctBy { it.id }.filter { s.file(it.id).exists() } }.orEmpty() } }
+
 /** Tempo and energy of the sets that are here, worked out once each, off the screen's thread. */
 @Composable
 internal fun rememberKeptInfos(lib: LibraryStore?, kept: List<LibraryItem>): Map<String, KeptInfo> {
@@ -266,7 +270,7 @@ private fun TempoMap(kept: List<LibraryItem>, infos: Map<String, KeptInfo>, lo: 
 }
 
 @Composable
-private fun KeptCard(lib: LibraryStore, item: LibraryItem, info: KeptInfo?, playing: Boolean, inside: Boolean, expanded: Boolean, toggle: () -> Unit, openArtist: (String) -> Unit, passOn: (String) -> Unit = {}) {
+internal fun KeptCard(lib: LibraryStore, item: LibraryItem, info: KeptInfo?, playing: Boolean, inside: Boolean, expanded: Boolean, toggle: () -> Unit, openArtist: (String) -> Unit, passOn: (String) -> Unit = {}) {
     val shape = RoundedCornerShape(Tokens.Radius.card.dp)
     val working = SetBeatAnalyser.current()?.working?.takeIf { it.first == item.title }?.second
     val bpm = when {

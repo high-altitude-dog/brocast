@@ -202,7 +202,8 @@ private fun About(key: String, s: ListedStation?, keet: KeetChat, state: BenchSt
     if (s != null) { if (!s.nym.equals(s.name, true)) LookRow(nymCase(s.nym), "The name its key gives it"); if (s.tags.isNotEmpty() && s.line != null) LookRow("Tags", s.tags.joinToString(", ")) }
     LookRow("Its code starts", figure = keyShort(key))
     if (s != null) return@Column
-    LookRow("Its chat", if (PearsEngine.chat == null) "No chat room yet" else if (privacy) "Off in Privacy mode" else "Opens in Keet, a separate app", dim = privacy, onClick = if (privacy) null else ({ openChat(ctx, keet, false) }))
+    if (readable) LookRow("Its chat", "Read it here", onClick = { openChat(ctx, keet, privacy) })
+    else LookRow("Its chat", if (PearsEngine.chat == null) "No chat room yet" else if (privacy) "Off in Privacy mode" else "Opens in Keet, a separate app", dim = privacy, onClick = if (privacy) null else ({ openChat(ctx, keet, false) }))
     PearsEngine.stationBlossom?.let { b ->
         if (b.free && b.servers.isNotEmpty()) LookRow("Backup servers", b.servers.joinToString(", ") + listOfNotNull(licenceName(b.licence), b.attribution).joinToString(", ").let { if (it.isEmpty()) "" else ". The music is free to share: $it" }, word = "${b.servers.size}")
         else LookRow("Backup servers", if (!b.free) "Not used: the station hasn't marked its music as free to share" else "It names none", word = "none", wordTint = Ink.muted)

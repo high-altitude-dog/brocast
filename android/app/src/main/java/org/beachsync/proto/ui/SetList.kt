@@ -367,7 +367,7 @@ private fun SetRow(lib: LibraryStore, item: LibraryItem, time: String?, bpm: Int
 
 /** On this phone: a check in the station colour. Arriving: a ring filling with the percentage. Not yet: a dashed ring, with when it's due by. */
 @Composable
-private fun StatusMark(status: Have, pct: Int, byTime: String?) {
+internal fun StatusMark(status: Have, pct: Int, byTime: String?) {
     Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         when (status) {
             Have.ARRIVING -> BasicText("$pct%", style = Tokens.Text.valueSmall.style(Ink.textSecondary).copy(fontSize = 12.sp))

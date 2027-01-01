@@ -22,6 +22,37 @@ object JumboPlan {
         return list.take(at) + "ENTER" + list.drop(at)
     }
 
+    /** And "Set list" right after On air today, or at the end without it; done once as well. */
+    fun withSetList(list: List<String>): List<String> {
+        if ("SETLIST" in list) return list
+        val at = list.indexOf("ONAIR").let { if (it < 0) list.size else it + 1 }
+        return list.take(at) + "SETLIST" + list.drop(at)
+    }
+    const val RECT_NAME = "Set list rectangles"
+    const val RECT_WHAT = "A card for each set, in the order they play. Swipe sideways"
+    /** And the cards after the set list, or at the end without it; done once as well. */
+    fun withRectangles(list: List<String>): List<String> {
+        if ("RECTANGLES" in list) return list
+        val at = list.indexOf("SETLIST").let { if (it < 0) list.size else it + 1 }
+        return list.take(at) + "RECTANGLES" + list.drop(at)
+    }
+    /** The cards: the [kept] sets in the [order] they play, each once, and after them the kept ones that aren't in it. */
+    fun rectangles(order: List<String>, kept: List<String>): List<String> { val here = kept.toSet(); return (order.filter { it in here } + kept).distinct() }
+    const val TEMPO_NAME = "Kept, Tempo map"
+    const val TEMPO_WHAT = "How fast each set on this phone is, slowest first"
+    /** And the tempo map after the set list, or at the end without it; done once as well. */
+    fun withTempo(list: List<String>): List<String> {
+        if ("TEMPO" in list) return list
+        val at = list.indexOf("SETLIST").let { if (it < 0) list.size else it + 1 }
+        return list.take(at) + "TEMPO" + list.drop(at)
+    }
+    /** The scale for sets from [low] to [high] BPM: whole fives with a little room at both ends; and how far apart its figures stand when [most] of them fit. */
+    fun tempoRange(low: Int, high: Int) = Math.floorDiv(low - 2, 5) * 5 to -Math.floorDiv(-(high + 2), 5) * 5
+    fun tempoStep(lo: Int, hi: Int, most: Float) = listOf(5, 10, 20, 25, 50).firstOrNull { (hi - lo) / it + 1 <= most } ?: 100
+    /** Rows [each] high that fit in [high], never none; and the pages [n] rows take with [per] on each. */
+    fun rowsIn(high: Float, each: Float) = (high / each).toInt().coerceAtLeast(1)
+    fun pages(n: Int, per: Int) = ((n + per - 1) / per.coerceAtLeast(1)).coerceAtLeast(1)
+
     // -- Time sources: four arms reaching for the exact instant --
 
     /** How far from the middle an error of [errNs] stands, 0 to 1: 10 µs and better at the middle, a second and worse at the edge, every ten times as far again. */

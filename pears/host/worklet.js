@@ -47,7 +47,7 @@ import { ROUND_S } from '../engine/blossom.js'
 const CMD = { hello: 1, start: 2, subscribe: 3, status: 4, stop: 5, block: 6, prefs: 7, react: 8, want: 9, timeAsk: 10, timeAnswer: 11, network: 12, lookNow: 13, find: 14, mine: 15, room: 16, stopReport: 17 }
 // Requests the worklet sends to the app (PearsEngine.kt answers them): Blossom's HTTPS GET/HEAD, done by the app's own HTTPS client.
 const HOST = { http: 200 }
-const EV = { status: 100, built: 102, warning: 103, fatal: 104, catalog: 105, visual: 106, photo: 107, timeRequest: 108, timeAnswer: 109, successor: 110, stations: 111, mine: 112, release: 113, orbits: 114, room: 115, reaction: 116, handover: 117 }
+const EV = { status: 100, built: 102, warning: 103, fatal: 104, catalog: 105, visual: 106, photo: 107, timeRequest: 108, timeAnswer: 109, successor: 110, stations: 111, mine: 112, release: 113, orbits: 114, room: 115, reaction: 116, handover: 117, talk: 118 }
 
 const t0 = Date.now()
 const now = () => Date.now() - t0
@@ -386,7 +386,7 @@ class Run {
     this.dirs = dirs
     this.stationKey = b4a.from(stationKey, 'hex')
     this.mesh = new Mesh({
-      dir: dirs.store, seed: b4a.from(seed, 'hex'), maxPeers: this.p.maxPeers, maxConns: CROWD * this.p.maxPeers, peersFile: this.privacy ? null : dirs.store + '.peers.json', stationsFile: dirs.store + '.stations.json', releasesFile: dirs.store + '.release.json', orbitsFile: this.orbits ? dirs.store + '.orbits.bin' : null, lan, bootstrap, // bootstrap: laptop testnet only; phones use the public DHT
+      dir: dirs.store, seed: b4a.from(seed, 'hex'), maxPeers: this.p.maxPeers, maxConns: CROWD * this.p.maxPeers, peersFile: this.privacy ? null : dirs.store + '.peers.json', stationsFile: dirs.store + '.stations.json', releasesFile: dirs.store + '.release.json', orbitsFile: this.orbits ? dirs.store + '.orbits.bin' : null, talkFile: dirs.store + '.chat.json', lan, bootstrap, // bootstrap: laptop testnet only; phones use the public DHT
       // The store has a key of its own, made with it, not the identity's: the cores this phone writes (its own station's sets and set list) go on when the
       // listener changes identity, and a second phone with the same 24 words can never write to the same cores, which would break them for good.
       keepStore: true,
@@ -395,6 +395,8 @@ class Run {
       onlog: trace
     })
     if (this.sharesNear) this.mesh.mute = (conn, id) => !this.isNear(conn) && !this.small.has(hex(id))
+    // The station's Keet conversation, to read in the app (engine/talk.js): all of it at every change; null when another station is followed.
+    this.mesh.talk.ontalk = (t) => emit(EV.talk, { talk: t })
     this.mesh.heart.follow(hex(this.stationKey))
     this.mesh.heart.onbeat = (from, was) => this.beat(from, was)
     this.mesh.keep = (k) => this.isStation(k)

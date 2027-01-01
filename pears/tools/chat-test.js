@@ -56,8 +56,8 @@ const stop = (p) => new Promise((resolve) => { p.on('exit', resolve); p.kill('SI
 function phone (stationKey) {
   const dir = path.join(work, 'phone'); fs.mkdirSync(path.join(dir, 'music'), { recursive: true })
   const p = spawn('node', [path.resolve('tools/phone-sim.js')], { cwd: path.resolve('.'), stdio: ['ignore', 'inherit', 'inherit', 'pipe'] })
-  const ph = { p, cats: [] }
-  ph.rpc = new RPC(p.stdio[3], (req) => { if (req.command === 105) ph.cats.push(JSON.parse(b4a.toString(req.data))) })
+  const ph = { p, cats: [], talks: [] }
+  ph.rpc = new RPC(p.stdio[3], (req) => { if (req.command === 105) ph.cats.push(JSON.parse(b4a.toString(req.data))); if (req.command === 118) ph.talks.push(JSON.parse(b4a.toString(req.data)).talk) })
   const call = async (cmd, o) => { const r = ph.rpc.request(cmd); r.send(JSON.stringify(o)); return JSON.parse(b4a.toString(await r.reply())) }
   ph.ready = (async () => {
     await call(1, { api: [1] })
@@ -68,7 +68,10 @@ function phone (stationKey) {
   return ph
 }
 
-let st = station(['--chat', LINK])
+const feed = path.join(work, 'room.json')
+const room = (...t) => { fs.writeFileSync(feed + '.tmp', JSON.stringify({ messages: t.map((x, i) => ({ s: i + 1, at: 1.8e9, by: 'Ann', t: x })) })); fs.renameSync(feed + '.tmp', feed) }
+room('hello from Keet')
+let st = station(['--chat', LINK, '--chat-feed', feed])
 const stationKey = (await st.line(/^READY /))?.split(' ')[2]
 ok(!!stationKey, 'station is up')
 ok(st.out.includes('CHAT ' + chatShort(LINK)), 'station prints CHAT with the link cut short, never in full')
@@ -78,11 +81,18 @@ await A.ready
 const first = await until(() => A.cats.find((c) => c.edition === 1), 60000)
 ok(first?.chat === LINK, "the phone's catalog event carries the signed chat link")
 
+const says = (t) => until(() => A.talks.at(-1)?.messages.map((m) => m.t).join('|') === t, 30000)
+ok(await says('hello from Keet'), 'the conversation a relay read reaches the phone')
+room('hello from Keet', 'and again')
+ok(await says('hello from Keet|and again'), 'and so does the next message')
+ok(!st.out.some((l) => l.includes('hello')), 'the station prints no message')
+
 await stop(st)
 st = station([])
 await st.line(/^READY /)
 ok(st.out.includes('CHAT none'), 'restarted without --chat: CHAT none')
 const second = await until(() => A.cats.find((c) => c.edition === 2), 60000)
+ok(await until(() => A.talks.at(-1)?.messages.length === 0, 30000), 'without --chat-feed the station takes the conversation back')
 ok(!!second && second.chat === null, 'a new edition without chat reaches the phone with chat: null (the Chat control goes away)')
 
 // 4. the station's own name (question 30) travels with its set list, cleaned

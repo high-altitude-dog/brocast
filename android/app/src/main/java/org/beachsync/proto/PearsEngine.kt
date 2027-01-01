@@ -191,6 +191,9 @@ object PearsEngine {
     /** The playing station's Keet room (handoff-75 §2): the signed catalog's `chat`, only if [chatLink] accepts it; null = no Chat control. */
     var chat by androidx.compose.runtime.mutableStateOf<String?>(null)
         private set
+    /** What was said in that room, as the station passed it on (pears/engine/talk.js); null if it never did. */
+    var talk by androidx.compose.runtime.mutableStateOf<Talk?>(null)
+        private set
     /** Blossom on this phone, from each status; null while the engine isn't running (h73 §9). */
     var blossom by androidx.compose.runtime.mutableStateOf<BlossomView?>(null)
         private set
@@ -368,6 +371,7 @@ object PearsEngine {
         halt()
         key = ""
         chat = null
+        talk = null
         stationBlossom = null
         library?.meshKey = ""
     }
@@ -396,6 +400,10 @@ object PearsEngine {
                 runCatching { library?.fromMesh(l.toString()); listFor = key; app?.let { a -> library?.let { StationNames.take(a, key, it.stationName) } } }.onFailure { log("The station's set list couldn't be read", it.toString(), Kind.ERROR); Log.w("Brocast", "Mesh: library list refused: $it") }
             } }
             EV_MINE -> OwnStation.take(JSONObject(text))
+            EV_TALK -> talk = JSONObject(text).optJSONObject("talk")?.let { t ->
+                val a = t.optJSONArray("messages") ?: JSONArray()
+                Talk(t.optLong("n"), (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { m -> Spoken(m.optLong("s"), m.optLong("at"), m.optString("by"), m.optString("t"), m.optInt("e") == 1) } })
+            }
             EV_HANDOVER -> app?.let { Handover.event(it, JSONObject(text)) }
             EV_RELEASE -> app?.let { ReleaseNews.take(it, JSONObject(text)) }
             EV_ORBITS -> app?.let { OrbitStore.take(it, android.util.Base64.decode(JSONObject(text).getString("body"), android.util.Base64.DEFAULT)) }
@@ -866,6 +874,7 @@ object PearsEngine {
     private const val EV_ROOM = 115
     private const val EV_REACTION = 116
     private const val EV_HANDOVER = 117
+    private const val EV_TALK = 118
     private const val WATCH_MS = 15_000L
     private const val STALE_MS = 30_000L       // status comes at 1 Hz once subscribed
     private const val START_MS = 60_000L       // hello, or start after the folder move, unanswered this long

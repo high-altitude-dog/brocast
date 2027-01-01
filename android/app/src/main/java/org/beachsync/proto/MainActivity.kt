@@ -432,6 +432,8 @@ class MainActivity : ComponentActivity(), BenchActions {
             LaunchedEffect(Unit) { takeVisRequest(intent); org.beachsync.proto.ui.TestFeatures.load(this@MainActivity); org.beachsync.proto.Identity.load(this@MainActivity) }
             LaunchedEffect(visRequest) { if (visRequest.first > 0) page = Page.VIS }
             var artistItem by remember { mutableStateOf<String?>(null) }
+            var artistPicked by remember { mutableStateOf(false) }   // opened from Home for one set, not for whoever is on
+            LaunchedEffect(page) { if (page != Page.ARTIST) artistPicked = false }
             var cardSetup by remember { mutableStateOf<org.beachsync.proto.ui.TestCardSetup?>(null) }
             var momentsFrom by remember { mutableStateOf(Page.SETTINGS) }
             var visFromSeam by remember { mutableStateOf(false) }   // the visualiser was entered from the Live Seam, so it folds back into Now playing
@@ -453,6 +455,7 @@ class MainActivity : ComponentActivity(), BenchActions {
                     kept = { keptFrom = page; go(Page.KEPT) }, whereFrom = { id -> whereId = id; whereFrom = page; go(Page.WHERE) }, wherePick = { go(Page.WHERE_PICK) }, party = { go(Page.PARTY) }, find = { go(Page.FIND) },
                     visuals = { visFromSeam = false; go(Page.VIS) }, visualsFromHome = { visFromSeam = true; page = Page.VIS }, setList = { go(Page.SET_LIST) }, react = { go(Page.REACT) }, everything = { go(Page.EVERYTHING) },
                     news = { go(Page.NEWS) }, beat = { go(Page.BEAT) }, sync = { go(Page.SYNC) }, ownStation = { go(Page.OWN) }, moments = { momentsFrom = page; go(Page.MOMENTS) }, sound = { go(Page.SOUND) },
+                    artist = { id -> artistFrom = home; artistItem = id; artistPicked = true; page = Page.ARTIST }, passOn = { id -> passGive = id; passFrom = home; page = Page.PASS_GIVE },
                 )
             }
             val stop = StopNews.open
@@ -493,7 +496,7 @@ class MainActivity : ComponentActivity(), BenchActions {
                 Page.STEREO -> if (NewLook.on) org.beachsync.proto.ui.look.LookPlays(state, this, { go(Page.BASS) }) { page = upOr(home) } else StereoScreen(state, this, openBassEq = { page = Page.BASS_EQ }) { page = upOr(home) }
                 Page.FLOOD -> if (NewLook.on) org.beachsync.proto.ui.look.LookColours { page = Page.SETTINGS } else org.beachsync.proto.ui.FloodPage(state) { page = Page.SETTINGS }
                 Page.BASS_EQ -> if (NewLook.on) org.beachsync.proto.ui.look.LookEqualiser(state, this) { page = upOr(Page.SETTINGS) } else org.beachsync.proto.ui.BassEqScreen(state, this) { page = Page.SETTINGS }
-                Page.ARTIST -> ArtistPhotoScreen(state, if (artistFrom == home) null else artistItem) { page = artistFrom; artistFrom = home }
+                Page.ARTIST -> ArtistPhotoScreen(state, if (artistFrom == home && !artistPicked) null else artistItem) { page = artistFrom; artistFrom = home }
                 Page.SWARM -> if (NewLook.on) org.beachsync.proto.ui.look.LookSwarm({ go(Page.WHERE_PICK) }) { page = upOr(home) } else SwarmScreen { page = upOr(home) }
                 Page.WHERE -> if (NewLook.on) org.beachsync.proto.ui.look.LookWhere(state.library, whereId, { go(Page.SWARM) }, { go(Page.WHERE_PICK) }) { page = upOr(whereFrom) } else org.beachsync.proto.ui.WhereFromScreen(state.library, whereId, { page = upOr(whereFrom) }) { page = Page.SWARM }
                 Page.WHERE_PICK -> if (NewLook.on) org.beachsync.proto.ui.look.LookWherePick(state.library, { page = upOr(Page.SETTINGS) }) { id -> whereId = id; whereFrom = Page.WHERE_PICK; go(Page.WHERE) } else org.beachsync.proto.ui.WhereFromPickScreen(state.library, { page = upOr(Page.SETTINGS) }) { id -> whereId = id; whereFrom = Page.WHERE_PICK; page = Page.WHERE }

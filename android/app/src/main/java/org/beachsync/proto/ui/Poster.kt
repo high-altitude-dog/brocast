@@ -263,11 +263,11 @@ internal fun writePicture(ctx: Context, b: Bitmap, s: PosterShape, tile: Boolean
 }.getOrDefault(false)
 
 /** Into the phone's own photos, in an album called Brocast. Android asks nothing for a picture an app made itself. */
-internal fun keepPicture(ctx: Context, b: Bitmap, name: String): Boolean = runCatching {
+internal fun keepPicture(ctx: Context, b: Bitmap, name: String, png: Boolean = false): Boolean = runCatching {
     val r = ctx.contentResolver
-    val v = ContentValues().apply { put(MediaStore.Images.Media.DISPLAY_NAME, "$name poster.jpg"); put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg"); put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Brocast"); put(MediaStore.Images.Media.IS_PENDING, 1) }
+    val v = ContentValues().apply { put(MediaStore.Images.Media.DISPLAY_NAME, if (png) "$name.png" else "$name poster.jpg"); put(MediaStore.Images.Media.MIME_TYPE, if (png) "image/png" else "image/jpeg"); put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Brocast"); put(MediaStore.Images.Media.IS_PENDING, 1) }
     val u = r.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), v)!!
-    val ok = runCatching { r.openOutputStream(u)!!.use { b.compress(Bitmap.CompressFormat.JPEG, 93, it) } }.getOrDefault(false)
+    val ok = runCatching { r.openOutputStream(u)!!.use { b.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 93, it) } }.getOrDefault(false)
     if (ok) r.update(u, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null) else r.delete(u, null, null)
     ok
 }.getOrDefault(false)

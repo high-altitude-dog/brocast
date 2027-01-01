@@ -36,8 +36,8 @@ object EventPlan {
 
     // -- Kept as text: one line each, with tabs between. A letter that could spoil a line is written as its number.
 
-    private fun out(t: String) = buildString { for (c in t) if (c < ' ' || c == '\\' || c.isSurrogate()) append("\\u%04x".format(Locale.ROOT, c.code)) else append(c) }
-    private fun back(t: String): String? {
+    internal fun out(t: String) = buildString { for (c in t) if (c < ' ' || c == '\\' || c.isSurrogate()) append("\\u%04x".format(Locale.ROOT, c.code)) else append(c) }
+    internal fun back(t: String): String? {
         val b = StringBuilder(); var i = 0
         while (i < t.length) {
             if (t[i] != '\\') { b.append(t[i++]); continue }
@@ -92,6 +92,7 @@ object EventPlan {
 
     private fun say(pattern: String, ms: Long, zone: String, l: Locale) = SimpleDateFormat(pattern, l).apply { timeZone = TimeZone.getTimeZone(zone) }.format(Date(ms))
     fun day(ms: Long, zone: String, l: Locale = Locale.getDefault()) = say("EEE d MMM", ms, zone, l)
+    fun parts(ms: Long, zone: String, l: Locale = Locale.getDefault()) = DayParts(say("EEEE", ms, zone, l), say("d", ms, zone, l), say("MMMM", ms, zone, l))
     fun clock(ms: Long, zone: String, l: Locale = Locale.getDefault()) = say("HH:mm", ms, zone, l)
     /** "20:00 to 23:00", or "20:00" with no end. */
     fun hours(e: StationEvent, l: Locale = Locale.getDefault()) = clock(e.startMs, e.zone, l) + (e.endMs?.let { " to " + clock(it, e.zone, l) } ?: "")

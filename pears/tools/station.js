@@ -3,6 +3,8 @@
 // Usage: node tools/station.js --dir D --seed-file F --library DIR --block-seconds N  (BOOTSTRAP env: JSON host/port list)
 // With --library-json FILE (the server's library.json for those sets), the catalog carries it, so the app's timeline comes over the mesh too.
 // With --chat keet://chat/<invite> (handoff-75 §2), the catalog's optional `chat` field: listeners get a Chat button opening that Keet room. Never commit the link.
+// With --chat-feed FILE (docs/keet-relay.md), what a relay (relay/) read in that room, for listeners to read in Brocast; the file is looked at every second. Without
+// it, a conversation this station passed on before is taken back from the phones.
 // With --blossom FILE (docs/blossom-station-hooks.md; the JSON is kept out of the repo), the station can push freely distributable sets to Blossom
 // servers, on a click only: with --blossom-stdin, JSON lines on stdin ({"blossom":"push"|"check"|"pushAgain"|"remove"|"stop"|"status"|"reload","sets":[...]}, answered
 // `BLOSSOM-STATUS {json}`), and with --blossom-admin PORT a page on 127.0.0.1:PORT (tools/station-blossom-admin.js; reach it by SSH tunnel only).
@@ -38,6 +40,7 @@ import { stopFiles } from './stop-files.js'
 import { BeatDesk } from './beat-desk.js'
 import { BeatTrust, SERVED_S } from './beat-trust.js'
 import { chatLink, chatShort } from '../engine/chat.js'
+import { readFeed } from '../engine/talk.js'
 import { createStationBlossom } from './station-blossom.js'
 import { BlossomAdmin, stdinCommands } from './station-blossom-admin.js'
 import { faults } from '../engine/guard.js'
@@ -86,7 +89,7 @@ try {
   const keepStore = keepsStore(dir, process.argv.includes('--keep-store'))
   const seed = fs.readFileSync(seedFile)
   record = new StationRecord({ dir, keyPair: keysFromSeed(seed).keyPair, next: arg('next')?.toLowerCase(), replaceNext: process.argv.includes('--replace-next'), takesOver: arg('takes-over'), keepStore, beatS: beatSeconds, listing })
-  mesh = new Mesh({ dir, seed, keepStore, bootstrap, stationsFile: path.join(dir, 'stations.json'), releasesFile: path.join(dir, 'release.json'), orbitsFile: path.join(dir, 'orbits.bin'), onconn: (r) => console.log('CONN', JSON.stringify(r)), onlog: (t) => console.log('TRACE', t) })
+  mesh = new Mesh({ dir, seed, keepStore, bootstrap, stationsFile: path.join(dir, 'stations.json'), releasesFile: path.join(dir, 'release.json'), orbitsFile: path.join(dir, 'orbits.bin'), talkFile: path.join(dir, 'chat.json'), onconn: (r) => console.log('CONN', JSON.stringify(r)), onlog: (t) => console.log('TRACE', t) })
 } catch (e) { console.error(e.message); process.exit(2) }
 // The station's nym (user, 25 Nov: stations have nyms every device can see; nyms come from the public key alone, v2).
 const stationNym = nymText(nymOfKey(mesh.keyPair.publicKey))
@@ -261,6 +264,19 @@ if (arg('release-list')) {
   }
   give()
   setInterval(give, 3600e3).unref()
+}
+{
+  mesh.heart.follow(hex(mesh.keyPair.publicKey))
+  const feed = arg('chat-feed')
+  let seen = null
+  const give = () => {
+    let text = null
+    try { const s = fs.statSync(feed); const now = s.mtimeMs + ' ' + s.size + ' ' + s.ino; if (now === seen || s.size > 4e6) return; text = fs.readFileSync(feed, 'utf8'); seen = now } catch { return } // not there yet, or being replaced
+    const r = readFeed(text)
+    if (!r) console.log('CHAT-FEED unreadable: the last good one stays')
+    else if (mesh.talk.publish(r.items, mesh.keyPair)) console.log('CHAT-FEED', r.items.length, 'messages') // never what they say
+  }
+  if (feed) { give(); setInterval(give, 1000).unref() } else if (mesh.talk.publish([], mesh.keyPair)) console.log('CHAT-FEED taken back')
 }
 if (process.argv.includes('--orbits')) {
   mesh.heart.follow(hex(mesh.keyPair.publicKey))

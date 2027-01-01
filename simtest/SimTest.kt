@@ -1,7 +1,7 @@
 // Desktop tests of the app's pure timing code: NTP parsing, the GPS and NTP fits, and the playout loop.
 // Needs the Kotlin compiler (kotlinc) and the Android SDK's android.jar. From the app folder:
 //   P=android/app/src/main/java/org/beachsync/proto; J=$ANDROID_HOME/platforms/android-35/android.jar
-//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/CoHostPlan.kt $P/FireflyPlan.kt $P/RoundPlan.kt $P/ClockRound.kt $P/NamePlan.kt $P/TidePlan.kt $P/BtcPlan.kt $P/MoonPlan.kt $P/SunPlan.kt $P/CablePlan.kt $P/CarPlan.kt $P/HidePlan.kt $P/MovePlan.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/EventPlan.kt $P/PostPlan.kt $P/SharePlan.kt $P/JumboPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt $P/HoldLearnPlan.kt $P/HoldTilePlan.kt $P/CityPlan.kt
+//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/CoHostPlan.kt $P/FireflyPlan.kt $P/RoundPlan.kt $P/ClockRound.kt $P/NamePlan.kt $P/TalkPlan.kt $P/TidePlan.kt $P/BtcPlan.kt $P/MoonPlan.kt $P/SunPlan.kt $P/CablePlan.kt $P/CarPlan.kt $P/HidePlan.kt $P/MovePlan.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/EventPlan.kt $P/PostPlan.kt $P/SharePlan.kt $P/DesignPlan.kt $P/JumboPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt $P/HoldLearnPlan.kt $P/HoldTilePlan.kt $P/CityPlan.kt
 //   java -cp /tmp/simtest:$J:<kotlinc folder>/lib/kotlin-stdlib.jar SimTestKt   (kotlinc 2.4.20 is at ~/kotlinc-2.4.20/kotlinc, 5 Dec 2026)
 import org.beachsync.proto.*
 import kotlin.math.abs
@@ -115,12 +115,12 @@ fun testPrivacy() {
     fun row(x: Leaving, who: String) = all(x).single { it.who == who }
     val on = f(); val off = f(0, false, false, null, null, false, false, false, false, 0)
     check(row(on, "Other listeners’ phones").let { it.now == "2 now" && "Lilac Peach Bee" in it.what } && row(on, "News").what.contains("NPR") && row(on, "Time servers").now == "Every 16 min", "says how it stands now")
-    check(row(off, "Time servers").let { it.now == "When needed" && it.on } && all(off).filter { it.on }.map { it.who } == listOf("Time servers", "The time", "Beat corrections and reports"), "everything that can be off is said to be off, and the rest isn't")
+    check(row(off, "Time servers").let { it.now == "When needed" && it.on } && all(off).filter { it.on }.map { it.who } == listOf("Time servers", "The station’s chat", "The time", "Beat corrections and reports"), "everything that can be off is said to be off, and the rest isn't")
     check(row(off, "The public directory").what.contains("still see it"), "not listed isn't the same as not seen")
     check(!row(f(counted = false), "Stand-in servers").on && row(f(), "Stand-in servers").on, "no stand-in servers for a phone that isn't counted, as in the engine")
-    check(all(on).size == 17 && all(off).size == 17, "no row disappears")
+    check(all(on).size == 18 && all(off).size == 18, "no row disappears")
     val car = Leaving(0, true, false, false, null, 0, 44, false, null, false, false, null, car = true)
-    check(all(car).size == 18 && all(car).single { it.who == "Your car" }.what.contains("Google"), "a car's screen is named where Brocast can show itself on one")
+    check(all(car).size == 19 && all(car).single { it.who == "Your car" }.what.contains("Google"), "a car's screen is named where Brocast can show itself on one")
     val map = Leaving(0, true, false, false, null, 0, 44, false, null, false, true, null, map = true)
     check(row(map, "BTC Map").on && !row(on, "BTC Map").on && "never sent or written down" !in row(map, "Where you are").what && "never sent or written down" in row(on, "Where you are").what, "the map around you is asked for once BTC Map is on, and it says so")
     val banned = Regex("\\b(mesh|key|keys|catalog|verified|peer-to-peer|NTP|error|DHT|IP|telemetry)\\b", RegexOption.IGNORE_CASE)
@@ -2145,6 +2145,48 @@ fun testKeet() {
     check(listOf("KeetBird", "KeetLine", "KeetChatSaysChat", "KeetChatChip").none { "chat == null) return" in body("KeetChat.kt", it) }, "it doesn't vanish when the station has no room")
 }
 
+fun testSetTile() {
+    println("The set list with a screen of its own")
+    val saved = listOf("PLAY", "ONAIR", "SYNC"); val now = JumboPlan.withSetList(saved)
+    check(now == listOf("PLAY", "ONAIR", "SETLIST", "SYNC") && JumboPlan.withSetList(now) == now && JumboPlan.withSetList(listOf("PLAY")) == listOf("PLAY", "SETLIST"), "added once, after On air today")
+    check(LookPiece.SETLIST.sizes == listOf(LookSize.JUMBO) && NamePlan.ofTile("SETLIST", "JUMBO") == NameTag.SET_LIST_FULL && LookPlan.HOME.none { it.piece == LookPiece.SETLIST }, "a whole screen only, with a name")
+    check(JumboPlan.rowsIn(640f, 64f) == 10 && JumboPlan.rowsIn(20f, 64f) == 1 && JumboPlan.pages(25, 10) == 3 && JumboPlan.pages(10, 10) == 1 && JumboPlan.pages(0, 10) == 1, "as many as fit, and pages for the rest")
+    val v2 = java.io.File("android/app/src/main/java/org/beachsync/proto/ui/HomeV2.kt").readText()
+    check("SetListChip(" !in v2.substringAfter("HomeTile.PLAY -> JumboPlay(").substringBefore("LocalJumboTop.current)") && "KeetBird(" in v2.substringAfter("HomeTile.PLAY -> JumboPlay(").substringBefore("LocalJumboTop.current)"), "the full-screen player has no button for it, and keeps Keet")
+}
+
+fun testRectangles() {
+    println("A card for each set, in the order they play")
+    check(JumboPlan.rectangles(listOf("c", "a", "x", "c", "b"), listOf("a", "b", "c", "d")) == listOf("c", "a", "b", "d"), "in the order they play, each once, the rest after them; one that isn't here has no card")
+    check(JumboPlan.rectangles(emptyList(), listOf("a")) == listOf("a") && JumboPlan.rectangles(listOf("a"), emptyList()).isEmpty(), "with no order, what's here; with nothing here, none")
+    check(JumboPlan.withRectangles(JumboPlan.withTempo(JumboPlan.withSetList(listOf("PLAY", "ONAIR", "SYNC")))) == listOf("PLAY", "ONAIR", "SETLIST", "RECTANGLES", "TEMPO", "SYNC") && JumboPlan.withRectangles(listOf("RECTANGLES", "SETLIST")) == listOf("RECTANGLES", "SETLIST"), "added once, after the set list")
+    check(LookPiece.RECTANGLES.sizes == listOf(LookSize.JUMBO) && NamePlan.ofTile("RECTANGLES", "JUMBO") == NameTag.RECTANGLES_FULL && NameTag.RECTANGLES_FULL.text == JumboPlan.RECT_NAME && LookPlan.HOME.none { it.piece == LookPiece.RECTANGLES }, "a whole screen only, by the name on it")
+}
+
+fun testTempoTile() {
+    println("The tempo map with a screen of its own")
+    val now = JumboPlan.withTempo(listOf("PLAY", "ONAIR", "SETLIST", "SYNC"))
+    check(now == listOf("PLAY", "ONAIR", "SETLIST", "TEMPO", "SYNC") && JumboPlan.withTempo(now) == now && JumboPlan.withTempo(listOf("PLAY")) == listOf("PLAY", "TEMPO"), "added once, after the set list")
+    check(LookPiece.TEMPO.sizes == listOf(LookSize.JUMBO) && NamePlan.ofTile("TEMPO", "JUMBO") == NameTag.TEMPO_FULL && NameTag.TEMPO_FULL.text == JumboPlan.TEMPO_NAME && LookPlan.HOME.none { it.piece == LookPiece.TEMPO }, "a whole screen only, by the name on it")
+    check(JumboPlan.tempoRange(118, 126) == (115 to 130) && JumboPlan.tempoRange(120, 120) == (115 to 125) && (60..200).all { b -> JumboPlan.tempoRange(b, b).let { (lo, hi) -> lo < b && b < hi && lo % 5 == 0 && hi % 5 == 0 } }, "the scale holds every bar, in whole fives")
+    check(JumboPlan.tempoStep(115, 130, 9f) == 5 && JumboPlan.tempoStep(80, 180, 9f) == 20 && JumboPlan.tempoStep(80, 180, 11f) == 10, "its figures don't run into each other")
+}
+
+fun testTalk() {
+    println("The station's conversation, read in Brocast")
+    val utc = java.time.ZoneId.of("UTC"); val now = java.time.Instant.parse("2027-01-01T20:00:00Z"); fun at(t: String) = java.time.Instant.parse(t).epochSecond
+    val all = listOf(Spoken(1, at("2026-12-30T23:59:00Z"), "Ann", "a"), Spoken(2, at("2026-12-31T00:01:00Z"), "Ann", "b"), Spoken(3, at("2026-12-31T00:03:00Z"), "Ann", "c"), Spoken(4, at("2026-12-31T00:20:00Z"), "Ann", "d"), Spoken(5, at("2027-01-01T09:05:00Z"), "", "e", true), Spoken(6, at("2027-01-01T09:05:10Z"), "", "f"))
+    val rows = TalkPlan.rows(all, now.toEpochMilli(), utc)
+    check(rows.joinToString(" ") { if (it is TalkDay) "[${it.text}]" else (it as TalkLine).let { l -> l.said.text + if (l.head) "*" else "" } } == "[30 Dec 2026] a* [Yesterday] b* c d* [Today] e* f*", "days, and a name once for a run of messages; people without a name are never run together")
+    check(rows.map { it.key }.toSet().size == rows.size && TalkPlan.rows(emptyList(), 0, utc).isEmpty(), "every row has a key of its own")
+    check(TalkPlan.time(all[4].atS, utc) == "09:05" && TalkPlan.time(all[4].atS, java.time.ZoneId.of("Asia/Tokyo")) == "18:05" && TalkPlan.by("") == "Someone" && TalkPlan.by("Ann") == "Ann", "the phone's own time, and a word for no name")
+    check(!TalkPlan.readable(null) && !TalkPlan.readable(Talk(1, emptyList())) && TalkPlan.readable(Talk(1, all)), "an empty or unknown conversation leaves the button as it was")
+    val ui = java.io.File("android/app/src/main/java/org/beachsync/proto/ui"); val keet = java.io.File(ui, "KeetChat.kt").readText()
+    check("KeetSheet.ROOM -> TalkPage(" in keet && "if (!readable) return joinChat(" in keet, "every Chat button leads to it")
+    val roots = ui.walk().filter { it.extension == "kt" && it.name != "KeetChat.kt" && "KeetChatSheets(" in it.readText() }.map { it.name }.toSet()
+    check(roots.containsAll(setOf("HomeV2.kt", "LookHome.kt", "LookPages.kt", "NowPlaying.kt", "FindStation.kt", "LookShare.kt")), "and every screen with one can show it ($roots)")
+}
+
 fun testMoonAndSun() {
     println("The moon to look around on, and the sun to drag")
     // Meeus, Astronomical Algorithms, example 53.a: 1992 April 12, 0h TD.
@@ -3054,6 +3096,53 @@ fun testPosting() {
 }
 
 /** The sharing tile: its steps, how far a pull goes, where the strips stand, the shade, and what's kept. */
+fun testDesigns() {
+    println("designs: posts, stories, posters and stickers")
+    val e = StationEvent(7, "a".repeat(64), "Low Tide", "English Bay, by the log with the blue flag", 1_798_513_200_000L, 1_798_524_000_000L, "America/Vancouver", true, true); val l = java.util.Locale.UK
+    fun poster(x: StationEvent) = EventPlan.poster(x, "Quiet Test", "By the sea", "", "brocast://station/" + x.key, l)
+    val day = EventPlan.parts(e.startMs, e.zone, l)
+    check(day.day.toInt() in 1..31 && day.week.length > 3 && day.month.length > 2, "the day in three words")
+    // Every design on every sheet, with the longest words there are: each stands on the sheet, clear of its edges, of the code and of each other.
+    val long = e.copy(name = "An extraordinarily long evening of listening together by sea", place = "The far end of the third beach, past the concession stand and the old pier"); val f = { t: String, z: Float, w: Int -> t.length * z * (.5f + w / 10000f) }
+    val sheets = Paper.entries.map { DesignPlan.sheet(DesignKind.POSTER, it) } + listOf(DesignKind.POST, DesignKind.STORY, DesignKind.STICKER).map { DesignPlan.sheet(it) } + DesignPlan.sheet(DesignKind.STICKER, round = true)
+    val bad = ArrayList<String>(); var n = 0
+    val sets = (0 until 16).map { b -> DesignPart.entries.filter { b shr it.ordinal and 1 == 1 }.toSet() }
+    for (on in sheets) for (layout in DesignLayout.entries) for (ground in DesignGround.entries) for (parts in sets) for (size in 0..2) for (x in listOf(e, long, e.copy(name = "", place = ""))) for (line in listOf("", "Bring a blanket, a friend and something warm to drink, the wind turns at nine")) {
+        n++; val d = Design("PHOTO", "x", layout, ground, parts, size = size, line = line); val all = DesignPlan.lay(poster(x), day, d, on, 0x7CC8FF, true, f); val w = all.filterIsInstance<DesignPiece.Words>(); val code = all.filterIsInstance<DesignPiece.Code>()
+        fun why() = "$layout $ground $parts $size ${on.kind} round=${on.round} h=${on.h.toInt()} long=${x === long} line=${line.isNotEmpty()}"
+        if (w.isEmpty() || all.first() !is DesignPiece.Picture || (code.size == 1) != (DesignPart.CODE in parts)) bad.add("parts: " + why())
+        if (w.any { it.x < on.side - it.size * .041f || it.x + it.wide > on.w - on.side + 1f }) bad.add("sides: " + why())
+        val tops = w.map { it.y - it.size * .75f to it.y + it.size * .05f }
+        if (tops.minOf { it.first } < on.top - 12f || tops.maxOf { it.second } > on.h - on.foot + 2f) bad.add("edges: " + why())
+        if (w.indices.any { a -> w.indices.any { b -> a < b && tops[a].second > tops[b].first + 1f && tops[b].second > tops[a].first + 1f } }) bad.add("words on words: " + why())
+        if (code.any { c -> c.x < on.side - 1f || c.x + c.side > on.w - on.side + 1f || c.y < on.top || c.y + c.side > on.h - on.foot + 1f || w.indices.any { i -> w[i].x + w[i].wide > c.x && w[i].x < c.x + c.side && tops[i].second > c.y && tops[i].first < c.y + c.side } }) bad.add("the code: " + why())
+    }
+    check(bad.isEmpty(), "$n pictures: nothing runs off, or over anything else. ${bad.size}: ${bad.groupBy { it.substringBefore(" ", "") + it.substringAfter(": ").substringBefore(" ") + it.substringAfter("] ").drop(2).substringBefore(" round") }.map { it.key + " " + it.value.size }.take(12)} ${bad.take(4)}")
+    // Which one is in use.
+    val mine = DesignPlan.copy(DesignPlan.READY[2], emptyList(), 50); val two = DesignPlan.copy(DesignPlan.READY[2], listOf(mine), 50)
+    check(mine.id == "u50" && mine.own && mine.name == "My ticket" && two.id == "u51" && two.name == "My ticket 2" && DesignPlan.copy(mine, listOf(mine), 9).name == "My ticket 2" && !DesignPlan.READY[0].own, "a copy is the listener's own, with a name of its own")
+    check(DesignPlan.inUse(null, DesignKind.POST, emptyList(), true).id == "PHOTO" && DesignPlan.inUse(null, DesignKind.STORY, emptyList(), false).id == "RINGS" && DesignPlan.inUse("PHOTO", DesignKind.POST, emptyList(), false).id == "RINGS" && DesignPlan.inUse("u50", DesignKind.POST, listOf(mine), false) == mine && DesignPlan.inUse("u50", DesignKind.POSTER, emptyList(), true).id == "PAPER", "the picked one, and the usual one where it's gone")
+    check(DesignPlan.READY.map { it.id }.distinct().size == DesignPlan.READY.size && DesignKind.entries.all { k -> listOf(true, false).all { ph -> DesignPlan.usual(k, ph) in DesignPlan.ready(ph).map { it.id } } } && DesignPlan.put(listOf(mine, two), mine.copy(name = "x")).map { it.name } == listOf("x", "My ticket 2") && DesignPlan.put(listOf(mine), two).first() == two, "those that come with it; a new one first, a changed one where it was")
+    // The photo.
+    val rnd = java.util.Random(4); var ok = true
+    repeat(4000) { val w = 200 + rnd.nextInt(3000); val h = 200 + rnd.nextInt(3000); val shape = .4f + rnd.nextFloat() * 1.5f; var d = mine
+        repeat(5) { d = DesignPlan.moved(d, rnd.nextFloat() * 2 - 1, rnd.nextFloat() * 2 - 1, .5f + rnd.nextFloat() * 2, w, h, shape); val c = DesignPlan.crop(w, h, shape, d)
+            ok = ok && c[0] >= 0 && c[1] >= 0 && c[0] + c[2] <= w + .5f && c[1] + c[3] <= h + .5f && abs(c[2] / c[3] - shape) < .01f && d.zoom in 1f..4f } }
+    check(ok && DesignPlan.moved(mine.copy(zoom = 2f), .1f, 0f, 1f, 1000, 1000, 1f).x == .45f, "moved and drawn closer, the photo always fills the picture, and goes with the finger")
+    // Paper.
+    check(Paper.entries.all { p -> DesignPlan.STICKERS.all { z -> val g = DesignPlan.grid(p, z); g.x >= 6f && g.y >= 6f && g.x + g.across * g.step - 4f <= p.w - 6f && g.y + g.down * g.step - 4f <= p.h - 6f } } && DesignPlan.grid(Paper.A4, 50f).count == 15 && DesignPlan.grid(Paper.A4, 95f).count == 4 && DesignPlan.paperIn("ca") == Paper.LETTER && DesignPlan.paperIn("NL") == Paper.A4, "the stickers stand on the paper, clear of the edge a printer can't reach")
+    // What was posted.
+    val log = listOf(Posted(7, ShareApp.REDDIT, DesignKind.POST, "TICKET", 100), Posted(7, ShareApp.MEETUP, null, null, 200), Posted(8, ShareApp.REDDIT, DesignKind.POST, "u50", 300), Posted(7, ShareApp.REDDIT, DesignKind.POST, "u9", 400))
+    check(DesignPlan.postsOf(log, 7, ShareApp.REDDIT).size == 2 && DesignPlan.undo(log, 7, ShareApp.REDDIT) == log.take(3) && DesignPlan.undo(log, 9, ShareApp.REDDIT) == log && DesignPlan.history(log.take(1), emptyList()) { "Sat" } == "Posted. On Sat, with “Ticket”." && DesignPlan.history(DesignPlan.postsOf(log, 7, ShareApp.REDDIT), emptyList()) { "Sat" } == "Posted 2 times. Last on Sat.", "how often, when and with which; one that wasn't out is taken back")
+    // Kept.
+    val odd = "\\\t\n|é中\uD83C\uDFB6"; val many = (1..500).map { i -> Design("u$i", odd + i, DesignLayout.entries[i % 5], DesignGround.entries[i % 4], sets[i % 16], if (i % 3 == 0) null else i * 30_000, rnd.nextFloat(), rnd.nextFloat(), 1f + rnd.nextFloat() * 3, i % 3, if (i % 2 == 0) "" else odd) }
+    check(DesignPlan.read(DesignPlan.write(many)) == many && DesignPlan.read(null).isEmpty(), "500 designs come back as they were")
+    val good = DesignPlan.write(listOf(mine)).trimEnd('\n'); val spoiled = listOf("", "x", good.replace("u50", "PHOTO"), good.replace("TICKET", "?"), good + "\t1", good.replace("\t0.5\t", "\t7\t"), good.replace("\t1.0\t", "\tNaN\t"))
+    check(DesignPlan.read((spoiled + good).joinToString("\n")) == listOf(mine), "a spoiled line is left out, and only that")
+    val picks = mapOf((7L to DesignKind.POST) to "TICKET", (7L to DesignKind.STICKER) to "u50")
+    check(DesignPlan.readPosts(DesignPlan.writePosts(picks, log)) == (picks to log) && DesignPlan.readPosts("pick\t7\tPOST\t../x\npost\t7\tMYSPACE\tPOST\t-\t5\npost\t7\tREDDIT\tPOST\t-\t0") .let { it.first.isEmpty() && it.second.isEmpty() }, "what's in use and what was posted, too")
+}
+
 fun testSharing() {
     println("sharing an event, app by app")
     val post = ShareShape.POST; val story = ShareShape.STORY; val event = ShareShape.EVENT; val site = listOf(ShareStep.NAME, ShareStep.WHEN, ShareStep.PLACE, ShareStep.WORDS, ShareStep.UP)
@@ -3062,7 +3151,8 @@ fun testSharing() {
     fun shape(a: ShareApp, s: ShareAt, has: Boolean = true) = SharePlan.shape(a, s, has)
     check(shape(ShareApp.INSTAGRAM, ShareAt()) == post && shape(ShareApp.INSTAGRAM, ShareAt(shape = story)) == story && shape(ShareApp.INSTAGRAM, ShareAt(shape = event)) == post && shape(ShareApp.TIKTOK, ShareAt()) == story && shape(ShareApp.FACEBOOK, ShareAt(shape = post), false) == event && shape(ShareApp.REDDIT, ShareAt(shape = story)) == post, "the shape: the one picked if the app has it; without its app Facebook only has events")
     check(ShareApp.entries.filter { SharePlan.absent(it, false) } == listOf(ShareApp.INSTAGRAM, ShareApp.TIKTOK, ShareApp.REDDIT) && ShareApp.entries.none { SharePlan.absent(it, true) }, "what needs its app")
-    check(SharePlan.look(ShareAt(), true) == ShareLook.PHOTO && SharePlan.look(ShareAt(look = ShareLook.PHOTO), false) == ShareLook.RINGS && SharePlan.look(ShareAt(look = ShareLook.COLOUR), true) == ShareLook.COLOUR, "the photo first, and rings without one")
+    check(SharePlan.kind(ShareApp.INSTAGRAM, story) == DesignKind.STORY && SharePlan.kind(ShareApp.INSTAGRAM, post) == DesignKind.POST && SharePlan.kind(ShareApp.TIKTOK, story) == DesignKind.STORY && SharePlan.kind(ShareApp.OTHER, post) == DesignKind.POST && SharePlan.kind(ShareApp.FACEBOOK, event) == null && SharePlan.kind(ShareApp.MEETUP, post) == null, "which design each takes")
+    check(SharePlan.next(ShareApp.REDDIT, post, ShareAt(SharePlan.OUT), false) == ShareAt(1) && SharePlan.action(ShareApp.REDDIT, post, SharePlan.OUT, false) == "Post it again" && SharePlan.state(ShareApp.REDDIT, post, ShareAt(), true, 3) == "Posted 3 times" && SharePlan.state(ShareApp.REDDIT, post, ShareAt(2), true, 3) == "Title next" && SharePlan.count(emptyMap(), setOf(ShareApp.REDDIT), setOf(ShareApp.REDDIT)).first == 1, "one that's out can be posted again, as often as they like, and stays out meanwhile")
     // Every way through, there and back.
     check(ShareApp.entries.all { a -> listOf(true, false).all { has -> SharePlan.shapes(a, has).ifEmpty { listOf(shape(a, ShareAt())) }.all { z ->
         val n = SharePlan.steps(a, z).size; var s = SharePlan.next(a, z, ShareAt(left = true), false); var ok = s == ShareAt(1); val lit = ArrayList<Float>()
@@ -3089,7 +3179,7 @@ fun testSharing() {
     val done = here.associateWith { out } + (ShareApp.NOMADS to ShareAt(left = true))
     check(SharePlan.whole(SharePlan.count(done, here)) && SharePlan.wholeWord(SharePlan.count(done, here).first) == "Out in 5 places" && !SharePlan.whole(SharePlan.count(done, all)) && !SharePlan.whole(SharePlan.count(some, here)) && !SharePlan.whole(SharePlan.count(all.associateWith { ShareAt(left = true) }, all)), "the photo stands whole when every app that's here and not left out is out")
     // The words.
-    check(SharePlan.talk(ShareApp.INSTAGRAM, post, ShareAt(), true) == "Instagram, Not started" && SharePlan.talk(ShareApp.TIKTOK, story, ShareAt(), false) == "TikTok, Not on this phone" && SharePlan.talk(ShareApp.MEETUP, post, ShareAt(3), true) == "Meetup, Place next" && SharePlan.talk(ShareApp.REDDIT, post, out, true) == "Reddit, Out" && SharePlan.talk(ShareApp.OTHER, post, ShareAt(left = true), true) == "Another app, Left out", "what a screen reader says of a strip")
+    check(SharePlan.talk(ShareApp.INSTAGRAM, post, ShareAt(), true) == "Instagram, Not started" && SharePlan.talk(ShareApp.TIKTOK, story, ShareAt(), false) == "TikTok, Not on this phone" && SharePlan.talk(ShareApp.MEETUP, post, ShareAt(3), true) == "Meetup, Place next" && SharePlan.talk(ShareApp.REDDIT, post, out, true) == "Reddit, Posted" && SharePlan.talk(ShareApp.OTHER, post, ShareAt(left = true), true) == "Another app, Left out", "what a screen reader says of a strip")
     check(SharePlan.action(ShareApp.INSTAGRAM, post, 1, true) == "Next, the words" && SharePlan.action(ShareApp.INSTAGRAM, post, 2, true) == "Copy the words, open Instagram" && SharePlan.action(ShareApp.INSTAGRAM, story, 1, true) == "Open Instagram" && SharePlan.action(ShareApp.OTHER, post, 1, true) == "Open the list" && SharePlan.action(ShareApp.MEETUP, post, 0, false) == "The name" && SharePlan.action(ShareApp.REDDIT, post, 3, true) == "It’s out", "what a pull does, in words")
     val e = StationEvent(7, "a".repeat(64), "Low Tide", "English Bay", 1_798_513_200_000L, null, "America/Vancouver", true, false); val p = EventPlan.poster(e, "Tidal", "", "", "brocast://station/x", java.util.Locale.UK)
     check(SharePlan.bring(p) == "Bring a phone and headphones" && SharePlan.bring(p.copy(speaker = true)) == "Bring a phone, and headphones or a small speaker" && SharePlan.bring(p.copy(headphones = false)) == "Bring a phone" && SharePlan.find(p) == "Get Brocast, then find “Tidal”", "what stands at the picture's foot")
@@ -3101,10 +3191,10 @@ fun testSharing() {
     fun far(l: List<Pair<Float, Float>>, y: Float) = 1.05 / (lin(1.0 - dark(l, y) * .955) + .05)
     check((10..60).all { t -> (62..95).all { f -> val top = t / 100f; val foot = f / 100f; val l = SharePlan.shade(top, foot); l.zipWithNext().all { (a, b) -> b.first >= a.first } && (0..50).all { far(l, top * it / 50f) >= 4.5 && far(l, foot + (1f - foot) * it / 50f) >= 4.5 } } } && dark(SharePlan.shade(.3f, .85f), .6f) == 0f, "white words stand out 4.5 to 1 on a white photo, and between them it's as it was")
     // Kept.
-    val kept = LinkedHashMap<Pair<Long, ShareApp>, ShareAt>(); for (id in 1L..40L) for ((i, a) in ShareApp.entries.withIndex()) kept[id to a] = ShareAt(listOf(0, 1, 2, 3, 4, 5, SharePlan.OUT)[(id.toInt() + i) % 7], (listOf(null) + ShareShape.entries)[(id.toInt() * 3 + i) % 4], (listOf(null) + ShareLook.entries)[(id.toInt() + i * 5) % 4], (id + i) % 5 == 0L)
+    val kept = LinkedHashMap<Pair<Long, ShareApp>, ShareAt>(); for (id in 1L..40L) for ((i, a) in ShareApp.entries.withIndex()) kept[id to a] = ShareAt(listOf(0, 1, 2, 3, 4, 5, SharePlan.OUT)[(id.toInt() + i) % 7], (listOf(null) + ShareShape.entries)[(id.toInt() * 3 + i) % 4], (id + i) % 5 == 0L)
     check(SharePlan.read(SharePlan.write(kept)) == kept.filterValues { it != ShareAt() }, "it comes back as it was, without what never began")
     val good = "7\tREDDIT\t2\tPOST\tRINGS\t0"; val bad = listOf("", "nonsense", "$good\t1", good.replace("REDDIT", "MYSPACE"), good.replace("\t2\t", "\t7\t"), good.replace("\t2\t", "\t-1\t"), good.replace("POST", "?"), good.replace("RINGS", ""), good.dropLast(1) + "x", good.replaceFirst("7", "-7"), "x$good")
-    check(SharePlan.read(bad.joinToString("\n") + "\n" + good) == mapOf((7L to ShareApp.REDDIT) to ShareAt(2, post, ShareLook.RINGS)) && SharePlan.read(null).isEmpty(), "a spoiled line is left out, and only that")
+    check(SharePlan.read(bad.joinToString("\n") + "\n" + good) == mapOf((7L to ShareApp.REDDIT) to ShareAt(2, post)) && SharePlan.read(null).isEmpty(), "a spoiled line is left out, and only that")
     check(SharePlan.tidy(kept, setOf(3L, 9L)).keys.map { it.first }.distinct() == listOf(3L, 9L), "it goes with its event")
 }
 
@@ -4010,7 +4100,7 @@ fun main() {
     testPlacePlan()
     testCablePlan()
     testMoonAndSun()
-    testKeet()
+    testKeet(); testTalk(); testSetTile(); testTempoTile(); testRectangles()
     testSourcePlan()
     testAdjudication()
     testMessages()
@@ -4025,7 +4115,7 @@ fun main() {
     testMeshAir()
     testNoise()
     testOwnStation()
-    testJumbo(); testBtc(); testJumboMore(); testFirefly(); testRound(); testPoster(); testMyEvents(); testPosting(); testSharing()
+    testJumbo(); testBtc(); testJumboMore(); testFirefly(); testRound(); testPoster(); testMyEvents(); testPosting(); testSharing(); testDesigns()
     testNtpShare()
     testNtpSites()
     testLibrary()

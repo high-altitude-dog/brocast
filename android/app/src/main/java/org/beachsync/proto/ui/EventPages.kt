@@ -39,6 +39,11 @@ import kotlinx.coroutines.withContext
 import org.beachsync.proto.NameTag
 import org.beachsync.proto.AppFile
 import org.beachsync.proto.StationEvent
+import org.beachsync.proto.Design
+import org.beachsync.proto.DesignKind
+import org.beachsync.proto.DesignStore
+import org.beachsync.proto.ShareStore
+import org.beachsync.proto.Studio
 import org.beachsync.proto.EventPlan
 import org.beachsync.proto.EventStore
 import org.beachsync.proto.OwnStation
@@ -114,7 +119,7 @@ internal object EventDraft {
 /** What reading a photo came to. */
 private class Photo(val b: Bitmap?)
 
-private enum class EventAt { LIST, EDIT, DELETE, POST, AS_LIST, FORM }
+private enum class EventAt { LIST, EDIT, DELETE, POST, AS_LIST, FORM, DESIGNS, DESIGN, PRINT }
 
 private fun isOwn(key: String) = OwnStation.published && key == OwnStation.key
 internal fun nameOf(ctx: Context, key: String) = if (isOwn(key)) OwnStation.name.ifBlank { "Our station" } else stationName(ctx, key)
@@ -126,9 +131,13 @@ internal fun EventPages(station: String, colour: String?, close: () -> Unit) {
     val ctx = LocalContext.current; val scope = rememberCoroutineScope(); val key = station.trim().lowercase()
     var ready by remember { mutableStateOf(false) }; var at by remember { mutableStateOf(EventAt.LIST) }; var form by remember { mutableStateOf(PostForm.MEETUP) }; var busy by remember { mutableStateOf(false) }
     fun make() { EventDraft.fresh(key, if (isOwn(key)) OwnStation.onAirMs else 0L); at = EventAt.EDIT }
+    // Asked for from the tile on Home: that page, and back to Home from it. An event being typed is left as it is.
+    var straight by remember { mutableStateOf<Long?>(null) }; var kind by remember { mutableStateOf(DesignKind.POST) }; var design by remember { mutableStateOf<Design?>(null) }; var printFrom by remember { mutableStateOf(EventAt.POST) }
     LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) { OwnStation.load(ctx) }; EventStore.load(ctx)
-        if (EventStore.all.isEmpty()) make()
+        withContext(Dispatchers.IO) { OwnStation.load(ctx) }; EventStore.load(ctx); DesignStore.load(ctx)
+        val want = ShareStore.wanted?.takeIf { w -> EventStore.all.any { it.id == w.first } }; ShareStore.wanted = null
+        if (want != null) { straight = want.first; at = if (want.second == Studio.PRINT) { kind = DesignKind.POSTER; EventAt.PRINT } else EventAt.DESIGNS }
+        else if (EventStore.all.isEmpty()) make()
         ready = true
     }
     val back: () -> Unit = {
@@ -138,12 +147,15 @@ internal fun EventPages(station: String, colour: String?, close: () -> Unit) {
             EventAt.DELETE, EventAt.POST -> at = EventAt.EDIT
             EventAt.AS_LIST -> at = EventAt.POST
             EventAt.FORM -> at = EventAt.AS_LIST
+            EventAt.DESIGNS -> if (straight != null) close() else at = EventAt.POST
+            EventAt.DESIGN -> at = EventAt.DESIGNS
+            EventAt.PRINT -> if (printFrom == EventAt.DESIGNS) { printFrom = EventAt.POST; at = EventAt.DESIGNS } else if (straight != null) close() else at = EventAt.POST
         }
     }
     BackHandler(onBack = back)
     Box(Modifier.fillMaxSize().background(Ink.bg).pointerInput(Unit) { detectTapGestures { } }) {
         if (!ready) return@Box
-        val kept = EventStore.all.firstOrNull { it.id == EventDraft.id }
+        val kept = EventStore.all.firstOrNull { it.id == (straight ?: EventDraft.id) }
         if (at == EventAt.DELETE) Named(NameTag.EVENT_DELETE)   // the others name themselves
         when (at) {
             EventAt.LIST -> ListPage(back, ::make) { EventDraft.open(it); at = EventAt.EDIT }
@@ -160,7 +172,13 @@ internal fun EventPages(station: String, colour: String?, close: () -> Unit) {
                     busy = true
                     scope.launch { val ok = EventStore.delete(ctx, EventDraft.id); busy = false; if (ok) { EventDraft.forget(); if (EventStore.all.isEmpty()) close() else at = EventAt.LIST } else say(ctx, "It couldn’t be deleted. Is the phone full?") }
                 }, second = Act("Keep it", Look.WORD, go = back))
-            EventAt.POST -> if (kept != null) SharePage(kept, key, colour, back) { at = EventAt.AS_LIST }
+            EventAt.POST -> if (kept != null) SharePage(kept, key, colour, back, { s -> if (s == Studio.PRINT) { if (kind != DesignKind.STICKER) kind = DesignKind.POSTER; printFrom = EventAt.POST; at = EventAt.PRINT } else { kind = DesignKind.POST; at = EventAt.DESIGNS } }) { at = EventAt.AS_LIST }
+            EventAt.DESIGNS, EventAt.DESIGN, EventAt.PRINT -> if (kept != null) {
+                val p = remember(kept, OwnStation.name, OwnStation.line, OwnStation.published) { posterOf(ctx, kept) }; val tint = tintOf(kept.key, key, colour); val one = design
+                if (at == EventAt.PRINT) PrintPage(kept, p, kind == DesignKind.STICKER, tint, back, { kind = if (it) DesignKind.STICKER else DesignKind.POSTER }) { at = EventAt.DESIGNS }
+                else if (at == EventAt.DESIGN && one != null) DesignEditor(kept, p, kind, one, tint) { at = EventAt.DESIGNS }
+                else DesignsPage(kept, p, kind, tint, back, { kind = it }, { design = it; at = EventAt.DESIGN }) { printFrom = EventAt.DESIGNS; at = EventAt.PRINT }
+            }
             EventAt.AS_LIST, EventAt.FORM -> if (kept != null) {
                 val p = remember(kept, OwnStation.name, OwnStation.line, OwnStation.published) { posterOf(ctx, kept) }
                 // The photo first: it's the first of the looks, and one that can't be read is none.
@@ -188,7 +206,7 @@ internal fun tintOf(key: String, here: String, colour: String?): Int {
 
 /** A page with one button at its foot, or none. */
 @Composable
-private fun EventPage(title: String, back: () -> Unit, button: String? = null, on: Boolean = true, press: () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+internal fun EventPage(title: String, back: () -> Unit, button: String? = null, on: Boolean = true, press: () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     if (NewLook.on) LookPage(title, back, foot = if (button == null) null else ({ LookButton(button, Btn.FILLED, enabled = on, onClick = press) }), content = content)
     else OwnPage("Back", back, { if (button != null) OwnGo(button, on, press) }) {
         BasicText(title, Modifier.semantics { heading() }, Tokens.Text.screenTitle.style().copy(fontSize = 26.sp))
@@ -197,13 +215,13 @@ private fun EventPage(title: String, back: () -> Unit, button: String? = null, o
 }
 
 @Composable
-private fun Head(t: String) = if (NewLook.on) LookGroup(t) else BasicText(t.uppercase(), Modifier.padding(top = 6.dp).semantics { heading() }, Tokens.Text.cardLabel.style())
+internal fun Head(t: String) = if (NewLook.on) LookGroup(t) else BasicText(t.uppercase(), Modifier.padding(top = 6.dp).semantics { heading() }, Tokens.Text.cardLabel.style())
 
 @Composable
-private fun Small(t: String, tint: Color = Ink.textSecondary) = BasicText(t, Modifier.padding(vertical = 4.dp), Tokens.Text.small.style(tint))
+internal fun Small(t: String, tint: Color = Ink.textSecondary) = BasicText(t, Modifier.padding(vertical = 4.dp), Tokens.Text.small.style(tint))
 
 @Composable
-private fun Typed(now: String, hint: String, label: String, set: (String) -> Unit) = if (NewLook.on) LookTyped(now, hint, label, set = set) else OwnField(now, hint, label, set)
+internal fun Typed(now: String, hint: String, label: String, set: (String) -> Unit) = if (NewLook.on) LookTyped(now, hint, label, set = set) else OwnField(now, hint, label, set)
 
 /** A line that opens or does something, with what it means under it; [go] null: it does nothing now. */
 @Composable
