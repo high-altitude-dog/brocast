@@ -200,8 +200,9 @@ internal fun StyleSign(s: TileSize, on: Boolean) = Canvas(Modifier.size(22.dp, 2
 @Composable
 internal fun LookChoice(now: HomePreset, pick: (HomePreset) -> Unit) = Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), Arrangement.spacedBy(10.dp)) {
     BasicText("Look", style = Tokens.Text.bodyStrong.style())
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
-        for (p in HomePreset.entries) {
+    // Three to a row: five beside each other break their names on a small phone.
+    for (three in HomePreset.entries.chunked(3)) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+        for (p in three) {
             val on = p == now; val shape = RoundedCornerShape(12.dp); val c = if (on) Ink.accent else Ink.muted
             Column(Modifier.weight(1f).clickable(role = Role.RadioButton) { pick(p) }.clearAndSetSemantics { contentDescription = "${p.label}. ${p.what}" + if (on) ". Chosen" else ""; onClick { pick(p); true } }, Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
                 Canvas(Modifier.fillMaxWidth().height(112.dp).background(Ink.bg, shape).border(if (on) 2.dp else 1.dp, if (on) Ink.accent else Ink.border, shape).padding(8.dp)) {
@@ -211,6 +212,8 @@ internal fun LookChoice(now: HomePreset, pick: (HomePreset) -> Unit) = Column(Mo
                         // One picture from edge to edge, with its answer at the top.
                         HomePreset.JUMBO -> { drawRoundRect(c.copy(alpha = 0.32f), Offset.Zero, size, CornerRadius(6.dp.toPx())); drawRoundRect(c.copy(alpha = 0.9f), Offset(6.dp.toPx(), 8.dp.toPx()), Size(size.width * 0.5f, 7.dp.toPx()), r); for (k in 1..3) drawCircle(c.copy(alpha = 0.8f), k * size.width * 0.13f, Offset(size.width / 2, size.height * 0.62f), style = Stroke(1.5.dp.toPx())) }
                         HomePreset.COMPACT -> rows(0.14f to 1, 0.09f to 1, 0.09f to 1, 0.09f to 1, 0.12f to 3, 0.12f to 3, 0.1f to 1, 0.12f to 1, 0.12f to 3)
+                        // The player's box, the round dial, and the rest under it.
+                        HomePreset.BEFORE -> { drawRoundRect(c.copy(alpha = 0.8f), Offset.Zero, Size(size.width, size.height * 0.2f), r); drawCircle(c.copy(alpha = 0.6f), size.height * 0.17f, Offset(size.width / 2, size.height * 0.42f), style = Stroke(2.dp.toPx())); for (k in 0..3) drawRoundRect(c.copy(alpha = 0.32f), Offset(0f, size.height * (0.64f + 0.095f * k)), Size(size.width, size.height * 0.07f), r) }
                         HomePreset.STANDARD -> rows(0.2f to 1, 0.16f to 1, 0.2f to 1, 0.28f to 1, 0.16f to 3)
                         HomePreset.CLEAN -> { drawRoundRect(c.copy(alpha = 0.8f), Offset.Zero, Size(size.width * 0.7f, 10.dp.toPx()), r); drawCircle(c.copy(alpha = 0.8f), 8.dp.toPx(), Offset(8.dp.toPx(), 28.dp.toPx()), style = Stroke(2.dp.toPx())); drawRoundRect(c.copy(alpha = 0.32f), Offset(0f, 46.dp.toPx()), Size(size.width, size.height - 46.dp.toPx()), CornerRadius(5.dp.toPx())) }
                     }
@@ -218,6 +221,7 @@ internal fun LookChoice(now: HomePreset, pick: (HomePreset) -> Unit) = Column(Mo
                 BasicText(p.label, style = Tokens.Text.bodyStrong.style(if (on) Ink.accent else Ink.text).copy(fontSize = 13.5.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center), maxLines = 2)
             }
         }
+        repeat(3 - three.size) { Spacer(Modifier.weight(1f)) }
     }
-    BasicText(now.what + ". Each tile can still have its own style in Arrange Home.", style = Tokens.Text.small.style(Ink.textSecondary))
+    BasicText(now.what + if (now == HomePreset.BEFORE) ". Its other pages are V2.0’s." else ". Each tile can still have its own style in Arrange Home.", style = Tokens.Text.small.style(Ink.textSecondary))
 }

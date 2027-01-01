@@ -103,9 +103,30 @@ object Moon {
         val p = at(utcMs)
         val a = rad(p.sunRa - p.ra); val d0 = rad(p.sunDecl); val d = rad(p.decl)
         val fromNorth = atan2(cos(d0) * sin(a), sin(d0) * cos(d) - cos(d0) * sin(d) * cos(a))   // towards the east, which is left with north up
-        val h = rad(sidereal(utcMs) + lon - p.ra); val phi = rad(lat)
-        val zenith = atan2(sin(h) * cos(phi), sin(phi) * cos(d) - cos(phi) * sin(d) * cos(h))
-        return turn(-deg(fromNorth - zenith))
+        return turn(-deg(fromNorth - zenith(utcMs, p, lat, lon)))
+    }
+    private fun zenith(utcMs: Long, p: Place, lat: Double, lon: Double): Double {
+        val h = rad(sidereal(utcMs) + lon - p.ra); val phi = rad(lat); val d = rad(p.decl)
+        return atan2(sin(h) * cos(phi), sin(phi) * cos(d) - cos(phi) * sin(d) * cos(h))
+    }
+
+    /**
+     * How the ball itself is turned (Meeus, ch. 53; the small physical rocking, 0.04 degrees, is left out). [lat], [lon]: the spot on the moon that faces the Earth, never more than about 8 degrees
+     * from 0, 0. [sunLat], [sunLon]: where the sun is overhead. [axis]: its north from the sky's north, towards the east. [north]: its north as seen from here, clockwise from straight up.
+     */
+    class Facing(val lat: Double, val lon: Double, val sunLat: Double, val sunLon: Double, val axis: Double, val north: Double)
+    fun facing(utcMs: Long, lat: Double, lon: Double): Facing {
+        val p = at(utcMs); val t = (utcMs / 86_400_000.0 + 2_440_587.5 + TT_AHEAD_S / 86_400 - 2_451_545.0) / 36_525
+        val node = 125.0445479 - 1934.1362891 * t; val f = 93.2720950 + t * (483_202.0175233 - 0.0036539 * t); val tilt = rad(1.54242)
+        fun spot(lo: Double, la: Double): Pair<Double, Double> {
+            val w = rad(lo - node); val b = rad(la)
+            return deg(asin(-sin(w) * cos(b) * sin(tilt) - sin(b) * cos(tilt))) to half(deg(atan2(sin(w) * cos(b) * cos(tilt) - sin(b) * sin(tilt), cos(w) * cos(b))) - f)
+        }
+        val (b, l) = spot(p.longitude, p.latitude); val sun = Sun.longitude(t); val k = p.km / Sun.distanceKm(t)
+        val (sb, sl) = spot(sun + 180 + k * deg(1.0) * cos(rad(p.latitude)) * sin(rad(sun - p.longitude)), k * p.latitude)
+        val eps = rad(23.439291 - 0.0130042 * t); val x = sin(tilt) * sin(rad(node)); val y = sin(tilt) * cos(rad(node)) * cos(eps) - cos(tilt) * sin(eps)
+        val axis = deg(asin((sqrt(x * x + y * y) * cos(rad(p.ra) - atan2(x, y)) / cos(rad(b))).coerceIn(-1.0, 1.0)))
+        return Facing(b, l, sb, sl, axis, turn(-(axis - deg(zenith(utcMs, p, lat, lon)))))
     }
 
     private fun sidereal(utcMs: Long): Double { val d = utcMs / 86_400_000.0 + 2_440_587.5 - 2_451_545.0; return turn(280.46061837 + 360.98564736629 * d) }

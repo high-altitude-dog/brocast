@@ -155,7 +155,7 @@ internal fun ArrangeHome(
     }
     fun moveTo(i: Int, j: Int) { if (draft[i].tile == HomeTile.PLAY || j < 1 || j >= draft.size || i == j) return; draft.add(j, draft.removeAt(i)) }
     // Every tile in one style, with a way back. Which one it is now, if any.
-    val preset = HomePreset.entries.firstOrNull { p -> draft.all { it.size == it.tile.sizeIn(p) } }
+    val preset = TILE_LOOKS.firstOrNull { p -> draft.all { it.size == it.tile.sizeIn(p) } }
     fun all(p: HomePreset) {
         val before = draft.toList(); val now = HomeArrangement.all(before, p)
         draft.clear(); draft.addAll(now)
@@ -189,7 +189,7 @@ internal fun ArrangeHome(
                     BasicText("Drag ⠿ to move · − to remove · the signs change a tile's style. Playback carries on.", Modifier.padding(vertical = 6.dp), Tokens.Text.small.style(Ink.muted).copy(fontSize = 11.5.sp))
                     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
                         val pill = RoundedCornerShape(Tokens.Radius.pill.dp)
-                        for (p in HomePreset.entries) BasicText(p.label, Modifier.heightIn(min = 36.dp).background(if (p == preset) Ink.accent.copy(alpha = 0.14f) else Color.Transparent, pill).border(1.dp, if (p == preset) Ink.accent else Ink.border, pill)
+                        for (p in TILE_LOOKS) BasicText(p.label, Modifier.heightIn(min = 36.dp).background(if (p == preset) Ink.accent.copy(alpha = 0.14f) else Color.Transparent, pill).border(1.dp, if (p == preset) Ink.accent else Ink.border, pill)
                             .clickable(role = Role.RadioButton, onClickLabel = "every tile ${p.label}") { all(p) }.padding(horizontal = 12.dp).wrapMid(), Tokens.Text.bodyStrong.style(if (p == preset) Ink.accent else Ink.textSecondary).copy(fontSize = 13.sp), maxLines = 1)
                         // How much of it one screen shows: the tiles as they are now, under the buttons and the station's name.
                         if (places != null) BasicText(if (places.first <= 1) "fits one screen" else "${places.first} screens", Modifier.weight(1f), Tokens.Text.valueSmall.style(if (places.first <= 1) Ink.accent else Ink.muted).copy(fontSize = 11.5.sp, textAlign = TextAlign.End), maxLines = 1)

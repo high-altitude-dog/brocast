@@ -147,6 +147,7 @@ internal fun InternetTimeTile(state: BenchState, openAll: (() -> Unit)?) {   // 
             WordButton(if (waiting) "Asking" else "Ask again", if (can) Ink.accent else Ink.muted, can) { askedAt = SystemClock.elapsedRealtime(); count = null; client?.roundNow() }
             if (openAll != null) WordButton("All places", Ink.text, true, openAll)
         }
+        ClockSheetLink()   // the round worked out, from Time signals in Compact, V2.0 and Full screen (user, 31 Dec 2026: no way in could be found)
     }
 }
 

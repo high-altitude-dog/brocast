@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.sp
 enum class TileSize(val label: String) { FULL("V2.0"), SMALL("Small"), LINE("Line"), SHORT("Short"), TALL("Tall"), LARGE("V3.0"), JUMBO("Full screen") }
 
 /** Every tile at once. */
-enum class HomePreset(val label: String, val what: String) { COMPACT("Compact", "As much as fits on one screen"), STANDARD("V2.0", "The tuned design: every tile with its picture and figures"), CLEAN("V3.0", "The new design: larger and calmer, one thing at a time"), JUMBO("Full screen", "One tile at a time, each on a screen of its own") }
+enum class HomePreset(val label: String, val what: String) { COMPACT("Compact", "As much as fits on one screen"), BEFORE("V1.0", "The first home screen: one long page, always in the same order"), STANDARD("V2.0", "The tuned design: every tile with its picture and figures"), CLEAN("V3.0", "The new design: larger and calmer, one thing at a time"), JUMBO("Full screen", "One tile at a time, each on a screen of its own") }
 
 private val ALL = listOf(TileSize.LINE, TileSize.SMALL, TileSize.FULL, TileSize.LARGE, TileSize.JUMBO)
 private val WIDE = listOf(TileSize.LINE, TileSize.FULL, TileSize.LARGE, TileSize.JUMBO)
@@ -67,6 +67,7 @@ enum class HomeTile(val label: String, val blurb: String, val group: String, pri
     // From the pages (user, 26 Dec 2026): each also has its page.
     SKY("Satellites in 3D", "The Earth and what flies over you. Turn it, pinch it.", "TIME", listOf(TileSize.FULL, TileSize.JUMBO)),
     PLACES("Internet time", "The places in the world your time comes from.", "TIME", listOf(TileSize.FULL, TileSize.JUMBO)),
+    ROUND(org.beachsync.proto.RoundPlan.NAME, org.beachsync.proto.RoundPlan.WHAT + ".", "TIME", listOf(TileSize.JUMBO)),
     COURT("Who sets the time", "Which source is in charge, and a look ahead.", "TIME", listOf(TileSize.FULL, TileSize.JUMBO)),
     HOLD(org.beachsync.proto.HoldTilePlan.NAME, "How well this phone keeps time by itself.", "TIME", listOf(TileSize.JUMBO)),
     TEMP(org.beachsync.proto.HoldTilePlan.TEMP_NAME, "The battery's temperature over the last day.", "TIME", listOf(TileSize.JUMBO)),
@@ -98,7 +99,7 @@ enum class HomeTile(val label: String, val blurb: String, val group: String, pri
     /** Its style in [p]: the smallest that still says enough, the one it always had, or Desktop's. */
     fun sizeIn(p: HomePreset): TileSize = when (p) {
         HomePreset.JUMBO -> if (TileSize.JUMBO in sizes) TileSize.JUMBO else sizes.lastOrNull() ?: TileSize.FULL
-        HomePreset.STANDARD -> if (this == AHEAD) TileSize.SMALL else defaultSize   // as Home always had it
+        HomePreset.STANDARD, HomePreset.BEFORE -> if (this == AHEAD) TileSize.SMALL else defaultSize   // as Home always had it
         HomePreset.CLEAN -> if (this == LIVE) TileSize.TALL else if (TileSize.LARGE in sizes) TileSize.LARGE else sizes.lastOrNull() ?: TileSize.FULL
         HomePreset.COMPACT -> when (this) { PLAY, BEAT, LOCAL, SOURCES, REACT, NEWS -> TileSize.LINE; MESH, AHEAD, SYNC, PARTY, ONAIR, RECEIVING -> TileSize.SMALL; else -> defaultSize }.let(::sizeOrDefault)
     }
@@ -138,7 +139,7 @@ object HomeArrangement {
     }
     /** Full screen, never arranged: a screen each for what's good to look at from across the room, or on a phone standing by the speaker. The others can be added in Arrange. */
     private val JUMBO: List<HomeItem> by lazy {
-        listOf(HomeTile.PLAY, HomeTile.ENTER, HomeTile.LOCAL, HomeTile.CLOCK_DIAL, HomeTile.CLOCK_SKY, HomeTile.CLOCK_EXACT, HomeTile.CLOCK_WORLD, HomeTile.BEAT, HomeTile.FIREFLY, HomeTile.REACT, HomeTile.MESH, HomeTile.ONAIR, HomeTile.SYNC, HomeTile.SOURCES, HomeTile.SKY, HomeTile.PLACES, HomeTile.HOLD, HomeTile.TEMP, HomeTile.PARTY, HomeTile.AHEAD, HomeTile.SUN, HomeTile.MOON, HomeTile.TIDE, HomeTile.HERE, HomeTile.WHERE, HomeTile.SOUND, HomeTile.SHARE).map { HomeItem(it, it.sizeIn(HomePreset.JUMBO)) }
+        listOf(HomeTile.PLAY, HomeTile.ENTER, HomeTile.LOCAL, HomeTile.CLOCK_DIAL, HomeTile.CLOCK_SKY, HomeTile.CLOCK_EXACT, HomeTile.CLOCK_WORLD, HomeTile.BEAT, HomeTile.FIREFLY, HomeTile.REACT, HomeTile.MESH, HomeTile.ONAIR, HomeTile.SYNC, HomeTile.SOURCES, HomeTile.SKY, HomeTile.PLACES, HomeTile.ROUND, HomeTile.HOLD, HomeTile.TEMP, HomeTile.PARTY, HomeTile.AHEAD, HomeTile.SUN, HomeTile.MOON, HomeTile.TIDE, HomeTile.HERE, HomeTile.WHERE, HomeTile.SOUND, HomeTile.SHARE).map { HomeItem(it, it.sizeIn(HomePreset.JUMBO)) }
     }
     /** [list] with every tile in the style of [p]. */
     fun all(list: List<HomeItem>, p: HomePreset) = list.map { it.copy(size = it.tile.sizeIn(p)) }
@@ -174,7 +175,7 @@ object HomeArrangement {
     private fun weight(i: HomeItem): Int = when (i.tile) {
         HomeTile.STATION -> 60; HomeTile.ENTER -> 460; HomeTile.PLAY -> if (i.size == TileSize.LINE) 72 else 340; HomeTile.LIVE -> if (i.size == TileSize.TALL) 340 else 196; HomeTile.BEAT -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 150
         HomeTile.LOCAL -> if (i.small) 24 else if (i.size == TileSize.LINE) 48 else 170; HomeTile.SOURCES -> if (i.size == TileSize.LINE) 48 else 300
-        HomeTile.SKY -> 300; HomeTile.CLOCK_DIAL, HomeTile.CLOCK_SKY, HomeTile.CLOCK_EXACT, HomeTile.CLOCK_WORLD -> 460; HomeTile.PLACES -> 560; HomeTile.COURT -> 430; HomeTile.SHARE, HomeTile.SUN, HomeTile.MOON, HomeTile.TIDE, HomeTile.HERE, HomeTile.WHERE, HomeTile.SOUND, HomeTile.FIREFLY, HomeTile.HOLD, HomeTile.TEMP -> 460
+        HomeTile.SKY -> 300; HomeTile.CLOCK_DIAL, HomeTile.CLOCK_SKY, HomeTile.CLOCK_EXACT, HomeTile.CLOCK_WORLD -> 460; HomeTile.PLACES -> 560; HomeTile.COURT -> 430; HomeTile.SHARE, HomeTile.SUN, HomeTile.MOON, HomeTile.TIDE, HomeTile.HERE, HomeTile.WHERE, HomeTile.SOUND, HomeTile.FIREFLY, HomeTile.HOLD, HomeTile.TEMP, HomeTile.ROUND -> 460
         HomeTile.TIME -> 260; HomeTile.SYNC -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 260; HomeTile.REACT -> if (i.small) 24 else if (i.size == TileSize.LINE) 48 else 120
         HomeTile.PARTY -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 160; HomeTile.MESH -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 200; HomeTile.AHEAD -> if (i.small) 24 else 70
         HomeTile.ONAIR -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 180; HomeTile.RECEIVING -> if (i.small) 24 else if (i.size == TileSize.LINE) 44 else 150
@@ -219,9 +220,14 @@ fun groupSmalls(items: List<HomeItem>): List<List<HomeItem>> {
 /** Compact: chosen in Settings, for the tiles nobody arranged. */
 object AppLook {
     val compact get() = org.beachsync.proto.ui.look.NewLook.chosen == HomePreset.COMPACT
+    /** V1.0, the first home screen ([NowPlaying]), back as a look (user, 31 Dec 2026). Its pages are V2.0's. */
+    val before get() = org.beachsync.proto.ui.look.NewLook.chosen == HomePreset.BEFORE
     /** A tile a screen (user, 27 Dec 2026). It has an arrangement of its own, so that trying it changes nothing on the Home one had. */
     val jumbo get() = org.beachsync.proto.ui.look.NewLook.chosen == HomePreset.JUMBO
 }
+
+/** The looks that are also styles for tiles: V1.0 has no tiles to arrange. */
+internal val TILE_LOOKS = HomePreset.entries - HomePreset.BEFORE
 
 /** Edit mode is asked for from outside Home (Settings › Screen › Arrange Home). */
 object HomeEditRequest { var pending by mutableStateOf(false) }
@@ -259,6 +265,7 @@ object HomeLayoutPrefs {
         if (!p.getBoolean("clockTiles", false)) toClockTiles(ctx, p)
         if (!p.getBoolean("holdTiles", false)) toHoldTiles(p)
         if (!p.getBoolean("enterTile", false)) toEnterTile(p)
+        if (!p.getBoolean("roundTile", false)) toRoundTile(p)
     }
 
     /** Once, when the clock's faces became tiles (31 Dec 2026), so that nobody loses one: [ClockTiles]. Remembered, so one that's taken off stays off. */
@@ -283,6 +290,19 @@ object HomeLayoutPrefs {
             val now = org.beachsync.proto.HoldTilePlan.withTiles(was.map { it.tile.name }).map { n -> was.firstOrNull { it.tile.name == n } ?: HomeItem(HomeTile.valueOf(n), TileSize.JUMBO) }
             if (now != was) {
                 full = now; knownFull = knownFull + listOf(HomeTile.HOLD.name, HomeTile.TEMP.name)
+                e.putString("homeLayoutFull", now.joinToString(",") { "${it.tile.name}:${it.size.name.lowercase()}" }).putString("homeKnownFull", knownFull.joinToString(","))
+            }
+        }
+        e.apply()
+    }
+
+    /** Once, as "How the clock is set" came (31 Dec 2026): a saved Full screen arrangement gets it right after Internet time. */
+    private fun toRoundTile(p: android.content.SharedPreferences) {
+        val e = p.edit().putBoolean("roundTile", true)
+        full?.let { was ->
+            val now = org.beachsync.proto.RoundPlan.withTile(was.map { it.tile.name }).map { n -> was.firstOrNull { it.tile.name == n } ?: HomeItem(HomeTile.valueOf(n), TileSize.JUMBO) }
+            if (now != was) {
+                full = now; knownFull = knownFull + HomeTile.ROUND.name
                 e.putString("homeLayoutFull", now.joinToString(",") { "${it.tile.name}:${it.size.name.lowercase()}" }).putString("homeKnownFull", knownFull.joinToString(","))
             }
         }

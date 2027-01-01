@@ -9,7 +9,7 @@ phone yet, not published.**
 Passed on real phones, or needed by the new look that new listeners start with:
 
 - Home: Local time and Time sources instead of Time and sky; time floods in, with Clock colours; Enter the set, with the music let in on the bar line; the
-  compact Mesh card; Party here; swiping screen by screen; every tile's styles; the four looks (Settings, Screen, Look).
+  compact Mesh card; Party here; swiping screen by screen; every tile's styles; the five looks (Settings, Screen, Look).
 - Time: Who sets the time; internet time by place.
 - Sound: the speaker test for 2 to 8 phones; pictures of how to place things.
 - People: Swarm as seen from here; Goosebumps and Your moments; Your name and its 24 words; Bring someone in; I hear an echo.
@@ -44,8 +44,8 @@ Test features, on the test bench, off by default: Run a test, the visualiser lin
 ## 4. Gone
 
 Time and sky, the old Play row, the server list, the scanner before hand-off 91, and everything made up: the sharing profiles and their tuner, the data ledger,
-the buffer's drawing, a block's "proof" page. **Left on purpose:** the very first Home ("New home screen" off, `NowPlaying.kt`) with its large Mesh card, its
-first-listen card and its country sheet, until the user says it may go (question 54).
+the buffer's drawing, a block's "proof" page. **Here to stay:** the very first Home (`NowPlaying.kt`) with its large Mesh card, its
+first-listen card and its country sheet: the look V1.0 since 31 Dec 2026 (question 54).
 
 ## The rule from now on
 

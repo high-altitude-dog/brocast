@@ -121,7 +121,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /*
- * Home, redesigned (design/handoff-84.md, 6 Dec). The default Home; Settings › Screen › New home screen off brings back NowPlaying.kt,
+ * Home, redesigned (design/handoff-84.md, 6 Dec). Home in Compact, V2.0 and Full screen; the look V1.0 is NowPlaying.kt,
  * which stays untouched. Like NowPlaying it only reads state the timing code already publishes, on the UI thread, once a second.
  */
 
@@ -224,6 +224,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
             HomeTile.RECEIVING -> JumboArriving(l, openBuffer)
             HomeTile.NEWS -> JumboNews(look.news)
             HomeTile.PLACES -> JumboPlaces(state) { NtpServersNav.open = true }
+            HomeTile.ROUND -> JumboRound(state) { ClockSheet.open = true }
             HomeTile.COURT -> JumboCourt(state, openSignals)
             HomeTile.EVENT -> JumboEvents(state, l, openLog)
             HomeTile.SHARE -> ShareTile(state.stationKey, lib?.colour?.hex)
@@ -268,7 +269,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
             HomeTile.SKY -> SkyTile(state, openSatellites)
             HomeTile.PLACES -> FullPage { InternetTimeTile(state) { NtpServersNav.open = true } }
             HomeTile.COURT -> FullPage { AdjudicationTile(state, "Who sets the time") }
-            HomeTile.SHARE, HomeTile.SUN, HomeTile.MOON, HomeTile.TIDE, HomeTile.HERE, HomeTile.WHERE, HomeTile.SOUND, HomeTile.FIREFLY, HomeTile.ENTER, HomeTile.HOLD, HomeTile.TEMP -> {}   // only as a screen of its own, above
+            HomeTile.SHARE, HomeTile.SUN, HomeTile.MOON, HomeTile.TIDE, HomeTile.HERE, HomeTile.WHERE, HomeTile.SOUND, HomeTile.FIREFLY, HomeTile.ENTER, HomeTile.HOLD, HomeTile.TEMP, HomeTile.ROUND -> {}   // only as a screen of its own, above
             HomeTile.TIME -> {}   // Local time and Time sources take its place ([HomeArrangement.timeTiles])
             HomeTile.AHEAD -> if (item.size == TileSize.LINE) LineTile("AHEAD", if (everythingHere) "All of it is here" else aheadGlance(lib != null && playing != null, everythingHere, ahead), aheadMore, open = openBuffer)
             else if (item.size == TileSize.LARGE) CleanFigure("Ahead", if (everythingHere) "All here" else l.ahead.joinToString(" "), if (everythingHere) "$aheadMore, it plays with no network" else "of music already on this phone, $aheadMore", openBuffer)

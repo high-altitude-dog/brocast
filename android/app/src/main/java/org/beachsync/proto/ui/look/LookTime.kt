@@ -79,6 +79,7 @@ private fun TimeNow(state: BenchState, actions: BenchActions, satellites: () -> 
         lead = { Canvas(Modifier.size(9.dp)) { if (t.word == SourceWord.IN_CHARGE) drawCircle(lookColour(t.kind)) else drawCircle(if (t.errNs != null) lookColour(t.kind) else Ink.muted, size.minDimension / 2 - 0.75.dp.toPx(), style = Stroke(1.5.dp.toPx())) } },
         onClick = when (t.kind) { SourceKind.SATELLITES -> satellites; SourceKind.INTERNET -> ({ NtpServersNav.open = true }); else -> null },
     )
+    LookRow(RoundPlan.NAME, RoundPlan.WHAT, onClick = { org.beachsync.proto.ui.ClockSheet.open = true })
     LookSwitch("Use satellites", "Where you are stays on this phone", sats) { actions.setSatellites(it) }
     // The picture: satellites, the mast, this phone and its hourglass, under today's sun.
     Box(Modifier.padding(top = 14.dp)) { SourcesField(state.session, boot, fact, state) { it?.let(pick) } }

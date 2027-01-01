@@ -6,16 +6,18 @@ package org.beachsync.proto
  */
 
 /** The looks of Settings, Screen, Look, each with its code at the end of a name. */
-enum class InLook(val code: String, val label: String) { COMPACT("C", "Compact"), V2("V2", "V2.0"), V3("V3", "V3.0"), FULL("FS", "Full screen") }
+enum class InLook(val code: String, val label: String) { COMPACT("C", "Compact"), V1("V1", "V1.0"), V2("V2", "V2.0"), V3("V3", "V3.0"), FULL("FS", "Full screen") }
 
 private val C = setOf(InLook.COMPACT)
+private val V1 = setOf(InLook.V1)
 private val V2 = setOf(InLook.V2)
 private val V3 = setOf(InLook.V3)
 private val FS = setOf(InLook.FULL)
 private val C_V2 = C + V2
+private val V1_V2 = V1 + V2
 private val V2_V3 = V2 + V3
 /** The app's own pages, which every look but V3.0 shows. */
-private val NOT_V3 = C + V2 + FS
+private val NOT_V3 = C + V1 + V2 + FS
 private val ALL = NOT_V3 + V3
 
 /**
@@ -26,7 +28,7 @@ enum class NameTag(val text: String, val looks: Set<InLook>, val by: String) {
     // ---- Tiles: the player ----
     NOW_CARD("Now playing card", V2, "NowPlayingCompact"),
     ENTER_CARD("Enter the set card", V2, "EnterTheSet"),
-    PLAYER_LINE("Player line", ALL, "PlayLine"),   // Compact's own tile, and at the foot of every other look once the player has left the screen
+    PLAYER_LINE("Player line", C_V2 + V3 + FS, "PlayLine"),   // Compact's own tile, and at the foot of every other look once the player has left the screen
     PLAYER_V3("Player", V3, "Player"),
     PLAYER_FULL("Player", FS, "JumboPlay"),
     PLAYER_FULL_V3("Photo player", V3, "JumboPlayer"),
@@ -37,7 +39,7 @@ enum class NameTag(val text: String, val looks: Set<InLook>, val by: String) {
     // ---- Tiles: the beat ----
     BEAT_LINE("Beat line", C_V2, "BeatLine"),
     BEAT_SMALL("Beat small", C, "GlanceTile"),
-    BEAT_CARD("Beat counter card", V2, "BeatCounter"),
+    BEAT_CARD("Beat counter card", V1_V2, "BeatCounter"),
     BEAT_V3("Beat counter", V3, "BeatCounter"),
     BEAT_LINE_V3("Beat line", V3, "Line"),
     BEAT_FULL("Beat", FS, "JumboBeat"),
@@ -62,6 +64,7 @@ enum class NameTag(val text: String, val looks: Set<InLook>, val by: String) {
     SKY_FULL("Satellites in 3D", FS, "SkyTile"),
     PLACES_CARD("Internet time card", V2, "InternetTimeTile"),
     PLACES_FULL("Internet time", FS, "JumboPlaces"),
+    ROUND_FULL("How the clock is set", FS, "JumboRound"),
     COURT_CARD("Who sets the time card", V2, "AdjudicationTile"),
     COURT_FULL("Who sets the time", FS, "JumboCourt"),
     HOLD_FULL("Hold time", FS, "JumboHold"),
@@ -72,7 +75,7 @@ enum class NameTag(val text: String, val looks: Set<InLook>, val by: String) {
     HERE_FULL("Location", FS, "JumboHere"),
     SYNC_LINE("Sync line", C_V2, "SyncOneLine"),
     SYNC_SMALL("Sync small", C, "GlanceTile"),
-    SYNC_CARD("Sync card", V2, "SyncCard"),
+    SYNC_CARD("Sync card", V1_V2, "SyncCard"),
     SYNC_V3("Sync block", V3, "SyncBlock"),
     SYNC_LINE_V3("Sync line", V3, "Line"),
     SYNC_FULL("Sync", FS, "JumboSync"),
@@ -80,7 +83,7 @@ enum class NameTag(val text: String, val looks: Set<InLook>, val by: String) {
     // ---- Tiles: the people ----
     REACT_LINE("Reactions line", C_V2, "ReactLine"),
     REACT_SMALL("Reactions small", V2, "GlanceTile"),
-    REACT_CARD("Reactions card", V2, "ReactionTray"),
+    REACT_CARD("Reactions card", V1_V2, "ReactionTray"),
     REACT_V3("Reactions block", V3, "ReactBlock"),
     REACT_LINE_V3("Reactions line", V3, "Line"),
     REACT_FIGURE_V3("Reactions figure", V3, "Figure"),
@@ -101,7 +104,7 @@ enum class NameTag(val text: String, val looks: Set<InLook>, val by: String) {
     PARTY_FULL("Party here", FS, "JumboParty"),
     ONAIR_LINE("On air today line", C_V2, "OnAirLine"),
     ONAIR_SMALL("On air small", C, "GlanceTile"),
-    ONAIR_CARD("On air today card", V2, "OnAirToday"),
+    ONAIR_CARD("On air today card", V1_V2, "OnAirToday"),
     ONAIR_V3("On air today block", V3, "OnAirBlock"),
     ONAIR_LINE_V3("On air today line", V3, "Line"),
     ONAIR_FULL("On air today", FS, "JumboLineUp"),
@@ -117,19 +120,19 @@ enum class NameTag(val text: String, val looks: Set<InLook>, val by: String) {
     AHEAD_FULL("Ahead", FS, "JumboAhead"),
     ARRIVING_LINE("Arriving line", C_V2, "LineTile"),
     ARRIVING_SMALL("Arriving small", C, "GlanceTile"),
-    ARRIVING_CARD("Receiving card", V2, "ReceivingBox"),
+    ARRIVING_CARD("Receiving card", V1_V2, "ReceivingBox"),
     ARRIVING_V3("Arriving block", V3, "ArrivingBlock"),
     ARRIVING_LINE_V3("Arriving line", V3, "Line"),
     ARRIVING_FULL("Arriving", FS, "JumboArriving"),
     WHERE_FULL("Where it came from", FS, "JumboWhere"),
     SOUND_FULL("Your sound", FS, "JumboSound"),
     NEWS_LINE("News line", C_V2, "NewsLine"),
-    NEWS_CARD("Play news card", V2, "PlayNewsBox"),
+    NEWS_CARD("Play news card", V1_V2, "PlayNewsBox"),
     NEWS_V3("News block", V3, "NewsBlock"),
     NEWS_LINE_V3("News line", V3, "Line"),
     NEWS_FULL("News", FS, "JumboNews"),
     EVENT_SMALL("Last event small", C, "GlanceTile"),
-    EVENT_CARD("Last event card", C_V2, "EventRow"),
+    EVENT_CARD("Last event card", C + V1_V2, "EventRow"),
     EVENT_V3("Last event card", V3, "CleanFigure"),
     EVENT_LINE_V3("Last event line", V3, "Line"),
     EVENT_FULL("Last event", FS, "JumboEvents"),
@@ -139,17 +142,17 @@ enum class NameTag(val text: String, val looks: Set<InLook>, val by: String) {
     ORDER_CARD("Running order change card", ALL, "OrderChangeCard"),
     CALLED_OFF_CARD("Change called off card", ALL, "CalledOffCard"),
     MESSAGE_CARD("Message card", ALL, "MessageCard"),
-    TIP_CARD("Tip card", ALL, "SlotCard"),
+    TIP_CARD("Tip card", C_V2 + V3 + FS, "SlotCard"),
 
-    // ---- Tiles only the previous home screen has (Settings, Screen, New home screen off) ----
-    BEFORE_NOW("Now playing card, previous Home", NOT_V3, "NowPlaying"),
-    BEFORE_DIAL("Clock dial, previous Home", NOT_V3, "Dial"),
-    BEFORE_PLAY("Play and sync state, previous Home", NOT_V3, "SyncBadge"),
-    BEFORE_MESH("Mesh card, previous Home", NOT_V3, "MeshCard"),
-    BEFORE_SOURCE("Source", NOT_V3, "Tile"),
-    BEFORE_OUTPUT("Output", NOT_V3, "OutputTile"),
-    BEFORE_AHEAD("Ahead", NOT_V3, "Tile"),
-    BEFORE_SATELLITES("Satellites switch, previous Home", NOT_V3, "SatellitesRow"),
+    // ---- Tiles only V1.0 has, the first home screen ----
+    BEFORE_NOW("Now playing card", V1, "NowPlaying"),
+    BEFORE_DIAL("Clock dial", V1, "Dial"),
+    BEFORE_PLAY("Play and sync state", V1, "SyncBadge"),
+    BEFORE_MESH("Mesh card", V1, "MeshCard"),
+    BEFORE_SOURCE("Source", V1, "Tile"),
+    BEFORE_OUTPUT("Output", V1, "OutputTile"),
+    BEFORE_AHEAD("Ahead", V1, "Tile"),
+    BEFORE_SATELLITES("Satellites switch", V1, "SatellitesRow"),
 
     // ---- Cards inside a page: the page, then the card ----
     IN_BEAT_SYNC_FLASH_ON_THE_BEAT("Beat sync, Flash on the beat", NOT_V3, "BeatSyncScope"),
@@ -305,7 +308,7 @@ enum class NameTag(val text: String, val looks: Set<InLook>, val by: String) {
     HOME_V2("Home", V2, "HomeV2"),
     HOME_V3("Home", V3, "LookHome"),
     HOME_FULL("Home", FS, "HomeV2"),
-    HOME_BEFORE("Previous Home", NOT_V3, "NowPlaying"),
+    HOME_BEFORE("Home", V1, "NowPlaying"),
     ARRANGE("Arrange Home", NOT_V3, "ArrangeHome"),
     ARRANGE_V3("Arrange Home", V3, "LookArrange"),
     ARRANGE_ADD("Arrange Home, add a tile", NOT_V3, "AddDrawer"),
@@ -588,6 +591,7 @@ object NamePlan {
         LookPiece.BEAT -> pick(i.size, NameTag.BEAT_FULL, NameTag.BEAT_V3, NameTag.BEAT_LINE_V3)
         LookPiece.SKY -> NameTag.SKY_FULL
         LookPiece.PLACES -> NameTag.PLACES_FULL
+        LookPiece.ROUND -> NameTag.ROUND_FULL
         LookPiece.COURT -> NameTag.COURT_FULL
         LookPiece.HOLD -> NameTag.HOLD_FULL
         LookPiece.TEMP -> NameTag.TEMP_FULL

@@ -90,6 +90,9 @@ object NewLook {
         // Up to 0.2.0 a new phone stored Clean but showed Standard, the switch being behind Test features: it keeps what it showed.
         val unseen = was != null && !prefs(ctx).getBoolean("lookShown", false) && !TestFeatures.on
         chosen = if (unseen) HomePreset.STANDARD else HomePreset.entries.firstOrNull { it.name == was } ?: if (new) HomePreset.CLEAN else HomePreset.STANDARD
+        // "New home screen" off became the look V1.0 (31 Dec 2026).
+        chosen = HomePreset.valueOf(org.beachsync.proto.LookPlan.withFirstHome(chosen.name, prefs(ctx).getBoolean("newHome", true)))
+        if (prefs(ctx).contains("newHome")) prefs(ctx).edit().remove("newHome").apply()
         if (was != chosen.name || !prefs(ctx).getBoolean("lookShown", false)) prefs(ctx).edit().putString("look", chosen.name).putBoolean("lookShown", true).apply()
         LookLayout.load(ctx)
     }

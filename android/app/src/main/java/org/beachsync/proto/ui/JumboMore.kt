@@ -109,39 +109,39 @@ private fun lastSpot(ctx: Context, nowMs: Long): Spot? {
 }
 
 @Composable
-private fun rememberDay(state: BenchState): Pair<SkyNow?, Boolean> {
+internal fun rememberDay(state: BenchState): Pair<SkyNow?, Boolean> {
     val ctx = LocalContext.current.applicationContext; val on = state.satellitesOn(ctx); val seen by rememberUpdatedState(inView.current); val flight by rememberUpdatedState(inFlight.current)
     LaunchedEffect(on, CityPick.id) { DayHere.look(ctx, on); while (true) { delay(1000); if (seen() && !flight()) DayHere.look(ctx, on) } }
     return DayHere.now to on
 }
 
 private val HM = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT); private val DATE = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
-private fun clockOf(z: ZoneId): (Long) -> String = { HM.format(Instant.ofEpochMilli(it).atZone(z)) }
-private fun dateOf(z: ZoneId): (Long) -> String = { DATE.format(Instant.ofEpochMilli(it).atZone(z)) }
-private fun rgb(c: Int) = Color(0xFF000000L or c.toLong())
-private fun talk(name: String, a: Pair<String, String>, vararg more: String) = JumboPlan.aloud("${a.first}, ${a.second}. $name. ${more.filter { it.isNotEmpty() }.joinToString(". ")}")
+internal fun clockOf(z: ZoneId): (Long) -> String = { HM.format(Instant.ofEpochMilli(it).atZone(z)) }
+internal fun dateOf(z: ZoneId): (Long) -> String = { DATE.format(Instant.ofEpochMilli(it).atZone(z)) }
+internal fun rgb(c: Int) = Color(0xFF000000L or c.toLong())
+internal fun talk(name: String, a: Pair<String, String>, vararg more: String) = JumboPlan.aloud("${a.first}, ${a.second}. $name. ${more.filter { it.isNotEmpty() }.joinToString(". ")}")
 
 /** Where the phone's own place isn't known: whose sky this is, and the way to say otherwise. */
-private fun whose(n: SkyNow): Pair<String, String>? = if (n.here.exact) null else CityPlan.whose(n.here.city, CityPick.picked && n.here.city != n.here.zone.id)
+internal fun whose(n: SkyNow): Pair<String, String>? = if (n.here.exact) null else CityPlan.whose(n.here.city, CityPick.picked && n.here.city != n.here.zone.id)
 
 /** The line that opens the city picker ([CityPickSheet]). */
 @Composable
-private fun PickCity(words: String) = Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "choose the city for the sun and moon") { CityPick.open = true }, Alignment.CenterStart) { FootText("$words ›", Ink.text, 2) }
+internal fun PickCity(words: String) = Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "choose the city for the sun and moon") { CityPick.open = true }, Alignment.CenterStart) { FootText("$words ›", Ink.text, 2) }
 
 /** Words beside the picture at a large text size: there's room for one or two lines. */
 @Composable
-private fun tight() = LocalBeside.current && LocalDensity.current.fontScale >= 1.3f
+internal fun tight() = LocalBeside.current && LocalDensity.current.fontScale >= 1.3f
 
 /** Up to four figures, each over what it is, on as many rows as they need; as [short] beside the picture, and only [least] there in large text. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Figures(short: String, least: String, vararg of: Pair<String, String>) {
+internal fun Figures(short: String, least: String, vararg of: Pair<String, String>) {
     if (LocalBeside.current) FootText(if (tight()) least else short, lines = 4)
     else FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(26.dp), Arrangement.spacedBy(6.dp)) { for ((v, what) in of) Column { BasicText(v, style = figure(19f), maxLines = 1); BasicText(what, style = Tokens.Text.small.style(Ink.textSecondary).copy(fontSize = 13.sp, shadow = LIFT), maxLines = 1) } }
 }
 
 /** Words in a picture, each where it is on nobody's toes. */
-private class Notes(private val d: DrawScope, private val start: Float, private val end: Float) {
+internal class Notes(private val d: DrawScope, private val start: Float, private val end: Float) {
     private val taken = ArrayList<Rect>()
     fun keep(r: Rect) { taken.add(r) }
     /** In the middle of [x], its top at the first of [y] that's free; not at all if none is. */
@@ -153,72 +153,12 @@ private class Notes(private val d: DrawScope, private val start: Float, private 
 }
 
 /** The sky from the top edge down to [y0], in the colours of the sun's height; behind the words, down to [words], it keeps its darkest. */
-private fun DrawScope.sky(up: Float, words: Float, y0: Float) {
+internal fun DrawScope.sky(up: Float, words: Float, y0: Float) {
     val (a, b, c) = SkyPlan.sky(up).map(::rgb); val t = (words / y0).coerceIn(0f, 0.8f)
     drawRect(Brush.verticalGradient(0f to a, t to a, t + (1 - t) * 0.55f to b, 1f to c, startY = 0f, endY = y0), size = Size(size.width, y0))
 }
 
-// -- Sun: the day as one arc --
-
-private val DISC = Color(0xFFFFE9B0); private val LOW_DISC = Color(0xFFFFA64D)
-
-/** One horizon and the sun's own way over it today, midnight at both edges; the sun at its real height, and the sky the colour that height gives it. */
-@Composable
-internal fun JumboSun(state: BenchState) {
-    val (n, _) = rememberDay(state); if (n == null) { Jumbo("Sun", "One moment", "", null, "") { }; return }
-    val h = n.here; val clock = clockOf(h.zone); val says = SkyPlan.sun(n, clock, dateOf(h.zone)); val long = SkyPlan.daylight(h.day.sun); val top = "${Math.round(h.highest)}°"; val small = LocalSmall.current; val sky = if (small) null else whose(n); val city = sky?.first.orEmpty()
-    val highest = if (h.highest > 0) "highest, at ${clock(h.highestMs)}" else "at best, at ${clock(h.highestMs)}"
-    Jumbo("Sun", says.first, says.second, null, "", talk = talk("Sun", says, "Daylight today: $long", "$top $highest", city), foot = {
-        Figures("Daylight $long, $top $highest", "Daylight $long", long to "daylight today", top to highest)
-        if (sky != null && !tight()) { FootText(city, lines = 2); PickCity(sky.second) }
-    }) { c ->
-        val text = rememberTextMeasurer(); val note = figure(12.5f, Color.White.copy(alpha = 0.9f))
-        Canvas(Modifier.fillMaxSize()) {
-            val r = 19.dp.toPx(); val roof = c.top.toPx() + r + 12.dp.toPx(); val floor = size.height - c.bottom.toPx(); val y0 = c.top.toPx() + c.roomHigh.toPx() * 0.74f; val left = c.start.toPx(); val right = size.width - c.end.toPx()
-            fun x(ms: Long) = left + (right - left) * ((ms - h.fromMs).toDouble() / (h.toMs - h.fromMs)).toFloat()
-            // Above the horizon every degree counts the same, and today's highest reaches the top; below it as much as there's room for.
-            val up = (y0 - roof) / maxOf(h.sun.max(), 12f); val down = (floor - y0).coerceAtLeast(20f) * 0.85f / maxOf(-h.sun.min(), 12f); fun y(deg: Float) = y0 - deg * if (deg > 0) up else down
-            sky(n.sun, c.top.toPx(), y0)
-            val way = Path(); h.sun.forEachIndexed { i, a -> val p = Offset(x(h.fromMs + (i - SkyHere.PAD) * SkyHere.STEP), y(a)); if (i == 0) way.moveTo(p.x, p.y) else way.lineTo(p.x, p.y) }
-            val at = Offset(x(n.ms), y(n.sun)); val warm = lerp(LOW_DISC, DISC, (n.sun / 14f).coerceIn(0f, 1f))
-            clipRect(bottom = y0) {
-                drawPath(way, Color.White.copy(alpha = 0.34f), style = Stroke(1.6.dp.toPx()))
-                clipRect(right = at.x) { drawPath(way, warm.copy(alpha = 0.9f), style = Stroke(3.dp.toPx())) }
-                if (n.sun > -6) { drawCircle(Brush.radialGradient(listOf(warm.copy(alpha = 0.55f), Color.Transparent), at, r * 6), r * 6, at); drawCircle(warm, r, at) }
-            }
-            drawRect(Brush.verticalGradient(listOf(Color(0xFF151C22), GROUND), y0, maxOf(floor, y0 + 1)), Offset(0f, y0), Size(size.width, size.height - y0))
-            clipRect(top = y0) { drawPath(way, Color.White.copy(alpha = 0.2f), style = Stroke(1.3.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 5.dp.toPx())))) }
-            drawLine(Color.White.copy(alpha = 0.45f), Offset(0f, y0), Offset(size.width, y0), 1.dp.toPx())
-            val notes = Notes(this, left, right)
-            if (n.sun <= 0) { drawCircle(Color(0xFF151C22), r * 0.6f, at); drawCircle(warm.copy(alpha = 0.8f), r * 0.6f, at, style = Stroke(1.6.dp.toPx())); notes.keep(Rect(at, r * 0.7f)) }
-            else text.measure("${Math.round(n.sun)}°", note).let { m -> val side = if (at.x > size.width / 2) at.x - r - 6.dp.toPx() - m.size.width / 2 else at.x + r + 6.dp.toPx() + m.size.width / 2; notes.put(m, side, at.y - m.size.height / 2) }
-            (h.day.sun as? Sun.Day.Times)?.let { d -> for (t in listOf(d.riseMs, d.setMs)) if (t in h.fromMs..h.toMs) { drawCircle(Color.White, 3.dp.toPx(), Offset(x(t), y0)); notes.put(text.measure(clock(t), note), x(t), y0 + 7.dp.toPx()) } }
-        }
-    }
-}
-
-// -- Moon: itself --
-
-/** The moon as large as there's room for, lit as much and on the side as it is from here, at this moment. */
-@Composable
-internal fun JumboMoon(state: BenchState) {
-    val (n, _) = rememberDay(state); if (n == null) { Jumbo("Moon", "One moment", "", null, "") { }; return }
-    val h = n.here; val clock = clockOf(h.zone); val d = h.day; val says = SkyPlan.moon(n, clock); val rise = d.moonRiseMs?.let(clock) ?: "not today"; val set = d.moonSetMs?.let(clock) ?: "not today"; val next = dateOf(h.zone)(d.nextPhaseMs)
-    val step = (n.lit * 400).toInt(); val face by produceState<ImageBitmap?>(null, step) { value = withContext(Dispatchers.Default) { Bitmap.createBitmap(JumboPlan.moon(MOON_PX, step / 400.0), MOON_PX, MOON_PX, Bitmap.Config.ARGB_8888).asImageBitmap() } }
-    val after = "${d.nextPhase.words.lowercase()}, $next"; val sky = if (LocalSmall.current) null else whose(n); val city = sky?.first.orEmpty()
-    Jumbo("Moon", says.first, says.second, null, "", talk = talk("Moon", says, "Rises $rise", "Sets $set", "Next: $after", city), foot = {
-        Figures("Rises $rise, sets $set. Next: $after", "Next: $after", rise to "rises", set to "sets", next to d.nextPhase.words.lowercase())
-        if (sky != null && !tight()) { FootText(city, lines = 2); PickCity(sky.second) }
-    }) { c ->
-        Canvas(Modifier.fillMaxSize()) {
-            val mid = with(c) { middle() }; val r = with(c) { round(8.dp) }; val glow = r * 2.1f
-            drawCircle(Brush.radialGradient(0f to Color(0xFFB9C7DA).copy(alpha = 0.05f + 0.20f * n.lit.toFloat()), 1f to Color.Transparent, center = mid, radius = glow), glow, mid)
-            // The ball is lit from the right, a quarter turn clockwise from straight up.
-            face?.let { f -> rotate((n.litSide - 90).toFloat(), mid) { drawImage(f, IntOffset.Zero, IntSize(f.width, f.height), IntOffset((mid.x - r).toInt(), (mid.y - r).toInt()), IntSize((2 * r).toInt(), (2 * r).toInt()), filterQuality = FilterQuality.Medium) } }
-        }
-    }
-}
-private const val MOON_PX = 720
+// The sun is in SunSky.kt, the moon in MoonBall.kt.
 
 // -- Tide: the screen filled as high as the sea --
 
@@ -262,27 +202,29 @@ internal fun JumboTide(state: BenchState) {
     }) { c ->
         val text = rememberTextMeasurer(); val note = figure(12.5f); val bold = figure(15f)
         val slop = androidx.compose.ui.platform.LocalViewConfiguration.current.touchSlop
-        Canvas(Modifier.fillMaxSize().then(if (week == null || !shown) Modifier else Modifier.pointerInput(c.top, c.bottom) {
+        // Read anew each time and no key: the words below change their height while a finger moves, and a new key would cut the drag off.
+        val clear by rememberUpdatedState(c)
+        Canvas(Modifier.fillMaxSize().then(if (week == null || !shown) Modifier else Modifier.pointerInput(Unit) {
             var tapAt = 0L; var tapX = 0f
             awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false); if (down.position.y < c.top.toPx() || down.position.y > size.height - c.bottom.toPx()) return@awaitEachGesture
-                var far = Offset.Zero; var turns = false; var two = false; var lost = false; val speed = androidx.compose.ui.input.pointer.util.VelocityTracker(); scope.launch { off.stop() }
+                val down = awaitFirstDown(requireUnconsumed = false); if (down.position.y < clear.top.toPx() || down.position.y > size.height - clear.bottom.toPx()) return@awaitEachGesture
+                var far = Offset.Zero; var turns = false; var two = false; var lost = false; val speed = androidx.compose.ui.input.pointer.util.VelocityTracker(); var at = off.value; var wide = span.value; scope.launch { off.snapTo(at) }   // kept here: what's launched below lands a little later
                 do {
-                    val ev = awaitPointerEvent(); val many = ev.changes.count { it.pressed }; val pan = ev.calculatePan(); val per = span.value / size.width
+                    val ev = awaitPointerEvent(); val many = ev.changes.count { it.pressed }; val pan = ev.calculatePan(); val per = wide / size.width
                     if (many >= 2) {
-                        two = true; touched = System.nanoTime(); val wide = TidePlan.span((span.value / ev.calculateZoom()).toDouble()).toFloat(); val to = TidePlan.off((off.value - pan.x * per).toDouble()).toFloat()
-                        scope.launch { span.snapTo(wide); off.snapTo(to) }; ev.changes.forEach { it.consume() }
+                        two = true; touched = System.nanoTime(); wide = TidePlan.span((wide / ev.calculateZoom()).toDouble()).toFloat(); at = TidePlan.off((at - pan.x * per).toDouble()).toFloat(); val w = wide; val to = at
+                        scope.launch { span.snapTo(w); off.snapTo(to) }; ev.changes.forEach { it.consume() }
                     } else if (many == 1 && !two) {
                         if (ev.changes.any { it.isConsumed }) lost = true
                         far += pan; if (!turns && !lost && far.getDistance() > slop) { if (kotlin.math.abs(far.x) > kotlin.math.abs(far.y)) turns = true else lost = true }   // up and down is Home's
-                        if (turns) { touched = System.nanoTime(); ev.changes.forEach { speed.addPosition(it.uptimeMillis, it.position); it.consume() }; val to = TidePlan.off((off.value - pan.x * per).toDouble()).toFloat(); scope.launch { off.snapTo(to) } }
+                        if (turns) { touched = System.nanoTime(); ev.changes.forEach { speed.addPosition(it.uptimeMillis, it.position); it.consume() }; at = TidePlan.off((at - pan.x * per).toDouble()).toFloat(); val to = at; scope.launch { off.snapTo(to) } }
                     }
                 } while (ev.changes.any { it.pressed })
-                val per = span.value / size.width
-                if (turns && !two && !calm) { val v = speed.calculateVelocity().x; if (kotlin.math.abs(v) > 300) go(off.value - v * per * 0.22f) }
+                val per = wide / size.width
+                if (turns && !two && !calm) { val v = speed.calculateVelocity().x; if (kotlin.math.abs(v) > 300) go(at - v * per * 0.22f) }
                 else if (!turns && !two && !lost && far.getDistance() <= slop) {
-                    val at = System.nanoTime(); val twice = at - tapAt < 300_000_000L && kotlin.math.abs(down.position.x - tapX) < 40.dp.toPx(); tapAt = at; tapX = down.position.x
-                    if (twice) home() else all?.let { w -> val ms = nowMs + (off.value + (down.position.x / size.width - TidePlan.MARK) * span.value).toLong(); go((TidePlan.tapped(ms, w.turns, (28.dp.toPx() * per).toLong()) - nowMs).toFloat()) }
+                    val t0 = System.nanoTime(); val twice = t0 - tapAt < 300_000_000L && kotlin.math.abs(down.position.x - tapX) < 40.dp.toPx(); tapAt = t0; tapX = down.position.x
+                    if (twice) home() else all?.let { w -> val ms = nowMs + (at + (down.position.x / size.width - TidePlan.MARK) * wide).toLong(); go((TidePlan.tapped(ms, w.turns, (28.dp.toPx() * per).toLong()) - nowMs).toFloat()) }
                 }
             }
         })) {
@@ -303,14 +245,15 @@ internal fun JumboTide(state: BenchState) {
             drawPath(line, Color.White.copy(alpha = 0.75f), style = Stroke(2.dp.toPx()))
             val now = Offset(x(at), y(level(at))); drawLine(Color.White.copy(alpha = 0.5f), now, Offset(now.x, floor), 1.2.dp.toPx())
             val notes = Notes(this, c.start.toPx(), size.width - c.end.toPx()); notes.keep(Rect(now, 8.dp.toPx()))
-            text.measure("${if (kotlin.math.abs(at - n.ms) < 60_000) "now" else clock(at)} ${metres(level(at))}", bold).let { m -> notes.put(m, now.x, now.y - m.size.height - 12.dp.toPx(), now.y + 14.dp.toPx()) }
+            text.measure("${if (kotlin.math.abs(at - n.ms) < 60_000) "now" else clock(at)} ${metres(level(at))}", bold).let { m -> val side = m.size.width / 2 + 8.dp.toPx(); notes.put(m, now.x + if (level(at + 600_000) >= level(at - 600_000)) -side else side, now.y - m.size.height - 12.dp.toPx(), now.y + 14.dp.toPx()) }
             // Where each day begins, by name, so that it's clear which day is which.
             for (d in TidePlan.midnights(from, from + wide.toLong(), h.zone)) { val o = x(d); drawLine(Color.White.copy(alpha = 0.16f), Offset(o, top), Offset(o, floor), 1.dp.toPx()); val m = text.measure(TidePlan.day(d, h.zone), note); if (o + m.size.width + 6.dp.toPx() < size.width && size.width * TidePlan.SPAN / wide > m.size.width + 10.dp.toPx()) { val p = Offset(o + 5.dp.toPx(), floor - m.size.height - 4.dp.toPx()); drawText(m, topLeft = p); notes.keep(Rect(p, Size(m.size.width.toFloat(), m.size.height.toFloat()))) } }
-            if (at != n.ms && x(n.ms) in 0f..size.width) { val o = Offset(x(n.ms), y(level(n.ms))); drawCircle(Color.White, 5.dp.toPx(), o, style = Stroke(1.6.dp.toPx())); val m = text.measure("now", note); notes.put(m, o.x, o.y - m.size.height - 9.dp.toPx(), o.y + 9.dp.toPx()) }
+            if (at != n.ms) notes.keep(Rect(Offset(x(n.ms), y(level(n.ms))), 6.dp.toPx()))
             for (q in w?.turns ?: turns) if (q.ms != at && x(q.ms) in 8.dp.toPx()..size.width - 8.dp.toPx()) {
                 val o = Offset(x(q.ms), y(q.metres)); drawCircle(Color.White, 3.5.dp.toPx(), o); if (wide > 2.6 * TidePlan.SPAN) continue; val m = text.measure("${tideTime(q, clock)}\n${metres(q.metres)}", note.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center)); val over = o.y - m.size.height - 7.dp.toPx(); val below = o.y + 7.dp.toPx()
                 if (q.high) notes.put(m, o.x, over, below) else notes.put(m, o.x, below, over)
             }
+            if (at != n.ms && x(n.ms) in 0f..size.width) { val o = Offset(x(n.ms), y(level(n.ms))); drawCircle(Color.White, 5.dp.toPx(), o, style = Stroke(1.6.dp.toPx())); val m = text.measure("now", note); notes.put(m, o.x, o.y - m.size.height - 9.dp.toPx(), o.y + 9.dp.toPx()) }
             drawCircle(GROUND, 7.dp.toPx(), now); drawCircle(Color.White, 5.dp.toPx(), now)
         }
     }

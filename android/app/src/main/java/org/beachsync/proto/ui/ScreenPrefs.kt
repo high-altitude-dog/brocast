@@ -17,10 +17,6 @@ object ScreenPrefs {
         private set
     fun setShowOnAirToday(ctx: Context, on: Boolean) { showOnAirToday = on; ctx.getSharedPreferences("screen", Context.MODE_PRIVATE).edit().putBoolean("onAirToday", on).apply() }
     fun setShowBeatReports(ctx: Context, on: Boolean) { showBeatReports = on; ctx.getSharedPreferences("screen", Context.MODE_PRIVATE).edit().putBoolean("beatReports", on).apply() }
-    /** Settings › Screen › New home screen (hand-off 84): on shows HomeV2, off the previous NowPlaying. On by default; takes effect at once. */
-    var newHome by mutableStateOf(true)
-        private set
-    fun setNewHome(ctx: Context, on: Boolean) { newHome = on; ctx.getSharedPreferences("screen", Context.MODE_PRIVATE).edit().putBoolean("newHome", on).apply() }
     /** Settings › Screen › Always count in 4 (hand-off 73 §1): the beat counter ignores bars of other lengths. */
     var countInFour by mutableStateOf(false)
         private set
@@ -53,7 +49,7 @@ object ScreenPrefs {
     fun load(ctx: Context) {
         if (loaded) return
         val p = ctx.getSharedPreferences("screen", Context.MODE_PRIVATE)
-        showBeatReports = p.getBoolean("beatReports", true); showOnAirToday = p.getBoolean("onAirToday", false); newHome = p.getBoolean("newHome", true); noFlashing = p.getBoolean("noFlashing", false); barFlash = p.getBoolean("barFlash", false)
+        showBeatReports = p.getBoolean("beatReports", true); showOnAirToday = p.getBoolean("onAirToday", false); noFlashing = p.getBoolean("noFlashing", false); barFlash = p.getBoolean("barFlash", false)
         screenLagMs = p.getFloat("screenLagMs", 0f).toDouble(); cardDpi = p.getFloat("cardDpi", 0f); countInFour = p.getBoolean("countInFour", false); lockPage = p.getBoolean("lockPage", true); nameTags = p.getBoolean("nameTags", true); firefly = org.beachsync.proto.FireflyPlan.read(p.getString("firefly", null), p.getInt("fireflyBeat", 0))
         fireflyColours = org.beachsync.proto.FireflyPlan.coloursKept(p.getString("fireflyColours", null), firefly)
         // The sharing that a build of 31 Dec 2026 had and that was taken out: its two settings go.

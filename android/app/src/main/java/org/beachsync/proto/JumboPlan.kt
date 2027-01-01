@@ -214,19 +214,6 @@ object JumboPlan {
 
     // -- Moon: a ball in the sun's light --
 
-    /** The moon [lit] from 0 to 1, lit from the right, as [px] by [px] colours (ARGB). Only its shape and its light: the seas and craters aren't made up. */
-    fun moon(px: Int, lit: Double): IntArray {
-        val z0 = 2 * lit.coerceIn(0.0, 1.0) - 1; val x0 = sqrt(1 - z0 * z0); val r = px / 2.0; val out = IntArray(px * px)
-        for (j in 0 until px) for (i in 0 until px) {
-            val x = (i + 0.5 - r) / r; val y = (j + 0.5 - r) / r; val q = x * x + y * y; val edge = ((1 - sqrt(q)) * r + 0.5).coerceIn(0.0, 1.0); if (edge <= 0) continue
-            val z = sqrt((1 - q).coerceAtLeast(0.0)); val sun = x * x0 + z * z0
-            val b = if (sun <= 0) 0.0 else sun.pow(0.35) * (0.86 + 0.14 * z)
-            fun mix(dark: Int, light: Int) = (dark + (light - dark) * b).roundToInt().coerceIn(0, 255)
-            out[j * px + i] = ((edge * 255).roundToInt() shl 24) or (mix(0x19, 0xF6) shl 16) or (mix(0x1F, 0xF1) shl 8) or mix(0x2A, 0xE4)
-        }
-        return out
-    }
-
     // -- Location: the Earth from straight above you --
 
     fun km(lat0: Double, lon0: Double, lat: Double, lon: Double): Double {

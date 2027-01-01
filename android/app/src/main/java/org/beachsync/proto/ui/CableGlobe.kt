@@ -178,7 +178,7 @@ internal fun CableGlobe(state: BenchState, p: PlacesNow, all: () -> Unit) {
         val w = ways; if (here == null) { JumboNobody(c); return@Jumbo }
         fun DrawScope.ball() = Ball(lat, lon, with(c) { middle() }, with(c) { round(10.dp) } * zoom)
         fun DrawScope.clear(draw: DrawScope.() -> Unit) = clipRect(0f, c.top.toPx(), size.width, size.height - c.bottom.toPx(), block = draw)
-        val slop = LocalViewConfiguration.current.touchSlop
+        val slop = LocalViewConfiguration.current.touchSlop; val clear by rememberUpdatedState(c)   // no key on it: the words below change height while a finger moves
         val tap by rememberUpdatedState { at: Offset, b: Ball, reach: Float ->
             touch()
             val near = if (show == Show.FACTS) emptyList() else rows.mapNotNull { r -> b.at(r.place.lat, r.place.lon)?.let { r to (it - at).getDistance() } }.filter { it.second < reach }.sortedBy { it.second }
@@ -196,21 +196,21 @@ internal fun CableGlobe(state: BenchState, p: PlacesNow, all: () -> Unit) {
             }
         }
         val quiet = show == Show.FACTS
-        Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.then(if (small) Modifier else Modifier.pointerInput(c.top, c.bottom) {
+        Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.then(if (small) Modifier else Modifier.pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false); var far = Offset.Zero; var turns = false; var two = false; var lost = false
-                fun size() = (minOf(c.wide.toPx() / 2, c.roomHigh.toPx() / 2) - 10.dp.toPx()).coerceAtLeast(20f)
+                fun size() = (minOf(clear.wide.toPx() / 2, clear.roomHigh.toPx() / 2) - 10.dp.toPx()).coerceAtLeast(20f)
                 do {
                     val ev = awaitPointerEvent(); val n = ev.changes.count { it.pressed }; val pan = ev.calculatePan(); val deg = 180 / PI / (size() * zoom)
                     if (n >= 2) { two = true; turnTo = null; touch(); zoom = (zoom * ev.calculateZoom()).coerceIn(1f, 5f); lon -= pan.x * deg; lat = (lat + pan.y * deg).coerceIn(-75.0, 75.0); ev.changes.forEach { it.consume() } }
                     else if (n == 1 && !two) {
                         if (ev.changes.any { it.isConsumed }) lost = true
                         far += pan; if (!turns && !lost && far.getDistance() > slop) { if (abs(far.x) > abs(far.y) || zoom > 1.2f) turns = true else lost = true }   // up and down is Home's, unless it has been made larger
-                        if (turns) { turnTo = null; touch(); lon -= pan.x * deg; if (zoom > 1.2f) lat = (lat + pan.y * deg).coerceIn(-75.0, 75.0); ev.changes.forEach { it.consume() } }
+                        if (turns) { turnTo = null; choose = emptyList(); touch(); lon -= pan.x * deg; if (zoom > 1.2f) lat = (lat + pan.y * deg).coerceIn(-75.0, 75.0); ev.changes.forEach { it.consume() } }
                     }
                 } while (ev.changes.any { it.pressed })
-                if (!turns && !two && !lost && far.getDistance() <= slop && down.position.y > c.top.toPx() && down.position.y < this.size.height - c.bottom.toPx())
-                    tap(down.position, Ball(lat, lon, Offset(this.size.width / 2f, c.top.toPx() + c.roomHigh.toPx() / 2), size() * zoom), 24.dp.toPx())
+                if (!turns && !two && !lost && far.getDistance() <= slop && down.position.y > clear.top.toPx() && down.position.y < this.size.height - clear.bottom.toPx())
+                    tap(down.position, Ball(lat, lon, Offset(this.size.width / 2f, clear.top.toPx() + clear.roomHigh.toPx() / 2), size() * zoom), 24.dp.toPx())
             }
         }).semantics { contentDescription = "A globe with the cables between you and the clocks your phone asks. ${rows.size} clocks. All of them are listed under Internet time, above." }) {
             val b = ball(); clear {
@@ -235,6 +235,7 @@ internal fun CableGlobe(state: BenchState, p: PlacesNow, all: () -> Unit) {
                 fun say(s: String, at: Offset, tint: Color, sp: Float) { val m = text.measure(s, Tokens.Text.small.style(tint).copy(fontSize = sp.sp, shadow = LIFT), maxLines = 1); drawText(m, topLeft = Offset((at.x - m.size.width / 2).coerceIn(4f, (size.width - m.size.width - 4f).coerceAtLeast(4f)), at.y - m.size.height / 2)) }
                 val dots = ArrayList<Offset>()
                 if (!quiet) for (r in rows) { val o = b.at(r.place.lat, r.place.lon) ?: continue; dots.add(o); val on = r.place.key == clock; if (r.fate == PlaceFate.SILENT) cross(o, 3.5.dp.toPx(), Ink.textSecondary) else drawCircle(if (on) accent else Color.White, (if (on) 5f else 3f).dp.toPx(), o) }
+                b.at(here.first, here.second)?.let { for (k in -1..1) { dots.add(it + Offset(k * 34.dp.toPx(), 0f)); dots.add(it + Offset(k * 34.dp.toPx(), 19.dp.toPx())) } }
                 for ((name, la, lo) in CONTINENTS) { val o = b.at(la, lo) ?: continue; if (hypot(o.x - b.mid.x, o.y - b.mid.y) < b.r * 0.85f && dots.none { abs(it.x - o.x) < 46.dp.toPx() && abs(it.y - o.y) < 11.dp.toPx() }) say(name, o, Ink.muted, 12f) }
                 b.at(here.first, here.second)?.let { o -> drawCircle(GROUND, 9.dp.toPx(), o); drawCircle(accent, 9.dp.toPx(), o, style = Stroke(2.dp.toPx())); drawCircle(Color.White, 5.dp.toPx(), o); say("you", o + Offset(0f, 19.dp.toPx()), Color.White, 14f) }
                 row?.let { r -> b.at(r.place.lat, r.place.lon)?.let { say(r.place.city, it - Offset(0f, 16.dp.toPx()), accent, 14.5f) } }

@@ -56,6 +56,7 @@ enum class LookPiece(val label: String, val what: String, val kind: LookKind, va
     BEAT("Beat", "Bar, beat and tempo, while music plays", LookKind.MUSIC, listOf(LookSize.FULL, LookSize.LINE, LookSize.JUMBO)),
     SKY("Satellites in 3D", "The Earth and what flies over you, on a screen of its own", LookKind.TIME, listOf(LookSize.JUMBO)),
     PLACES("Internet time", "The world from where you are, and who your time comes from", LookKind.TIME, listOf(LookSize.JUMBO)),
+    ROUND(RoundPlan.NAME, RoundPlan.WHAT, LookKind.TIME, listOf(LookSize.JUMBO)),
     COURT("Who sets the time", "How far each source could be out, now and in six hours", LookKind.TIME, listOf(LookSize.JUMBO)),
     HOLD(HoldTilePlan.NAME, "How well this phone keeps time by itself", LookKind.TIME, listOf(LookSize.JUMBO)),
     TEMP(HoldTilePlan.TEMP_NAME, "The battery's temperature over the last day", LookKind.TIME, listOf(LookSize.JUMBO)),
@@ -88,6 +89,9 @@ fun setName(title: String, artist: String): String {
 }
 
 object LookPlan {
+    /** The look to start with, for a phone that had the switch "New home screen" off: V1.0, unless it showed V3.0, which had a Home of its own. */
+    fun withFirstHome(look: String, newHome: Boolean) = if (!newHome && look != "CLEAN") "BEFORE" else look
+
     /** The Clean Home as it comes: short, for somebody new (user, 26 Dec 2026). The set, the clock, three figures, and a line for the rest; everything else can be added in Arrange Home. */
     val HOME: List<LookItem> = listOf(
         LookItem(LookPiece.BEAT), LookItem(LookPiece.CLOCK), LookItem(LookPiece.SOURCES),

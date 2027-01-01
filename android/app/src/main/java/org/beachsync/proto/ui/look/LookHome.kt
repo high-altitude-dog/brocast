@@ -454,6 +454,7 @@ private fun Pieces(g: List<LookItem>, state: BenchState, l: Listening, v: DockVi
             LookPiece.CLOCK_WORLD -> ClockTile(l, ClockFace.WORLD, nav.signals)
             LookPiece.SKY -> SkyTile(state, nav.satellites)
             LookPiece.PLACES -> JumboPlaces(state) { NtpServersNav.open = true }
+            LookPiece.ROUND -> JumboRound(state) { ClockSheet.open = true }
             LookPiece.COURT -> JumboCourt(state, nav.signals)
             LookPiece.SHARE -> ShareTile(state.stationKey, l.lib?.colour?.hex)
             LookPiece.HOLD -> JumboHold()

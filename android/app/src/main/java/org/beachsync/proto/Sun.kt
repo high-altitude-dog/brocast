@@ -56,6 +56,13 @@ object Sun {
     }
     const val EDGE = 0.833
 
+    /** Which way the sun is from [lat], [lon]: degrees clockwise from north. */
+    fun azimuth(utcMs: Long, lat: Double, lon: Double): Double {
+        val (decl, eqTime) = position(utcMs / 86_400_000.0 + 2_440_587.5)
+        val hour = Math.toRadians(Math.floorMod(utcMs, 86_400_000L) / 240_000.0 + eqTime / 4 + lon - 180); val phi = Math.toRadians(lat); val d = Math.toRadians(decl)
+        return (Math.toDegrees(kotlin.math.atan2(-sin(hour) * cos(d), sin(d) * cos(phi) - cos(d) * sin(phi) * cos(hour))) + 360) % 360
+    }
+
     private fun julian(dayStartUtcMs: Long, minutes: Double) = (dayStartUtcMs + minutes * 60_000) / 86_400_000.0 + 2_440_587.5
 
     /** Cosine of the hour angle at which the sun's centre is 90.833° from the zenith (refraction + half the disc). */

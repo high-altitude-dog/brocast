@@ -1,7 +1,7 @@
 // Desktop tests of the app's pure timing code: NTP parsing, the GPS and NTP fits, and the playout loop.
 // Needs the Kotlin compiler (kotlinc) and the Android SDK's android.jar. From the app folder:
 //   P=android/app/src/main/java/org/beachsync/proto; J=$ANDROID_HOME/platforms/android-35/android.jar
-//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/CoHostPlan.kt $P/FireflyPlan.kt $P/NamePlan.kt $P/TidePlan.kt $P/CablePlan.kt $P/CarPlan.kt $P/HidePlan.kt $P/MovePlan.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/EventPlan.kt $P/PostPlan.kt $P/SharePlan.kt $P/JumboPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt $P/HoldLearnPlan.kt $P/HoldTilePlan.kt $P/CityPlan.kt
+//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/CoHostPlan.kt $P/FireflyPlan.kt $P/RoundPlan.kt $P/ClockRound.kt $P/NamePlan.kt $P/TidePlan.kt $P/MoonPlan.kt $P/SunPlan.kt $P/CablePlan.kt $P/CarPlan.kt $P/HidePlan.kt $P/MovePlan.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/EventPlan.kt $P/PostPlan.kt $P/SharePlan.kt $P/JumboPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt $P/HoldLearnPlan.kt $P/HoldTilePlan.kt $P/CityPlan.kt
 //   java -cp /tmp/simtest:$J:<kotlinc folder>/lib/kotlin-stdlib.jar SimTestKt   (kotlinc 2.4.20 is at ~/kotlinc-2.4.20/kotlinc, 5 Dec 2026)
 import org.beachsync.proto.*
 import kotlin.math.abs
@@ -184,11 +184,11 @@ fun testNames() {
     val root = java.io.File("android/app/src/main/java/org/beachsync/proto")
     val all = NameTag.entries
     check(all.groupBy { it.text to it.looks }.values.all { it.size == 1 }, "no name is there twice with the same looks: ${all.groupBy { it.text to it.looks }.values.filter { it.size > 1 }}")
-    check(all.all { it.looks.isNotEmpty() && Regex("C?(·?V2)?(·?V3)?(·?FS)?").matches(it.code) && !it.code.startsWith("·") }, "every code is made of C, V2, V3 and FS, in that order")
-    check(NameTag.PLAYER_LINE.code == "C·V2·V3·FS" && NameTag.SETTINGS.code == "C·V2·FS" && NameTag.SYNC_CARD.code == "V2", "codes: all four, all but V3.0, one")
+    check(all.all { it.looks.isNotEmpty() && Regex("C?(·?V1)?(·?V2)?(·?V3)?(·?FS)?").matches(it.code) && !it.code.startsWith("·") }, "every code is made of C, V1, V2, V3 and FS, in that order")
+    check(NameTag.PLAYER_LINE.code == "C·V2·V3·FS" && NameTag.SETTINGS.code == "C·V1·V2·FS" && NameTag.SYNC_CARD.code == "V1·V2" && NameTag.BEFORE_DIAL.code == "V1", "codes: every look with tiles, all but V3.0, two, one")
     check(all.all { it.text.length in 3..44 && it.text.first().isUpperCase() && it.text.trim() == it.text }, "names are short enough for a corner: ${all.filter { it.text.length > 44 }}")
     check(all.none { it.text.contains("full screen", true) || InLook.entries.any { l -> Regex("\\b${Regex.escape(l.code)}\\b").containsMatchIn(it.text) } }, "the code says the look, the words don't say it again")
-    check(NamePlan.WHAT.endsWith(": C Compact, V2, V3, FS Full screen"), "the setting says what each code stands for: ${NamePlan.WHAT}")
+    check(NamePlan.WHAT.endsWith(": C Compact, V1, V2, V3, FS Full screen"), "the setting says what each code stands for: ${NamePlan.WHAT}")
     // Every tile in every style it's offered in. HomeTile is Compose code, so its list is read from the source.
     val home = java.io.File(root, "ui/HomeLayout.kt").readText()
     val lists = mapOf("ALL" to Regex("val ALL = listOf\\((.*)\\)").find(home)!!.groupValues[1], "WIDE" to Regex("val WIDE = listOf\\((.*)\\)").find(home)!!.groupValues[1])
@@ -2136,9 +2136,44 @@ fun testKeet() {
     fun body(file: String, name: String) = java.io.File(ui, file).readText().substringAfter("fun $name(", "").substringBefore("\n}\n")
     for ((f, n) in listOf("Reactions.kt" to "ReactionTray", "TileStyles.kt" to "ReactLine", "JumboTiles.kt" to "JumboReact", "look/LookPages.kt" to "Emoji", "look/LookPages.kt" to "LookReact", "look/LookHome.kt" to "Figure"))
         check(body(f, n).let { "KeetBird(" in it || "KeetLine(" in it }, "$n has Keet")
+    check("KeetLine()" in body("NowPlaying.kt", "NowPlaying"), "V1.0's player has Keet")
+    check(LookPlan.withFirstHome("STANDARD", false) == "BEFORE" && LookPlan.withFirstHome("JUMBO", false) == "BEFORE" && LookPlan.withFirstHome("CLEAN", false) == "CLEAN" && LookPlan.withFirstHome("COMPACT", true) == "COMPACT", "New home screen off became the look V1.0")
     check("Emoji(v)" in body("look/LookBlocks.kt", "ReactBlock") && "Word(\"Chat\")" in body("look/LookHome.kt", "PlayerWords") && "KeetChatSaysChat(" in java.io.File(ui, "HomeV2.kt").readText(), "the React card and the player have Keet")
     check(java.io.File(ui, "look/LookHome.kt").readLines().any { "REACTIONS -> LookRow(" in it && "KeetBird(" in it }, "the React line has Keet")
     check(listOf("KeetBird", "KeetLine", "KeetChatSaysChat", "KeetChatChip").none { "chat == null) return" in body("KeetChat.kt", it) }, "it doesn't vanish when the station has no room")
+}
+
+fun testMoonAndSun() {
+    println("The moon to look around on, and the sun to drag")
+    // Meeus, Astronomical Algorithms, example 53.a: 1992 April 12, 0h TD.
+    val m = java.time.Instant.parse("1992-04-12T00:00:00Z").toEpochMilli(); val f = Moon.facing(m, 49.0, -123.0)
+    check(abs(f.lon + 1.206) < 0.05 && abs(f.lat - 4.194) < 0.05 && abs(f.axis - 15.08) < 0.1 && abs(f.sunLon - 67.89) < 0.1 && abs(f.sunLat - 1.46) < 0.05, "the moon faces us as in Meeus (${f.lat}, ${f.lon}, axis ${f.axis}, sun ${f.sunLat}, ${f.sunLon})")
+    val now = java.time.Instant.parse("2026-12-31T20:00:00Z").toEpochMilli(); var worst = 0.0
+    for (d in 0 until 29) for ((la, lo) in listOf(49.0 to -123.0, -34.0 to 151.0, 1.0 to 104.0)) {
+        val t = now + d * 86_400_000L; val lit = Moon.at(t).lit; if (lit !in 0.05..0.95) continue
+        val x = Moon.facing(t, la, lo); val v = MoonPlan.View(x.lat, x.lon, x.north, 0f, 0f, 1f); val s = MoonPlan.point(x.sunLat, x.sunLon)
+        worst = maxOf(worst, abs(MoonPlan.turn(Moon.litSide(t, la, lo), Math.toDegrees(kotlin.math.atan2(v.right(s).toDouble(), v.up(s).toDouble())))), 100 * abs((1 + v.z(s)) / 2 - lit))
+    }
+    check(worst < 1.0, "the ball is lit on the side and as much as the moon is, for a month in three places (worst $worst)")
+    val all = MoonPlan.read(java.io.File("android/app/src/main/assets/moon/places.tsv").readText()); fun place(n: String) = all.first { it.name == n }
+    check(all.size > 700 && abs(place("Tycho").lat + 43.3) < 0.3 && abs(place("Mare Crisium").lon - 59.1) < 0.5 && place("Mare Crisium").label == "Sea of Crises" && all.count { it.kind == MoonPlan.Kind.LANDING } == 17, "the places are read (${all.size})")
+    check(all.all { MoonPlan.about(it).let { a -> a.length in 20..330 && "&" !in a && "  " !in a } } && MoonPlan.about(place("Maginus")) == "A crater 156 km across. Named after Giovanni Antonio Magini, Italian astronomer, mathematician (1555-1617)." && "far side" in MoonPlan.about(all.first { it.kind == MoonPlan.Kind.CRATER && it.fact.isEmpty() && MoonPlan.far(it.lat, it.lon) && abs(it.lon) > 140 && abs(it.lat) < 40 }), "each has something to say (longest ${all.maxOf { MoonPlan.about(it).length }}; ${MoonPlan.about(place("Maginus"))})")
+    val up = MoonPlan.View(0.0, 0.0, 0.0, 0f, 0f, 100f); check(up.x(place("Mare Crisium").at) > 70 && up.y(place("Tycho").at) > 60, "with north up, Crisium is on the right and Tycho low")
+    for (north in listOf(0.0, 70.0, 200.0)) { val (la, lo) = MoonPlan.dragged(10.0, 20.0, north, 30f, -12f, 1000f); val v = MoonPlan.View(la, lo, north, 0f, 0f, 1000f); val p = MoonPlan.point(10.0, 20.0); check(abs(v.x(p) - 30) < 1.5 && abs(v.y(p) + 12) < 1.5, "the ground stays under the finger with north at $north (${v.x(p)}, ${v.y(p)})") }
+    check(MoonPlan.touched(all, up, up.x(place("Tycho").at) + 1, up.y(place("Tycho").at), 3f, MoonPlan.Sights.CRATERS)?.name == "Tycho" && MoonPlan.touched(all, up, 99f, 99f, 3f, null) == null, "a touch finds the place under it, and nothing off the ball")
+    val net = MoonPlan.Net(); val sun = MoonPlan.point(0.0, 90.0); var used = 0; var inside = true
+    for (p in 0 until MoonPlan.PATCHES) { used += net.lay(p, up, sun, 0f); for (i in 0 until net.corners) if (hypot(net.xy[2 * i], net.xy[2 * i + 1]) > 100.01f) inside = false }
+    check(used / 6 in MoonPlan.PATCHES * 648..MoonPlan.PATCHES * 648 + 400 && inside, "half the net is in front, and none of it outside the ball (${used / 6})")
+    net.lay(5, up, sun, 0f); val west = net.shade[18 * 37 + 18] ushr 24; net.lay(6, up, sun, 0f); val east = net.shade[18 * 37 + 18] ushr 24; check(west == 255 && abs(east - 255 * (1 - sqrt(0.5))) < 3, "lit from the right: the right is light and the left is dark ($west, $east)")
+    val t = MoonPlan.inPicture(6, true, 3072, 1536); check(t[0] == 1536f && t[1] == 768f && MoonPlan.inPicture(6, false, 2048, 2048).let { it[it.size - 1] == 2048f && it[0] == 0f } && MoonPlan.near(-20.0, 45.0, 10.0) == listOf(6) && MoonPlan.near(0.0, 0.0, 90.0).size == 4, "each net has its part of the photograph")
+    for (i in 0 until 9) check(java.io.File("android/app/src/main/assets/moon/${if (i == 8) "all" else "$i"}.webp").length() > 100_000, "photograph $i is there")
+
+    val la = 49.28; val lo = -123.12; val noon = java.time.Instant.parse("2026-06-21T20:14:00Z").toEpochMilli(); val clock = { _: Long -> "13:14" }
+    check(abs(Sun.azimuth(noon, la, lo) - 180) < 2 && Sun.azimuth(noon - 6 * 3_600_000, la, lo) in 60.0..100.0 && Sun.azimuth(noon + 6 * 3_600_000, la, lo) in 260.0..300.0 && Sun.azimuth(noon, -34.0, lo).let { it < 3 || it > 357 }, "the sun goes from east by south to west, and by north in the south (${Sun.azimuth(noon, la, lo)})")
+    check(SunPlan.says(noon, la, lo, clock) == ("13:14, daylight" to "the sun is 64° up, in the south") && SunPlan.does(noon, la, lo) == "Your shadow is 50 % of your height.", "${SunPlan.says(noon, la, lo, clock)}, ${SunPlan.does(noon, la, lo)}")
+    check(SunPlan.light(3.0, true) == "golden hour" && SunPlan.light(-3.0, true) == "dawn" && SunPlan.light(-3.0, false) == "dusk" && SunPlan.light(-30.0, false) == "night", "the light has its name")
+    val o = SunPlan.outermost(now, java.time.ZoneId.of("America/Vancouver"), la, lo); check(o.size == 2 && abs(o[0].highest - 64.1) < 0.6 && abs(o[1].highest - 17.3) < 0.6, "the year's outermost days (${o.map { it.highest }})")
+    check(SunPlan.overhead(now)!!.second > 40 && SunPlan.overhead(now + 8 * 3_600_000)!!.second > 60, "the sun is high somewhere (${SunPlan.overhead(now)})")
 }
 
 fun testCablePlan() {
@@ -2686,6 +2721,36 @@ fun testNoise() {
     check(lowBits(byteArrayOf(0x71, 0x42, 0x33, 0x04), 2, 10).toList() == listOf(0b01101100.toByte()) && lowBits(byteArrayOf(0x71, 9, 0x42, 9), 4, 10, 2).toList() == listOf(0x12.toByte()), "only the lowest bits are kept")
 }
 
+fun testRound() {
+    println("How the clock is set, as a whole screen")
+    val n = Double.NaN
+    fun row(host: String, at: Double, half: Double, fate: NtpFate = NtpFate.KEPT) = NtpServerRow(host, 1, "GPS", 20_000_000L, 0L, at * 1e6, half * 1e6, half * 1e6, (at - half) * 1e6, (at + half) * 1e6, fate)
+    fun round(rows: List<NtpServerRow>, lo: Double, hi: Double, bound: Double = 4.0) = NtpRoundSnapshot(1, 0, 0, if (lo.isNaN()) "mean" else "intersection", rows.size, rows.size, rows, !lo.isNaN(), lo * 1e6, hi * 1e6, rows.count { it.fate != NtpFate.REJECTED_BY_INTERSECTION }, n, n, rows.count { it.fate == NtpFate.KEPT }, rows.size, 0, bound * 1e6)
+    // Marzullo's own example: 8 to 12, 11 to 13 and 10 to 12 agree on 11 to 12.
+    val s = RoundPlan.steps(listOf(8.0 to 12.0, 11.0 to 13.0, 10.0 to 12.0))
+    check(s.maxOf { it.second } == 3 && s.first { it.second == 3 }.first == 11.0 && s.first { it.first > 11.0 }.first == 12.0 && s.last() == (13.0 to 0), "the count, in Marzullo's own example: 3 of 3 from 11 to 12")
+    check(RoundPlan.steps(listOf(0.0 to 1.0, 1.0 to 2.0)).maxOf { it.second } == 2, "where one ends as another begins, both count")
+    val rows = listOf(row("a", 0.0, 5.0), row("b", 1.0, 6.0), row("c", -1.0, 7.0), row("d", 0.5, 30.0), row("e", 200.0, 9.0, NtpFate.REJECTED_BY_INTERSECTION), row("f", 4.0, 8.0, NtpFate.REJECTED_BY_IQR))
+    val all = RoundPlan.picture(round(rows, -4.0, 5.0), 10)
+    check(all.answers == 6 && all.servers == 6 && all.most == 5 && all.agree(0.0) == 5 && all.agree(200.0) == 1 && all.agree(-29.0) == 1, "the count is over every answer: ${all.most} of ${all.answers}")
+    check(all.lines.take(4).all { it.kept } && all.lines.drop(4).none { it.kept } && all.lines[0].to - all.lines[0].from == 10.0, "those that count first, narrowest on top")
+    check(all.axis == 40.0 && all.x(0.0) == 0.5f && all.x(40.0) == 1f && abs(all.ms(0.75f) - 20.0) < 1e-6, "as wide as the lines that count, the time Brocast uses in the middle")
+    val few = RoundPlan.picture(round(rows, -4.0, 5.0), 3, 0.2 to 0.1)
+    check(few.lines.size == 3 && few.lines[0].gps && few.servers == 2 && few.answers == 6 && few.most == 5, "little room: fewer lines, satellites first, the count is still of all")
+    check("2 of 6 drawn" in RoundPlan.over(few) && "All 6 drawn" in RoundPlan.over(all), "it says how many lines are drawn")
+    val six = RoundPlan.picture(round(List(30) { row("h$it", 0.0, 3.0 + it) } + List(9) { row("x$it", 90.0, 2.0, NtpFate.REJECTED_BY_INTERSECTION) }, -3.0, 3.0), 9)
+    check(six.lines.size == 9 && six.lines.count { !it.kept } == 3, "some of those left out always show")
+    val none = RoundPlan.picture(round(rows.take(3), n, n), 8)
+    check(none.band == null && RoundPlan.foot(none, null).startsWith("No stretch"), "no majority: no overlap is drawn, and it says so")
+    check(RoundPlan.foot(all, 1.0).startsWith("At +1 ms, 5 of 6 answers agree: this is in the overlap.") && RoundPlan.foot(all, 20.0).startsWith("At +20 ms, 1 of 6 answers agree."), "under a finger: ${RoundPlan.foot(all, 1.0)}")
+    check(RoundPlan.signed(-12.4) == "\u221212" && RoundPlan.signed(3.25).startsWith("+3.") && RoundPlan.signed(0.01) == "0", "figures with their sign")
+    check(RoundPlan.withTile(listOf("PLAY", "PLACES", "HOLD")) == listOf("PLAY", "PLACES", "ROUND", "HOLD") && RoundPlan.withTile(listOf("PLAY")) == listOf("PLAY", "ROUND") && RoundPlan.withTile(listOf("ROUND", "PLACES")) == listOf("ROUND", "PLACES"), "added once, after Internet time")
+    check(LookPiece.ROUND.sizes == listOf(LookSize.JUMBO) && RoundPlan.NAME == NameTag.ROUND_FULL.text, "a whole screen only, by the name on it")
+    // A way in from Time signals in every look (user, 31 Dec 2026).
+    val ui = java.io.File("android/app/src/main/java/org/beachsync/proto/ui")
+    check("ClockSheetLink()" in java.io.File(ui, "InternetTime.kt").readText() && "ClockSheet.open = true" in java.io.File(ui, "look/LookTime.kt").readText(), "Time signals leads to it in every look")
+}
+
 fun testFirefly() {
     println("Firefly: any beats, each its colour")
     val palette = List(21) { it * 1000 + 7 }; val four = listOf(palette[3], palette[3], palette[20], palette[0])
@@ -2787,7 +2852,6 @@ fun testJumboMore() {
     check(SkyPlan.credit("x TICON-4: y").let { "CC BY 4.0" in it && "TICON-4" in it } && "Kartverket" in SkyPlan.credit("Source: Kartverket / N") && "Neaps" in SkyPlan.credit("Neaps tide database (…)"), "each tide has its credit in a line")
     // The moon.
     check(SkyPlan.moon(n, c).let { (a, b) -> a == h.day.moon.words && b.startsWith("${Math.round(n.lit * 100)} % lit, ") }, "the moon by name, and how much is lit (${SkyPlan.moon(n, c)})")
-    for (k in listOf(0.0, 0.03, 0.25, 0.5, 0.8, 1.0)) { val px = JumboPlan.moon(200, k); val disc = px.count { it ushr 24 > 127 }; val lit = px.count { it ushr 24 > 127 && (it shr 16 and 255) > 70 }; check(abs(lit / disc.toDouble() - k) < 0.02 && (k == 0.0 || k == 1.0 || (px[100 * 200 + 197] shr 16 and 255) > (px[100 * 200 + 3] shr 16 and 255)), "a moon $k lit has that much of its face lit, on the right (${lit / disc.toDouble()})") }
     // The sky's colours: light words can be read on the first at any hour.
     fun lum(rgb: Int) = listOf(16 to 0.2126, 8 to 0.7152, 0 to 0.0722).sumOf { (s, f) -> ((rgb shr s and 255) / 255.0).let { if (it <= 0.03928) it / 12.92 else Math.pow((it + 0.055) / 1.055, 2.4) } * f }
     check((-90..90).all { (lum(0xC4CBD2) + 0.05) / (lum(SkyPlan.sky(it.toFloat())[0]) + 0.05) >= 4.5 } && SkyPlan.sky(25f)[2] == 0x9CCBE6 && SkyPlan.sky(-40f)[0] == 0x05080F, "the words on the sky are readable by day and by night")
@@ -3916,6 +3980,7 @@ fun main() {
     testCardPlan()
     testPlacePlan()
     testCablePlan()
+    testMoonAndSun()
     testKeet()
     testSourcePlan()
     testAdjudication()
@@ -3931,7 +3996,7 @@ fun main() {
     testMeshAir()
     testNoise()
     testOwnStation()
-    testJumbo(); testJumboMore(); testFirefly(); testPoster(); testMyEvents(); testPosting(); testSharing()
+    testJumbo(); testJumboMore(); testFirefly(); testRound(); testPoster(); testMyEvents(); testPosting(); testSharing()
     testNtpShare()
     testNtpSites()
     testLibrary()

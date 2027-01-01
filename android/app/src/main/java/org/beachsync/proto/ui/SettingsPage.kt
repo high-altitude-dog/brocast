@@ -132,9 +132,8 @@ fun SettingsPage(state: BenchState, actions: BenchActions, back: () -> Unit, ope
             BasicText("SCREEN", Modifier.padding(top = 6.dp), Tokens.Text.cardLabel.style())
             Card(NameTag.IN_SETTINGS_SCREEN) {
                 LookChoice(org.beachsync.proto.ui.look.NewLook.chosen) { pickLook(ctx, it) }
-                SnapPrefs.load(ctx); SwitchRow("Swipe screen by screen", "Home shows whole tiles, never a piece of one. Off: one long list", SnapPrefs.on) { SnapPrefs.set(ctx, it) }
-                if (!org.beachsync.proto.ui.look.NewLook.on) SwitchRow("New home screen", "Off shows the previous home screen", ScreenPrefs.newHome) { ScreenPrefs.setNewHome(ctx, it) }
-                if (ScreenPrefs.newHome) NavRow("Arrange Home", "Move, add and take off tiles, and pick a style for each") { HomeEditRequest.pending = true; back() }
+                SnapPrefs.load(ctx); if (!AppLook.before) SwitchRow("Swipe screen by screen", "Home shows whole tiles, never a piece of one. Off: one long list", SnapPrefs.on) { SnapPrefs.set(ctx, it) }
+                if (!AppLook.before) NavRow("Arrange Home", "Move, add and take off tiles, and pick a style for each") { HomeEditRequest.pending = true; back() }
                 FloodPrefs.load(ctx); NavRow("Clock colours", if (FloodPrefs.look == org.beachsync.proto.FloodLook.OFF) "Off" else "${FloodPrefs.look.label} · ${FloodPrefs.speed.label.lowercase()}", openFlood)
                 SwitchRow(NamePlan.SETTING, NamePlan.WHAT, ScreenPrefs.nameTags) { ScreenPrefs.setNameTags(ctx, it) }
                 SwitchRow("No flashing", "Nothing on screen ever flashes, whatever else is set", ScreenPrefs.noFlashing) { ScreenPrefs.set(ctx, noFlashing = it) }

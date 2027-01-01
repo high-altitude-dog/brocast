@@ -187,6 +187,7 @@ fun NowPlaying(state: BenchState, actions: BenchActions, openLog: () -> Unit, op
             ChannelHint(chUi)
             LiveSeam(seam, lib, openVisual)
             SetListButton(state.library, openSetList)   // hand-off 63: replaces the Library bar
+            KeetLine()   // in every player, always (user, 31 Dec 2026): the reactions card below is only there with a mesh
         }
         if (ScreenPrefs.showOnAirToday) OnAirToday(state.library, playing?.first, openSetList, NameTag.ONAIR_CARD)
         NewsCard()
