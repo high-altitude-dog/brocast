@@ -1,7 +1,7 @@
 // Desktop tests of the app's pure timing code: NTP parsing, the GPS and NTP fits, and the playout loop.
 // Needs the Kotlin compiler (kotlinc) and the Android SDK's android.jar. From the app folder:
 //   P=android/app/src/main/java/org/beachsync/proto; J=$ANDROID_HOME/platforms/android-35/android.jar
-//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/CoHostPlan.kt $P/FireflyPlan.kt $P/RoundPlan.kt $P/ClockRound.kt $P/NamePlan.kt $P/TidePlan.kt $P/MoonPlan.kt $P/SunPlan.kt $P/CablePlan.kt $P/CarPlan.kt $P/HidePlan.kt $P/MovePlan.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/EventPlan.kt $P/PostPlan.kt $P/SharePlan.kt $P/JumboPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt $P/HoldLearnPlan.kt $P/HoldTilePlan.kt $P/CityPlan.kt
+//   kotlinc -cp $J -d /tmp/simtest simtest/SimTest.kt simtest/Stubs.kt $P/CoHostPlan.kt $P/FireflyPlan.kt $P/RoundPlan.kt $P/ClockRound.kt $P/NamePlan.kt $P/TidePlan.kt $P/BtcPlan.kt $P/MoonPlan.kt $P/SunPlan.kt $P/CablePlan.kt $P/CarPlan.kt $P/HidePlan.kt $P/MovePlan.kt $P/Flow.kt $P/Renderer.kt $P/Woofer.kt $P/SpeakerGuardLogic.kt $P/NtpClient.kt $P/NtpRound.kt $P/NtpRank.kt $P/NtpSettings.kt $P/CsvLog.kt $P/Events.kt $P/Nudge.kt $P/FetchPlan.kt $P/Calibration.kt $P/PartyPlan.kt $P/PeoplePlan.kt $P/PencilPlan.kt $P/SoundPlan.kt $P/OpusBlock.kt $P/LibraryPlan.kt $P/BeatGrid.kt $P/SetBeats.kt $P/SetBars.kt $P/Nym.kt $P/BenchReset.kt $P/Sun.kt $P/Moon.kt $P/Tides.kt $P/SkyDay.kt $P/Orbits.kt $P/PeerVote.kt $P/OwnStationPlan.kt $P/PosterPlan.kt $P/EventPlan.kt $P/PostPlan.kt $P/SharePlan.kt $P/JumboPlan.kt $P/Noise.kt $P/MeshAir.kt $P/JoinPlan.kt $P/CardPlan.kt $P/PlacePlan.kt $P/SourcePlan.kt $P/GooseLog.kt $P/TestPlan.kt $P/PlayerFace.kt $P/DockPlan.kt $P/MeshFace.kt $P/Adjudication.kt $P/MessagePlan.kt $P/StopPlan.kt $P/PrivacyPlan.kt $P/CsvLog.kt $P/LogPlan.kt $P/LockFace.kt $P/Resample.kt $P/SpeakerPlan.kt $P/FloodPlan.kt $P/PlacingPlan.kt $P/LookPlan.kt $P/FitPlan.kt $P/HoldLearnPlan.kt $P/HoldTilePlan.kt $P/CityPlan.kt
 //   java -cp /tmp/simtest:$J:<kotlinc folder>/lib/kotlin-stdlib.jar SimTestKt   (kotlinc 2.4.20 is at ~/kotlinc-2.4.20/kotlinc, 5 Dec 2026)
 import org.beachsync.proto.*
 import kotlin.math.abs
@@ -118,11 +118,13 @@ fun testPrivacy() {
     check(row(off, "Time servers").let { it.now == "When needed" && it.on } && all(off).filter { it.on }.map { it.who } == listOf("Time servers", "The time", "Beat corrections and reports"), "everything that can be off is said to be off, and the rest isn't")
     check(row(off, "The public directory").what.contains("still see it"), "not listed isn't the same as not seen")
     check(!row(f(counted = false), "Stand-in servers").on && row(f(), "Stand-in servers").on, "no stand-in servers for a phone that isn't counted, as in the engine")
-    check(all(on).size == 16 && all(off).size == 16, "no row disappears")
+    check(all(on).size == 17 && all(off).size == 17, "no row disappears")
     val car = Leaving(0, true, false, false, null, 0, 44, false, null, false, false, null, car = true)
-    check(all(car).size == 17 && all(car).single { it.who == "Your car" }.what.contains("Google"), "a car's screen is named where Brocast can show itself on one")
+    check(all(car).size == 18 && all(car).single { it.who == "Your car" }.what.contains("Google"), "a car's screen is named where Brocast can show itself on one")
+    val map = Leaving(0, true, false, false, null, 0, 44, false, null, false, true, null, map = true)
+    check(row(map, "BTC Map").on && !row(on, "BTC Map").on && "never sent or written down" !in row(map, "Where you are").what && "never sent or written down" in row(on, "Where you are").what, "the map around you is asked for once BTC Map is on, and it says so")
     val banned = Regex("\\b(mesh|key|keys|catalog|verified|peer-to-peer|NTP|error|DHT|IP|telemetry)\\b", RegexOption.IGNORE_CASE)
-    check((all(on) + all(off) + all(car)).flatMap { listOf(it.who, it.now, it.what) }.plus(PrivacyPlan.INTRO).none { banned.containsMatchIn(it) }, "plain words only")
+    check((all(on) + all(off) + all(car) + all(map)).flatMap { listOf(it.who, it.now, it.what) }.plus(PrivacyPlan.INTRO).none { banned.containsMatchIn(it) }, "plain words only")
 }
 
 fun testStops() {
@@ -2817,6 +2819,33 @@ fun testFirefly() {
     check(LookPiece.FIREFLY.sizes == listOf(LookSize.JUMBO) && LookPlan.HOME.none { it.piece == LookPiece.FIREFLY } && LookPlan.read(LookPlan.store(listOf(LookItem(LookPiece.FIREFLY))))!!.first().piece == LookPiece.FIREFLY, "a whole screen, there when it's chosen")
 }
 
+fun testBtc() {
+    println("BTC Map")
+    check(LookPiece.BTC.sizes == listOf(LookSize.JUMBO) && LookPlan.HOME.none { it.piece == LookPiece.BTC }, "a whole screen, there when it's chosen")
+    check(BtcPlan.url(BtcPlan.cell(49.27412, -123.15423)) == "https://api.btcmap.org/v4/places/search?lat=49.3&lon=-123.2&radius_km=35" && "lat=-0.3&lon=0.0&" in BtcPlan.url(BtcPlan.cell(-0.31, 0.01)), "only the tenth of a degree is asked about")
+    check(listOf(49.274 to -123.154, -33.87 to 151.21, 0.0 to 0.0).all { (a, o) -> abs(BtcPlan.lat(BtcPlan.y(a)) - a) < 1e-9 && abs(BtcPlan.lon(BtcPlan.x(o)) - o) < 1e-9 }, "onto the map and back")
+    // OpenStreetMap's own example of the numbering: zoom 14, Vancouver.
+    fun at(z: Int, la: Double, lo: Double) = MapSquare(z, (BtcPlan.x(lo) * (1 shl z)).toInt(), (BtcPlan.y(la) * (1 shl z)).toInt())
+    val w = BtcPlan.world(13.0, 3f); val lv = BtcPlan.level(13.0, 3f); val sq = BtcPlan.squares(BtcPlan.x(-123.154), BtcPlan.y(49.274), w, lv, 540f, 1200f, 1080f, 2400f)
+    check(lv == 14 && sq.first() == at(14, 49.274, -123.154) && sq.size in 20..50 && sq.toSet().size == sq.size, "a screenful of squares, the middle one first (${sq.size}, ${sq.first()})")
+    check(BtcPlan.squares(0.00001, 0.3, w, lv, 540f, 1200f, 1080f, 2400f).all { it.x in 0 until (1 shl 14) } && BtcPlan.squares(0.00001, 0.3, w, lv, 540f, 1200f, 1080f, 2400f).any { it.x > 16000 }, "round the back of the world")
+    check(BtcPlan.zoom(3.0) == BtcPlan.LEAST && BtcPlan.zoom(30.0) == BtcPlan.MOST && BtcPlan.far(0.0) == "10 m" && BtcPlan.far(0.42) == "420 m" && BtcPlan.far(0.999) == "1.0 km" && BtcPlan.far(12.4) == "12 km", "zoom and distances")
+    fun p(id: Long, la: Double, icon: String = "local_cafe") = BtcPlace(id, la, -123.154, icon, "Place $id", "", "", null)
+    val near = BtcPlan.nearest(listOf(p(1, 49.374), p(2, 49.284), p(3, 49.294, "local_atm")), 49.274, -123.154)
+    check(near.map { it.first.id } == listOf(2L, 3L, 1L) && BtcPlan.says(near, false, true) == ("2 places" to "for bitcoin within 5 km, 1 of them ATMs. Nearest: Place 2, 1.1 km"), "the nearest first (${BtcPlan.says(near, false, true)})")
+    check(BtcPlan.says(near.takeLast(1), false, true).second.startsWith("for bitcoin within 27 km") && BtcPlan.says(emptyList(), false, true).first == "None here yet" && BtcPlan.says(null, true, true).first.startsWith("Can’t reach") && BtcPlan.says(null, false, true).first == "One moment", "further out, none, no answer, not yet")
+    check(BtcPlan.kind("local_atm") == "Bitcoin ATM" && BtcPlan.kind("local_florist") == "Florist" && BtcPlan.kind("") == "Place", "what kind of place, in words")
+    val today = java.time.LocalDate.of(2027, 1, 1); fun q(checked: String?, icon: String = "local_cafe") = BtcPlace(1, 0.0, 0.0, icon, "Q", "1 Main St", "", checked)
+    fun d(l: String = "", t: String = "", o: String = "", b: String = "", s: String = "", through: String = "", app: String = "", bitcoin: String? = null, notes: List<Pair<String, String>> = emptyList()) = BtcDetail(BtcPlan.yes(l), BtcPlan.yes(t), BtcPlan.yes(o), BtcPlan.yes(b), BtcPlan.yes(s), through, "", app, bitcoin, notes)
+    check(BtcPlan.accepts(q(null), d("yes", "no")).map { it.sign + it.what } == listOf("✓Lightning", "✕Lightning by tap", "?On-chain"), "yes, no, and what nobody has said")
+    check(BtcPlan.accepts(q(null, "local_atm"), d(o = "yes", b = "yes", s = "no")).map { it.sign + it.what } == listOf("✓Buy with cash", "✕Sell for cash", "✓On-chain"), "an ATM: bought and sold, and only the ways that are known")
+    check(BtcPlan.verified(q("2026-09-01"), d(bitcoin = "2026-09-01"), today) == "Verified 1 Sept 2026, 4 months ago".let { w -> BtcPlan.verified(q("2026-09-01"), null, today).also { check(it.startsWith("Verified 1 Sep") && it.endsWith("2026, 4 months ago"), "a fresh one ($it, like $w)") } }, "the same day for its bitcoin isn't said twice")
+    check(BtcPlan.verified(q("2025-03-13"), d(bitcoin = "2024-12-03"), today) == "Last verified 13 Mar 2025, over a year ago. Its bitcoin: 3 Dec 2024" && BtcPlan.verified(q(null), null, today).startsWith("Never verified"), "an old one, its bitcoin older still, and never")
+    check(BtcPlan.fresh("2026-01-01", today) && !BtcPlan.fresh("2025-12-31", today) && !BtcPlan.fresh(null, today) && !BtcPlan.fresh("soon", today), "fresh is within a year")
+    check(BtcPlan.how(d(through = "square,coinos", app = "https://www.moneybadger.co.za/pay")) == "Paid through Square or Coinos. Needs an app: moneybadger.co.za" && BtcPlan.how(d()) == "" && BtcPlan.note(d(notes = listOf("2025-05-12" to "Paid in sats"))) == "“Paid in sats”, a visitor, 12 May 2025", "who handles it, which app, what a visitor wrote")
+    check(BtcPlan.legend(listOf(q("2026-09-01") to 1.0, q("2024-09-01") to 2.0), today).endsWith("1 of 2 within 27 km verified in the last year.") && "osm:payment:lightning," in BtcPlan.detail(7), "the legend counts them")
+}
+
 fun testJumboMore() {
     println("Sun, moon, tide, location, who sent it, your sound")
     val new = listOf(LookPiece.SUN, LookPiece.MOON, LookPiece.TIDE, LookPiece.HERE, LookPiece.WHERE, LookPiece.SOUND)
@@ -3996,7 +4025,7 @@ fun main() {
     testMeshAir()
     testNoise()
     testOwnStation()
-    testJumbo(); testJumboMore(); testFirefly(); testRound(); testPoster(); testMyEvents(); testPosting(); testSharing()
+    testJumbo(); testBtc(); testJumboMore(); testFirefly(); testRound(); testPoster(); testMyEvents(); testPosting(); testSharing()
     testNtpShare()
     testNtpSites()
     testLibrary()

@@ -281,7 +281,7 @@ internal fun JumboHere(state: BenchState, open: () -> Unit) {
     val facts = if (s == null) emptyList() else listOfNotNull(sure?.let { it to "how sure" }, if (live) "$used" to "satellites" else null, ago?.let { it to "last fix" }, high?.let { it to "above the sea" })
     Jumbo("Location", says.first, says.second, open, "open Satellites", talk = talk("Location", says, names?.let { "${it.first}, ${it.second}" } ?: "", facts.joinToString(", ") { "${it.second} ${it.first}" }), foot = {
         if (facts.isNotEmpty()) Figures(listOfNotNull(sure, if (live) "$used satellites" else null, ago, high?.let { "$it above the sea" }).joinToString(", "), listOfNotNull(sure, ago).joinToString(", "), *facts.toTypedArray())
-        if (!tight()) FootText(if (s == null) "Where you are would stay on this phone." else "Only on this phone: never sent, never written down.", lines = 3)
+        if (!tight()) FootText(if (s == null) "Where you are would stay on this phone." else if (BtcMap.on) "These figures stay on this phone. The BTC Map tile asks for the map around you." else "Only on this phone: never sent, never written down.", lines = 3)
     }) { c ->
         // Without a position the Earth is seen from over the sea, and nothing is marked.
         val lat = s?.lat ?: 0.0; val lon = s?.lon ?: -30.0; val key = Math.round(lat * 20) to Math.round(lon * 20)

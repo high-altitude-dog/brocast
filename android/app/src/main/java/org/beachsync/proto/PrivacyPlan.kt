@@ -5,10 +5,10 @@ package org.beachsync.proto
  * Plain Kotlin, tested in simtest; ui/LeavesPhone.kt shows it. Add a row here with every new thing that sends or asks for something.
  */
 
-/** [news]: whose news, null when it's off. [timeEveryMin] 0: only when needed. [ownStation]: this phone's station that others can hear, or null. [car]: this Brocast can show itself in a car. */
+/** [news]: whose news, null when it's off. [timeEveryMin] 0: only when needed. [ownStation]: this phone's station that others can hear, or null. [car]: this Brocast can show itself in a car. [map]: the BTC Map tile is on. */
 class Leaving(
     val connected: Int, val counted: Boolean, val showCountry: Boolean, val standIns: Boolean, val news: String?, val timeEveryMin: Int, val timeServers: Int,
-    val reactions: Boolean, val ownStation: String?, val party: Boolean, val satellites: Boolean, val name: String?, val car: Boolean = false,
+    val reactions: Boolean, val ownStation: String?, val party: Boolean, val satellites: Boolean, val name: String?, val car: Boolean = false, val map: Boolean = false,
 )
 
 /** [now]: how it stands at the moment, in a word or two. [on] false: nothing goes there now. */
@@ -28,6 +28,7 @@ object PrivacyPlan {
         LeaveRow("Stand-in servers", if (!f.standIns) "Off" else if (f.counted) "When needed" else "Off, you aren’t counted",
             if (f.standIns && f.counted) "When no phone nearby has a piece of music, it comes from a public server. That server sees your address and which piece." else "Music comes only from phones and the station.", f.standIns && f.counted),
         LeaveRow("News", f.news ?: "Off", if (f.news != null) "The bulletin comes straight from ${f.news}, which sees your address, as with any podcast." else "Nothing is fetched.", f.news != null),
+        LeaveRow("BTC Map", if (f.map) "While you look at it" else "Off", if (f.map) "btcmap.org and OpenStreetMap see your address and which places you tap and which area the map shows, which is where you are to within a few streets. They don’t get your exact position." else "Its map is fetched only once you turn it on.", f.map),
     )
 
     /** What others get because of something the listener did or chose. */
@@ -45,7 +46,7 @@ object PrivacyPlan {
     /** What never goes anywhere. */
     fun kept(f: Leaving): List<LeaveRow> = listOf(
         LeaveRow("Where you are", if (f.satellites) "Used here" else "Not used",
-            if (f.satellites) "Satellites give the time, and with it a position. It sets the sun, the moon, the city by the clock and the order of the time servers on this phone, and is never sent or written down. Android may ask the phone’s maker for satellite data by itself." else "Satellites are off, so Brocast doesn’t ask where you are.", f.satellites),
+            if (f.satellites) "Satellites give the time, and with it a position. It sets the sun, the moon, the city by the clock and the order of the time servers on this phone, and ${if (f.map) "is never sent itself, but BTC Map asks for the map around it and keeps that on this phone for a while" else "is never sent or written down"}. Android may ask the phone’s maker for satellite data by itself." else "Satellites are off, so Brocast doesn’t ask where you are.", f.satellites),
         LeaveRow("The microphone", "Only in a test", "It listens for clicks in a calibration test, or for noise while a name is made. The sound is never kept or sent.", false),
         LeaveRow("The camera", "Only when you scan", "It reads a code, or a dark picture’s noise while a name is made. No picture is kept or sent.", false),
         LeaveRow("Your events", "On this phone", "They stay here, with the photo you add to one. The place and the photo go only where you post them yourself.", false),

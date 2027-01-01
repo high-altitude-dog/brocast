@@ -65,6 +65,7 @@ enum class LookPiece(val label: String, val what: String, val kind: LookKind, va
     MOON("Moon", "As it looks from here, now", LookKind.TIME, listOf(LookSize.JUMBO)),
     TIDE("Tide", "How high the sea near you is, and when it turns", LookKind.TIME, listOf(LookSize.JUMBO)),
     HERE("Location", "Where this phone is. It stays on this phone", LookKind.TIME, listOf(LookSize.JUMBO)),
+    BTC(BtcPlan.NAME, BtcPlan.WHAT, LookKind.TIME, listOf(LookSize.JUMBO)),
     WHERE("Where it came from", "Who sent each part of the set that's on", LookKind.MUSIC, listOf(LookSize.JUMBO)),
     FIREFLY("Firefly", "The whole screen lights up on your beats", LookKind.MUSIC, listOf(LookSize.JUMBO)),
     SOUND("Your sound", "What you listen with, and how late it is", LookKind.MUSIC, listOf(LookSize.JUMBO)),

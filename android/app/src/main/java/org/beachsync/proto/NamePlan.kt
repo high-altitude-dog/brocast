@@ -73,6 +73,7 @@ enum class NameTag(val text: String, val looks: Set<InLook>, val by: String) {
     MOON_FULL("Moon", FS, "JumboMoon"),
     TIDE_FULL("Tide", FS, "JumboTide"),
     HERE_FULL("Location", FS, "JumboHere"),
+    BTC_FULL("BTC Map", FS, "JumboBtc"),
     SYNC_LINE("Sync line", C_V2, "SyncOneLine"),
     SYNC_SMALL("Sync small", C, "GlanceTile"),
     SYNC_CARD("Sync card", V1_V2, "SyncCard"),
@@ -600,6 +601,7 @@ object NamePlan {
         LookPiece.MOON -> NameTag.MOON_FULL
         LookPiece.TIDE -> NameTag.TIDE_FULL
         LookPiece.HERE -> NameTag.HERE_FULL
+        LookPiece.BTC -> NameTag.BTC_FULL
         LookPiece.WHERE -> NameTag.WHERE_FULL
         LookPiece.FIREFLY -> NameTag.FIREFLY_FULL
         LookPiece.SOUND -> NameTag.SOUND_FULL

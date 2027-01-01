@@ -22,7 +22,7 @@ internal fun rememberLeaving(state: BenchState): Leaving {
     val view = PearsEngine.view
     return Leaving(
         view?.peers?.size ?: 0, state.counted, state.showCountry, BlossomHttp.useServers(ctx), if (News.on) News.feed(state.library)?.first else null, NtpSettings.intervalMin,
-        NtpServers.pool().size, ReactPrefs.send, if (OwnStation.published && OwnStation.paused == null) OwnStation.name.ifBlank { "On air" } else null, Party.joined, state.satellitesOn(ctx), Identity.nym?.let(::nymCase), Waiting.car,
+        NtpServers.pool().size, ReactPrefs.send, if (OwnStation.published && OwnStation.paused == null) OwnStation.name.ifBlank { "On air" } else null, Party.joined, state.satellitesOn(ctx), Identity.nym?.let(::nymCase), Waiting.car, org.beachsync.proto.BtcMap.run { load(ctx); on },
     )
 }
 

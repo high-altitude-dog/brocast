@@ -463,6 +463,7 @@ private fun Pieces(g: List<LookItem>, state: BenchState, l: Listening, v: DockVi
             LookPiece.MOON -> JumboMoon(state)
             LookPiece.TIDE -> JumboTide(state)
             LookPiece.HERE -> JumboHere(state, nav.satellites)
+            LookPiece.BTC -> JumboBtc(state)
             LookPiece.WHERE -> JumboWhere(l, nav)
             LookPiece.SOUND -> JumboSound(l, nav.calibration)
             LookPiece.FIREFLY -> JumboFirefly(state, l)

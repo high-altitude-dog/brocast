@@ -234,6 +234,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
             HomeTile.MOON -> JumboMoon(state)
             HomeTile.TIDE -> JumboTide(state)
             HomeTile.HERE -> JumboHere(state, openSatellites)
+            HomeTile.BTC -> JumboBtc(state)
             HomeTile.WHERE -> JumboWhere(l, look)
             HomeTile.SOUND -> JumboSound(l, openCalibration)
             HomeTile.FIREFLY -> JumboFirefly(state, l)
@@ -269,7 +270,7 @@ internal fun HomeV2(state: BenchState, actions: BenchActions, openLog: () -> Uni
             HomeTile.SKY -> SkyTile(state, openSatellites)
             HomeTile.PLACES -> FullPage { InternetTimeTile(state) { NtpServersNav.open = true } }
             HomeTile.COURT -> FullPage { AdjudicationTile(state, "Who sets the time") }
-            HomeTile.SHARE, HomeTile.SUN, HomeTile.MOON, HomeTile.TIDE, HomeTile.HERE, HomeTile.WHERE, HomeTile.SOUND, HomeTile.FIREFLY, HomeTile.ENTER, HomeTile.HOLD, HomeTile.TEMP, HomeTile.ROUND -> {}   // only as a screen of its own, above
+            HomeTile.SHARE, HomeTile.SUN, HomeTile.MOON, HomeTile.TIDE, HomeTile.HERE, HomeTile.BTC, HomeTile.WHERE, HomeTile.SOUND, HomeTile.FIREFLY, HomeTile.ENTER, HomeTile.HOLD, HomeTile.TEMP, HomeTile.ROUND -> {}   // only as a screen of its own, above
             HomeTile.TIME -> {}   // Local time and Time sources take its place ([HomeArrangement.timeTiles])
             HomeTile.AHEAD -> if (item.size == TileSize.LINE) LineTile("AHEAD", if (everythingHere) "All of it is here" else aheadGlance(lib != null && playing != null, everythingHere, ahead), aheadMore, open = openBuffer)
             else if (item.size == TileSize.LARGE) CleanFigure("Ahead", if (everythingHere) "All here" else l.ahead.joinToString(" "), if (everythingHere) "$aheadMore, it plays with no network" else "of music already on this phone, $aheadMore", openBuffer)
